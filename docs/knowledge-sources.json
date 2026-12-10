@@ -321,6 +321,21 @@
           ]
         },
         {
+          "title": "Surface-EPR edge correction",
+          "title_zh": "Surface-EPR 邊緣修正",
+          "gloss": "Apply a correction record's factor per interface type to each surface unit's Cp, and report each mode's Surface EPR before and after, Band0 and Sidewall apart.",
+          "gloss_zh": "把修正紀錄中每種介面類型的係數套用到每個表面單位的 Cp，並報告每個模態修正前後的 Surface EPR，Band0 與 Sidewall 分開列出。",
+          "page": "specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction",
+          "names": [
+            "AppliedSurfaceCorrection",
+            "CorrectedSurfaceEpr",
+            "SurfaceCorrectionReport",
+            "SurfaceUnit",
+            "TypeCorrection",
+            "UnitCorrection"
+          ]
+        },
+        {
           "title": "Field basis",
           "title_zh": "場基底",
           "gloss": "Read each terminal's saved field per volt, rebuild the field of given terminal voltages on Palace's own grid, integrate its energy and write it for ParaView.",
@@ -518,8 +533,8 @@
       ]
     },
     "semantics": {
-      "title": "Semantic snapshots",
-      "title_zh": "語意快照",
+      "title": "Solver-independent records",
+      "title_zh": "與求解器無關的紀錄",
       "groups": [
         {
           "title": "Snapshots",
@@ -532,6 +547,20 @@
             "SemanticSnapshotReference",
             "canonical_sha256",
             "create_snapshot"
+          ]
+        },
+        {
+          "title": "Edge correction record",
+          "title_zh": "邊緣修正紀錄",
+          "gloss": "The record of a global Surface-EPR edge correction after Wang et al. 2015: one factor per interface type, the 2D section's film and conductor, and its JSON file.",
+          "gloss_zh": "依 Wang 等人 2015 的全域 Surface-EPR 邊緣修正紀錄：每種介面類型一個係數、2D 截面的薄膜與導體，以及它的 JSON 檔。",
+          "page": "specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction-record",
+          "names": [
+            "EdgeFactor",
+            "SectionConductor",
+            "SectionFilm",
+            "SurfaceEprCorrection",
+            "read_surface_epr_correction"
           ]
         }
       ]

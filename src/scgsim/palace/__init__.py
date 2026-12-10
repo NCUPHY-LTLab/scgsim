@@ -74,6 +74,14 @@ from .results.resolved_records import (
     PalaceReturnedReceipt,
     ParsedTable,
 )
+from .results.surface_correction_records import (
+    AppliedSurfaceCorrection,
+    CorrectedSurfaceEpr,
+    SurfaceUnit,
+    TypeCorrection,
+    UnitCorrection,
+)
+from .results.surface_correction_report import SurfaceCorrectionReport
 from .simulation.drc import SimulationDrcError, SimulationDrcReport, StageResult
 from .simulation.driven import DrivenSim
 from .simulation.eigenmode import EigenmodeSim
@@ -81,11 +89,13 @@ from .simulation.electrostatic import ElectrostaticSim
 
 __all__ = [
     "AdaptiveSampling",
+    "AppliedSurfaceCorrection",
     "Capacitance",
     "CapacitanceMatrix",
     "ConvergenceCheck",
     "ConvergencePlan",
     "ConvergenceVerdict",
+    "CorrectedSurfaceEpr",
     "Criterion",
     "CriterionGroup",
     "DrivenPhysicsReport",
@@ -130,10 +140,14 @@ __all__ = [
     "SurfaceEpr",
     "SurfaceMarginEprRecord",
     "SurfaceMarginEprSeriesSnapshot",
+    "SurfaceCorrectionReport",
     "SurfaceSelection",
+    "SurfaceUnit",
     "Terminal",
     "TerminalBasis",
     "TerminalEnergies",
+    "TypeCorrection",
+    "UnitCorrection",
     "epr_result",
     "inspect_run_trustworthiness",
     "reanalyze_epr",

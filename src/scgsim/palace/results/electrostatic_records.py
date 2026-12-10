@@ -11,13 +11,17 @@ at 0 V, C[i][j] is the charge on terminal i per volt.  A diagonal entry is a ter
 else; an off-diagonal entry is minus the capacitance between two terminals, so it is negative or zero.  The
 electric energy of terminal voltages v is ½ vᵀ C v, and a region's matrix Cp gives the part of it in that
 region, ½ vᵀ Cp v (``PalaceElectrostaticResult.energies``).
+
+A result read with a Surface-EPR edge correction record holds it applied (``surface_correction``): each unit's
+corrected Cp (``corrected_capacitance``), the corrected participation of each set of voltages beside the solved
+one, and a report over several modes (``surface_correction_report``).
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, ClassVar
 
 import numpy as np
@@ -34,10 +38,20 @@ from scgsim.palace.results.energy_regions import (
     region_from_payload,
     region_payload,
 )
+from scgsim.palace.results.surface_correction_payload import (
+    surface_correction_from_payload,
+)
+from scgsim.palace.results.surface_correction_records import (
+    REPLACED,
+    AppliedSurfaceCorrection,
+    corrected_surface_epr,
+)
+from scgsim.palace.results.surface_correction_report import SurfaceCorrectionReport
 from scgsim.refusal import Declared, found_text
 
-ELECTROSTATIC_RESULT_SCHEMA = "scgsim.palace.electrostatic-result.v2"
-"""Version 2 adds the energy regions and their matrices; a version-1 payload, which has neither, is refused."""
+ELECTROSTATIC_RESULT_SCHEMA = "scgsim.palace.electrostatic-result.v3"
+"""Version 3 adds the applied Surface-EPR correction; version 2 added the energy regions and their matrices.  An
+older payload is refused."""
 
 CP_AVAILABLE = "available"
 """``cp_status`` of a result holding a participation-weighted matrix for each of its regions."""
@@ -52,6 +66,10 @@ _WHERE_CAPACITIVE_ENERGY = (
     "the voltages passed to PalaceElectrostaticResult.capacitive_energy_j"
 )
 _WHERE_CP_RUN = "the run the result was read from: run a handoff this SCGSim prepared with a Palace that writes Cp"
+_WHERE_CORRECTION = (
+    "the call to electrostatic_result: pass surface_correction=<a correction record>"
+)
+_WHERE_MODES = "the modes passed to PalaceElectrostaticResult.surface_correction_report"
 
 
 @dataclass(frozen=True)
@@ -288,11 +306,13 @@ class PalaceElectrostaticResult:
     region's participation-weighted matrix (``region_capacitance``), and otherwise ``"absent: <reason>"``, such as
     a Palace that writes no such matrix; ``region_capacitances`` are those matrices, one per region in order, or
     none.  ``provenance`` names the run (its handoff, route and Palace), the folder the values were read from (the
-    run's result or one adaptive pass) and the receipt's record of every file read.
+    run's result or one adaptive pass) and the receipt's record of every file read.  ``surface_correction`` is the
+    Surface-EPR edge correction record applied to the run's units, or None when the result was read without one.
 
     Raises on build:
         ValueError: a matrix is over another basis than ``terminals``, the regions repeat, ``cp_status`` and the
-            region matrices disagree, or ``provenance`` names no handoff.
+            region matrices disagree, ``provenance`` names no handoff, or a surface correction is there without
+            the Cp it applies to or names a region the result does not have.
     """
 
     terminals: TerminalBasis
@@ -302,6 +322,7 @@ class PalaceElectrostaticResult:
     cp_status: str
     region_capacitances: tuple[RegionCapacitance, ...]
     provenance: Mapping[str, Any]
+    surface_correction: AppliedSurfaceCorrection | None = None
 
     def __post_init__(self) -> None:
         if self.capacitance.terminals != self.terminals:
@@ -328,6 +349,23 @@ class PalaceElectrostaticResult:
                 )
             )
         object.__setattr__(self, "provenance", frozen(self.provenance))
+        if self.surface_correction is not None:
+            self._require_cp()
+            named = {
+                region
+                for unit in self.surface_correction.units
+                for region in (unit.region, unit.inner, unit.outer, *unit.sidewalls)
+                if region is not None
+            }
+            if not named <= set(self.regions):
+                raise ValueError(
+                    Declared("surface correction", _WHERE_PAYLOAD).refusal(
+                        "names regions the result does not have: "
+                        + found_text(
+                            sorted(region.name for region in named - set(self.regions))
+                        )
+                    )
+                )
 
     def region_capacitance(self, region: EnergyRegion) -> RegionCapacitance:
         """The participation-weighted matrix of ``region``, one of ``regions``, in farads over ``terminals``.
@@ -363,11 +401,90 @@ class PalaceElectrostaticResult:
                 finite number; or the total energy is not positive, so no participation is defined.
         """
         self._require_cp()
-        return terminal_energies(
+        energies = terminal_energies(
             self.terminals.names,
             self.capacitance.matrix_f(),
             tuple((item.region, item.matrix_f()) for item in self.region_capacitances),
             voltages,
+        )
+        if self.surface_correction is None:
+            return energies
+        return replace(
+            energies,
+            surface_correction=corrected_surface_epr(
+                self.surface_correction, energies.participation
+            ),
+        )
+
+    def corrected_capacitance(self, region: EnergyRegion) -> RegionCapacitance:
+        """The corrected Cp of the unit whose whole-surface region is ``region``, in farads over ``terminals``.
+
+        Cp(≥ x₀) + F · [Cp(≥ x₀/2) − Cp(≥ x₀)] for a corrected unit, and its own Cp for a unit kept raw: for terminal
+        voltages v, ½ vᴴ Cp v of it is the unit's corrected energy.  ``region_capacitance(region)`` stays the
+        solved Cp.
+
+        Raises:
+            ValueError: the result was read without a correction record, or ``region`` is an MA side wall the
+                correction replaces, whose value is part of its conductor's corrected MA units.
+            KeyError: ``region`` is no whole-surface unit of the result.
+        """
+        if self.surface_correction is None:
+            raise ValueError(
+                Declared("corrected Cp", _WHERE_CORRECTION).refusal(
+                    "is not in a result read without a Surface-EPR correction record"
+                )
+            )
+        unit = self.surface_correction.unit(region)
+        if unit.status == REPLACED:
+            raise ValueError(
+                Declared(f"corrected Cp of {unit.name!r}", _WHERE_REGIONS).refusal(
+                    f"is not a matrix of its own: the side wall is {unit.reason}"
+                )
+            )
+        values = sum(
+            (
+                weight * self.region_capacitance(term).matrix_f()
+                for term, weight in unit.corrected_terms()
+            ),
+            start=np.zeros((len(self.terminals), len(self.terminals))),
+        )
+        return RegionCapacitance(
+            self.terminals,
+            tuple(tuple(float(value) for value in row) for row in values),
+            region,
+        )
+
+    def surface_correction_report(
+        self, modes: Mapping[str, Mapping[str, complex]]
+    ) -> SurfaceCorrectionReport:
+        """The corrected Surface EPR of several modes, each a set of terminal voltages by mode name.
+
+        ``modes`` maps each mode's name to its terminal voltages, by the rules of ``energies``.  The report lists,
+        for each mode, every unit and each interface type before and after the correction (``rows()``,
+        ``to_payload()``).
+
+        Raises:
+            ValueError: the result was read without a correction record; ``modes`` is empty or not a mapping; or
+                a mode's voltages are refused by ``energies``.
+        """
+        if self.surface_correction is None:
+            raise ValueError(
+                Declared("surface correction report", _WHERE_CORRECTION).refusal(
+                    "needs a result read with a Surface-EPR correction record"
+                )
+            )
+        if not isinstance(modes, Mapping) or not modes:
+            raise ValueError(
+                Declared("modes", _WHERE_MODES).refusal(
+                    f"must map at least one mode name to its terminal voltages; {found_text(modes)}"
+                )
+            )
+        return SurfaceCorrectionReport(
+            correction=self.surface_correction,
+            modes={
+                str(name): self.energies(voltages) for name, voltages in modes.items()
+            },
+            provenance=self.provenance,
         )
 
     def capacitive_energy_j(self, voltages: Mapping[str, complex]) -> float:
@@ -427,6 +544,9 @@ class PalaceElectrostaticResult:
                 ],
             },
             "provenance": plain(self.provenance),
+            "surface_correction": None
+            if self.surface_correction is None
+            else self.surface_correction.to_payload(),
         }
 
     @classmethod
@@ -489,6 +609,11 @@ class PalaceElectrostaticResult:
                 payload["region_capacitance"], regions, terminals
             ),
             provenance=payload["provenance"],
+            surface_correction=None
+            if payload["surface_correction"] is None
+            else surface_correction_from_payload(
+                payload["surface_correction"], regions
+            ),
         )
 
 
@@ -580,6 +705,7 @@ def _checked_payload(payload: Any) -> Mapping[str, Any]:
         "regions",
         "region_capacitance",
         "provenance",
+        "surface_correction",
     }
     if not isinstance(payload, Mapping):
         raise ValueError(
