@@ -17,6 +17,7 @@ from sgb_scenes import (
 )
 
 from scgsim.geometry.exact.errors import InputError
+from scgsim.geometry.sgb.arrangement.derivation.lineage import CarrierLineage
 from scgsim.geometry.sgb.bands.requests import (
     ConductorSurface,
     InsetRequest,
@@ -25,7 +26,6 @@ from scgsim.geometry.sgb.bands.requests import (
 from scgsim.geometry.sgb.checks.validation.validate import validate_model
 from scgsim.geometry.sgb.errors import ValidationError
 from scgsim.geometry.sgb.model import build_model_from_catalogue
-from scgsim.geometry.sgb.output.sidecar.lineage import CarrierLineage
 from scgsim.geometry.sgb.records.labels import LevelLabel
 from scgsim.geometry.sgb.records.prisms import PrismCatalogue
 from scgsim.geometry.sgb.stopwatch import Stopwatch
@@ -267,7 +267,7 @@ def test_straight_inset_members_keep_their_generating_primitive_in_the_lineage(b
         assert member.role == "edge" and member.index < len(rings[member.ring])
     roles = {a.lineage.band_member.role for a in pad.arcs if a.lineage.band_member}
     assert {"corner", "edge"} <= roles
-    lineage = CarrierLineage.of(banded)
+    lineage = CarrierLineage.of(banded.labelled)
     members = [
         found.band_member
         for sources in banded.topology.lineage.values()

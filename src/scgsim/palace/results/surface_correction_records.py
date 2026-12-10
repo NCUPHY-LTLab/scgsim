@@ -1,29 +1,31 @@
 """What a Surface-EPR edge correction does with each surface unit of an Electrostatic run, and its values for voltages.
 
 A **unit** is one whole-surface region of the run: a banded Surface-EPR row over all its bands
-(``MA::chip/PAD__top``), or an unbanded row (an MA side wall, a face with no gap edge).  The correction record
+(``MA::chip/PAD__top``), or an unbanded row (an MA side wall on a gap edge or on none, a face with no gap edge).  The correction record
 (``scgsim.semantics.surface_correction``) gives one factor F per interface type, and two margins x₀/2 and x₀;
 ``SurfaceUnit`` says what the correction does with one unit:
 
 - ``corrected``: a banded unit with margin rows at x₀/2 and x₀.  Its corrected matrix is
   Cp(≥ x₀) + F · [Cp(≥ x₀/2) − Cp(≥ x₀)]: the part from x₀ inward as the 3D run has it, and F times the strip
   [x₀/2, x₀) for everything nearer the edge.
-- ``replaced``: an MA side wall whose conductor's MA units are all corrected.  F_MA covers the side wall (Eq. S4
-  of Wang et al. 2015), so the side wall's 3D value is replaced along with the 3D strip [0, x₀/2).  SGB keeps the
-  side wall a separate unbanded row; a side wall of a conductor with one corrected MA unit is listed with that
-  unit (``sidewalls``), one of a conductor with several only in the MA total.  A row that also holds faces on no
-  gap edge (``non_gap_faces``, such as a conductor's edge on the die edge with vacuum beyond it) cannot be split
-  in a run, since Palace integrates it as one row: it is replaced whole and flagged ``mixed``.
-- ``kept_raw``: every other unit keeps its 3D value, and ``reason`` says why.
+- ``replaced``: an MA side wall on a gap edge whose conductor's MA units are all corrected.  F_MA covers the side
+  wall (Eq. S4 of Wang et al. 2015), so the side wall's 3D value is replaced along with the 3D strip [0, x₀/2).
+  SGB keeps the side walls separate unbanded rows, the faces on a gap edge apart from the others; a side wall of a
+  conductor with one corrected MA unit is listed with that unit (``sidewalls``), one of a conductor with several
+  only in the MA total.
+- ``kept_raw``: every other unit keeps its 3D value, and ``reason`` says why.  The MA side-wall row on no gap edge
+  (such as a conductor's edge on the die edge with vacuum beyond it) is one of them, listed apart in its type's
+  total (``sidewall_no_gap``).
 
 What a run folder says that the rules read, and a saved result cannot rebuild from its regions, is kept as
-``SurfaceFacts``: each whole surface's bands, margins and film (``UnitFacts``), each conductor's thickness, and each
-MA side wall's faces on no gap edge (``NonGapFaces``).  The units are always derived from the record and these facts
-(``surface_correction.apply_surface_correction``), when a run is read and when a saved result is read back.
+``SurfaceFacts``: each whole surface's bands, margins and film (``UnitFacts``) and each conductor's thickness.
+Whether a side-wall row lies on a gap edge is on its region (``SurfaceSelection.sidewall_edge``).  The units are
+always derived from the record, the regions and these facts (``surface_correction.apply_surface_correction``), when
+a run is read and when a saved result is read back.
 
 For one set of terminal voltages, ``corrected_surface_epr`` gives each unit's participation before and after
 (``UnitCorrection``) and each interface type's totals (``TypeCorrection``), with Band0 [0, x₀/2), Band1
-[x₀/2, x₀), Sidewall and the interior (≥ x₀) listed apart.  Every value is a participation: a share of the
+[x₀/2, x₀), Sidewall, the side walls on no gap edge and the interior (≥ x₀) listed apart.  Every value is a participation: a share of the
 model's electric energy ½ vᴴ C v, which the correction does not change.
 """
 
@@ -46,7 +48,7 @@ CORRECTED = "corrected"
 """A banded unit corrected with its type's factor."""
 
 REPLACED = "replaced"
-"""An MA side wall whose 3D value F_MA replaces, with its conductor's corrected MA units."""
+"""An MA side wall on a gap edge whose 3D value F_MA replaces, with its conductor's corrected MA units."""
 
 KEPT_RAW = "kept_raw"
 """A unit that keeps its 3D value; its ``reason`` says why."""
@@ -68,9 +70,7 @@ class SurfaceUnit:
     type's ``factor`` and its margin rows at x₀/2 (``inner``) and x₀ (``outer``), and ``sidewalls`` are the MA side
     walls replaced with it.  ``narrowest_w_or_g_um`` is the narrowest conductor width or gap at the unit, below
     10 µm outside the paper's applicability; ``narrowest_w_or_g`` and ``junction_lead`` say what is known of
-    either, ``"not evaluated: <why>"`` when SCGSim cannot tell from the run.  ``non_gap_faces`` are the faces of a
-    replaced MA side wall that lie on no gap edge, and ``non_gap_length_um`` their length along the edge (None for
-    a unit that is not an MA side wall).
+    either, ``"not evaluated: <why>"`` when SCGSim cannot tell from the run.
 
     Raises on build:
         ValueError: the status is not one of the three, or the margin rows, factor and side walls do not fit it.
@@ -86,12 +86,9 @@ class SurfaceUnit:
     narrowest_w_or_g_um: float | None
     narrowest_w_or_g: str
     junction_lead: str
-    non_gap_faces: tuple[str, ...] = ()
-    non_gap_length_um: float | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "sidewalls", tuple(self.sidewalls))
-        object.__setattr__(self, "non_gap_faces", tuple(self.non_gap_faces))
         corrected = self.status == CORRECTED
         fits = (
             self.status in _STATUSES
@@ -99,7 +96,6 @@ class SurfaceUnit:
             and (self.inner is not None and self.outer is not None) == corrected
             and (self.factor is not None) == (self.status != KEPT_RAW)
             and (not self.sidewalls or corrected)
-            and (not self.non_gap_faces or self.status == REPLACED)
             and isinstance(self.narrowest_w_or_g, str)
             and isinstance(self.junction_lead, str)
         )
@@ -149,28 +145,19 @@ class UnitFacts(NamedTuple):
     relative_permittivity: float
 
 
-class NonGapFaces(NamedTuple):
-    """The faces of one side-wall row that lie on no gap edge, and their total length along the edge in µm."""
-
-    faces: tuple[str, ...]
-    length_um: float
-
-
 @dataclass(frozen=True)
 class SurfaceFacts:
     """The facts of a run folder the correction reads, which a saved result keeps because its regions do not hold them.
 
-    ``units`` are each whole surface's ``UnitFacts`` by its surface Index (from the index map), ``conductors_um``
-    each conductor's prism thicknesses in µm by Entity, 0 for a sheet, and ``non_gap`` each MA side wall's faces on
-    no gap edge by its surface Index (both from the geometry sidecar).
+    ``units`` are each whole surface's ``UnitFacts`` by its surface Index (from the index map), and
+    ``conductors_um`` each conductor's prism thicknesses in µm by Entity, 0 for a sheet (from the geometry sidecar).
     """
 
     units: Mapping[int, UnitFacts]
     conductors_um: Mapping[str, tuple[float, ...]]
-    non_gap: Mapping[int, NonGapFaces]
 
     def __post_init__(self) -> None:
-        for field in ("units", "conductors_um", "non_gap"):
+        for field in ("units", "conductors_um"):
             object.__setattr__(
                 self,
                 field,
@@ -193,14 +180,6 @@ class SurfaceFacts:
             "conductors": [
                 {"entity": entity_id, "thickness_um": list(values)}
                 for entity_id, values in self.conductors_um.items()
-            ],
-            "sidewalls": [
-                {
-                    "index": index,
-                    "non_gap_faces": list(faces.faces),
-                    "non_gap_length_um": faces.length_um,
-                }
-                for index, faces in self.non_gap.items()
             ],
         }
 
@@ -269,8 +248,6 @@ class AppliedSurfaceCorrection:
                     "narrowest_w_or_g_um": unit.narrowest_w_or_g_um,
                     "narrowest_w_or_g": unit.narrowest_w_or_g,
                     "junction_lead": unit.junction_lead,
-                    "non_gap_faces": list(unit.non_gap_faces),
-                    "non_gap_length_um": unit.non_gap_length_um,
                 }
                 for unit in self.units
             ],
@@ -347,8 +324,9 @@ class TypeCorrection(_CorrectionColumns):
     """One interface type's totals before and after the correction, for one set of terminal voltages.
 
     Band0, Band1, the interior and Sidewall add up over the type's corrected units and every replaced side wall,
-    those listed with a unit and those in the total only; ``kept_raw`` adds up the units kept raw.  Before and
-    after are the type's whole participation, ``kept_raw`` in both.  Without a corrected unit the bands are 0.
+    those listed with a unit and those in the total only; ``kept_raw`` adds up the units kept raw, and
+    ``sidewall_no_gap`` the MA side walls on no gap edge among them (0 when there are none).  Before and after are
+    the type's whole participation, ``kept_raw`` in both.  Without a corrected unit the bands are 0.
     """
 
     interface_type: str
@@ -356,6 +334,7 @@ class TypeCorrection(_CorrectionColumns):
     sidewalls: tuple[str, ...]
     kept_raw_units: tuple[str, ...]
     kept_raw: float
+    sidewall_no_gap: float
 
 
 @dataclass(frozen=True)
@@ -401,6 +380,14 @@ def corrected_surface_epr(
 def same_number(first: float, second: float) -> bool:
     """Whether two margins, films or thicknesses written as decimals are the same number."""
     return math.isclose(first, second, rel_tol=_SAME)
+
+
+def on_no_gap_edge(region: EnergyRegion) -> bool:
+    """Whether ``region`` is an MA side-wall row on no gap edge, as the index map records it."""
+    selection = region.selection
+    return (
+        isinstance(selection, SurfaceSelection) and selection.sidewall_edge == "no_gap"
+    )
 
 
 def surface_type(region: EnergyRegion) -> str:
@@ -465,6 +452,7 @@ def _type_correction(
         participation[region] for region in unlisted
     )
     kept_raw = sum(item.before for item in kept)
+    no_gap = sum(item.before for item in kept if on_no_gap_edge(item.unit.region))
     factor = applied.record.factor(interface_type)
     return TypeCorrection(
         band0=sum(item.band0 or 0.0 for item in corrected),
@@ -481,4 +469,5 @@ def _type_correction(
         sidewalls=tuple(unit.name for unit in replaced),
         kept_raw_units=tuple(item.unit.name for item in kept),
         kept_raw=kept_raw,
+        sidewall_no_gap=no_gap,
     )

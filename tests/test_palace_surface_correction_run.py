@@ -94,6 +94,7 @@ def test_a_returned_run_is_read_with_the_correction_applied(returned):
     )
     assert {unit.name: unit.status for unit in applied.units} == {
         "MA::ground_0000__sidewall": "replaced",
+        "MA::ground_0000__sidewall__no_gap": "kept_raw",
         "MA::ground_0000__top": "corrected",
         "MA::pad__sidewall": "replaced",
         "MA::pad__top": "corrected",
@@ -153,43 +154,74 @@ def test_a_returned_run_refuses_a_record_that_does_not_fit(returned):
         returned.electrostatic_result(surface_correction=_run_record().to_payload())
 
 
-def test_a_side_wall_row_with_faces_on_no_gap_edge_is_replaced_whole_and_flagged(
-    returned,
-):
-    """The ground reaches the die edge with vacuum beyond it, so its side-wall row mixes gap and non-gap faces.
+def test_the_side_walls_on_the_die_edge_are_a_row_of_their_own_kept_raw(returned):
+    """The ground reaches the die edge with vacuum beyond it, so SGB writes its side walls as two rows.
 
     In ``gds_pad_in_ground`` the ground's outer perimeter (400 um) lies on the die edge, which is no gap edge, and
-    its inner perimeter (160 um) around the pad's cutout is.  Palace integrates the row as one, so the run cannot
-    separate them: the row is replaced whole and flagged mixed, naming the five outer faces and their 400 um.  The
-    pad's side walls are all at the gap.
+    its inner perimeter (160 um) around the pad's cutout is.  The row on a gap edge holds the six cutout faces and
+    is replaced with the ground's top; the row on no gap edge holds the five die-edge faces and keeps its 3D value,
+    listed apart in the MA total.  The pad's side walls are one row, on a gap edge.  The index map says which row
+    is which; the names only follow.
     """
     es = returned.electrostatic_result(surface_correction=_run_record())
     applied = es.surface_correction
     regions = {region.name: region for region in es.regions}
-    ground = applied.unit(regions["MA::ground_0000__sidewall"])
-    assert ground.status == "replaced"
-    assert len(ground.non_gap_faces) == 5
-    assert ground.non_gap_length_um == pytest.approx(400.0)
-    assert ground.reason.startswith(
-        "replaced by F_MA × Band1 of MA::ground_0000__top; mixed: non-gap faces"
+    walls = {
+        name: region.selection.sidewall_edge
+        for name, region in regions.items()
+        if region.kind == "surface"
+        and region.selection.face_kinds == ("sidewall",)
+        and region.selection.interface_type == "MA"
+    }
+    assert walls == {
+        "MA::ground_0000__sidewall": "gap",
+        "MA::ground_0000__sidewall__no_gap": "no_gap",
+        "MA::pad__sidewall": "gap",
+    }
+    faces = _faces_and_edge_um(returned)
+    assert faces["MA::ground_0000__sidewall"] == (6, pytest.approx(160.0))
+    assert faces["MA::ground_0000__sidewall__no_gap"] == (5, pytest.approx(400.0))
+    assert faces["MA::pad__sidewall"] == (6, pytest.approx(80.0))
+    gap = applied.unit(regions["MA::ground_0000__sidewall"])
+    assert (gap.status, gap.reason) == (
+        "replaced",
+        "replaced by F_MA × Band1 of MA::ground_0000__top",
     )
-    assert ground.reason.endswith(
-        "(5 faces, 400 µm of edge) cannot be separated in this run; replaced whole"
+    no_gap = applied.unit(regions["MA::ground_0000__sidewall__no_gap"])
+    assert (no_gap.status, no_gap.reason) == ("kept_raw", "side wall on no gap edge")
+    top = applied.unit(regions["MA::ground_0000__top"])
+    assert [wall.name for wall in top.sidewalls] == ["MA::ground_0000__sidewall"]
+    voltages = {"pad": 1.0, "plane": 0.0}
+    ev = es.energies(voltages)
+    ma = ev.surface_correction.by_type["MA"]
+    assert ma.sidewall_no_gap == pytest.approx(
+        ev.participation[regions["MA::ground_0000__sidewall__no_gap"]]
     )
-    pad = applied.unit(regions["MA::pad__sidewall"])
-    assert (pad.non_gap_faces, pad.non_gap_length_um) == ((), 0.0)
-    rows = es.surface_correction_report({"m": {"pad": 1.0, "plane": 0.0}}).rows()
-    top = next(row for row in rows if row.get("unit") == "MA::ground_0000__top")
-    assert top["sidewall_non_gap_faces"] == list(ground.non_gap_faces)
-    assert top["sidewall_non_gap_length_um"] == pytest.approx(400.0)
-    ma = next(
+    rows = es.surface_correction_report({"m": voltages}).rows()
+    total = next(
         row for row in rows if row["row"] == "type" and row["interface_type"] == "MA"
     )
-    assert ma["sidewall_non_gap_length_um"] == pytest.approx(400.0)
+    assert total["sidewall_no_gap"] == pytest.approx(ma.sidewall_no_gap)
+    assert "sidewall_non_gap_faces" not in total
     copy = PalaceElectrostaticResult.from_payload(
         json.loads(json.dumps(es.to_payload()))
     )
-    assert copy.surface_correction.unit(regions["MA::ground_0000__sidewall"]) == ground
+    assert copy == es
+
+
+def _faces_and_edge_um(result) -> dict[str, tuple[int, float]]:
+    """The number of faces of each MA side-wall group of the run's sidecar, and their length along the edge."""
+    recorded = result.provenance.mesh_manifest["source"]["sidecar"]["path"]
+    sidecar = read_json(result.run_dir / recorded)
+    out: dict[str, tuple[int, float]] = {}
+    for face in sidecar["face"].values():
+        group = sidecar["group"][face["group"]]
+        if group["face_kind"] != "sidewall" or group["interface_type"] != "MA":
+            continue
+        bottom, top = face["z_um"]
+        count, length = out.get(face["group"], (0, 0.0))
+        out[face["group"]] = (count + 1, length + face["area_um2"] / (top - bottom))
+    return out
 
 
 def test_conductors_of_another_thickness_keep_their_units_raw(returned):

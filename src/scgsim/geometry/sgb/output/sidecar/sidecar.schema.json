@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://scgsim.invalid/schemas/scgsim.sgb.sidecar.v7.json",
-  "title": "scgsim.sgb.sidecar.v7",
+  "$id": "https://scgsim.invalid/schemas/scgsim.sgb.sidecar.v8.json",
+  "title": "scgsim.sgb.sidecar.v8",
   "description": "Sidecar of the SGB XAO/BREP: the model, the binding of planned ids to native tags, a summary, and the tables of sources, derived curves and emitted shapes, linked by typed ids.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "model", "binding", "summary", "entity", "source_curve", "inset_request", "port", "cut_family", "band_family", "support_ring", "support_primitive", "carrier", "vertex", "edge", "face", "volume", "group", "surface_epr_row", "mesh_feature"],
   "properties": {
-    "schema": {"const": "scgsim.sgb.sidecar.v7"},
+    "schema": {"const": "scgsim.sgb.sidecar.v8"},
     "model": {"$ref": "#/$defs/Model"},
     "binding": {"$ref": "#/$defs/Binding"},
     "summary": {"$ref": "#/$defs/Summary"},
@@ -877,7 +877,7 @@
       "description": "One primary surface group (dimension 2) and the facts derived from its member faces.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["dim", "tag", "interface_type", "entities", "net", "face_kind", "adjacent_domains", "adjacent_volumes", "band", "area_um2"],
+      "required": ["dim", "tag", "interface_type", "entities", "net", "face_kind", "adjacent_domains", "adjacent_volumes", "band", "sidewall_edge", "area_um2"],
       "properties": {
         "dim": {"const": 2},
         "tag": {"type": "integer", "minimum": 1},
@@ -902,6 +902,7 @@
             {"type": "null"}
           ]
         },
+        "sidewall_edge": {"description": "A metal-air side-wall group of a conductor with a banded face: gap when its faces lie on a gap edge (an edge bands are measured from, a support primitive's origin), no_gap when none does (such as the conductor's edge on the die edge with vacuum beyond it).  Null for every other group, the side walls of a conductor with no banded face included, whose gap edges SGB did not measure.", "enum": ["gap", "no_gap", null]},
         "area_um2": {"type": "number", "minimum": 0}
       }
     },

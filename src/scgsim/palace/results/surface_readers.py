@@ -28,13 +28,18 @@ from scgsim.palace.results.tables import (
 
 @dataclass(frozen=True)
 class SurfaceBinding:
-    """What one whole-surface Dielectric column integrates: its sidecar rows, Entities, Nets and film loss."""
+    """What one whole-surface Dielectric column integrates: its sidecar rows, Entities, Nets and film loss.
+
+    ``sidewall_edge`` is ``gap`` or ``no_gap`` for a metal-air side-wall row of a conductor with a banded face, None
+    for any other row.
+    """
 
     index: int
     interface_type: str
     name: str
     rows: tuple[str, ...]
     face_kinds: tuple[str, ...]
+    sidewall_edge: str | None
     entities: tuple[str, ...]
     nets: tuple[str, ...]
     attributes: tuple[int, ...]
@@ -86,7 +91,11 @@ def read_surface_bindings(
     """Bind each whole-surface Dielectric index to the sidecar rows, Entities and Nets it integrates."""
     entries = _entries(index_map)
     bindings = tuple(
-        SurfaceBinding(**_identity(entry), lineage=_lineage(entry))
+        SurfaceBinding(
+            **_identity(entry),
+            sidewall_edge=entry_rows(entry)[0]["sidewall_edge"],
+            lineage=_lineage(entry),
+        )
         for entry in entries
         if "inset" not in entry
     )

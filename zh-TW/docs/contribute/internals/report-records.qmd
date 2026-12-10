@@ -91,7 +91,7 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 ### 索引對照的列、側與 crack 薄片 {#index-map-rows}
 
 ::: {.callout-note collapse="true" title="列、側與裂開的 sheet"}
-索引映射（結構 v3）為每個表面列記錄 `row` 與 `group`、`interface_type`、`band`、`side`、`face_sides`、`entities`、`net` 與 `attributes`，並以譜系成員資格作為歸屬資訊：譜系不加權任何東西。單側列把 `above` 或 `below` 對應到 Palace 後處理的側。兩側都是真空的 Route A sheet 是一個從兩側積分的面，需要 Palace 的內部邊界裂開；SCGSim 恰好在某個已設定的列有 `shared_face_group` 時寫出 `Model.CrackInternalBoundaryElements`；沒有在 sheet 上設定 `MA` 或 `MS` 膜層的執行，會保留 Palace 的預設值。在不同位置分別位於真空與介電質之上的 sheet，會在不同屬性上得到各自的 `MA` 與 `MS` 列。
+索引映射（結構 v4）為每個表面列記錄 `row` 與 `group`、`interface_type`、`face_kind`、`sidewall_edge`、`band`、`side`、`face_sides`、`entities`、`net` 與 `attributes`，並以譜系成員資格作為歸屬資訊：譜系不加權任何東西。`sidewall_edge` 在有切條帶之面的導體的金屬－空氣側壁列上是 `gap` 或 `no_gap`，表示它的面在間隙邊上或不在任何間隙邊上；其他列為 `null`；同一個條目的列共用同一個值。單側列把 `above` 或 `below` 對應到 Palace 後處理的側。兩側都是真空的 Route A sheet 是一個從兩側積分的面，需要 Palace 的內部邊界裂開；SCGSim 恰好在某個已設定的列有 `shared_face_group` 時寫出 `Model.CrackInternalBoundaryElements`；沒有在 sheet 上設定 `MA` 或 `MS` 膜層的執行，會保留 Palace 的預設值。在不同位置分別位於真空與介電質之上的 sheet，會在不同屬性上得到各自的 `MA` 與 `MS` 列。
 :::
 
 ### 表面薄膜的產生器 {#surface-film-producer}

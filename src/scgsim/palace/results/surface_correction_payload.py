@@ -4,8 +4,8 @@ A saved result carries the correction record, the run folder's facts the correct
 as a readable view, the units and the conductor check.  ``surface_correction_from_payload`` reads it back in steps:
 
 1. the record, whose SHA-256 must be the one written;
-2. the facts, which must name each whole surface of the result, and each MA side wall, exactly once, and give a
-   thickness for every conductor an MA or MS surface lies on;
+2. the facts, which must name each whole surface of the result exactly once and give a thickness for every
+   conductor an MA or MS surface lies on;
 3. the units and the conductor check, derived again from the record and the facts by ``apply_surface_correction``,
    the rule a run is read with, so which units exist, their status, margin rows and factor never come from the
    payload;
@@ -13,7 +13,7 @@ as a readable view, the units and the conductor check.  ``surface_correction_fro
    out, repeats one, or changes one is refused, naming each difference.
 
 Only the facts cannot be derived: they come from the run folder's index map and geometry sidecar, which a saved
-result does not hold.
+result does not hold.  Whether an MA side wall lies on a gap edge is on its region, which the result holds.
 """
 
 from __future__ import annotations
@@ -26,12 +26,10 @@ from typing import Any
 from scgsim.palace.results.energy_regions import EnergyRegion, SurfaceSelection
 from scgsim.palace.results.surface_correction import (
     apply_surface_correction,
-    is_ma_sidewall,
     whole_surfaces,
 )
 from scgsim.palace.results.surface_correction_records import (
     AppliedSurfaceCorrection,
-    NonGapFaces,
     SurfaceFacts,
     SurfaceUnit,
     UnitFacts,
@@ -52,8 +50,6 @@ _UNIT_KEYS = {
     "narrowest_w_or_g_um",
     "narrowest_w_or_g",
     "junction_lead",
-    "non_gap_faces",
-    "non_gap_length_um",
 }
 
 
@@ -64,8 +60,8 @@ def surface_correction_from_payload(
 
     Raises:
         ValueError: a part is missing or malformed; the record's hash is not the one written; the facts do not
-            name each whole surface and MA side wall exactly once or leave out a conductor; the record does not
-            fit the facts; or the written units or conductor check are not what the record and facts give.
+            name each whole surface exactly once or leave out a conductor; the record does not fit the facts; or
+            the written units or conductor check are not what the record and facts give.
     """
     declared = Declared("payload surface_correction", _WHERE_PAYLOAD)
     part = _mapping(payload, declared)
@@ -115,9 +111,9 @@ def _record(part: Mapping[str, Any], declared: Declared) -> SurfaceEprCorrection
 def _facts(
     value: Any, regions: Sequence[EnergyRegion], declared: Declared
 ) -> SurfaceFacts:
-    """The run folder's facts, each whole surface and each MA side wall named exactly once."""
+    """The run folder's facts, each whole surface named exactly once."""
     part = _mapping(value, declared)
-    keys = {"units", "conductors", "sidewalls"}
+    keys = {"units", "conductors"}
     if set(part) != keys:
         raise ValueError(declared.refusal(found_text(sorted(part), sorted(keys))))
     wholes = whole_surfaces(regions)
@@ -143,21 +139,6 @@ def _facts(
                 "relative_permittivity",
             },
             declared.part("units"),
-        ).items()
-    }
-    sidewalls = {
-        index: NonGapFaces(
-            faces=tuple(
-                _text(face, declared) for face in _list(item["non_gap_faces"], declared)
-            ),
-            length_um=_number(item["non_gap_length_um"], declared),
-        )
-        for index, item in _exactly_once(
-            part["sidewalls"],
-            "index",
-            {region.index for region in wholes if is_ma_sidewall(region)},
-            {"index", "non_gap_faces", "non_gap_length_um"},
-            declared.part("sidewalls"),
         ).items()
     }
     named = {
@@ -189,7 +170,6 @@ def _facts(
             )
             for entity, item in conductors.items()
         },
-        non_gap=sidewalls,
     )
 
 
@@ -271,8 +251,6 @@ def _unit_differences(
         "narrowest_w_or_g_um",
         "narrowest_w_or_g",
         "junction_lead",
-        "non_gap_faces",
-        "non_gap_length_um",
     ):
         if getattr(found, field) != getattr(unit, field):
             differences.append(
@@ -313,12 +291,6 @@ def _unit(
         else _number(item["narrowest_w_or_g_um"], declared),
         narrowest_w_or_g=_text(item["narrowest_w_or_g"], declared),
         junction_lead=_text(item["junction_lead"], declared),
-        non_gap_faces=tuple(
-            _text(face, declared) for face in _list(item["non_gap_faces"], declared)
-        ),
-        non_gap_length_um=None
-        if item["non_gap_length_um"] is None
-        else _number(item["non_gap_length_um"], declared),
     )
 
 

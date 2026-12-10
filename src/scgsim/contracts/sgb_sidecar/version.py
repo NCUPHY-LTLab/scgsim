@@ -8,10 +8,10 @@ field, enum or bound fails until the version is raised here and the new digest p
 
 from typing import Final, Literal
 
-SidecarVersion = Literal["scgsim.sgb.sidecar.v7"]
+SidecarVersion = Literal["scgsim.sgb.sidecar.v8"]
 """The type of a sidecar's ``schema`` field: the one value a sidecar of this definition carries."""
 
-SIDECAR_SCHEMA: Final[SidecarVersion] = "scgsim.sgb.sidecar.v7"
+SIDECAR_SCHEMA: Final[SidecarVersion] = "scgsim.sgb.sidecar.v8"
 SCHEMA_DIGEST: Final = (
-    "sha256:f019247420d8b807c2e6ff21ca296fdf7fd6977b52176b79c6c14f2dec38f71a"
+    "sha256:420234e61b23c60ef2c71e7dd8c4a5fe34da39fc84cf14ccbcdc901947901154"
 )

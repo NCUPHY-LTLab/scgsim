@@ -199,6 +199,7 @@ def _surface_group(
         "adjacent_domains": [],
         "adjacent_volumes": [],
         "band": None,
+        "sidewall_edge": None,
         "area_um2": 1.0,
     }
 

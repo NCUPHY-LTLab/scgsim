@@ -204,6 +204,23 @@ where a dielectric does. Read band membership from the index map rather than
 from the names; the map's fields are in
 [the internals](../../contribute/internals/report-records.qmd#index-map-rows).
 
+**Side walls on a gap edge and on none.** Side walls are not banded, but the
+metal-air side walls of a conductor with a banded face are two rows, by the
+edge each face stands on: `MA::<entity>__sidewall` along a gap edge, the edges
+the bands are measured from, and `MA::<entity>__sidewall__no_gap` on no gap
+edge, such as a ground that reaches the die edge when the vacuum extends
+beyond the die in x or y. So `epr_result()` can list two side-wall rows for one
+conductor; together they are all its metal-air side walls, and their
+participations add up to what one row would give. A row with no face is not
+written: with no vacuum beyond the die in x and y, the die-edge faces are the
+model's boundary, and the conductor has the gap row alone. A conductor with no
+banded face keeps one side-wall row. Which row is which is the
+`sidewall_edge` of its rows in the index map (`gap`, `no_gap`, or `null` for
+every other row), not the name. The [Surface-EPR edge
+correction](palace-electrostatic-sgb.qmd#electrostatic-surface-correction-units)
+replaces the gap row with the conductor's band 0 and keeps the other as
+solved.
+
 ## What a result holds {#results-and-offline-analysis}
 
 `resolve_palace_result(run_dir, expected_handoff_id=...)` reads a completed

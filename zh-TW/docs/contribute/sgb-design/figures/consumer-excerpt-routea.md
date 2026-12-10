@@ -25,6 +25,7 @@
    "face_kind": "sheet",
    "interface_type": "SHEET",
    "net": "left",
+   "sidewall_edge": null,
    "tag": 10
   }
  },

@@ -20,6 +20,7 @@
    "face_kind": "top",
    "interface_type": "MA",
    "net": "P",
+   "sidewall_edge": null,
    "tag": 7
   },
   "MS::pad__bottom": {
@@ -38,6 +39,7 @@
    "face_kind": "bottom",
    "interface_type": "MS",
    "net": "P",
+   "sidewall_edge": null,
    "tag": 11
   },
   "PORT::PORT_SHEET__P1__0000": {
@@ -61,6 +63,7 @@
    "face_kind": "port",
    "interface_type": "PORT",
    "net": null,
+   "sidewall_edge": null,
    "tag": 12
   },
   "substrate": {

@@ -1,6 +1,6 @@
 """Assembling the sidecar of a built model and its emitted shapes (design brief sections 7 and 12, #170).
 
-Owns :func:`build_sidecar`: the ``scgsim.sgb.sidecar.v7`` document that :mod:`scgsim.geometry.sgb.output.sidecar`
+Owns :func:`build_sidecar`: the ``scgsim.sgb.sidecar.v8`` document that :mod:`scgsim.geometry.sgb.output.sidecar`
 documents and ``scgsim.contracts.sgb_sidecar`` defines, from the validated model, the numbered plan and the
 requests that shaped the model.  It reads the plan and the model only; it never touches geometry or a file.
 The tables come in three layers, each from its own module: sources (:mod:`.sources`), derived
@@ -25,6 +25,7 @@ from scgsim.contracts.sgb_sidecar.records import (
     Volume,
 )
 from scgsim.geometry.exact.errors import SgbError
+from scgsim.geometry.sgb.arrangement.derivation.lineage import CarrierLineage
 from scgsim.geometry.sgb.model import ConformalModel
 from scgsim.geometry.sgb.output.emission.plan import BrepPlan
 from scgsim.geometry.sgb.output.sidecar.derived import (
@@ -46,7 +47,6 @@ from scgsim.geometry.sgb.output.sidecar.groups import (
     surface_group_records,
     volume_group_records,
 )
-from scgsim.geometry.sgb.output.sidecar.lineage import CarrierLineage
 from scgsim.geometry.sgb.output.sidecar.sources import (
     entity_records,
     inset_request_records,
@@ -74,7 +74,7 @@ def build_sidecar(
     model: ConformalModel, plan: BrepPlan, context: SidecarContext
 ) -> Sidecar:
     """The sidecar of a model whose emitted shapes are numbered in ``plan``."""
-    lineage = CarrierLineage.of(model)
+    lineage = CarrierLineage.of(model.labelled)
     surfaces = surface_group_records(model, plan)
     volume_groups = volume_group_records(model, plan)
     members = group_members(plan)

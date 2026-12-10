@@ -10,7 +10,7 @@ class MeshingError(Exception):
 
 
 class SidecarError(MeshingError, ValueError):
-    """The sidecar is not a readable ``scgsim.sgb.sidecar.v7`` document."""
+    """The sidecar is not a readable ``scgsim.sgb.sidecar.v8`` document."""
 
 
 class MeshRepairError(MeshingError):

@@ -86,7 +86,7 @@ def test_another_version_is_refused_by_name():
     sidecar = sidecar_with()
     sidecar["schema"] = "scgsim.sgb.sidecar.v5"
     with pytest.raises(
-        SidecarError, match="sidecar.v5.*sidecar.v7.*Rebuild the geometry"
+        SidecarError, match="sidecar.v5.*sidecar.v8.*Rebuild the geometry"
     ):
         read_features(sidecar)
 
@@ -97,7 +97,7 @@ def test_a_v6_route_a_sidecar_is_refused_rather_than_meshed_without_its_sheet_ou
     sidecar["schema"] = "scgsim.sgb.sidecar.v6"
     sidecar["model"]["route"] = "A"
     with pytest.raises(
-        SidecarError, match="sidecar.v6.*sidecar.v7.*Rebuild the geometry"
+        SidecarError, match="sidecar.v6.*sidecar.v8.*Rebuild the geometry"
     ):
         read_features(sidecar)
 

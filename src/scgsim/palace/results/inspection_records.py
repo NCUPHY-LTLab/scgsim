@@ -25,8 +25,9 @@ class SurfaceEprRecord:
     """One solver-native Surface-EPR row over a whole surface, bound to the sidecar rows it integrates.
 
     ``rows`` are the sidecar ``surface_epr_row`` ids; ``entities`` are the SGB Entities whose surfaces they
-    are and ``nets`` their exact Nets.  ``lineage`` maps each face to the Entities that share it, as
-    attribution only: it weights nothing.
+    are and ``nets`` their exact Nets.  ``sidewall_edge`` is ``gap`` or ``no_gap`` for a metal-air side-wall row
+    of a conductor with a banded face, None for any other row.  ``lineage`` maps each face to the Entities that
+    share it, as attribution only: it weights nothing.
     """
 
     index: int
@@ -34,6 +35,7 @@ class SurfaceEprRecord:
     name: str
     rows: tuple[str, ...]
     face_kinds: tuple[str, ...]
+    sidewall_edge: str | None
     entities: tuple[str, ...]
     nets: tuple[str, ...]
     attributes: tuple[int, ...]

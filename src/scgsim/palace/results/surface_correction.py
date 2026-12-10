@@ -1,18 +1,19 @@
 """Apply a Surface-EPR edge correction record to the surface units of an Electrostatic run, when it is read.
 
 ``bind_surface_correction`` reads the run folder's facts (``SurfaceFacts``: each whole surface's bands, margins
-and film from the index map, each conductor's thickness and each MA side wall's faces on no gap edge from the
-sidecar) and hands them to ``apply_surface_correction``, the one rule a saved result is read back with too.  It
-refuses a record that does not fit the run, checks the run's conductors against the record's 2D section, and
-decides what the correction does with each unit (``SurfaceUnit``, in ``surface_correction_records``):
+and film from the index map, and each conductor's thickness from the sidecar) and hands them to
+``apply_surface_correction``, the one rule a saved result is read back with too.  It refuses a record that does not
+fit the run, checks the run's conductors against the record's 2D section, and decides what the correction does
+with each unit (``SurfaceUnit``, in ``surface_correction_records``):
 
 - A banded unit whose margin rows at x₀/2 and x₀ exist is corrected with its type's factor.  Margin rows are found
   by their whole surface (``baseline_index``) and their margin (``margin_um``), never by name.
-- An MA side wall is replaced when its conductor's banded MA units are all corrected: F_MA covers it.  It is kept
-  raw when its conductor has no banded MA unit (no gap edge borders it) or one kept raw.  SGB keeps one side-wall
-  row per conductor; when that row also holds faces on no gap edge (a conductor reaching the die edge, with vacuum
-  beyond it), the run cannot separate them, so the row is replaced whole and flagged ``mixed``, with those faces
-  and their length along the edge, from the sidecar's support primitives (``origin``: a gap edge).
+- An MA side wall on a gap edge is replaced when its conductor's banded MA units are all corrected: F_MA covers
+  it.  It is kept raw when its conductor has no banded MA unit or one kept raw.  SGB writes the MA side walls of a
+  conductor with a banded face as two rows, and the index map records which is which (``sidewall_edge``, on the
+  region's selection): the row on no gap edge, such as the conductor's edge on the die edge with vacuum beyond
+  it, is kept raw, since the paper's F_MA covers side walls at a gap only.  The side walls of a conductor with no
+  banded face are one row, kept raw.
 - Every other unit is kept raw, with the reason: the record has no factor for its type, its conductor is drawn
   thicker or thinner than the record's 2D section, it has no bands (the substrate underside, a face with no gap
   edge, a spec without margins), or it lacks a margin row because no part of it lies that far from a gap edge.
@@ -43,10 +44,10 @@ from scgsim.palace.results.surface_correction_records import (
     KEPT_RAW,
     REPLACED,
     AppliedSurfaceCorrection,
-    NonGapFaces,
     SurfaceFacts,
     SurfaceUnit,
     UnitFacts,
+    on_no_gap_edge,
     same_number,
     surface_type,
 )
@@ -59,6 +60,9 @@ NARROWEST_NOT_EVALUATED = "not evaluated: SCGSim does not yet measure the conduc
 
 JUNCTION_NOT_EVALUATED = "not evaluated: an Electrostatic run's records do not say which lumped sheet is a junction"
 """The junction-lead flag of every unit in this version."""
+
+SIDEWALL_ON_NO_GAP_EDGE = "side wall on no gap edge"
+"""Why an MA side-wall row on no gap edge keeps its 3D value: F_MA covers side walls at a gap only."""
 
 _WHERE_RECORD = (
     "the correction record passed to electrostatic_result(surface_correction=...): use one computed for "
@@ -77,11 +81,9 @@ def bind_surface_correction(
         ValueError: the record's film of a type is not the run's, or a banded unit is cut at other margins than
             the record's; or the sidecar the run's mesh manifest seals is missing or altered.
     """
-    sidecar = run_sidecar(run)
     facts = SurfaceFacts(
         units=unit_facts(run.provenance.index_map),
-        conductors_um=conductor_thicknesses_um(sidecar),
-        non_gap=non_gap_sidewall_faces(sidecar, regions),
+        conductors_um=conductor_thicknesses_um(run_sidecar(run)),
     )
     return apply_surface_correction(regions, facts, record)
 
@@ -106,7 +108,6 @@ def apply_surface_correction(
         facts.units,
         record,
         different_conductors(facts.conductors_um, record),
-        facts.non_gap,
     )
     return AppliedSurfaceCorrection(
         record=record,
@@ -230,58 +231,6 @@ def conductor_thicknesses_um(
     return {entity_id: tuple(values) for entity_id, values in thicknesses.items()}
 
 
-def non_gap_sidewall_faces(
-    sidecar: Mapping[str, Any], regions: Sequence[EnergyRegion]
-) -> dict[int, NonGapFaces]:
-    """The faces of each MA side-wall unit that lie on no gap edge, and their length, by the unit's surface Index.
-
-    A side-wall face stands on its conductor's outline: its horizontal edges carry the outline's source curves.
-    A source curve is a gap edge when a support primitive of a band family measures bands from it (``origin``);
-    a face none of whose source curves is one lies on no gap edge, such as the die edge with vacuum beyond it.
-    Its length is its area over its height.
-    """
-    gap_curves = {
-        curve
-        for primitive in sidecar["support_primitive"].values()
-        if primitive["origin"]
-        for curve in primitive["sources"]
-    }
-    faces_by_group: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
-    for face_id, face in sidecar["face"].items():
-        faces_by_group.setdefault(face["group"], []).append((face_id, face))
-    result: dict[int, NonGapFaces] = {}
-    for wall in whole_surfaces(regions):
-        if not is_ma_sidewall(wall):
-            continue
-        groups = {sidecar["surface_epr_row"][row]["group"] for row in _rows(wall)}
-        outside = [
-            (face_id, face)
-            for group in sorted(groups)
-            for face_id, face in faces_by_group.get(group, ())
-            if not _face_curves(sidecar, face) & gap_curves
-        ]
-        result[wall.index] = NonGapFaces(
-            faces=tuple(face_id for face_id, _ in outside),
-            length_um=sum(
-                face["area_um2"] / (face["z_um"][1] - face["z_um"][0])
-                for _, face in outside
-            ),
-        )
-    return result
-
-
-def _face_curves(sidecar: Mapping[str, Any], face: Mapping[str, Any]) -> set[str]:
-    """The source curves a face's horizontal edges lie on, through their source carriers."""
-    curves: set[str] = set()
-    for loop in face["loops"]:
-        for edge_id in loop["edges"]:
-            for carrier_id in sidecar["edge"][edge_id]["carriers"]:
-                carrier = sidecar["carrier"][carrier_id]
-                if carrier["kind"] == "source":
-                    curves.add(carrier["source_curve"])
-    return curves
-
-
 def different_conductors(
     thicknesses_um: Mapping[str, tuple[float, ...]], record: SurfaceEprCorrection
 ) -> dict[str, tuple[float, ...]]:
@@ -356,13 +305,11 @@ def surface_units(
     facts: Mapping[int, UnitFacts],
     record: SurfaceEprCorrection,
     different: Mapping[str, tuple[float, ...]] = MappingProxyType({}),
-    non_gap: Mapping[int, NonGapFaces] = MappingProxyType({}),
 ) -> tuple[SurfaceUnit, ...]:
     """What the correction does with each whole-surface unit of ``regions``, in region order.
 
     ``different`` are the conductors of another thickness than the record's section (``different_conductors``):
-    the units on them are kept raw.  ``non_gap`` are the faces of each side-wall row on no gap edge, by its
-    surface Index (``non_gap_sidewall_faces``): a replaced row that holds some is flagged mixed.
+    the units on them are kept raw.
     """
     wholes = whole_surfaces(regions)
     margin_rows = [
@@ -379,9 +326,7 @@ def surface_units(
     }
     walls = {
         whole: _on_other_thickness(whole, different, record)
-        or _with_non_gap_faces(
-            _sidewall_unit(whole, faces, facts, record), non_gap.get(whole.index)
-        )
+        or _sidewall_unit(whole, faces, facts, record)
         for whole in wholes
         if is_ma_sidewall(whole)
     }
@@ -436,25 +381,6 @@ def _section_thickness_um(record: SurfaceEprCorrection) -> float:
     return record.conductor.thickness_m * 1e6
 
 
-def _with_non_gap_faces(unit: SurfaceUnit, outside: NonGapFaces | None) -> SurfaceUnit:
-    """A replaced side wall with its faces on no gap edge, flagged mixed when it has some.
-
-    Palace integrates the side-wall row as one: a run cannot take those faces out, so the row is replaced whole
-    and the report names them.
-    """
-    if unit.status != REPLACED or outside is None:
-        return unit
-    if not outside.faces:
-        return replace(unit, non_gap_length_um=0.0)
-    return replace(
-        unit,
-        reason=f"{unit.reason}; mixed: non-gap faces {list(outside.faces)} ({len(outside.faces)} faces, "
-        f"{outside.length_um:g} µm of edge) cannot be separated in this run; replaced whole",
-        non_gap_faces=outside.faces,
-        non_gap_length_um=outside.length_um,
-    )
-
-
 def _face_unit(
     whole: EnergyRegion,
     fact: UnitFacts,
@@ -498,16 +424,18 @@ def _sidewall_unit(
     facts: Mapping[int, UnitFacts],
     record: SurfaceEprCorrection,
 ) -> SurfaceUnit:
-    """An MA side wall: replaced when its conductor's banded MA units are all corrected, else kept raw."""
+    """An MA side wall: on a gap edge, replaced when its conductor's banded MA units are all corrected; else raw."""
     factor = record.factor("MA")
     if factor is None:
         return _kept_raw(wall, "the record has no MA factor")
+    if on_no_gap_edge(wall):
+        return _kept_raw(wall, SIDEWALL_ON_NO_GAP_EDGE)
     owners = _owners(wall, faces, facts)
     if not owners:
         return _kept_raw(
             wall,
-            "at no gap: no MA face of its conductor is banded, so no gap edge borders this side wall, and "
-            "F_MA covers side walls at a gap only",
+            "no MA face of its conductor is banded, so no corrected MA unit's F_MA × Band1 stands for this "
+            "side wall",
         )
     raw = [faces[owner].name for owner in owners if faces[owner].status != CORRECTED]
     if raw:
@@ -547,7 +475,7 @@ def _single_owner(
 
 
 def is_ma_sidewall(region: EnergyRegion) -> bool:
-    """Whether ``region`` is an MA side wall: SGB keeps one unbanded row of a conductor's side walls."""
+    """Whether ``region`` is an MA side wall: an unbanded row of a conductor's side walls, on a gap edge or not."""
     selection = region.selection
     return (
         isinstance(selection, SurfaceSelection)
@@ -559,11 +487,6 @@ def is_ma_sidewall(region: EnergyRegion) -> bool:
 def _entities(region: EnergyRegion) -> tuple[str, ...]:
     selection = region.selection
     return selection.entities if isinstance(selection, SurfaceSelection) else ()
-
-
-def _rows(region: EnergyRegion) -> tuple[str, ...]:
-    selection = region.selection
-    return selection.rows if isinstance(selection, SurfaceSelection) else ()
 
 
 def _margin_row(

@@ -21,10 +21,14 @@ from scgsim.palace import (
 
 
 def test_the_result_payload_carries_the_applied_correction():
-    """Version 3 holds the record, its hash, the run's facts and the units; it reads back equal; a changed record is refused."""
+    """Version 4 holds the record, its hash, the run's facts and the units; it reads back equal; a changed record is refused.
+
+    A version 3 payload is refused: its regions do not say which MA side walls lie on a gap edge, and its facts list
+    side-wall faces on no gap edge that a split run no longer has (#336).
+    """
     es = result(record())
     payload = json.loads(json.dumps(es.to_payload()))
-    assert payload["schema_version"] == "scgsim.palace.electrostatic-result.v3"
+    assert payload["schema_version"] == "scgsim.palace.electrostatic-result.v4"
     part = payload["surface_correction"]
     assert part["record_sha256"] == record().sha256
     copy = PalaceElectrostaticResult.from_payload(payload)
@@ -41,10 +45,10 @@ def test_the_result_payload_carries_the_applied_correction():
             {**payload, "surface_correction": unknown}
         )
     with pytest.raises(
-        ValueError, match="only 'scgsim.palace.electrostatic-result.v3' is read"
+        ValueError, match="only 'scgsim.palace.electrostatic-result.v4' is read"
     ):
         PalaceElectrostaticResult.from_payload(
-            {**payload, "schema_version": "scgsim.palace.electrostatic-result.v2"}
+            {**payload, "schema_version": "scgsim.palace.electrostatic-result.v3"}
         )
 
 
@@ -116,8 +120,11 @@ def test_a_payload_that_leaves_out_or_repeats_a_unit_is_refused():
     close(ms_total.after, 17 * UNIT)
 
 
-def test_facts_must_name_each_surface_and_side_wall_once():
-    """A fact left out, repeated or of an unknown surface is refused; so is a conductor without its thickness."""
+def test_facts_must_name_each_surface_once():
+    """A fact left out, repeated or of an unknown surface is refused; so is a conductor without its thickness.
+
+    Facts in the version 3 form, with the side-wall faces on no gap edge, are refused by their keys.
+    """
     payload = json.loads(json.dumps(result(record()).to_payload()))
     part = payload["surface_correction"]
     facts = part["facts"]
@@ -134,8 +141,11 @@ def test_facts_must_name_each_surface_and_side_wall_once():
         read(units=[item for item in facts["units"] if item["index"] != 5])
     with pytest.raises(ValueError, match=r"missing \[\], unknown \[8\]"):
         read(units=[*facts["units"], {**facts["units"][0], "index": 8}])
-    with pytest.raises(ValueError, match=r"repeated \[\], missing \[1\], unknown \[\]"):
-        read(sidewalls=[item for item in facts["sidewalls"] if item["index"] != 1])
+    with pytest.raises(
+        ValueError,
+        match=r"found \['conductors', 'sidewalls', 'units'\], expected \['conductors', 'units'\]",
+    ):
+        read(sidewalls=[{"index": 1, "non_gap_faces": [], "non_gap_length_um": 0.0}])
     with pytest.raises(ValueError, match=r"missing \['chip/PAD'\]"):
         read(
             conductors=[

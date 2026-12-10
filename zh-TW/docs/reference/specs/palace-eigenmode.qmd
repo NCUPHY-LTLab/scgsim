@@ -129,6 +129,8 @@ sim.set_convergence(
 
 每一列都有形如 `<type>::<entity>__<face kind>[::band=k]` 的群組名稱，例如 `MA::pad__top::band=1`，面種類為 `top`、`bottom`、`sidewall`、`sheet` 或 `interface`。在 Route A 薄片上，真空接觸處的列是 `MA::pad__sheet::band=k`，介質接觸處是 `MS::pad__sheet::band=k`。請從索引對照讀取條帶歸屬，不要解析名稱；索引對照的欄位見[內部實作](../../contribute/internals/report-records.qmd#index-map-rows)。
 
+**在間隙邊上與不在間隙邊上的側壁。** 側壁不切條帶，但導體有切了條帶的面時，它的金屬－空氣側壁依每個面所在的邊分成兩列：沿間隙邊（條帶量起的邊）的 `MA::<entity>__sidewall`，以及不在任何間隙邊上的 `MA::<entity>__sidewall__no_gap`，例如真空在 x 或 y 方向延伸到晶粒之外時，延伸到晶粒邊緣的接地金屬。所以 `epr_result()` 可能為一個導體列出兩列側壁；兩列合起來就是它全部的金屬－空氣側壁，參與率相加等於一列時的值。沒有面的列不會寫出：晶粒外在 x、y 方向沒有真空時，晶粒邊緣上的面是模型的邊界，導體只有間隙邊那一列。沒有任何切了條帶的面的導體，側壁維持一列。哪一列是哪一種，看索引對照中它的列的 `sidewall_edge`（`gap`、`no_gap`，其他列為 `null`），不看名稱。[Surface-EPR 邊緣修正](palace-electrostatic-sgb.qmd#electrostatic-surface-correction-units)會把間隙邊那一列和導體的條帶 0 一起取代，另一列維持求解值。
+
 ## 結果包含什麼 {#results-and-offline-analysis}
 
 `resolve_palace_result(run_dir, expected_handoff_id=...)` 讀取完成的計算；`result.epr_result()` 以 `PalaceEprResult` 給出它的 EPR，可用 `to_payload()` 儲存，再以 `resolve_epr_result(path)` 讀回。`reanalyze_epr(result, surface_defaults=..., group_overrides=...)` 不重新求解就改變損耗假設，`show_epr(result, mode=...)` 把它畫出來；兩者都不啟動 Palace。兩者的用法見[不重新求解，改變損耗假設](../../guides/offline-loss.qmd)。

@@ -49,9 +49,10 @@ from scgsim.palace.results.surface_correction_records import (
 from scgsim.palace.results.surface_correction_report import SurfaceCorrectionReport
 from scgsim.refusal import Declared, found_text
 
-ELECTROSTATIC_RESULT_SCHEMA = "scgsim.palace.electrostatic-result.v3"
-"""Version 3 adds the applied Surface-EPR correction; version 2 added the energy regions and their matrices.  An
-older payload is refused."""
+ELECTROSTATIC_RESULT_SCHEMA = "scgsim.palace.electrostatic-result.v4"
+"""Version 4 records on each surface region whether its MA side walls lie on a gap edge (``sidewall_edge``) and
+keeps a conductor's side walls on no gap edge in a region of their own (#336); version 3 added the applied
+Surface-EPR correction, version 2 the energy regions and their matrices.  An older payload is refused."""
 
 CP_AVAILABLE = "available"
 """``cp_status`` of a result holding a participation-weighted matrix for each of its regions."""
