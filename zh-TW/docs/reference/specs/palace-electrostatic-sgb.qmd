@@ -433,7 +433,7 @@ $$
 
 `corrected_capacitance()` 拒絕被取代的側壁，因為它的值在它導體的 MA 單位裡；`surface_correction_report()` 拒絕讀取時沒有給紀錄的結果。
 
-**存下的結果。** `to_payload()` 寫出 `scgsim.palace.electrostatic-result.v3`：第 2 版再加上已套用的修正（紀錄、它的雜湊、導體檢查，以及依區域的 Palace 編號列出的每個單位）。較舊的 payload 會被拒絕；與紀錄不一致的單位也會被拒絕：係數不是它類型的係數，或 margin 列不是它自己整面、同類型、位在紀錄 margin 的列。報告的 `to_payload()` 寫出 `scgsim.palace.surface-correction-report.v1`。
+**存下的結果。** `to_payload()` 寫出 `scgsim.palace.electrostatic-result.v3`：第 2 版再加上已套用的修正。內容有紀錄與它的雜湊、修正所讀的計算資料夾事實（`facts`：每個整面的 band、margin 與薄膜，取自索引對照表；每個導體的厚度，以及每個 MA 側壁不在 gap 邊緣的面，取自 sidecar），以及作為可讀檢視的導體檢查與依區域 Palace 編號列出的每個單位。`from_payload()` 不從檢視取用單位：它用讀取計算時的同一條規則，把紀錄再套用到事實上，所以有哪些單位、它們的狀態、margin 列與係數，一律由紀錄與事實推出。事實必須對每個整面與每個 MA 側壁恰好列一次，並給出每個 MA 或 MS 面所在導體的厚度；檢視必須就是重建的結果，每個單位恰好一次、順序相同。其他情況都會被拒絕並逐項說明差異，較舊的 payload 也會被拒絕。報告的 `to_payload()` 寫出 `scgsim.palace.surface-correction-report.v1`。
 
 ### 端子電壓的場 {#electrostatic-fields}
 

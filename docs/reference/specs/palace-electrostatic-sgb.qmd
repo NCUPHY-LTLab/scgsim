@@ -707,12 +707,19 @@ without a record.
 
 **Saved results.** `to_payload()` writes
 `scgsim.palace.electrostatic-result.v3`: version 2 with the applied
-correction (the record, its hash, the conductor check and each unit by its
-region's Palace index). An older payload is refused, and so is a unit that
-disagrees with its record: a factor other than its type's, or a margin row
-that is not its own whole surface's, of its type, at the record's margin.
-The report's `to_payload()` writes
-`scgsim.palace.surface-correction-report.v1`.
+correction. It holds the record and its hash, the run folder's facts the
+correction read (`facts`: each whole surface's bands, margins and film from
+the index map, each conductor's thickness and each MA side wall's faces on no
+gap edge from the sidecar), and, as a readable view, the conductor check and
+each unit by its region's Palace index. `from_payload()` does not take the
+units from the view: it applies the record to the facts again, by the rule a
+run is read with, so which units there are, their status, margin rows and
+factor always follow from the record and the facts. The facts must name each
+whole surface and each MA side wall exactly once and give the thickness of
+every conductor an MA or MS surface lies on; the view must be what the
+rebuild gives, every unit once, in order. Anything else is refused, naming
+each difference, and so is an older payload. The report's `to_payload()`
+writes `scgsim.palace.surface-correction-report.v1`.
 
 ### The field of terminal voltages {#electrostatic-fields}
 

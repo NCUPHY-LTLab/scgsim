@@ -16,6 +16,11 @@ A **unit** is one whole-surface region of the run: a banded Surface-EPR row over
   in a run, since Palace integrates it as one row: it is replaced whole and flagged ``mixed``.
 - ``kept_raw``: every other unit keeps its 3D value, and ``reason`` says why.
 
+What a run folder says that the rules read, and a saved result cannot rebuild from its regions, is kept as
+``SurfaceFacts``: each whole surface's bands, margins and film (``UnitFacts``), each conductor's thickness, and each
+MA side wall's faces on no gap edge (``NonGapFaces``).  The units are always derived from the record and these facts
+(``surface_correction.apply_surface_correction``), when a run is read and when a saved result is read back.
+
 For one set of terminal voltages, ``corrected_surface_epr`` gives each unit's participation before and after
 (``UnitCorrection``) and each interface type's totals (``TypeCorrection``), with Band0 [0, x₀/2), Band1
 [x₀/2, x₀), Sidewall and the interior (≥ x₀) listed apart.  Every value is a participation: a share of the
@@ -25,13 +30,13 @@ model's electric energy ½ vᴴ C v, which the correction does not change.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any
+from typing import Any, NamedTuple
 
 from scgsim.palace.results.energy_regions import EnergyRegion, SurfaceSelection
-from scgsim.refusal import Declared, found_text, internal
+from scgsim.refusal import Declared, internal
 from scgsim.semantics.surface_correction import (
     INTERFACE_TYPES,
     SurfaceEprCorrection,
@@ -135,33 +140,89 @@ class SurfaceUnit:
         return ()
 
 
+class UnitFacts(NamedTuple):
+    """What a run's index map says of one whole-surface unit: banded or not, its margins and its film."""
+
+    banded: bool
+    margins_um: tuple[float, ...]
+    film_thickness_m: float
+    relative_permittivity: float
+
+
+class NonGapFaces(NamedTuple):
+    """The faces of one side-wall row that lie on no gap edge, and their total length along the edge in µm."""
+
+    faces: tuple[str, ...]
+    length_um: float
+
+
+@dataclass(frozen=True)
+class SurfaceFacts:
+    """The facts of a run folder the correction reads, which a saved result keeps because its regions do not hold them.
+
+    ``units`` are each whole surface's ``UnitFacts`` by its surface Index (from the index map), ``conductors_um``
+    each conductor's prism thicknesses in µm by Entity, 0 for a sheet, and ``non_gap`` each MA side wall's faces on
+    no gap edge by its surface Index (both from the geometry sidecar).
+    """
+
+    units: Mapping[int, UnitFacts]
+    conductors_um: Mapping[str, tuple[float, ...]]
+    non_gap: Mapping[int, NonGapFaces]
+
+    def __post_init__(self) -> None:
+        for field in ("units", "conductors_um", "non_gap"):
+            object.__setattr__(
+                self,
+                field,
+                MappingProxyType(dict(sorted(getattr(self, field).items()))),
+            )
+
+    def to_payload(self) -> dict[str, Any]:
+        """The facts as JSON lists, one entry per surface or conductor."""
+        return {
+            "units": [
+                {
+                    "index": index,
+                    "banded": fact.banded,
+                    "margins_um": list(fact.margins_um),
+                    "film_thickness_m": fact.film_thickness_m,
+                    "relative_permittivity": fact.relative_permittivity,
+                }
+                for index, fact in self.units.items()
+            ],
+            "conductors": [
+                {"entity": entity_id, "thickness_um": list(values)}
+                for entity_id, values in self.conductors_um.items()
+            ],
+            "sidewalls": [
+                {
+                    "index": index,
+                    "non_gap_faces": list(faces.faces),
+                    "non_gap_length_um": faces.length_um,
+                }
+                for index, faces in self.non_gap.items()
+            ],
+        }
+
+
 @dataclass(frozen=True)
 class AppliedSurfaceCorrection:
-    """A correction record applied to one run: the record, how its conductor was checked, and every unit.
+    """A correction record applied to one run: the record, the run's facts, how its conductor was checked, every unit.
 
-    ``units`` are the run's whole-surface units in region order, each with what the correction does with it.
+    ``units`` are the run's whole-surface units in region order, each with what the correction does with it, and
     ``conductor_check`` says whether the run's conductors have the thickness of the record's 2D section:
     ``"matches: ..."``, ``"differs: ..."`` (the units on the others are kept raw), or ``"not evaluated: <why>"``.
-    ``record_sha256`` names the record.
+    Both are derived from ``record`` and ``facts`` by ``surface_correction.apply_surface_correction``, which builds
+    this record; ``record_sha256`` names the record.
     """
 
     record: SurfaceEprCorrection
+    facts: SurfaceFacts
     conductor_check: str
     units: tuple[SurfaceUnit, ...]
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "units", tuple(self.units))
-        problems = [
-            problem
-            for unit in self.units
-            for problem in _unit_against_record(unit, self.record, self.units)
-        ]
-        if problems:
-            raise ValueError(
-                Declared("surface correction units", _WHERE_PAYLOAD).refusal(
-                    "do not agree with their record and regions: " + "; ".join(problems)
-                )
-            )
 
     @property
     def record_sha256(self) -> str:
@@ -186,10 +247,15 @@ class AppliedSurfaceCorrection:
         )
 
     def to_payload(self) -> dict[str, Any]:
-        """The applied correction as JSON values, its units naming regions by their surface Index."""
+        """The record, the run's facts, and as a view the conductor check and the units, by surface Index.
+
+        Reading it back derives the units and the check again from the record and the facts; the view must be
+        what that gives.
+        """
         return {
             "record": self.record.to_payload(),
             "record_sha256": self.record_sha256,
+            "facts": self.facts.to_payload(),
             "conductor_check": self.conductor_check,
             "units": [
                 {
@@ -209,42 +275,6 @@ class AppliedSurfaceCorrection:
                 for unit in self.units
             ],
         }
-
-    @classmethod
-    def from_payload(
-        cls, payload: Any, regions: Sequence[EnergyRegion]
-    ) -> AppliedSurfaceCorrection:
-        """Read what ``to_payload`` wrote, over the result's ``regions``, the record's hash checked.
-
-        Raises:
-            ValueError: a part is missing or malformed, the record's hash is not the one written, a unit names a
-                region the result does not have, or a unit disagrees with the record: its factor is not its type's,
-                or a margin row is not of its whole surface and type at the record's margin.
-        """
-        declared = Declared("payload surface_correction", _WHERE_PAYLOAD)
-        part = _mapping(payload, declared)
-        keys = {"record", "record_sha256", "conductor_check", "units"}
-        if set(part) != keys:
-            raise ValueError(declared.refusal(found_text(sorted(part), sorted(keys))))
-        record = SurfaceEprCorrection.from_payload(part["record"])
-        if record.sha256 != part["record_sha256"]:
-            raise ValueError(
-                declared.refusal(
-                    "record_sha256 is not the hash of its record; "
-                    + found_text(part["record_sha256"], record.sha256)
-                )
-            )
-        surfaces = {
-            region.index: region for region in regions if region.kind == "surface"
-        }
-        return cls(
-            record=record,
-            conductor_check=_text(part["conductor_check"], declared),
-            units=tuple(
-                _unit_from_payload(item, surfaces, declared)
-                for item in _list(part["units"], declared)
-            ),
-        )
 
 
 @dataclass(frozen=True)
@@ -452,132 +482,3 @@ def _type_correction(
         kept_raw_units=tuple(item.unit.name for item in kept),
         kept_raw=kept_raw,
     )
-
-
-def _unit_against_record(
-    unit: SurfaceUnit,
-    record: SurfaceEprCorrection,
-    units: Sequence[SurfaceUnit],
-) -> list[str]:
-    """Where a unit disagrees with the record it was decided from: its factor, its margin rows, its side walls.
-
-    A payload repeats each unit's factor and names its margin rows by Index; a value that does not agree would
-    give a plausible but wrong corrected participation, so it is refused rather than used.
-    """
-    problems: list[str] = []
-    factor = record.factor(unit.interface_type)
-    if unit.status != KEPT_RAW and (
-        factor is None
-        or unit.factor is None
-        or not same_number(unit.factor, factor.factor)
-    ):
-        problems.append(
-            f"{unit.name}: factor {found_text(unit.factor, None if factor is None else factor.factor)}, the "
-            f"record's {unit.interface_type} factor"
-        )
-    if unit.status == CORRECTED and factor is not None:
-        for row, margin in (
-            (unit.inner, factor.inner_margin_um),
-            (unit.outer, factor.outer_margin_um),
-        ):
-            selection = None if row is None else row.selection
-            if not (
-                isinstance(selection, SurfaceSelection)
-                and selection.baseline_index == unit.region.index
-                and selection.interface_type == unit.interface_type
-                and selection.margin_um is not None
-                and same_number(selection.margin_um, margin)
-            ):
-                problems.append(
-                    f"{unit.name}: margin row {getattr(row, 'name', row)!r} is not its own row at {margin} µm"
-                )
-    replaced = {item.region for item in units if item.status == REPLACED}
-    stray = [wall.name for wall in unit.sidewalls if wall not in replaced]
-    if stray:
-        problems.append(f"{unit.name}: side walls {stray} are not replaced side walls")
-    return problems
-
-
-def _unit_from_payload(
-    value: Any, surfaces: Mapping[int, EnergyRegion], declared: Declared
-) -> SurfaceUnit:
-    """One unit of a payload, its regions found by surface Index among the result's regions."""
-    keys = {
-        "index",
-        "status",
-        "reason",
-        "factor",
-        "inner_index",
-        "outer_index",
-        "sidewall_indices",
-        "narrowest_w_or_g_um",
-        "narrowest_w_or_g",
-        "junction_lead",
-        "non_gap_faces",
-        "non_gap_length_um",
-    }
-    item = _mapping(value, declared.part("unit"))
-    if set(item) != keys:
-        raise ValueError(
-            declared.part("unit").refusal(found_text(sorted(item), sorted(keys)))
-        )
-
-    def region(index: Any) -> EnergyRegion:
-        if type(index) is not int or index not in surfaces:
-            raise ValueError(
-                declared.part("unit").refusal(
-                    f"names surface Index {index!r}, which is not a surface region of the result"
-                )
-            )
-        return surfaces[index]
-
-    return SurfaceUnit(
-        region=region(item["index"]),
-        status=item["status"],
-        reason=None if item["reason"] is None else _text(item["reason"], declared),
-        factor=None if item["factor"] is None else _number(item["factor"], declared),
-        inner=None if item["inner_index"] is None else region(item["inner_index"]),
-        outer=None if item["outer_index"] is None else region(item["outer_index"]),
-        sidewalls=tuple(
-            region(index) for index in _list(item["sidewall_indices"], declared)
-        ),
-        narrowest_w_or_g_um=None
-        if item["narrowest_w_or_g_um"] is None
-        else _number(item["narrowest_w_or_g_um"], declared),
-        narrowest_w_or_g=_text(item["narrowest_w_or_g"], declared),
-        junction_lead=_text(item["junction_lead"], declared),
-        non_gap_faces=tuple(
-            _text(face, declared) for face in _list(item["non_gap_faces"], declared)
-        ),
-        non_gap_length_um=None
-        if item["non_gap_length_um"] is None
-        else _number(item["non_gap_length_um"], declared),
-    )
-
-
-def _mapping(value: Any, declared: Declared) -> Mapping[str, Any]:
-    if not isinstance(value, Mapping):
-        raise ValueError(declared.refusal(f"must be a mapping; {found_text(value)}"))
-    return value
-
-
-def _list(value: Any, declared: Declared) -> list[Any]:
-    if not isinstance(value, (list, tuple)):
-        raise ValueError(declared.refusal(f"must be a list; {found_text(value)}"))
-    return list(value)
-
-
-def _text(value: Any, declared: Declared) -> str:
-    if not isinstance(value, str) or not value:
-        raise ValueError(declared.refusal(found_text(value, "non-empty text")))
-    return value
-
-
-def _number(value: Any, declared: Declared) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-    ):
-        raise ValueError(declared.refusal(found_text(value, "a finite number")))
-    return float(value)

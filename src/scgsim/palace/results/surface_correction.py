@@ -1,8 +1,10 @@
 """Apply a Surface-EPR edge correction record to the surface units of an Electrostatic run, when it is read.
 
-``bind_surface_correction`` reads what the run's index map says of each whole-surface unit, refuses a record that
-does not fit the run, checks the run's conductors against the record's 2D section, and decides what the correction
-does with each unit (``SurfaceUnit``, in ``surface_correction_records``):
+``bind_surface_correction`` reads the run folder's facts (``SurfaceFacts``: each whole surface's bands, margins
+and film from the index map, each conductor's thickness and each MA side wall's faces on no gap edge from the
+sidecar) and hands them to ``apply_surface_correction``, the one rule a saved result is read back with too.  It
+refuses a record that does not fit the run, checks the run's conductors against the record's 2D section, and
+decides what the correction does with each unit (``SurfaceUnit``, in ``surface_correction_records``):
 
 - A banded unit whose margin rows at x₀/2 and x₀ exist is corrected with its type's factor.  Margin rows are found
   by their whole surface (``baseline_index``) and their margin (``margin_um``), never by name.
@@ -30,7 +32,7 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType
-from typing import Any, NamedTuple
+from typing import Any
 
 from scgsim.geometry.source.surface_epr_specs import margins_of
 from scgsim.palace.results.energy_regions import EnergyRegion, SurfaceSelection
@@ -41,7 +43,10 @@ from scgsim.palace.results.surface_correction_records import (
     KEPT_RAW,
     REPLACED,
     AppliedSurfaceCorrection,
+    NonGapFaces,
+    SurfaceFacts,
     SurfaceUnit,
+    UnitFacts,
     same_number,
     surface_type,
 )
@@ -61,22 +66,6 @@ _WHERE_RECORD = (
 )
 
 
-class NonGapFaces(NamedTuple):
-    """The faces of one side-wall row that lie on no gap edge, and their total length along the edge in µm."""
-
-    faces: tuple[str, ...]
-    length_um: float
-
-
-class UnitFacts(NamedTuple):
-    """What a run's index map says of one whole-surface unit: banded or not, its margins and its film."""
-
-    banded: bool
-    margins_um: tuple[float, ...]
-    film_thickness_m: float
-    relative_permittivity: float
-
-
 def bind_surface_correction(
     run: ResolvedRunData,
     regions: Sequence[EnergyRegion],
@@ -88,20 +77,41 @@ def bind_surface_correction(
         ValueError: the record's film of a type is not the run's, or a banded unit is cut at other margins than
             the record's; or the sidecar the run's mesh manifest seals is missing or altered.
     """
-    facts = unit_facts(run.provenance.index_map)
-    require_record_fits(regions, facts, record)
     sidecar = run_sidecar(run)
-    thicknesses = conductor_thicknesses_um(sidecar)
+    facts = SurfaceFacts(
+        units=unit_facts(run.provenance.index_map),
+        conductors_um=conductor_thicknesses_um(sidecar),
+        non_gap=non_gap_sidewall_faces(sidecar, regions),
+    )
+    return apply_surface_correction(regions, facts, record)
+
+
+def apply_surface_correction(
+    regions: Sequence[EnergyRegion],
+    facts: SurfaceFacts,
+    record: SurfaceEprCorrection,
+) -> AppliedSurfaceCorrection:
+    """``record`` applied to the units of ``regions``, from the run folder's ``facts``.
+
+    The one rule for which units there are, what the correction does with each, and the conductor check: the
+    read-time binder calls it, and so does reading a saved result back, so neither trusts anything else.
+
+    Raises:
+        ValueError: the record's film of a type is not the run's, or a banded unit is cut at other margins than
+            the record's.
+    """
+    require_record_fits(regions, facts.units, record)
     units = surface_units(
         regions,
-        facts,
+        facts.units,
         record,
-        different_conductors(thicknesses, record),
-        non_gap_sidewall_faces(sidecar, regions),
+        different_conductors(facts.conductors_um, record),
+        facts.non_gap,
     )
     return AppliedSurfaceCorrection(
         record=record,
-        conductor_check=conductor_check(thicknesses, record, units),
+        facts=facts,
+        conductor_check=conductor_check(facts.conductors_um, record, units),
         units=units,
     )
 
@@ -222,8 +232,8 @@ def conductor_thicknesses_um(
 
 def non_gap_sidewall_faces(
     sidecar: Mapping[str, Any], regions: Sequence[EnergyRegion]
-) -> dict[EnergyRegion, NonGapFaces]:
-    """The faces of each MA side-wall unit that lie on no gap edge, and their length along the edge.
+) -> dict[int, NonGapFaces]:
+    """The faces of each MA side-wall unit that lie on no gap edge, and their length, by the unit's surface Index.
 
     A side-wall face stands on its conductor's outline: its horizontal edges carry the outline's source curves.
     A source curve is a gap edge when a support primitive of a band family measures bands from it (``origin``);
@@ -239,9 +249,9 @@ def non_gap_sidewall_faces(
     faces_by_group: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
     for face_id, face in sidecar["face"].items():
         faces_by_group.setdefault(face["group"], []).append((face_id, face))
-    result: dict[EnergyRegion, NonGapFaces] = {}
+    result: dict[int, NonGapFaces] = {}
     for wall in whole_surfaces(regions):
-        if not _is_ma_sidewall(wall):
+        if not is_ma_sidewall(wall):
             continue
         groups = {sidecar["surface_epr_row"][row]["group"] for row in _rows(wall)}
         outside = [
@@ -250,7 +260,7 @@ def non_gap_sidewall_faces(
             for face_id, face in faces_by_group.get(group, ())
             if not _face_curves(sidecar, face) & gap_curves
         ]
-        result[wall] = NonGapFaces(
+        result[wall.index] = NonGapFaces(
             faces=tuple(face_id for face_id, _ in outside),
             length_um=sum(
                 face["area_um2"] / (face["z_um"][1] - face["z_um"][0])
@@ -346,13 +356,13 @@ def surface_units(
     facts: Mapping[int, UnitFacts],
     record: SurfaceEprCorrection,
     different: Mapping[str, tuple[float, ...]] = MappingProxyType({}),
-    non_gap: Mapping[EnergyRegion, NonGapFaces] = MappingProxyType({}),
+    non_gap: Mapping[int, NonGapFaces] = MappingProxyType({}),
 ) -> tuple[SurfaceUnit, ...]:
     """What the correction does with each whole-surface unit of ``regions``, in region order.
 
     ``different`` are the conductors of another thickness than the record's section (``different_conductors``):
-    the units on them are kept raw.  ``non_gap`` are the faces of each side-wall row on no gap edge
-    (``non_gap_sidewall_faces``): a replaced row that holds some is flagged mixed.
+    the units on them are kept raw.  ``non_gap`` are the faces of each side-wall row on no gap edge, by its
+    surface Index (``non_gap_sidewall_faces``): a replaced row that holds some is flagged mixed.
     """
     wholes = whole_surfaces(regions)
     margin_rows = [
@@ -365,15 +375,15 @@ def surface_units(
         whole: _on_other_thickness(whole, different, record)
         or _face_unit(whole, facts[whole.index], margin_rows, record)
         for whole in wholes
-        if not _is_ma_sidewall(whole)
+        if not is_ma_sidewall(whole)
     }
     walls = {
         whole: _on_other_thickness(whole, different, record)
         or _with_non_gap_faces(
-            _sidewall_unit(whole, faces, facts, record), non_gap.get(whole)
+            _sidewall_unit(whole, faces, facts, record), non_gap.get(whole.index)
         )
         for whole in wholes
-        if _is_ma_sidewall(whole)
+        if is_ma_sidewall(whole)
     }
     # A side wall replaced with exactly one unit is listed with it.
     listed: dict[EnergyRegion, list[EnergyRegion]] = {}
@@ -536,7 +546,7 @@ def _single_owner(
     return owners[0] if len(owners) == 1 else None
 
 
-def _is_ma_sidewall(region: EnergyRegion) -> bool:
+def is_ma_sidewall(region: EnergyRegion) -> bool:
     """Whether ``region`` is an MA side wall: SGB keeps one unbanded row of a conductor's side walls."""
     selection = region.selection
     return (

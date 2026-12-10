@@ -38,6 +38,9 @@ from scgsim.palace.results.energy_regions import (
     region_from_payload,
     region_payload,
 )
+from scgsim.palace.results.surface_correction_payload import (
+    surface_correction_from_payload,
+)
 from scgsim.palace.results.surface_correction_records import (
     REPLACED,
     AppliedSurfaceCorrection,
@@ -608,7 +611,7 @@ class PalaceElectrostaticResult:
             provenance=payload["provenance"],
             surface_correction=None
             if payload["surface_correction"] is None
-            else AppliedSurfaceCorrection.from_payload(
+            else surface_correction_from_payload(
                 payload["surface_correction"], regions
             ),
         )
