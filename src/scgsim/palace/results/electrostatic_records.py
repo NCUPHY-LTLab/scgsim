@@ -25,7 +25,9 @@ import numpy as np
 from scgsim.palace.results.detached import frozen, plain
 from scgsim.palace.results.electrostatic_energy import (
     TerminalEnergies,
+    half_form,
     terminal_energies,
+    terminal_voltage_vector,
 )
 from scgsim.palace.results.energy_regions import (
     EnergyRegion,
@@ -46,6 +48,9 @@ CP_ABSENT = "absent: "
 _WHERE_PAYLOAD = "the payload passed to PalaceElectrostaticResult.from_payload"
 _WHERE_NAMES = "the terminal names passed to the result: use its terminals.names"
 _WHERE_REGIONS = "the region passed to the result: use one of its regions"
+_WHERE_CAPACITIVE_ENERGY = (
+    "the voltages passed to PalaceElectrostaticResult.capacitive_energy_j"
+)
 _WHERE_CP_RUN = "the run the result was read from: run a handoff this SCGSim prepared with a Palace that writes Cp"
 
 
@@ -364,6 +369,23 @@ class PalaceElectrostaticResult:
             tuple((item.region, item.matrix_f()) for item in self.region_capacitances),
             voltages,
         )
+
+    def capacitive_energy_j(self, voltages: Mapping[str, complex]) -> float:
+        """The electric energy ½ Re(vᴴ C v) of terminal voltages ``voltages``, in joules, from the Maxwell matrix.
+
+        ``voltages`` maps every terminal name to its voltage in volts, measured from ``reference``, by the rules of
+        ``energies``: none is taken as 0 V, and complex voltages are peak phasors, which give the peak-phasor
+        energy, twice the time average.  It is the finite-element energy alone and needs no region matrix, so a
+        run without Cp gives it too.
+
+        Raises:
+            ValueError: ``voltages`` leaves out a terminal, names one the run does not have, or holds a value that
+                is not a finite number.
+        """
+        voltage = terminal_voltage_vector(
+            self.terminals.names, voltages, where=_WHERE_CAPACITIVE_ENERGY
+        )
+        return half_form(self.capacitance.matrix_f(), voltage)
 
     def _require_cp(self) -> None:
         """Refuse a use of the region matrices when the result has none, saying why."""

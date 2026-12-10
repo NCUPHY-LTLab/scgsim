@@ -26,6 +26,10 @@ from scgsim.palace.reports.views import (
 from scgsim.palace.results.driven import driven_result
 from scgsim.palace.results.driven_records import PalaceDrivenResult
 from scgsim.palace.results.electrostatic import electrostatic_result
+from scgsim.palace.results.electrostatic_fields import (
+    ElectrostaticFieldBasis,
+    electrostatic_field_basis,
+)
 from scgsim.palace.results.electrostatic_records import PalaceElectrostaticResult
 from scgsim.palace.results.epr import epr_result
 from scgsim.palace.results.epr_records import PalaceEprResult
@@ -62,6 +66,18 @@ class ResolvedPalaceResult(ResolvedRunData):
         reads adaptive pass N instead.
         """
         return electrostatic_result(self, palace_iteration=palace_iteration)
+
+    def electrostatic_field_basis(
+        self, *, palace_iteration: int | None = None
+    ) -> ElectrostaticFieldBasis:
+        """The saved field of each terminal of an Electrostatic run, per volt, from where its matrix is read.
+
+        ``basis.field({"a": 1.0, "b": -1.0})`` is the field of those terminal voltages on Palace's grid, and
+        ``field(...).energy_j()`` its energy; ``gram_f()`` is ∫ ε Eᵢ · Eⱼ per volt, which compares with the
+        capacitance matrix.  ``field_status`` says ``"available"`` or why the run has no basis, such as a run
+        saved with ``save_fields=0``.  ``palace_iteration=N`` reads adaptive pass N, as ``electrostatic_result``.
+        """
+        return electrostatic_field_basis(self, palace_iteration=palace_iteration)
 
     def epr_result(self) -> PalaceEprResult:
         """Detach the verified final Eigenmode EPR quantities for offline work."""

@@ -46,6 +46,7 @@ _WHERE_PORTS_ON_LOSS = (
     "the calls to GeometryPlan.set_lumped_elements and GeometryPlan.set_surface_epr"
 )
 _WHERE_STACK_MATERIALS = "the stack file's materials"
+_WHERE_SAVED_FIELDS = "the calls to set_electrostatic and set_numerical"
 
 __all__ = [
     "build_driven_config",
@@ -63,10 +64,16 @@ def build_electrostatic_config(
 ) -> ElectrostaticConfigBuildResult:
     """Build the Electrostatic config: terminals and grounds by Net, the domains, Surface EPR and the solver.
 
+    ``Solver.Electrostatic.Save`` is the number of terminals whose fields Palace saves
+    (``ElectrostaticSettings.saved_field_count``).  A config that saves fields writes
+    ``Problem.OutputFormats.Paraview`` true: the field basis reads Palace's ParaView files.
+
     Raises:
-        ValueError: a terminal or ground Net does not match the mesh, a material is invalid, or a required
-            Surface-EPR spec has no face.
+        ValueError: a terminal or ground Net does not match the mesh, a material is invalid, a required
+            Surface-EPR spec has no face, ``save_fields`` saves some terminals' fields and not the others', or
+            fields are saved with ``output_paraview=False``.
     """
+    save = electrostatic.saved_field_count(len(terminals))
     boundaries = build_electrostatic_boundaries(
         groups=common.groups,
         terminals=terminals,
@@ -79,17 +86,36 @@ def build_electrostatic_config(
     energy = _domain_energy_rows(domain_volumes, common.materials)
     config = _config(
         common,
-        solver={ELECTROSTATIC.name: {"Save": electrostatic.save_fields}},
+        solver={ELECTROSTATIC.name: {"Save": save}},
         boundaries=boundaries.boundaries,
         domains=_Domains(material_rows, energy),
         epr=epr,
     )
+    if save > 0:
+        _write_paraview_fields(config, common.numerical.output_paraview)
     return ElectrostaticConfigBuildResult(
         config=config,
         index_entries=[*boundaries.terminals, *energy.entries, *epr.entries],
         material_resolution=_material_resolution(domain_volumes, common.materials),
         ground_boundary_resolution=boundaries.ground_resolution,
     )
+
+
+def _write_paraview_fields(
+    config: dict[str, Any], output_paraview: bool | None
+) -> None:
+    """Set ``Problem.OutputFormats.Paraview`` true in a config that saves fields; refuse it switched off."""
+    if output_paraview is False:
+        raise ValueError(
+            Declared(
+                "saved fields need ParaView output: call set_numerical(output_paraview=True), or leave "
+                "output_paraview out, or set_electrostatic(save_fields=0)",
+                _WHERE_SAVED_FIELDS,
+            ).refusal(
+                "output_paraview=False writes no ParaView file, and the field basis reads Palace's ParaView files"
+            )
+        )
+    config["Problem"].setdefault("OutputFormats", {})["Paraview"] = True
 
 
 def build_eigenmode_config(

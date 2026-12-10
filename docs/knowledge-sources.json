@@ -321,6 +321,17 @@
           ]
         },
         {
+          "title": "Field basis",
+          "title_zh": "場基底",
+          "gloss": "Read each terminal's saved field per volt, rebuild the field of given terminal voltages on Palace's own grid, integrate its energy and write it for ParaView.",
+          "gloss_zh": "讀取每個端子存下的每伏特場，在 Palace 自己的格點上重建給定端子電壓的場，積分它的能量，並寫成 ParaView 檔。",
+          "page": "specs/palace-electrostatic-sgb.qmd#electrostatic-fields",
+          "names": [
+            "ElectrostaticFieldBasis",
+            "FieldMap"
+          ]
+        },
+        {
           "title": "EPR",
           "title_zh": "EPR",
           "gloss": "Detach, reread, reanalyze and plot an EPR result.",

@@ -11,7 +11,9 @@ It does what Palace 0.18.1 was recorded doing in the stop experiments of issue 2
 * then it pauses for "refinement" and prints ``Proceeding with solve/estimate iteration k+1...``;
 * as a solve starts it prints the pass's ``log`` text, if its schedule gives one: a Driven sweep's adaptive
   sampling, which Palace prints during the solve;
-* the last solve stays at the top level, and it prints ``Completed N iterations of adaptive mesh refinement``.
+* the last solve stays at the top level, and it prints ``Completed N iterations of adaptive mesh refinement``;
+* a pass whose tables folder has a ``paraview`` folder writes it with the tables, and it moves into
+  ``iteration<k>/`` with them, as Palace's ``SaveAdaptIterations`` moves the saved fields.
 
 Like a launcher (``prterun``) it starts one "rank" in a process group of the rank's own and answers SIGTERM
 by ending the rank and exiting 1, after ``shutdown_s`` (a launcher takes a moment to bring its ranks down);
@@ -101,6 +103,9 @@ def main(arguments):
                 target.unlink()
             shutil.copyfile(table, target)
         shutil.copyfile(source / "palace.json", results / "palace.json")
+        if (source / "paraview").is_dir():
+            shutil.rmtree(results / "paraview", ignore_errors=True)
+            shutil.copytree(source / "paraview", results / "paraview")
         print(f" Indicator norm = {entry['norm']:.3e}", flush=True)
         if SCHEDULE["fail_after"] == number:
             print("Error: the stand-in solver failed", file=sys.stderr, flush=True)
@@ -121,6 +126,8 @@ def main(arguments):
         for table in tables:
             os.replace(table, folder / table.name)
         shutil.copyfile(results / "palace.json", folder / "palace.json")
+        if (results / "paraview").is_dir():
+            os.replace(results / "paraview", folder / "paraview")
         for table in tables:
             os.symlink(f"iteration{number}/{table.name}", table)
         metadata = json.loads((results / "palace.json").read_text())

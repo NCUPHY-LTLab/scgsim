@@ -20,6 +20,10 @@ draws it as one cell with sheets that can be ports (orcapen-sc-pdk issue 67).  T
 acceptance record ``experiments/palace-driven`` build it from here, so the nightly check, the tests and the
 recorded Palace runs share one layout.
 
+:func:`three_pads` is no roster layout: three floating pads in one ground opening, the generic multi-terminal
+Electrostatic case of issue 331's field basis, composed here the same way.  ``ROSTER`` does not list it, so the
+nightly check does not run it.
+
 ``scripts/check_roster.py`` runs the roster every night.  The Palace baseline experiment
 (``experiments/palace-stable-baseline``) builds its other layouts from the same helpers and measures them with
 the same settings.
@@ -296,6 +300,87 @@ def launcher_to_launcher(*, right_sense: Sense = "pdk") -> Any:
                 "target_layer": "D0_TOP_M1",
             }
             for name in ("o_lumped_left", "o_lumped_right")
+        ],
+    }
+    return component
+
+
+# Three 150 um pads in a row, 30 um apart and 50 um from the edge of their ground opening, on a 1000 x 600 um die.
+THREE_PADS_PAD_UM = 150.0
+THREE_PADS_GAP_UM = 30.0
+THREE_PADS_EDGE_UM = 50.0
+THREE_PADS_DIE_UM = (1000.0, 600.0)
+THREE_PADS_NETS = {
+    "pad_a": ("chip/PAD_A",),
+    "pad_b": ("chip/PAD_B",),
+    "pad_c": ("chip/PAD_C",),
+    "ground": ("chip/GROUND",),
+}
+
+
+def three_pads() -> Layout:
+    """The three-pad layout on the PDK single-die stack, each pad its own Net, the ground plane another."""
+    from orcapen_sc_pdk.tech import get_single_die_layer_stack
+
+    return Layout(
+        three_pads_component(),
+        get_single_die_layer_stack(),
+        "electrostatic",
+        nets=THREE_PADS_NETS,
+    )
+
+
+def three_pads_component() -> Any:
+    """Three floating pads, ``PAD_A`` to ``PAD_C`` from left to right, in one rectangular ground opening.
+
+    The parent authors ``component_semantics`` v2: each pad is one DRAW polygon found by its centre, and
+    ``GROUND`` is the die face less the ground mask, the opening, as in :func:`launcher_to_launcher`.
+    """
+    import gdsfactory as gf
+    from orcapen_sc_pdk import activate
+    from orcapen_sc_pdk.tech import LAYER
+
+    activate()
+    component = gf.Component()
+    pitch = THREE_PADS_PAD_UM + THREE_PADS_GAP_UM
+    opening = (
+        3 * THREE_PADS_PAD_UM + 2 * THREE_PADS_GAP_UM + 2 * THREE_PADS_EDGE_UM,
+        THREE_PADS_PAD_UM + 2 * THREE_PADS_EDGE_UM,
+    )
+    component << gf.components.rectangle(
+        size=THREE_PADS_DIE_UM, centered=True, layer=LAYER.D0_SUBSTRATE_AREA
+    )
+    component << gf.components.rectangle(
+        size=opening, centered=True, layer=LAYER.D0_TOP_GROUND_MASK
+    )
+    regions = []
+    for name, x in (("PAD_A", -pitch), ("PAD_B", 0.0), ("PAD_C", pitch)):
+        pad = component << gf.components.rectangle(
+            size=(THREE_PADS_PAD_UM, THREE_PADS_PAD_UM),
+            centered=True,
+            layer=LAYER.D0_TOP_M1_DRAW,
+        )
+        pad.move((x, 0.0))
+        regions.append(
+            {
+                "semantic_id": name,
+                "level": "D0_TOP_M1",
+                "gds_layer": tuple(LAYER.D0_TOP_M1_DRAW),
+                "geometry": {
+                    "geometry_source": "gds_polygon",
+                    "selector_point_um": (x, 0.0),
+                },
+            }
+        )
+    component.info["component_semantics"] = {
+        "schema_version": 2,
+        "conductor_regions": [
+            *regions,
+            {
+                "semantic_id": "GROUND",
+                "level": "D0_TOP_M1",
+                "gds_layer": tuple(LAYER.D0_TOP_GROUND_MASK),
+            },
         ],
     }
     return component

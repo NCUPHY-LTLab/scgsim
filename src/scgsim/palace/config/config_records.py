@@ -116,16 +116,22 @@ class EigenmodeSettings:
         validate_non_negative_int(self.save_fields, "set_eigenmode(save=...)")
 
 
+SAVE_ALL_FIELDS: Literal["all"] = "all"
+"""``save_fields`` that saves the field of every terminal: the config writes ``Save`` as the number of terminals."""
+
+
 @dataclass(frozen=True)
 class ElectrostaticSettings:
     """The saved fields and the boundary policies of one Electrostatic solve.
 
+    ``save_fields`` is 0 (no field), ``"all"`` (every terminal's) or a count of terminals, whose fields Palace
+    saves in ascending ``Index``; ``saved_field_count`` resolves it against the terminals.
     ``unassigned_conductor_policy`` decides what a conductor no terminal or ground names becomes (``"ground"``
     or an ``"error"``); ``exterior_boundary_policy="ground"`` also grounds the outer faces of the domain, and
     then every conductor must be assigned.
     """
 
-    save_fields: int = 0
+    save_fields: int | Literal["all"] = 0
     unassigned_conductor_policy: Literal["ground", "error"] = "ground"
     exterior_boundary_policy: Literal["none", "ground"] = "none"
 
@@ -158,7 +164,40 @@ class ElectrostaticSettings:
                     _WHERE_ELECTROSTATIC_SETTINGS,
                 ).refusal(found_text(self.unassigned_conductor_policy, "error"))
             )
-        validate_non_negative_int(self.save_fields, "save_fields")
+        if isinstance(self.save_fields, str) and self.save_fields != SAVE_ALL_FIELDS:
+            raise ValueError(
+                Declared(
+                    "save_fields must be 0, 'all' or a number of terminals: call "
+                    "set_electrostatic(save_fields='all')",
+                    _WHERE_ELECTROSTATIC_SETTINGS,
+                ).refusal(found_text(self.save_fields, SAVE_ALL_FIELDS))
+            )
+        if self.save_fields != SAVE_ALL_FIELDS:
+            validate_non_negative_int(self.save_fields, "save_fields")
+
+    def saved_field_count(self, terminals: int) -> int:
+        """``Solver.Electrostatic.Save`` for a run with ``terminals`` terminals: 0, or every terminal's field.
+
+        Palace saves the fields of the first ``Save`` terminals in ascending ``Index``.  A count between 0 and the
+        number of terminals is refused: those fields are no basis of the run's fields, and nothing reads them.
+
+        Raises:
+            ValueError: ``save_fields`` saves the fields of some terminals and not of the others.
+        """
+        if self.save_fields == SAVE_ALL_FIELDS:
+            return terminals
+        if 0 < self.save_fields < terminals:
+            raise ValueError(
+                Declared(
+                    f"save_fields={self.save_fields} saves the fields of only the first {self.save_fields} "
+                    f"of the {terminals} terminals: call set_electrostatic(save_fields='all') or "
+                    "set_electrostatic(save_fields=0)",
+                    _WHERE_ELECTROSTATIC_SETTINGS,
+                ).refusal(
+                    "a field basis needs the field of every terminal, so a partial save is refused"
+                )
+            )
+        return self.save_fields
 
 
 @dataclass(frozen=True)
