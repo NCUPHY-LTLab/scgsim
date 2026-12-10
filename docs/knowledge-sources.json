@@ -307,6 +307,20 @@
           ]
         },
         {
+          "title": "Energy by region",
+          "title_zh": "各區域的能量",
+          "gloss": "Read each region's participation-weighted capacitance (Cp) and the energy of given terminal voltages in each region.",
+          "gloss_zh": "讀取每個區域的參與加權電容（Cp），以及給定端子電壓在每個區域裡的能量。",
+          "page": "specs/palace-electrostatic-sgb.qmd#electrostatic-regions",
+          "names": [
+            "DomainSelection",
+            "EnergyRegion",
+            "RegionCapacitance",
+            "SurfaceSelection",
+            "TerminalEnergies"
+          ]
+        },
+        {
           "title": "EPR",
           "title_zh": "EPR",
           "gloss": "Detach, reread, reanalyze and plot an EPR result.",

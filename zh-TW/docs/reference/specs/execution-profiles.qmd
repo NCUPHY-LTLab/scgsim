@@ -69,6 +69,8 @@ srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 求解之前，每個腳本都以 `--dry-run` 讓 Palace 檢查複製過去的 `config.json`；Palace 拒絕時就不會求解，收據會記錄原因（[細節](palace-electrostatic-sgb.qmd#electrostatic-calls)）。
 
+[]{#palace-identity}腳本也會記錄它遇到的是哪個 Palace，這些都是只記錄、不被任何檢查要求的事實：Palace 對 `--version` 印出的版本標記，以及給它的執行檔的 SHA-256。`command_style="binary"` 時，那個執行檔就是 binary，也會記下檔名。Palace 的 wrapper 在執行命令前會先印出它，即 `>> <binary> --version`，腳本會記下那個 binary 的檔名與 SHA-256。這是 wrapper 自己的陳述：SCGSim 不監看實際執行的是哪個行程；wrapper 沒有指出唯一一個存在的檔案時，就不記錄 binary。記錄在 `metadata/palace_runtime_compatibility.json`；取出的 Electrostatic 結果以 `provenance["runtime_identity"]` 帶著它。
+
 ## 有收斂宣告時 {#convergence-runner}
 
 模擬[宣告了收斂](palace-electrostatic-sgb.qmd#convergence-declaration)時，同一個命令會經由 SCGSim 的收斂執行器啟動，條件成立後由它停止 Palace：

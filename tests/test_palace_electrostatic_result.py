@@ -128,7 +128,7 @@ def test_the_payload_round_trip_gives_the_same_result(returned):
     """``to_payload`` is JSON; ``from_payload`` of it is equal, with the run's provenance."""
     _, es = returned
     payload = json.loads(json.dumps(es.to_payload()))
-    assert payload["schema_version"] == "scgsim.palace.electrostatic-result.v1"
+    assert payload["schema_version"] == "scgsim.palace.electrostatic-result.v2"
     assert payload["capacitance"]["values"] == [list(row) for row in _FINAL_F]
     copy = PalaceElectrostaticResult.from_payload(payload)
     assert copy == es
@@ -317,9 +317,4 @@ def test_a_matrix_over_another_basis_is_refused(returned):
     _, es = returned
     other = TerminalBasis((Terminal(1, "island", "P"), Terminal(2, "reservoir", "G")))
     with pytest.raises(ValueError, match="is over terminals"):
-        PalaceElectrostaticResult(
-            es.terminals,
-            es.reference,
-            CapacitanceMatrix(other, es.capacitance.values_f),
-            es.provenance,
-        )
+        replace(es, capacitance=CapacitanceMatrix(other, es.capacitance.values_f))

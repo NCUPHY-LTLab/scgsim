@@ -253,7 +253,15 @@ class ReturnedReceipt(_ReceiptFields, total=False):
 
 
 class ObservedIdentity(TypedDict):
-    """The Palace the dry run met, as ``verify-config`` records it: observed, never required."""
+    """The Palace the dry run met, as ``verify-config`` records it: observed, never required.
+
+    ``runtime_binary_*`` is the configured executable when it is Palace's binary (``command_style``
+    ``binary``).  ``executable_sha256`` is the SHA-256 of the executable as given, binary or wrapper.  For a
+    wrapper, ``announced_binary_*`` is the binary it announced it ran for ``--version``: Palace's wrapper prints
+    ``>> <binary> --version`` before it runs it, so the binary is the wrapper's own statement, not observed from
+    a process; a wrapper that announces no single existing binary leaves both null.  The three are absent from a
+    record written before SCGSim recorded them, and a reader takes an absent one as null.
+    """
 
     native_git_tag: str | None
     supported_upstream_release: str | None
@@ -261,6 +269,9 @@ class ObservedIdentity(TypedDict):
     version_probe_exit_code: int | None
     runtime_binary_identity: str | None
     runtime_binary_sha256: str | None
+    executable_sha256: str | None
+    announced_binary_identity: str | None
+    announced_binary_sha256: str | None
 
 
 # ---- Problems -----------------------------------------------------------------------------------------
@@ -311,7 +322,9 @@ class PalaceProblem:
     and ``excitation_section`` names its index-map section. ``series`` describes one row of a table: a mode,
     a terminal excitation or a frequency. ``series_index`` is the first column of those tables.
     ``primary_table`` holds the problem's physics, ``snapshot_tables`` the files that make one result
-    snapshot complete, and ``fem_space`` the finite-element space of its unknowns.
+    snapshot complete, and ``fem_space`` the finite-element space of its unknowns.  ``optional_families`` are
+    tables a Palace build may write beyond those, which no release does yet: the receipt records each only
+    when the file is there, and result reading reads it only when the receipt records it.
     """
 
     name: ProblemName
@@ -324,6 +337,7 @@ class PalaceProblem:
     primary_table: str
     snapshot_tables: tuple[str, ...]
     fem_space: Literal["ND", "H1"]
+    optional_families: tuple[str, ...] = ()
 
     @property
     def solves_modes(self) -> bool:
@@ -377,6 +391,9 @@ ELECTROSTATIC = PalaceProblem(
     primary_table="terminal-C",
     snapshot_tables=("terminal-C", "surface-Q", "error-indicators"),
     fem_space="H1",
+    # The participation-weighted capacitance matrices of the domain energy and Surface-EPR rows, which a Palace
+    # with upstream pull request 1123 writes when those rows are configured; Palace 0.18.1 writes neither.
+    optional_families=("domain-Cp", "surface-Cp"),
 )
 EIGENMODE = PalaceProblem(
     name="Eigenmode",
