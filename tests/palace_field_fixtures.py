@@ -9,13 +9,16 @@ lattice in VTK's node order.  The final cycle holds the cell array ``Rank`` and 
 
 The grid is three straight order-2 tetrahedra on two ranks, at coordinates Float32 holds exactly.  Terminal
 ``k``'s potential per volt is a quadratic, so its field per volt is linear in x and its energy integrals have the
-closed form ``linear_product`` gives.
+closed form ``linear_product`` gives.  An Eigenmode run's collections (``write_mode_collections``) hold each
+mode's complex field as ``E_real`` and ``E_imag``, with ``B_real`` and ``B_imag`` beside them as Palace writes
+them, on the same grid.
 """
 
 from __future__ import annotations
 
 import base64
 import struct
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -117,22 +120,64 @@ def write_collections(  # noqa: PLR0913 -- one output folder's collections, each
         _write_pvd(root / collection / f"{collection}.pvd", datasets)
 
 
+def write_mode_collections(
+    folder: Path,
+    modes: dict[int, Callable[[np.ndarray], np.ndarray]],
+    attributes: tuple[int, int],
+    *,
+    skip: tuple[int, ...] = (),
+) -> None:
+    """Write ``paraview/eigenmode`` and ``paraview/eigenmode_boundary`` into output folder ``folder``.
+
+    ``modes`` maps each mode number m to its complex field at given points; mode m is cycle m, at time m − 1,
+    as Palace numbers them, and the final cycle follows the last.  ``skip`` leaves out those modes' cycles.
+    """
+    root = folder / "paraview"
+    for collection in ("eigenmode", "eigenmode_boundary"):
+        datasets = []
+        last = 0
+        for mode, make in sorted(modes.items()):
+            if mode in skip:
+                continue
+            _write_cycle(
+                root / collection / f"Cycle{mode:06d}",
+                attributes,
+                {
+                    "E_real": lambda points, f=make: np.real(f(points)),
+                    "E_imag": lambda points, f=make: np.imag(f(points)),
+                    "B_real": lambda points: np.ones((len(points), 3)),
+                    "B_imag": lambda points: np.zeros((len(points), 3)),
+                },
+            )
+            datasets.append((str(mode - 1), f"Cycle{mode:06d}/data.pvtu"))
+            last = mode
+        if collection == "eigenmode":
+            _write_cycle(
+                root / collection / f"Cycle{last + 1:06d}", attributes, {}, rank=True
+            )
+            datasets.append(("99", f"Cycle{last + 1:06d}/data.pvtu"))
+        _write_pvd(root / collection / f"{collection}.pvd", datasets)
+
+
 def _write_cycle(folder: Path, attributes, fields, *, rank: bool = False) -> None:
-    """One cycle: a piece per rank and the ``data.pvtu`` naming them."""
+    """One cycle: a piece per rank and the ``data.pvtu`` naming them, each point field with its components."""
     folder.mkdir(parents=True, exist_ok=True)
+    components = {}
     for number, cells in enumerate(CELLS):
         points = np.vstack([cell_nodes(corners) for corners in cells])
+        values = {name: make(points) for name, make in fields.items()}
+        components = {name: np.shape(item)[1] for name, item in values.items()}
         write_piece(
             folder / f"proc{number:06d}.vtu",
             points,
             len(cells),
             np.full(len(cells), attributes[number], dtype=np.int32),
-            {name: make(points) for name, make in fields.items()},
+            values,
             rank=np.full(len(cells), number + 1.0) if rank else None,
         )
     point_arrays = "".join(
-        f'<PDataArray type="Float32" Name="{name}" NumberOfComponents="{3 if name == "E" else 1}" format="binary" />\n'
-        for name in fields
+        f'<PDataArray type="Float32" Name="{name}" NumberOfComponents="{count}" format="binary" />\n'
+        for name, count in components.items()
     )
     rank_array = (
         '<PDataArray type="Float32" Name="Rank" NumberOfComponents="1"  format="binary" />\n'

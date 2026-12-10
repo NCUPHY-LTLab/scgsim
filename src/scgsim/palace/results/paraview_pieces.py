@@ -154,14 +154,6 @@ def joined_pieces(pieces: Sequence[FieldPiece]) -> FieldPiece:
     )
 
 
-def same_grid(first: FieldPiece, second: FieldPiece) -> bool:
-    """Whether two cycles hold the same grid, node for node and cell for cell, as Palace writes one mesh."""
-    return all(
-        np.array_equal(getattr(first, part), getattr(second, part))
-        for part in ("points", "connectivity", "offsets", "cell_types", "attributes")
-    )
-
-
 def _split_appended(data: bytes, name: str) -> tuple[bytes, memoryview]:
     """The XML of a piece, closed before its raw appended data, and that data, which starts after the ``_``."""
     start = data.find(_APPENDED_START)

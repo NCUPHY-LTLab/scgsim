@@ -236,6 +236,12 @@ positive whichever way the port's sheet is drawn, and the losses add: the two
 50 Ω feedline ports of a hanger resonator with `inverse_q` 4.43 × 10⁻⁵ and
 4.45 × 10⁻⁵ give it a coupling Q of 1 / (8.88 × 10⁻⁵) = 1.13 × 10⁴.
 
+**Mode fields.** A run prepared with `set_eigenmode(save=N)` saves the
+electric field of its first N modes. `result.eigenmode_fields()` reads them,
+and `compare_fields` sets a mode's field beside the Electrostatic field of its
+terminal voltages: see
+[Compare with an Eigenmode field](palace-electrostatic-sgb.qmd#field-comparison).
+
 ### An infinite Q {#native-eigenmode-q}
 
 When Palace reports a mode's Q as infinite (`+inf` in `eig.csv`, a mode with no

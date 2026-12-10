@@ -1,6 +1,6 @@
 ---
 title: "Palace Electrostatic、網格與收斂"
-description: "ElectrostaticSim 依序的呼叫、所有 Palace 模擬共用的網格設定、收斂宣告與收斂時的停止、Electrostatic 的預設值與接地，以及結果裡的電容矩陣、各區域的能量、Surface-EPR 邊緣修正與任一組端子電壓的場。"
+description: "ElectrostaticSim 依序的呼叫、所有 Palace 模擬共用的網格設定、收斂宣告與收斂時的停止、Electrostatic 的預設值與接地，以及結果裡的電容矩陣、各區域的能量、Surface-EPR 邊緣修正、任一組端子電壓的場，以及它與 Eigenmode 場的比較。"
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/specs/palace-electrostatic-sgb"
@@ -474,3 +474,66 @@ basis.gram_f()                        # ∫ ε Eᵢ · Eⱼ dV per volt, in fara
 **為什麼會沒有。** 以下情況 `field_status` 是 absent，並附上原因：計算沒有存場（`save_fields=0`，預設值）、只存了部分端子的場、沒有寫出 ParaView 檔，或由加入場 manifest 之前的 SCGSim 準備、收據裡沒有記錄 manifest；或 manifest 在那個資料夾裡少了某個端子的 cycle。沒有的基底就沒有場：`field()` 與 `gram_f()` 會說明原因並拒絕，不會推估，也不會補零。
 
 **拒絕。** `set_electrostatic(save_fields=...)` 接受 `0`、`"all"` 或一個數字；`write_config()` 拒絕只涵蓋部分端子的數字，也拒絕在 `set_numerical(output_paraview=False)` 時存場。`electrostatic_field_basis()` 拒絕 Eigenmode 或 Driven 計算，以及位元組與收據記錄不符的場 manifest。`field()` 與 `gram_f()` 拒絕位元組與 manifest 記錄不符的場檔，以及兩個端子的場在不同格點上的情況。
+
+### 與 Eigenmode 場比較 {#field-comparison}
+
+一個模態的端子電壓所對應的場，可以和同一個版圖的 Eigenmode 計算中那個模態的場並排比較。`compare_fields` 把兩者縮放到相同的能量、對齊相位與正負號，並在相同的點上取樣；每次計算都在自己的網格上取值。它不計算差異，也不套用門檻：對齊後的數值代表什麼，由你判斷。
+
+```python
+from scgsim.palace import FieldSampling, compare_fields
+
+modes = eig_result.eigenmode_fields()
+modes.modes                           # (1, 2): the saved modes, numbered m as in eig.csv
+mode = modes.field(1)                 # a FieldMap: mode 1's complex E on the Eigenmode run's grid
+mode.energy_j(), modes.palace_electric_energy_j[1]   # one energy, integrated by SCGSim and by Palace
+
+es_field = basis.field({"pad": 1.0})  # the Electrostatic field of the mode's terminal voltages
+line = FieldSampling.line((-250, 0, 2), (250, 0, 2), count=501)   # micrometres, in the model's frame
+comparison = compare_fields(es_field, mode, line)
+comparison.reference.electric_field_v_per_m   # the aligned Electrostatic field at each point
+comparison.candidate.electric_field_v_per_m   # the aligned mode field at the same points
+comparison.alignment                          # each field's energy, scale and phase, and the sign
+comparison.manifest                           # JSON: both runs, the sampling, the alignment, the versions
+```
+
+**模態的場。** 以 `set_eigenmode(save=N)` 準備的計算，會存下前 N 個模態的場。場 manifest 記錄它們的方式與記錄端子的場相同：每個模態是一個種類為 `mode`、編號為 m 的 cycle。`eigenmode_fields()` 從讀取 `eig.csv` 的同一個資料夾讀出它們：這次計算的結果，或以 `palace_iteration=k` 讀第 k 個自適應回合。
+
+| 部分 | 內容 |
+|---|---|
+| `modes` | 存下的模態編號 m，與 `eig.csv` 的編號相同；沒有場時為空。 |
+| `palace_electric_energy_j` | 每個模態在 `domain-E.csv` 中的 `E_elec`，單位焦耳。 |
+| `field_status` | `"available"`，或 `"absent: "` 加上原因，與基底相同。 |
+| `provenance` | 與基底的相同，記錄的是 `eig.csv` 與 `domain-E.csv`，另含 `field_manifest_sha256` 與 `field_files`。 |
+| `field(m)` | 一個 `mode` 為 m、沒有電位的 `FieldMap`：Palace 節點上的 E_real + i E_imag，振幅與相位是 Palace 正規化模態時給的。`write()` 寫出 `E_real` 與 `E_imag`。 |
+
+`field(m).energy_j()` 與 Palace 回報的該模態 `E_elec` 是同一個積分，所以兩者只差在場檔中單精度數值的捨入；SCGSim 不為這個檢查設定容差。振幅是 Palace 自己的正規化，而 Palace 給模態的相位取決於網格，沒有物理意義；比較時兩者都依自己的規則重新設定。模態的場檔比端子的大，因為 Palace 在 E 旁邊還寫了磁場與能量密度：在 3 × 10⁴ 個 cell、2 階的網格上，每個模態約 28 MB，每個端子約 13 MB。
+
+**在哪裡取樣。** `FieldSampling` 是一組固定的點，單位微米，位在模型的座標系中：x、y 是版圖的座標，z 是疊層的高度。
+
+| 取樣 | 點 |
+|---|---|
+| `FieldSampling.points(points_um)` | 給定的 (x, y, z) 點，依序排列。 |
+| `FieldSampling.line(start_um, end_um, count=n)` | n 個等距的點，包含兩端。 |
+| `FieldSampling.plane(origin_um, u_um, v_um, counts=(nu, nv))` | origin + s u + t v 上的均勻格點，s 與 t 由 0 到 1；第 i · nv + j 個點位於 s = i / (nu − 1)、t = j / (nv − 1)。 |
+
+`digest` 是取樣定義的 SHA-256，所以 digest 相同的兩次比較取樣的是相同的點。`field.sample(sampling)` 給出 `FieldSamples`：每個點上的場（`electric_field_v_per_m`）、包含該點的 cell 的網格 `attribute`，以及它的 `status`：
+
+| 狀態 | 點的位置與它的值 |
+|---|---|
+| `inside` | 在一個 cell 內：該 cell 自己對場的內插，對 Palace 寫出的數值是精確的。 |
+| `shared` | 在兩個以上 cell 共用的面、邊或角上，例如基板表面：沒有值，因為場在那裡可能不連續。不取平均，也不取某一側的值；要取樣，請把點移離該面。 |
+| `outside` | 在格點之外，或在沒有網格的導體內：沒有值。 |
+
+沒有值的點記為 NaN，attribute 為 0。場不會從一個網格搬到另一個網格，所以兩次計算不必共用網格；同一個點可能在一邊是 `inside`、在另一邊是 `shared`。
+
+**兩者如何對齊。** 每個場都以相同方式、由它自己 cell 上的積分對齊：
+
+1. **正規化**（`normalization="electric_energy"`）：把場縮放到 1 J 的模型電能，也就是在求解體積上的 ½ ∫ ε |E|²。集總元件的能量，例如接面的電感，兩邊都不計入。
+2. **相位**（`phase="max_real"`）：把場乘上 e^(−iφ)，φ = ½ arg ∫ ε E · E dV（不取共軛）。這讓場在單一相位下盡可能接近實數；實數的場，例如 Electrostatic 的場，φ = 0。任何相位都去不掉的部分，記為旋轉後的剩餘虛部能量比例 ∫ ε |Im E|² / ∫ ε |E|²。
+3. **正負號**：φ 沒有決定正負號，所以選擇候選場的正負號，使 Σ ε Re(E_ref · Ē_cand) 為正；這個和取自同時位在兩個網格各一個 cell 內的點，ε 用參考場在該點的值。沒有這種點的取樣會被拒絕。
+
+`comparison.alignment` 對 `reference` 與 `candidate` 各記錄 `electric_energy_j`、`scale`（縮放到 1 J 的倍數）、`phase_rad`、`residual_imaginary_energy_share` 與 `sign`，另記錄決定正負號的重疊和（`sign_overlap`）與加總的點數（`samples_inside_both`）。對齊後的取樣值，是每個場的取樣值乘上它的縮放倍數、e^(−iφ) 與正負號。
+
+**Manifest。** `comparison.manifest`（`scgsim.palace.field-comparison.v1`）是 JSON：每個場的問題類型、handoff、結果資料夾、Palace 版本、場 manifest 的 SHA-256，以及它的電壓（每個為 `[實部, 虛部]`）或模態；取樣的定義與 digest；對齊的數值；每個場中各狀態的點數；取值的方式；以及 SCGSim 與 NumPy 的版本。
+
+**拒絕。** `eigenmode_fields()` 拒絕 Electrostatic 或 Driven 計算；`field(m)` 拒絕沒有存下的模態。`compare_fields()` 拒絕其他的正規化或相位、沒有電能的場，以及沒有任何點同時位在兩個網格各一個 cell 內的取樣。取樣會拒絕不是三個有限數值的點、兩端相同的線、兩條邊平行的平面，以及一條線或一條邊上少於 2 個點。

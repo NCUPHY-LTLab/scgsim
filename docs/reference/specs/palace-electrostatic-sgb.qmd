@@ -1,6 +1,6 @@
 ---
 title: "Palace Electrostatic, mesh and convergence"
-description: "The ElectrostaticSim calls in order, the mesh settings every Palace simulation shares, the convergence declaration and its stop, the Electrostatic defaults and grounds, and the capacitance matrices a result holds, with the energy in each region, its Surface-EPR edge correction and the field of any terminal voltages."
+description: "The ElectrostaticSim calls in order, the mesh settings every Palace simulation shares, the convergence declaration and its stop, the Electrostatic defaults and grounds, and the capacitance matrices a result holds, with the energy in each region, its Surface-EPR edge correction, the field of any terminal voltages and its comparison with an Eigenmode field."
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/specs/palace-electrostatic-sgb"
@@ -809,3 +809,113 @@ saved fields with `set_numerical(output_paraview=False)`.
 manifest whose bytes are not the ones the receipt records. `field()` and
 `gram_f()` refuse a field file whose bytes are not the ones the manifest
 records, and fields of two terminals on different grids.
+
+### Compare with an Eigenmode field {#field-comparison}
+
+The field of a mode's terminal voltages can be set beside that mode's field
+from an Eigenmode run of the same layout. `compare_fields` scales both to the
+same energy, aligns their phase and sign, and samples both at the same points;
+each run is evaluated on its own mesh. It computes no difference and applies no
+threshold: what the aligned values say is yours to judge.
+
+```python
+from scgsim.palace import FieldSampling, compare_fields
+
+modes = eig_result.eigenmode_fields()
+modes.modes                           # (1, 2): the saved modes, numbered m as in eig.csv
+mode = modes.field(1)                 # a FieldMap: mode 1's complex E on the Eigenmode run's grid
+mode.energy_j(), modes.palace_electric_energy_j[1]   # one energy, integrated by SCGSim and by Palace
+
+es_field = basis.field({"pad": 1.0})  # the Electrostatic field of the mode's terminal voltages
+line = FieldSampling.line((-250, 0, 2), (250, 0, 2), count=501)   # micrometres, in the model's frame
+comparison = compare_fields(es_field, mode, line)
+comparison.reference.electric_field_v_per_m   # the aligned Electrostatic field at each point
+comparison.candidate.electric_field_v_per_m   # the aligned mode field at the same points
+comparison.alignment                          # each field's energy, scale and phase, and the sign
+comparison.manifest                           # JSON: both runs, the sampling, the alignment, the versions
+```
+
+**A mode's field.** A run prepared with `set_eigenmode(save=N)` saves the
+fields of its first N modes. The field manifest records them as it records a
+terminal's, each mode as a cycle of kind `mode` numbered m, and
+`eigenmode_fields()` reads them from the folder `eig.csv` is read from: the
+run's result, or adaptive pass k with `palace_iteration=k`.
+
+| Part | What it holds |
+|---|---|
+| `modes` | The saved modes' numbers m, as `eig.csv` numbers them; empty when absent. |
+| `palace_electric_energy_j` | Each mode's `E_elec` from `domain-E.csv`, in joules. |
+| `field_status` | `"available"`, or `"absent: "` and the reason, as for the basis. |
+| `provenance` | As the basis's, of `eig.csv` and `domain-E.csv`, with `field_manifest_sha256` and `field_files`. |
+| `field(m)` | A `FieldMap` with `mode` m and no potential: E_real + i E_imag at Palace's nodes, at the amplitude and phase Palace normalized the mode to. `write()` gives `E_real` and `E_imag`. |
+
+`field(m).energy_j()` is the integral Palace reports as the mode's `E_elec`,
+so the two agree up to the rounding of the single-precision numbers in the
+field files; SCGSim sets no tolerance for that check. Palace's amplitude is
+its own normalization, and the phase it gives a mode depends on the mesh and
+has no physical meaning; the comparison sets both its own way. A mode's files are
+larger than a terminal's, since Palace also writes the magnetic field and the
+energy densities beside E: about 28 MB per mode, against 13 MB per terminal,
+for a mesh of 3 × 10⁴ cells at order 2.
+
+**Where the samples are.** A `FieldSampling` is a fixed set of points in
+micrometres in the model's frame, the layout's x and y and the stack's z:
+
+| Sampling | Points |
+|---|---|
+| `FieldSampling.points(points_um)` | The given (x, y, z) points, in order. |
+| `FieldSampling.line(start_um, end_um, count=n)` | n evenly spaced points, both ends included. |
+| `FieldSampling.plane(origin_um, u_um, v_um, counts=(nu, nv))` | An even grid on origin + s u + t v, s and t from 0 to 1; point i · nv + j is at s = i / (nu − 1), t = j / (nv − 1). |
+
+`digest` is the SHA-256 of the sampling's definition, so two comparisons with
+one digest sampled the same points. `field.sample(sampling)` gives a
+`FieldSamples`: the field at each point (`electric_field_v_per_m`), the mesh
+`attribute` of the cell holding it, and its `status`:
+
+| Status | Where the point lies, and its value |
+|---|---|
+| `inside` | In one cell: that cell's own interpolant of the field, exact for the values Palace wrote. |
+| `shared` | On a face, edge or corner of two or more cells, such as the substrate's surface: no value, since the field may jump there. It is not averaged nor taken from one side; move the point off the face to sample it. |
+| `outside` | Outside the grid, or inside a conductor, which is not meshed: no value. |
+
+A point without a value holds NaN and attribute 0. No field is moved from one
+mesh to another, so the two runs need not share a mesh; a point can be
+`inside` in one and `shared` in the other.
+
+**How the two are aligned.** Each field is aligned the same way, from
+integrals over its own cells:
+
+1. **Normalization** (`normalization="electric_energy"`): the field is scaled
+   to 1 J of model electric energy, ½ ∫ ε |E|² over the solution volumes. The
+   energy of a lumped element, such as a junction's inductance, is in neither.
+2. **Phase** (`phase="max_real"`): the field is turned by e^(−iφ), with
+   φ = ½ arg ∫ ε E · E dV (no complex conjugate). This makes the field as
+   nearly real as one phase can; a real field, such as the Electrostatic one,
+   has φ = 0. What no phase removes is reported as the residual imaginary
+   energy share, ∫ ε |Im E|² / ∫ ε |E|² after the turn.
+3. **Sign**: φ leaves the sign open, so the candidate's sign is the one that
+   makes Σ ε Re(E_ref · Ē_cand) positive, summed over the points inside one
+   cell of both grids, with ε the reference's at each point. A sampling with
+   no such point is refused.
+
+`comparison.alignment` records, for `reference` and `candidate` each,
+`electric_energy_j`, `scale` (the factor to 1 J), `phase_rad`,
+`residual_imaginary_energy_share` and `sign`, with the overlap the sign was
+chosen by (`sign_overlap`) and the number of points it was summed over
+(`samples_inside_both`). The aligned samples are each field's samples times
+its scale, e^(−iφ) and its sign.
+
+**The manifest.** `comparison.manifest` (`scgsim.palace.field-comparison.v1`)
+is JSON: for each field, its problem, handoff, result folder, Palace version,
+the SHA-256 of its field manifest, and its voltages (each `[real, imaginary]`)
+or mode; the sampling with its definition and digest; the alignment; the count
+of points of each status in each field; how the points were evaluated; and
+the SCGSim and NumPy versions.
+
+**Refusals.** `eigenmode_fields()` refuses an Electrostatic or Driven run;
+`field(m)` refuses a mode that was not saved. `compare_fields()` refuses
+another normalization or phase, a field with no electric energy, and a
+sampling with no point inside one cell of both grids. A sampling refuses a
+point that is not three finite numbers, a line whose ends are one point, a
+plane whose two edges are parallel, and fewer than 2 points along a line or
+an edge.

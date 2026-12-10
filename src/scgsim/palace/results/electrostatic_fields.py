@@ -10,7 +10,8 @@ capacitance matrix of the same solution, up to the rounding of the Float32 value
 
 The fields are read where the run's capacitance matrix is: the run's result, or pass N with
 ``palace_iteration=N``.  Only files the run's field manifest records are read, and the manifest only when the
-receipt records it; each file is hashed again when it is opened, so its bytes are the ones the run returned.
+receipt records it; each file is hashed again when it is opened (``saved_fields``), so its bytes are the ones
+the run returned.
 
 ``field_status`` is ``"available"``, or ``"absent: <reason>"``: the run saved no field or not every terminal's,
 wrote no ParaView file, was prepared before SCGSim recorded saved fields, or its manifest lacks a terminal's
@@ -19,30 +20,19 @@ cycle.  An absent basis holds no field; ``field`` and ``gram_f`` refuse it and s
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
 import numpy as np
 
-from scgsim.contracts.palace_field_manifest import (
-    FIELD_MANIFEST_SCHEMA,
-    writes_paraview_fields,
-)
-from scgsim.contracts.palace_run_folder import (
-    ELECTROSTATIC,
-    FIELD_MANIFEST,
-    confined_path,
-)
+from scgsim.contracts.palace_field_manifest import writes_paraview_fields
+from scgsim.contracts.palace_run_folder import ELECTROSTATIC
 from scgsim.palace.results.detached import frozen
 from scgsim.palace.results.electrostatic import (
     MAXWELL_TABLE,
     require_electrostatic,
-    result_provenance,
     terminal_basis,
 )
 from scgsim.palace.results.electrostatic_energy import terminal_voltage_vector
@@ -53,26 +43,28 @@ from scgsim.palace.results.field_map import (
     model_length_unit_m,
     permittivity_by_attribute,
 )
-from scgsim.palace.results.paraview_pieces import (
-    FieldPiece,
-    joined_pieces,
-    read_piece,
-    same_grid,
-)
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.result_folder import (
     iteration_run,
-    output_record,
+    result_provenance,
     table_folder,
+)
+from scgsim.palace.results.saved_fields import (
+    FIELD_ABSENT,
+    FIELD_AVAILABLE,
+    SavedFields,
+    check_field_status,
+    domain_collection,
+    field_grid,
+    no_manifest_reason,
+    on_grid,
+    read_cycle,
+    read_only,
+    saved_cycle,
+    sealed_manifest,
 )
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared, found_text
-
-FIELD_AVAILABLE = "available"
-"""``field_status`` of a basis holding the saved field of every terminal."""
-
-FIELD_ABSENT = "absent: "
-"""How ``field_status`` of a basis without fields begins; the reason follows."""
 
 VOLTAGE_TABLE = "terminal-V"
 """The table of each terminal's excitation voltage, ``V_inc[i] (V)``, by its ``Index`` ``i``."""
@@ -86,21 +78,8 @@ _WHERE_SAVE = (
     "the run the basis was read from: prepare it with set_electrostatic(save_fields='all') and run it with a "
     "Palace that writes ParaView files"
 )
-
-
-@dataclass(frozen=True, eq=False)
-class SavedFields:
-    """Where a basis's fields are: the run folder, the manifest's record of each terminal's pieces, the units.
-
-    ``pieces[name]`` are the run-folder records (path, size, SHA-256) of the pieces of terminal ``name``'s cycle,
-    in the order its ``.pvtu`` names them; ``permittivity_f_per_m`` is each mesh attribute's permittivity and
-    ``length_unit_m`` the model's length unit, both from the run's config.
-    """
-
-    run_dir: Path
-    pieces: Mapping[str, tuple[Mapping[str, Any], ...]]
-    permittivity_f_per_m: Mapping[int, float]
-    length_unit_m: float
+_COMPONENTS = {"E": 3, "V": 1}
+"""The point fields a terminal's cycle must hold, with their numbers of components."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -111,7 +90,8 @@ class ElectrostaticFieldBasis:
     ``excitation_v[name]`` is the voltage V_inc Palace excited terminal ``name`` at, from ``terminal-V``.
     ``field_status`` is ``"available"`` or ``"absent: <reason>"``.  ``provenance`` has the shape of the result's
     provenance, with ``field_manifest_sha256`` (None without a manifest) and ``field_files``, the manifest's
-    record of every field file the basis reads.  ``saved`` says where the fields are; None when absent.
+    record of every field file the basis reads.  ``saved`` says where the fields are, keyed by terminal name;
+    None when absent.
 
     ``field(voltages)`` is the field of terminal voltages; ``gram_f()`` the Gram matrix of the per-volt fields.
     The fields are read once, on the first call that needs them.
@@ -125,19 +105,7 @@ class ElectrostaticFieldBasis:
     _read: dict[str, Any] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        available = self.field_status == FIELD_AVAILABLE
-        absent = (
-            isinstance(self.field_status, str)
-            and self.field_status.startswith(FIELD_ABSENT)
-            and bool(self.field_status.removeprefix(FIELD_ABSENT).strip())
-        )
-        if not (available or absent) or available != (self.saved is not None):
-            raise ValueError(
-                Declared("field basis status", RETURNED_RUN_FOLDER).refusal(
-                    f"must be {FIELD_AVAILABLE!r} with saved fields, or {FIELD_ABSENT!r} and a reason "
-                    f"without; {found_text(self.field_status)}"
-                )
-            )
+        check_field_status(self.field_status, self.saved)
         object.__setattr__(
             self, "excitation_v", MappingProxyType(dict(self.excitation_v))
         )
@@ -197,14 +165,14 @@ class ElectrostaticFieldBasis:
             else self.terminals.positions(order)
         )
         grid, fields, _ = self._per_volt()
-        integrals = grid.integrals(f"handoff {self.provenance['handoff_id']}")
+        cells = grid.cells(f"handoff {self.provenance['handoff_id']}")
         weights = grid.cell_permittivity(saved.permittivity_f_per_m)
         names = self.terminals.names
         gram = np.zeros((len(names), len(names)))
         for i, first in enumerate(names):
             for j in range(i, len(names)):
                 value = np.sum(
-                    weights * integrals.cell_products(fields[first], fields[names[j]])
+                    weights * cells.cell_products(fields[first], fields[names[j]])
                 )
                 gram[i, j] = gram[j, i] = float(np.real(value))
         return gram[np.ix_(positions, positions)]
@@ -226,12 +194,12 @@ class ElectrostaticFieldBasis:
         if not self._read:
             saved = self._require_fields()
             cycles = {
-                name: _cycle_fields(saved.run_dir, saved.pieces[name])
+                name: read_cycle(saved.run_dir, saved.pieces[name], _COMPONENTS)
                 for name in self.terminals.names
             }
-            first = cycles[self.terminals.names[0]]
+            grid = field_grid(cycles[self.terminals.names[0]], saved.length_unit_m)
             for name, cycle in cycles.items():
-                if not same_grid(first, cycle):
+                if not on_grid(grid, cycle):
                     raise ValueError(
                         Declared(
                             f"the field files of terminal {name!r}", RETURNED_RUN_FOLDER
@@ -241,13 +209,13 @@ class ElectrostaticFieldBasis:
                         )
                     )
             self._read.update(
-                grid=_grid(first, saved.length_unit_m),
+                grid=grid,
                 fields={
-                    name: _read_only(cycle.point_fields["E"] / self.excitation_v[name])
+                    name: read_only(cycle.point_fields["E"] / self.excitation_v[name])
                     for name, cycle in cycles.items()
                 },
                 potentials={
-                    name: _read_only(
+                    name: read_only(
                         cycle.point_fields["V"][:, 0] / self.excitation_v[name]
                     )
                     for name, cycle in cycles.items()
@@ -278,7 +246,7 @@ def electrostatic_field_basis(
         source = "verified_iteration_palace_fields"
     terminals = terminal_basis(run.provenance.index_map)
     folder = table_folder(run, MAXWELL_TABLE)
-    manifest = _sealed_manifest(run)
+    manifest = sealed_manifest(run)
     status, pieces = _saved_cycles(
         run, terminals, folder, None if manifest is None else manifest.payload
     )
@@ -321,52 +289,6 @@ def _excitation_voltages(
     return voltages
 
 
-@dataclass(frozen=True)
-class _SealedManifest:
-    """The field manifest, as the receipt records it, and its SHA-256."""
-
-    payload: Mapping[str, Any]
-    sha256: str
-
-
-def _sealed_manifest(run: ResolvedRunData) -> _SealedManifest | None:
-    """The run's field manifest, hashed again against the receipt; None when the receipt records none.
-
-    Raises:
-        ValueError: the manifest's bytes are not the ones the receipt records, or it is not a manifest of this
-            run of the schema this SCGSim writes.
-    """
-    record = output_record(run, FIELD_MANIFEST)
-    if record is None or record.get("present") is not True:
-        return None
-    data = _verified_bytes(run.run_dir, record)
-    try:
-        payload = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise ValueError(
-            Declared(FIELD_MANIFEST, RETURNED_RUN_FOLDER).refusal(
-                f"is not JSON: {error}"
-            )
-        ) from error
-    expected = (
-        FIELD_MANIFEST_SCHEMA,
-        run.returned_receipt.handoff_id,
-        ELECTROSTATIC.name,
-    )
-    found = tuple(
-        payload.get(key) if isinstance(payload, dict) else None
-        for key in ("schema", "handoff_id", "problem")
-    )
-    if found != expected or not isinstance(payload.get("folders"), list):
-        raise ValueError(
-            Declared(FIELD_MANIFEST, RETURNED_RUN_FOLDER).refusal(
-                f"must be this run's {FIELD_MANIFEST_SCHEMA} manifest with its folders: schema, handoff and "
-                f"problem {found_text(found, expected)}"
-            )
-        )
-    return _SealedManifest(payload, record["sha256"])
-
-
 def _saved_cycles(
     run: ResolvedRunData,
     terminals: TerminalBasis,
@@ -378,17 +300,19 @@ def _saved_cycles(
     if reason is not None:
         return FIELD_ABSENT + reason, {}
     if manifest is None:
-        return (
-            f"{FIELD_ABSENT}the run's receipt records no field manifest ({FIELD_MANIFEST}): a handoff prepared "
-            "before SCGSim recorded saved fields has none, so no field file is read",
-            {},
-        )
-    collection = _domain_collection(manifest, folder)
+        return FIELD_ABSENT + no_manifest_reason(), {}
+    collection = domain_collection(manifest, folder, DOMAIN_COLLECTION)
     if isinstance(collection, str):
         return FIELD_ABSENT + collection, {}
     pieces = {}
     for terminal in terminals:
-        cycle = _terminal_cycle(collection, terminal.name, terminal.index)
+        cycle = saved_cycle(
+            collection,
+            "excitation",
+            terminal.index,
+            label=f"terminal {terminal.name!r} (Index {terminal.index})",
+            arrays=tuple(_COMPONENTS),
+        )
         if isinstance(cycle, str):
             return FIELD_ABSENT + cycle, {}
         pieces[terminal.name] = cycle
@@ -411,128 +335,3 @@ def _unsaved_reason(config: Mapping[str, Any], terminals: int) -> str | None:
             f"(Solver.Electrostatic.Save {save}); a basis needs every terminal's: set_electrostatic(save_fields='all')"
         )
     return None
-
-
-def _domain_collection(
-    manifest: Mapping[str, Any], folder: str
-) -> Mapping[str, Any] | str:
-    """The manifest's ``electrostatic`` collection in output folder ``folder``, or why there is none."""
-    entry = next(
-        (
-            item
-            for item in manifest["folders"]
-            if isinstance(item, dict) and item.get("folder") == folder
-        ),
-        None,
-    )
-    if entry is None:
-        return f"the field manifest records no output folder {folder}"
-    if entry.get("error"):
-        return f"the recorder could not list the ParaView files of {folder}: {entry['error']}"
-    collection = next(
-        (
-            item
-            for item in entry.get("collections", [])
-            if isinstance(item, dict) and item.get("name") == DOMAIN_COLLECTION
-        ),
-        None,
-    )
-    if collection is None:
-        return f"Palace wrote no ParaView collection {DOMAIN_COLLECTION!r} in {folder}"
-    if collection.get("error"):
-        return f"the recorder could not read the {DOMAIN_COLLECTION!r} collection of {folder}: {collection['error']}"
-    return collection
-
-
-def _terminal_cycle(
-    collection: Mapping[str, Any], name: str, index: int
-) -> tuple[Mapping[str, Any], ...] | str:
-    """The records of the pieces of terminal ``name``'s excitation cycle, or why it has no complete one."""
-    cycles = [
-        item
-        for item in collection.get("cycles", [])
-        if isinstance(item, dict)
-        and item.get("kind") == "excitation"
-        and item.get("series_index") == index
-    ]
-    where = f"the {DOMAIN_COLLECTION!r} collection of {collection.get('pvd', {}).get('path')}"
-    if len(cycles) != 1:
-        return f"the field manifest records {len(cycles)} excitation cycles of terminal {name!r} (Index {index}) in {where}, not one"
-    cycle = cycles[0]
-    pieces = tuple(cycle.get("pieces", []))
-    missing = [
-        record.get("path")
-        for record in (cycle.get("pvtu", {}), *pieces)
-        if not isinstance(record, dict) or record.get("present") is not True
-    ]
-    if not pieces or missing:
-        return f"the cycle of terminal {name!r} (Index {index}) in {where} was incomplete when the run returned: missing {missing or 'its pieces'}"
-    lacking = [
-        array for array in ("E", "V") if array not in cycle.get("point_arrays", [])
-    ]
-    if lacking:
-        return f"the cycle of terminal {name!r} (Index {index}) in {where} holds no point field {lacking}"
-    return pieces
-
-
-def _cycle_fields(run_dir: Path, pieces: Sequence[Mapping[str, Any]]) -> FieldPiece:
-    """A terminal's cycle read from its pieces, each hashed again against the manifest as it is opened."""
-    cycle = joined_pieces(
-        [
-            read_piece(_verified_bytes(run_dir, record), record["path"])
-            for record in pieces
-        ]
-    )
-    shapes = {
-        name: cycle.point_fields[name].shape[1:]
-        for name in ("E", "V")
-        if name in cycle.point_fields
-    }
-    if shapes != {"E": (3,), "V": (1,)}:
-        raise ValueError(
-            Declared(
-                f"the field files {pieces[0]['path']}, ...", RETURNED_RUN_FOLDER
-            ).refusal(
-                f"must hold the point fields E (3 components) and V (1); {found_text(shapes)}"
-            )
-        )
-    return cycle
-
-
-def _verified_bytes(run_dir: Path, record: Mapping[str, Any]) -> bytes:
-    """The bytes of run-folder file ``record['path']``, when its size and SHA-256 are still the recorded ones."""
-    path = confined_path(run_dir, record["path"])
-    data = path.read_bytes() if path.is_file() else None
-    if (
-        data is None
-        or len(data) != record.get("bytes")
-        or hashlib.sha256(data).hexdigest() != record.get("sha256")
-    ):
-        raise ValueError(
-            Declared(str(record["path"]), RETURNED_RUN_FOLDER).refusal(
-                "is missing or changed since the run returned: its size and SHA-256 are not the recorded "
-                f"{record.get('bytes')} bytes and {record.get('sha256')}"
-            )
-        )
-    return data
-
-
-def _grid(cycle: FieldPiece, length_unit_m: float) -> FieldGrid:
-    """The grid of a cycle, its arrays read-only, in a model unit of ``length_unit_m`` metres."""
-    return FieldGrid(
-        points=_read_only(cycle.points),
-        connectivity=_read_only(cycle.connectivity),
-        offsets=_read_only(cycle.offsets),
-        cell_types=_read_only(cycle.cell_types),
-        attributes=_read_only(cycle.attributes),
-        length_unit_m=length_unit_m,
-    )
-
-
-def _read_only(values: np.ndarray) -> np.ndarray:
-    """``values`` as a float64 or integer array no caller can change in place, so the kept basis stays as read."""
-    array = (
-        np.array(values, dtype=float) if values.dtype.kind == "f" else np.array(values)
-    )
-    array.flags.writeable = False
-    return array

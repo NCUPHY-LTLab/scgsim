@@ -147,6 +147,8 @@ sim.set_convergence(
 
 每個群組列出 `set_epr_request` 選取的項目。同時帶電感與電阻的埠會同時出現在 `junction` 與 `external`；沒有電阻埠的計算，`external` 是空的。`external` 的 `inverse_q` 不論埠的薄片朝哪個方向畫都是正值，而且各項損耗可以相加：hanger 共振器兩個 50 Ω 饋線埠的 `inverse_q` 為 4.43 × 10⁻⁵ 與 4.45 × 10⁻⁵，合起來的耦合 Q 是 1 / (8.88 × 10⁻⁵) = 1.13 × 10⁴。
 
+**模態的場。** 以 `set_eigenmode(save=N)` 準備的計算，會存下前 N 個模態的電場。`result.eigenmode_fields()` 讀取它們，`compare_fields` 則把一個模態的場和它的端子電壓所對應的 Electrostatic 場並排比較：見[與 Eigenmode 場比較](palace-electrostatic-sgb.qmd#field-comparison)。
+
 ### 無限大的 Q {#native-eigenmode-q}
 
 當 Palace 回報某個模態的 Q 為無限大（`eig.csv` 中的 `+inf`，模型中沒有損耗的模態）時，結果保留它，報告標示為 **native-reported infinite Q**（原生回報的無限大 Q），不為該模態給出有限的 Q。該模態的頻率與能量照常讀取。當模態完全不經由某個埠損耗能量時，該埠的耦合 Q 為無限大，它的 `external` 項目的 `inverse_q` 為 0。SCGSim 只在 Q 上接受 Palace 表格中的無限大值。

@@ -347,6 +347,20 @@
           ]
         },
         {
+          "title": "Field comparison",
+          "title_zh": "場的比較",
+          "gloss": "Read an Eigenmode run's saved mode fields, sample any field at fixed points on its own grid, and align two fields to 1 J and one phase, with a manifest of how; no metric is computed.",
+          "gloss_zh": "讀取 Eigenmode 計算存下的模態場，在每個場自己的格點上於固定的點取樣，並把兩個場對齊到 1 J 與同一個相位，附上對齊方式的 manifest；不計算任何指標。",
+          "page": "specs/palace-electrostatic-sgb.qmd#field-comparison",
+          "names": [
+            "EigenmodeFieldSet",
+            "FieldComparison",
+            "FieldSampling",
+            "FieldSamples",
+            "compare_fields"
+          ]
+        },
+        {
           "title": "EPR",
           "title_zh": "EPR",
           "gloss": "Detach, reread, reanalyze and plot an EPR result.",

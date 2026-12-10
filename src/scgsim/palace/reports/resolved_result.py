@@ -25,6 +25,7 @@ from scgsim.palace.reports.views import (
 )
 from scgsim.palace.results.driven import driven_result
 from scgsim.palace.results.driven_records import PalaceDrivenResult
+from scgsim.palace.results.eigenmode_fields import EigenmodeFieldSet, eigenmode_fields
 from scgsim.palace.results.electrostatic import electrostatic_result
 from scgsim.palace.results.electrostatic_fields import (
     ElectrostaticFieldBasis,
@@ -87,6 +88,18 @@ class ResolvedPalaceResult(ResolvedRunData):
         saved with ``save_fields=0``.  ``palace_iteration=N`` reads adaptive pass N, as ``electrostatic_result``.
         """
         return electrostatic_field_basis(self, palace_iteration=palace_iteration)
+
+    def eigenmode_fields(
+        self, *, palace_iteration: int | None = None
+    ) -> EigenmodeFieldSet:
+        """The saved field of each saved mode of an Eigenmode run, from where its ``eig.csv`` is read.
+
+        ``fields.field(1)`` is mode 1's complex electric field on Palace's grid, at Palace's amplitude and phase;
+        ``compare_fields`` aligns it with another field.  ``palace_electric_energy_j[m]`` is Palace's ``E_elec``
+        of mode m, which ``field(m).energy_j()`` compares with.  ``field_status`` says ``"available"`` or why
+        the run has none, such as a run saved with ``save=0``.  ``palace_iteration=N`` reads adaptive pass N.
+        """
+        return eigenmode_fields(self, palace_iteration=palace_iteration)
 
     def epr_result(self) -> PalaceEprResult:
         """Detach the verified final Eigenmode EPR quantities for offline work."""

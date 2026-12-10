@@ -1,14 +1,16 @@
-"""The folder a detached result is read from: the run's result, or one sealed AMR iteration.
+"""The folder a detached result is read from: the run's result, or one sealed AMR iteration, and its provenance.
 
 A resolved run's tables come from its result folder: the top level of ``results/palace``, or, for a run the
 convergence runner stopped, the folder of its last pass.  A detached result may instead be read from the sealed
 folder of one adaptive pass, ``palace_iteration=N`` (``iteration_run``).  Either way a table is read only when the
-returned receipt records it with the size and SHA-256 its file still has.
+returned receipt records it with the size and SHA-256 its file still has.  ``result_provenance`` records the run,
+the folder and the receipt's record of each file a detached result was read from.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -173,3 +175,42 @@ def output_record(run: ResolvedRunData, relative: str) -> dict[str, Any] | None:
         ),
         None,
     )
+
+
+def result_provenance(
+    run: ResolvedRunData, source: str, families: tuple[str, ...]
+) -> dict[str, Any]:
+    """The run, the folder ``families`` were read from, the Palace that wrote them and the receipt's record of each file."""
+    folder = table_folder(run, families[0])
+    read = [f"{folder}/{table_name(family)}" for family in families]
+    metadata = f"{folder}/{NATIVE_METADATA_NAME}"
+    palace_json = output_record(run, metadata)
+    compatibility = run.provenance.returned_receipt.get("runtime_compatibility")
+    observed = (
+        compatibility.get("observed_identity")
+        if isinstance(compatibility, Mapping)
+        else None
+    )
+    palace_identity = run.provenance.handoff_metadata.get("palace_identity")
+    return {
+        "solver": "Palace",
+        "problem": run.problem,
+        "handoff_id": run.returned_receipt.handoff_id,
+        "route": run.route,
+        "source": source,
+        "result_folder": folder,
+        "palace_native_iteration": native_iteration(run),
+        "palace_json_sha256": None if palace_json is None else palace_json["sha256"],
+        "solver_git_tag": run.provenance.palace_json.get("GitTag"),
+        "runtime_identity": observed,
+        "runtime_identity_semantics": palace_identity.get("runtime_identity_semantics")
+        if isinstance(palace_identity, Mapping)
+        else None,
+        "receipt_timestamp_utc": run.returned_receipt.timestamp_utc,
+        "input_files": list(run.returned_receipt.input_hashes),
+        "output_files": [
+            record
+            for record in run.returned_receipt.output_files
+            if record.get("path") in {*read, metadata}
+        ],
+    }
