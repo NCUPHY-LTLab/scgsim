@@ -262,7 +262,11 @@ does, with the same vacuum and thin films, for this layout and its two Nets,
   as a complex number at each frequency, and `s(1, 1)` is S11.
   `write_touchstone` writes the record as a Touchstone 1.1 file, in GHz with
   |S| in dB and arg S in degrees, referenced to the ports' 50 Ω; its suffix
-  must be `.s2p` for two ports.
+  must be `.s2p` for two ports. Where no wave at all reaches a port, as
+  between two ports that do not couple, Palace writes |S| as −∞ dB: the
+  record keeps it, `s()` gives 0 there, the figures leave that point out,
+  and the Touchstone file holds `-inf`, which a tool that reads only finite
+  numbers refuses.
 
 Run it from the study project, in the shell where you set
 `SCGSIM_PALACE_EXECUTABLE`:

@@ -36,7 +36,11 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any, Literal
 
-from scgsim.contracts.palace_run_folder import DRIVEN, RunEnding
+from scgsim.contracts.palace_run_folder import (
+    DRIVEN,
+    PORT_S_ZERO_MAGNITUDE,
+    RunEnding,
+)
 
 PLAN_SCHEMA = "scgsim.palace.convergence-plan"
 PLAN_SCHEMA_VERSION = 2
@@ -1047,8 +1051,8 @@ def _polar_response(db: str, degrees: str) -> complex | str:
     phase = _number(degrees)
     if phase is None:
         return "phase is not a finite number"
-    # Palace writes -inf dB for a scattering amplitude of exactly zero.
-    if db.lower() == "-inf":
+    # Palace writes -inf dB for a scattering amplitude of exactly zero, in that spelling only.
+    if db == PORT_S_ZERO_MAGNITUDE:
         return 0j
     magnitude_db = _number(db)
     if magnitude_db is None:

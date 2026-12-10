@@ -104,6 +104,8 @@ def test_delta_s_compares_phases_across_the_angle_wrap(tmp_path):
         (_ROWS.replace("6,", "six,"), "is not a positive finite frequency"),
         (_ROWS.replace("-inf,0", "-inf,NaN"), "phase is not a finite number"),
         (_ROWS.replace("-inf,0", "+inf,0"), "magnitude in dB is not a finite number"),
+        # Palace spells a zero amplitude -inf only; float() would read -Inf as the same number.
+        (_ROWS.replace("-inf,0", "-Inf,0"), "magnitude in dB is not a finite number"),
     ],
 )
 def test_invalid_sweep_data_cannot_hold(tmp_path, rows, reason):

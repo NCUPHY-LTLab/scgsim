@@ -344,6 +344,24 @@ def test_the_physics_view_draws_each_entry_against_frequency_with_the_ports_name
     assert reflection.layout.xaxis.title.text == "Frequency (GHz)"
 
 
+def test_a_zero_amplitude_breaks_its_line_in_the_magnitude_figure(tmp_path):
+    """-inf dB, an amplitude of exactly zero, has no point on a dB axis: the line has a gap there.
+
+    The phase beside it is drawn as Palace wrote it.
+    """
+    detached = resolved(UNIFORM_RUN, tmp_path).driven_result()
+    magnitudes = [[list(row) for row in matrix] for matrix in detached.magnitude_db]
+    magnitudes[0][1][0] = -math.inf
+    _, transmission, phase = s_parameter_figures(
+        replace(detached, magnitude_db=magnitudes), "light"
+    )
+    s21 = next(trace for trace in transmission.data if trace.name == "S21")
+    assert s21.y[0] is None
+    assert list(s21.y[1:]) == [m[1][0] for m in detached.magnitude_db[1:]]
+    s21_phase = next(trace for trace in phase.data if trace.name == "S21")
+    assert s21_phase.y[0] == detached.phase_deg[0][1][0]
+
+
 def test_a_one_port_run_has_reflection_and_phase_only(tmp_path):
     """One port, one entry: no transmission figure, and no legend for a figure's single line."""
     detached = resolved(RESISTOR_RUN, tmp_path).driven_result()

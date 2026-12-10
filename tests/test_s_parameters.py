@@ -168,6 +168,21 @@ def test_a_path_without_the_port_count_suffix_is_refused(tmp_path):
             ValueError,
             "phase_deg must be finite",
         ),
+        (
+            {"phase_deg": [[[0.0, -math.inf], [0.0, 0.0]]] * 2},
+            ValueError,
+            "phase_deg must be finite",
+        ),
+        (
+            {"magnitude_db": [[[0.0, math.inf], [0.0, 0.0]]] * 2},
+            ValueError,
+            "magnitude_db must be finite",
+        ),
+        (
+            {"magnitude_db": [[[0.0, math.nan], [0.0, 0.0]]] * 2},
+            ValueError,
+            "magnitude_db must be finite",
+        ),
         ({"sweep": None}, TypeError, "sweep must be a mapping"),
     ],
 )
@@ -183,6 +198,25 @@ def test_a_record_that_is_not_an_s_matrix_is_refused(change, error, match):
     }
     with pytest.raises(error, match=match):
         SParameters(**(fields | change))
+
+
+def test_a_zero_amplitude_is_minus_inf_db_and_s_gives_zero(tmp_path):
+    """An output the excitation does not reach is -inf dB, as a solver reports it: ``s`` gives 0 there.
+
+    The Touchstone file holds ``-inf``, the record's value digit for digit, and reads back as it.
+    """
+    record = _record(2)
+    magnitudes = [[list(row) for row in matrix] for matrix in record.magnitude_db]
+    magnitudes[0][1][0] = -math.inf
+    fields = {
+        name: getattr(record, name)
+        for name in ("ports", "frequencies_hz", "phase_deg", "sweep", "provenance")
+    }
+    zero = SParameters(**fields, magnitude_db=magnitudes)
+    assert zero.magnitude_db[0][1][0] == -math.inf
+    assert zero.s(2, 1) == (0j, record.s(2, 1)[1])
+    _, _, values = read_touchstone(zero.write_touchstone(tmp_path / "zero.s2p"))
+    assert values[0][2:4] == [-math.inf, 21.0]
 
 
 def test_a_port_needs_a_positive_impedance():

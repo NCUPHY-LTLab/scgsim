@@ -3,13 +3,15 @@
 Each figure is drawn from the detached ``PalaceDrivenResult`` and reads no file.  |S| is drawn in two figures,
 reflection (S11, S22, ...) apart from transmission (S21, S12, ...): a matched line reflects at about -40 dB and
 transmits at about -0.001 dB, so on one axis the transmission would be a flat line at 0 dB.  The phase of every
-entry shares one figure, in degrees as the solver printed it.  Surface EPR is one figure per interface type, MA
+entry shares one figure, in degrees as the solver printed it.  An amplitude of exactly zero, -inf dB, has no
+point on a dB axis: its line breaks there.  Surface EPR is one figure per interface type, MA
 (metal-air), MS (metal-substrate) and SA (substrate-air), since their participations differ by orders of
 magnitude; with two excited ports or more, each port is one group of lines, the whole surfaces and each inset.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import Any, NamedTuple
 
@@ -80,7 +82,7 @@ def s_parameter_figures(result: SParameters, theme: ReportTheme) -> list[Any]:
                 _Line(
                     entry_name(output, excited, count),
                     frequencies,
-                    [matrix[output - 1][excited - 1] for matrix in matrices],
+                    [_plotted(matrix[output - 1][excited - 1]) for matrix in matrices],
                     colors[(output, excited)],
                     _DASHES[(excited - 1) % len(_DASHES)],
                 )
@@ -92,6 +94,11 @@ def s_parameter_figures(result: SParameters, theme: ReportTheme) -> list[Any]:
         for title, ylabel, unit, matrices, members in groups
         if members
     ]
+
+
+def _plotted(value: float) -> float | None:
+    """``value`` as a point of its line; None, a break in the line, for -inf dB, an amplitude of exactly zero."""
+    return None if math.isinf(value) else value
 
 
 def entry_name(output: int, excited: int, ports: int) -> str:

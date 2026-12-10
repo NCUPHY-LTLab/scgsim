@@ -5,7 +5,8 @@ writes the plan's other lumped elements as unexcited lumped ports (``Excitation:
 So each table but ``error-indicators`` has one block of columns per excitation, in excitation order, and one row
 per frequency of the sweep the sealed config requests (``requested_sweep``, ``requested_frequencies_ghz``): its
 ``Samples`` entries merged as Palace merges them (``palace_frequencies_ghz``).  Its ``f (GHz)`` column must be
-those frequencies, in order, to the 9 significant digits Palace prints.
+those frequencies, in order, to the 9 significant digits Palace prints.  Every value is finite but two that
+Palace writes infinite: |S| of an amplitude of exactly zero, ``-inf`` dB, and the Q of a lossless film.
 
 Within a block, ``port-S``, ``port-V`` and ``port-I`` have columns for every lumped port, the unexcited elements
 included: stock Palace 0.18.1 wrote them so for an element of R 50 ohm and one of L 10 nH (issue 187).
@@ -13,6 +14,8 @@ included: stock Palace 0.18.1 wrote them so for an element of R 50 ohm and one o
 
 from __future__ import annotations
 
+import csv
+import math
 from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple
 
@@ -21,6 +24,7 @@ from scgsim.contracts.palace_run_folder import (
     DRIVEN,
     PORT_S_MAGNITUDE_COLUMN,
     PORT_S_PHASE_COLUMN,
+    PORT_S_ZERO_MAGNITUDE,
 )
 from scgsim.palace.config.driven_sweep import (
     PRINTED_DIGITS,
@@ -88,12 +92,20 @@ def validate_driven_table(
         ),
     )
     _require_headers(table, expected)
-    # Palace writes an infinite Q_surf for a lossless film; every other value is finite.
-    check_row = (
-        require_surface_q_data if table.name == "surface-Q" else require_finite_data
-    )
-    for row in table.rows:
-        check_row(row)
+    if table.name == "port-S":
+        magnitudes = frozenset(
+            PORT_S_MAGNITUDE_COLUMN.format(o=port, e=excitation)
+            for excitation in excitations
+            for port in range(1, counts.ports + 1)
+        )
+        _require_port_s_data(table, magnitudes)
+    else:
+        # Palace writes an infinite Q_surf for a lossless film; every other value is finite.
+        check_row = (
+            require_surface_q_data if table.name == "surface-Q" else require_finite_data
+        )
+        for row in table.rows:
+            check_row(row)
     _require_requested_frequencies(table, requested_frequencies_ghz(config))
 
 
@@ -300,6 +312,52 @@ def _require_headers(table: ParsedTable, expected: tuple[str, ...]) -> None:
             + found_text(found, wanted)
         )
     )
+
+
+def _require_port_s_data(table: ParsedTable, magnitudes: frozenset[str]) -> None:
+    """Refuse a ``port-S`` value that is not finite, but a zero amplitude's magnitude as Palace prints it.
+
+    Palace writes |S| in dB of an amplitude of exactly zero, an output the excitation does not reach, as
+    ``-inf`` (``PORT_S_ZERO_MAGNITUDE``).  That is the only value of the table that may be infinite: a phase, a
+    frequency or a magnitude of ``+inf`` or NaN is refused.
+    """
+    zeros: list[tuple[int, str]] = []
+    for number, row in enumerate(table.rows, start=1):
+        zero = [
+            key
+            for key, value in row.items()
+            if key in magnitudes and value == -math.inf
+        ]
+        require_finite_data({key: row[key] for key in row if key not in zero})
+        zeros.extend((number, key) for key in zero)
+    if zeros:
+        _require_palace_zero_text(table, zeros)
+
+
+def _require_palace_zero_text(table: ParsedTable, zeros: list[tuple[int, str]]) -> None:
+    """Refuse a zero magnitude that is not spelled ``-inf``, as Palace prints it, at each (row, column) of ``zeros``.
+
+    The table reader takes ``-Inf`` and ``-infinity`` for the same number, so the cells are read again as text,
+    row for row as ``read_csv_table`` reads them: blank lines left out, each cell stripped.
+    """
+    with table.path.open(encoding="utf-8", newline="") as handle:
+        lines = [
+            [cell.strip() for cell in cells]
+            for cells in csv.reader(handle, skipinitialspace=True)
+            if any(cell.strip() for cell in cells)
+        ]
+    header = lines[0]
+    for number, column in zeros:
+        text = lines[number][header.index(column)]
+        if text != PORT_S_ZERO_MAGNITUDE:
+            raise ValueError(
+                Declared(
+                    f"{table.path} row {number} {column!r}", RETURNED_RUN_FOLDER
+                ).refusal(
+                    f"holds {text!r}, and stock Palace 0.18.1 writes the magnitude of an amplitude of exactly "
+                    f"zero as {PORT_S_ZERO_MAGNITUDE!r}"
+                )
+            )
 
 
 def _require_requested_frequencies(

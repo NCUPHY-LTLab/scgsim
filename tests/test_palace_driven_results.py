@@ -153,7 +153,35 @@ def _swap_rows(first: int, second: int):
         ),
         pytest.param("port-I", _set_cell(3, 4, "nan"), "is non-finite", id="a NaN"),
         pytest.param(
-            "port-S", _set_cell(1, 3, "-inf"), "is non-finite", id="an infinite |S|"
+            "port-S", _set_cell(1, 3, "nan"), "is non-finite", id="a NaN for |S|"
+        ),
+        pytest.param(
+            "port-S",
+            _set_cell(1, 3, "+inf"),
+            "is non-finite",
+            id="an infinite |S| above zero",
+        ),
+        pytest.param(
+            "port-S",
+            _set_cell(1, 4, "-inf"),
+            r"'arg\(S\[2\]\[1\]\) \(deg\.\)'.* is non-finite",
+            id="an infinite phase",
+        ),
+        pytest.param(
+            "port-S",
+            _set_cell(1, 3, "-Inf"),
+            r"port-S\.csv row 1 '\|S\[2\]\[1\]\| \(dB\)': holds '-Inf', and stock Palace 0\.18\.1 writes "
+            r"the magnitude of an amplitude of exactly zero as '-inf'",
+            id="a zero |S| not spelled as Palace prints it",
+        ),
+        pytest.param(
+            "port-S",
+            _set_cell(1, 3, "-infinity"),
+            r"holds '-infinity'",
+            id="a zero |S| spelled out",
+        ),
+        pytest.param(
+            "port-V", _set_cell(1, 2, "-inf"), "is non-finite", id="-inf outside port-S"
         ),
         pytest.param(
             "surface-Q",
@@ -180,6 +208,30 @@ def test_a_lossless_film_s_infinite_q_is_read(tmp_path):
     record = fixture_result(root).driven_result().surface_epr[0].surfaces[0]
     assert record.quality_factor == math.inf
     assert record.participation == _rows(root, "surface-Q")[0]["p_surf[1][1]"]
+
+
+def test_a_zero_amplitude_palace_writes_as_minus_inf_db_is_read_as_zero(tmp_path):
+    """Palace writes |S| of an amplitude of exactly zero as ``-inf`` dB; the record, ``s`` and Touchstone keep it.
+
+    Two ports that do not couple, the transmission at 2 GHz here: Palace prints 20 log10 0 with fmt's
+    ``{:+.12e}``, ``-inf`` right-aligned in its column.  The phase beside it is read as Palace wrote it.
+    """
+    root = copied_run(UNIFORM_RUN, tmp_path)
+    rows = _cells(root, "port-S")
+    for name in ("|S[2][1]| (dB)", "|S[1][2]| (dB)"):
+        rows[1][rows[0].index(name)] = f"{'-inf':>27}"
+    _write_cells(root, "port-S", rows)
+    result = fixture_result(root).driven_result()
+    assert result.magnitude_db[0][1][0] == result.magnitude_db[0][0][1] == -math.inf
+    assert result.s(2, 1)[0] == result.s(1, 2)[0] == 0j
+    assert abs(result.s(2, 1)[1]) > 0.9
+    phase = float(rows[1][rows[0].index("arg(S[2][1]) (deg.)")])
+    assert result.phase_deg[0][1][0] == phase
+    path = result.write_touchstone(tmp_path / "uncoupled.s2p")
+    _, _, values = read_touchstone(path)
+    # A two-port line is S11, S21, S12, S22, each |S| in dB then arg S.
+    assert values[0][2:6] == [-math.inf, phase, -math.inf, values[0][5]]
+    assert "-inf" in path.read_text(encoding="utf-8").splitlines()[4]
 
 
 def _rewrite_config(root: Path, change) -> None:

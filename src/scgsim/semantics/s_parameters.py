@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import cmath
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -71,12 +71,14 @@ class SParameters:
 
     ``magnitude_db[k][o][e]`` and ``phase_deg[k][o][e]`` are |S| in dB (``20 log10 |S|``) and arg S in degrees
     at ``frequencies_hz[k]``, at output port ``o + 1`` with port ``e + 1`` excited, in the convention the module
-    docstring states.  ``sweep`` is the sweep the solver was asked for, in its own terms with frequencies in Hz;
-    ``provenance`` names the run and the files the values were read from.
+    docstring states.  An amplitude of exactly zero, an output the excitation does not reach, is ``-inf`` dB, as
+    a solver reports it; ``s`` gives 0 there.  ``sweep`` is the sweep the solver was asked for, in its own terms
+    with frequencies in Hz; ``provenance`` names the run and the files the values were read from.
 
     Raises on build:
         ValueError: there is no port or a port is repeated, a frequency is not finite and above zero or not
-            above the one before, or a matrix is missing, of the wrong shape or holds a value that is not finite.
+            above the one before, or a matrix is missing, of the wrong shape or holds a value that is not finite,
+            a magnitude of ``-inf`` dB excepted.
         TypeError: a value is not a number, a port is not an ``SParameterPort``, or ``sweep`` or
             ``provenance`` is not a mapping.
     """
@@ -95,11 +97,11 @@ class SParameters:
         shape = (len(frequencies), len(ports))
         object.__setattr__(self, "ports", ports)
         object.__setattr__(self, "frequencies_hz", frequencies)
-        for field in ("magnitude_db", "phase_deg"):
+        for field, value in (("magnitude_db", _magnitude_db), ("phase_deg", _finite)):
             object.__setattr__(
                 self,
                 field,
-                _checked_matrices(where, field, getattr(self, field), shape),
+                _checked_matrices(where, field, getattr(self, field), shape, value),
             )
         for field in ("sweep", "provenance"):
             value = getattr(self, field)
@@ -128,7 +130,9 @@ class SParameters:
         """Write the record as a Touchstone 1.1 file ``*.s<N>p`` in GHz, |S| in dB and arg S in degrees.
 
         The values are written as the record holds them, digit for digit, so reading the file back gives the
-        record's numbers.  Returns the path written.
+        record's numbers.  A magnitude of an amplitude of exactly zero is written ``-inf``: a reader that parses
+        it as a floating-point number and converts the dB reads 0, but Touchstone 1.1 names no such number, so
+        a reader that takes only finite numbers refuses the file.  Returns the path written.
 
         Raises:
             ValueError: ``path`` does not end in ``.s<N>p`` for the record's N ports, or the ports' impedances
@@ -221,6 +225,13 @@ def _finite(where: Declared, field: str, value: object) -> float:
     return float(value)
 
 
+def _magnitude_db(where: Declared, field: str, value: object) -> float:
+    """|S| in dB as a float: finite, or ``-inf`` for an amplitude of exactly zero (20 log10 0)."""
+    if isinstance(value, float) and value == -math.inf:
+        return -math.inf
+    return _finite(where, field, value)
+
+
 def _checked_ports(where: Declared, ports: object) -> tuple[SParameterPort, ...]:
     """The ports as a tuple: at least one, each an ``SParameterPort``, no name twice."""
     if not isinstance(ports, Sequence) or not ports:
@@ -252,11 +263,15 @@ def _checked_frequencies(where: Declared, values: object) -> tuple[float, ...]:
 
 
 def _checked_matrices(
-    where: Declared, field: str, values: object, shape: tuple[int, int]
+    where: Declared,
+    field: str,
+    values: object,
+    shape: tuple[int, int],
+    value: Callable[[Declared, str, object], float],
 ) -> tuple[tuple[tuple[float, ...], ...], ...]:
-    """One ``ports`` x ``ports`` matrix of finite floats per frequency, as nested tuples."""
+    """One ``ports`` x ``ports`` matrix per frequency, as nested tuples, each entry checked by ``value``."""
     frequencies, ports = shape
-    expected = f"{frequencies} matrices of {ports} x {ports} finite numbers"
+    expected = f"{frequencies} matrices of {ports} x {ports} numbers"
     if (
         not isinstance(values, Sequence)
         or len(values) != frequencies
@@ -269,6 +284,6 @@ def _checked_matrices(
     ):
         raise ValueError(where.expected(field, expected))
     return tuple(
-        tuple(tuple(_finite(where, field, value) for value in row) for row in matrix)
+        tuple(tuple(value(where, field, entry) for entry in row) for row in matrix)
         for matrix in values
     )

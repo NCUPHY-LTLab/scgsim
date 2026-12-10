@@ -408,6 +408,13 @@ PORT_S_MAGNITUDE_COLUMN = "|S[{o}][{e}]| (dB)"
 """Palace Driven port-S column template for the magnitude of output o under excitation e."""
 PORT_S_PHASE_COLUMN = "arg(S[{o}][{e}]) (deg.)"
 """Palace Driven port-S column template for the phase of output o under excitation e."""
+PORT_S_ZERO_MAGNITUDE = "-inf"
+"""How Palace 0.18.1 prints |S| in dB of an amplitude of exactly zero, an output the excitation does not reach.
+
+It writes 20 log10 |S| (``Measurement::Magnitude``) with fmt's ``{:+.12e}`` (``Column::format_row``), which
+prints negative infinity as ``-inf``.  No other text is that value: a magnitude of ``-Inf`` or ``-infinity``
+is not Palace's.
+"""
 
 # Driven solves the field at each frequency of the sweep with one lumped port excited at a time; ``port-S``
 # holds the S-matrix, one column pair per (port, excitation).
