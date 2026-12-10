@@ -35,6 +35,7 @@ from scgsim.palace.results.epr import epr_result
 from scgsim.palace.results.epr_records import PalaceEprResult
 from scgsim.palace.results.resolve import read_resolved_run
 from scgsim.palace.results.resolved_records import ResolvedRunData
+from scgsim.semantics.surface_correction import SurfaceEprCorrection
 
 
 def resolve_palace_result(
@@ -57,15 +58,23 @@ class ResolvedPalaceResult(ResolvedRunData):
     """
 
     def electrostatic_result(
-        self, *, palace_iteration: int | None = None
+        self,
+        *,
+        palace_iteration: int | None = None,
+        surface_correction: SurfaceEprCorrection | None = None,
     ) -> PalaceElectrostaticResult:
         """Detach an Electrostatic run's Maxwell capacitance matrix in farads, over its terminals by name.
 
         ``electrostatic_result().capacitance["pad", "pad"]`` is C[pad][pad]; ``terminals`` are in Palace's order
         and ``reference`` is what is held at 0 V.  The values are the run's result; ``palace_iteration=N``
-        reads adaptive pass N instead.
+        reads adaptive pass N instead.  ``surface_correction=read_surface_epr_correction(path)`` applies a
+        Surface-EPR edge correction record to the run's surface units, beside the solved values.
         """
-        return electrostatic_result(self, palace_iteration=palace_iteration)
+        return electrostatic_result(
+            self,
+            palace_iteration=palace_iteration,
+            surface_correction=surface_correction,
+        )
 
     def electrostatic_field_basis(
         self, *, palace_iteration: int | None = None

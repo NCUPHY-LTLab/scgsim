@@ -1,6 +1,6 @@
 ---
 title: "Energy participation and Surface EPR"
-description: "What fraction of a mode's energy each material, interface and junction holds; MA, MS and SA; Surface-EPR rows and inset bands, with the SimplePad's numbers; and participation times loss tangent as a Q contribution."
+description: "What fraction of a mode's energy each material, interface and junction holds; MA, MS and SA; Surface-EPR rows and inset bands, with the SimplePad's numbers; the edge correction of the strip at a gap; and participation times loss tangent as a Q contribution."
 scgsim-kind: "concept"
 scgsim-status: "CONVERGING"
 scgsim-id: "docs/eigenmode-epr"
@@ -194,6 +194,50 @@ The keys, the limits and the row names are in the
 [margin reference](../reference/specs/palace-eigenmode.qmd#surface-epr-margins);
 the rules a layout must follow for bands are in
 [Supported scope](../reference/supported-scope.qmd#rules-margins).
+
+## Correcting the edge strip {#edge-correction}
+
+The strip at a gap edge is where a 3D run is least sure of a surface, as the
+margin rows above show. The **edge correction** of Wang et al. replaces it
+(C. Wang et al., Appl. Phys. Lett. **107**, 162601 (2015),
+[arXiv:1509.01854](https://arxiv.org/abs/1509.01854), supplementary
+Eqs. S1–S4). A 2D cross-section of the edge, which draws the film and the
+metal's thickness, gives how much the strip from 0 to $x_0$ holds compared
+with the strip from $x_0/2$ to $x_0$, which the 3D run resolves. That ratio is
+the **factor** $F$, one for each interface type. With $x_0$ = 1 µm, the margin
+rows at 0.5 and 1 µm give
+
+$$
+p_{\text{corrected}} = p(\ge 1\ \mu\text{m}) + F \times p[0.5,\ 1)\ \mu\text{m}.
+$$
+
+For the MS row under the pad above, that is
+4.616724 × 10⁻⁵ + F × 8.81271 × 10⁻⁶: the 3D band 0, 2.24368 × 10⁻⁵, is
+replaced by F times band 1. An $F$ of 3.546, this run's own ratio
+(bands 0 and 1 over band 1), would leave the row as solved.
+
+- **One factor per type.** The same $F$ applies to every row of its type, in
+  every Entity and every mode.
+- **Side walls go with band 0.** $F$ for MA counts the film on the metal's
+  side walls too, so a conductor's MA side wall row is replaced along with
+  band 0 of its MA face. The rows stay separate: a report lists Band0 and
+  Sidewall apart, and their sum Sidewall + Band0 as what is replaced.
+- **What stays as solved.** A face with no gap edge, such as the substrate's
+  underside; a side wall with no gap beside it; a row without both margin
+  rows. The report says why for each.
+- **Flags, not exclusions.** The paper's pads and gaps were at least 10 µm,
+  and it treats junction leads another way. Every banded row is corrected all
+  the same, and a row at a narrower structure or a junction lead is to be
+  flagged. This version cannot yet tell either from a run, and says "not
+  evaluated".
+- **Where F comes from.** $F$ comes from a versioned record, such as the
+  OrcaPen SC PDK publishes; SCGSim does not compute it yet.
+
+The correction applies to the Cp of a Palace Electrostatic run, read with
+`electrostatic_result(surface_correction=record)`. The participation as solved
+stays beside the corrected one, and the model's total energy does not change.
+The [Electrostatic reference](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction)
+gives the record, the report and its columns.
 
 ## From participation to loss {#surface-identity-masks-and-loss-assumptions}
 

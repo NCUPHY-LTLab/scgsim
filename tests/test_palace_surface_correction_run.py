@@ -1,0 +1,185 @@
+"""A Surface-EPR edge correction applied when a returned Electrostatic run is read.
+
+The run is a real Route B SGB build (the pad in ground of ``palace_convergence_support``, MA and MS banded at 0.5
+and 1.0 um, SA whole) whose ``palace`` is the stand-in of ``palace_stand_in_solver``; its ``surface-Cp.csv`` and
+``domain-Cp.csv`` are synthetic, in the format of Palace pull request 1123, and say nothing about physics.  The
+factors are synthetic too; no physical F exists in SCGSim yet.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from palace_stop_support import prepared_run, run_script
+
+from scgsim.contracts.palace_run_folder import INDEX_MAP, read_json
+from scgsim.palace import PalaceElectrostaticResult, resolve_palace_result
+from scgsim.palace.results.tables import count_index_entries
+from scgsim.semantics import (
+    EdgeFactor,
+    SectionConductor,
+    SectionFilm,
+    SurfaceEprCorrection,
+)
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
+
+
+def _write_cp(folder: Path, table: str, column: str, regions: int) -> None:
+    """A synthetic Cp table in Palace's CSV format: region k's matrix is k × 1e-18 × [[2, -1], [-1, 3]]."""
+    shape = ((2.0, -1.0), (-1.0, 3.0))
+    headers = [
+        "i",
+        *(f"{column}[{k}][i][{j}] (F)" for k in range(1, regions + 1) for j in (1, 2)),
+    ]
+    rows = [
+        [
+            f"{float(i):.2e}",
+            *(
+                f"{k * 1e-18 * shape[i - 1][j - 1]:+.12e}"
+                for k in range(1, regions + 1)
+                for j in (1, 2)
+            ),
+        ]
+        for i in (1, 2)
+    ]
+    (folder / f"{table}.csv").write_text(
+        "\n".join(",".join(row) for row in [headers, *rows]) + "\n", encoding="utf-8"
+    )
+
+
+@pytest.fixture(scope="module")
+def returned(tmp_path_factory):
+    """The run with synthetic Cp tables in every pass."""
+    root = tmp_path_factory.mktemp("correction")
+    run = prepared_run(root, declare=False)
+    counts = count_index_entries(read_json(run.root / INDEX_MAP))
+    for number in range(1, 7):
+        folder = root / "solve" / f"pass{number}"
+        _write_cp(folder, "domain-Cp", "Cp_elec", counts["domain"])
+        _write_cp(folder, "surface-Cp", "Cp_surf", counts["surface"])
+    assert run_script(run) == 0
+    return resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+
+
+def _run_record(**changes) -> SurfaceEprCorrection:
+    """A record for the run's films (2 nm, relative permittivity 4) and margins; the factors are synthetic."""
+    values = {
+        "factors": (EdgeFactor("MA", 0.5, 1.0, 2.5), EdgeFactor("MS", 0.5, 1.0, 2.0)),
+        "films": {"MA": SectionFilm(2e-9, 4.0), "MS": SectionFilm(2e-9, 4.0)},
+        "conductor": SectionConductor(_layout_thickness_m()),
+        "cross_sections": ({"name": "synthetic"},),
+        "producer": {"name": "synthetic test"},
+        **changes,
+    }
+    return SurfaceEprCorrection(**values)
+
+
+def _layout_thickness_m() -> float:
+    """The thickness of the pad-in-ground conductors: ``sgb_inputs.gds_pad_in_ground`` draws them 0.2 µm thick."""
+    return 0.2e-6
+
+
+def test_a_returned_run_is_read_with_the_correction_applied(returned):
+    """Units come from the run's index map; the conductor from the sidecar its mesh manifest seals."""
+    es = returned.electrostatic_result(surface_correction=_run_record())
+    applied = es.surface_correction
+    assert applied.conductor_check == (
+        "matches: the conductors ['ground_0000', 'pad'] are 0.2 µm thick, as the record's section"
+    )
+    assert {unit.name: unit.status for unit in applied.units} == {
+        "MA::ground_0000__sidewall": "replaced",
+        "MA::ground_0000__top": "corrected",
+        "MA::pad__sidewall": "replaced",
+        "MA::pad__top": "corrected",
+        "MS::ground_0000__bottom": "corrected",
+        "MS::pad__bottom": "corrected",
+        "SA::substrate|VACUUM_REGION__interface": "kept_raw",
+        "SA::substrate|VACUUM_REGION__sidewall": "kept_raw",
+    }
+    pad = applied.unit(next(r for r in es.regions if r.name == "MA::pad__top"))
+    assert [wall.name for wall in pad.sidewalls] == ["MA::pad__sidewall"]
+    assert (pad.inner.selection.margin_um, pad.outer.selection.margin_um) == (0.5, 1.0)
+    assert {unit.reason for unit in applied.units if unit.interface_type == "SA"} == {
+        "the record has no SA factor"
+    }
+    ev = es.energies({"pad": 1.0, "plane": 0.0})
+    for interface_type, total in ev.surface_correction.by_type.items():
+        assert total.before > 0.0, interface_type
+    copy = PalaceElectrostaticResult.from_payload(
+        json.loads(json.dumps(es.to_payload()))
+    )
+    assert copy == es
+    assert returned.electrostatic_result().surface_correction is None
+
+
+def test_a_type_whose_spec_asks_for_no_margins_stays_raw(returned):
+    """The run's SA spec has no inset margins, so SGB cut no SA bands: an SA factor leaves SA as solved."""
+    record = _run_record(
+        factors=(EdgeFactor("MA", 0.5, 1.0, 2.5), EdgeFactor("SA", 0.5, 1.0, 3.0)),
+        films={"MA": SectionFilm(2e-9, 4.0), "SA": SectionFilm(2e-9, 4.0)},
+    )
+    applied = returned.electrostatic_result(
+        surface_correction=record
+    ).surface_correction
+    assert {unit.reason for unit in applied.units if unit.interface_type == "SA"} == {
+        "no bands: the run's SA Surface-EPR spec asks for no inset margins"
+    }
+
+
+def test_a_returned_run_refuses_a_record_that_does_not_fit(returned):
+    """Another film, other margins, another conductor thickness, or something that is not a record."""
+    with pytest.raises(ValueError, match="film found"):
+        returned.electrostatic_result(
+            surface_correction=_run_record(
+                films={"MA": SectionFilm(2e-9, 10.0), "MS": SectionFilm(2e-9, 4.0)}
+            )
+        )
+    with pytest.raises(ValueError, match="margins found"):
+        returned.electrostatic_result(
+            surface_correction=_run_record(
+                factors=(
+                    EdgeFactor("MA", 1.0, 2.0, 2.5),
+                    EdgeFactor("MS", 0.5, 1.0, 2.0),
+                )
+            )
+        )
+    with pytest.raises(ValueError, match="was computed for a conductor 0.1 µm thick"):
+        returned.electrostatic_result(
+            surface_correction=_run_record(conductor=SectionConductor(1e-7))
+        )
+    with pytest.raises(TypeError, match="must be a SurfaceEprCorrection"):
+        returned.electrostatic_result(surface_correction=_run_record().to_payload())
+
+
+def test_an_altered_sidecar_is_refused(returned):
+    """The sidecar is read only when its bytes are those the sealed mesh manifest records."""
+    path = (
+        returned.run_dir
+        / returned.provenance.mesh_manifest["source"]["sidecar"]["path"]
+    )
+    original = path.read_bytes()
+    try:
+        path.write_bytes(original + b" ")
+        with pytest.raises(
+            ValueError, match="is not the file the run's mesh manifest records"
+        ):
+            returned.electrostatic_result(surface_correction=_run_record())
+    finally:
+        path.write_bytes(original)
+
+
+def test_a_run_without_cp_refuses_the_correction(tmp_path):
+    """A Palace that writes no Cp leaves nothing to correct; the reason says so."""
+    run = prepared_run(tmp_path, declare=False)
+    assert run_script(run) == 0
+    result = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    with pytest.raises(
+        ValueError, match="needs each region's participation-weighted capacitance"
+    ):
+        result.electrostatic_result(surface_correction=_run_record())

@@ -1,6 +1,6 @@
 ---
 title: "Palace Electrostatic, mesh and convergence"
-description: "The ElectrostaticSim calls in order, the mesh settings every Palace simulation shares, the convergence declaration and its stop, the Electrostatic defaults and grounds, and the capacitance matrices a result holds, with the energy in each region and the field of any terminal voltages."
+description: "The ElectrostaticSim calls in order, the mesh settings every Palace simulation shares, the convergence declaration and its stop, the Electrostatic defaults and grounds, and the capacitance matrices a result holds, with the energy in each region, its Surface-EPR edge correction and the field of any terminal voltages."
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/specs/palace-electrostatic-sgb"
@@ -390,6 +390,7 @@ PalaceElectrostaticResult.from_payload(payload)   # read back, checked
 | `capacitance` | The Maxwell capacitance matrix in farads (`convention` is `"maxwell"`, `unit` is `"F"`). |
 | `regions`, `cp_status` | The regions whose energy the run integrates, and whether the result holds each one's Cp; see [Energy in each region](#electrostatic-regions). |
 | `provenance` | The handoff, the route, the folder the values were read from, Palace's version tag, the Palace the run script met (`runtime_identity`, recorded and never required; see [Execution profiles](execution-profiles.qmd#palace-identity)), and the receipt's record (path, size, SHA-256) of every input and of each file read. |
+| `surface_correction` | The Surface-EPR edge correction applied when the run was read, or `None`; see [Surface-EPR edge correction](#electrostatic-surface-correction). |
 
 **The Maxwell convention.** With terminal j at 1 V, and every other terminal
 and the reference at 0 V, C[i][j] is the charge on terminal i per volt. A
@@ -490,6 +491,196 @@ the reason; no matrix is estimated or filled with zeros. A Cp table whose
 columns name other regions or terminals than the run's index map is refused
 when the run is read. A Cp column is found by the region's Palace index and the
 terminal's, never by its place in the table.
+
+### Surface-EPR edge correction {#electrostatic-surface-correction}
+
+A 3D run resolves a Surface-EPR film worst at the gap edges, where its field
+is strongest. The **edge correction** of Wang et al. replaces the part of each
+surface nearest the edge with a factor F from a 2D cross-section, one factor
+per interface type ([below](#electrostatic-surface-correction-definition)).
+Pass the correction record to `electrostatic_result()`; the solved values stay
+as they are, and the corrected ones sit beside them:
+
+```python
+from scgsim.semantics import read_surface_epr_correction
+
+record = read_surface_epr_correction("surface-epr-correction.json")
+es = result.electrostatic_result(surface_correction=record)
+top = {region.name: region for region in es.regions}["MA::chip/PAD__top"]
+es.surface_correction.unit(top).status       # "corrected"
+es.corrected_capacitance(top)                # Cp(≥ x₀) + F [Cp(≥ x₀/2) − Cp(≥ x₀)], in farads
+ev = es.energies({"pad": 1.0, "ground": -1.0})
+ev.participation[top]                        # as solved, unchanged
+ev.surface_correction.units[top].after       # corrected
+ev.surface_correction.by_type["MA"].after    # every MA unit, corrected
+report = es.surface_correction_report({"mode_1": v1, "mode_2": v2})
+report.rows()                                # mode × unit, then mode × type
+report.to_payload()                          # JSON values, to save
+```
+
+| Part | What it holds |
+|---|---|
+| `surface_correction` | An `AppliedSurfaceCorrection`: the `record`, its `record_sha256`, the `conductor_check` and the `units`, each a `SurfaceUnit` with its `status`, `reason`, `factor`, margin rows (`inner`, `outer`), `sidewalls` and flags. `None` when the result was read without a record. |
+| `corrected_capacitance(region)` | The corrected Cp of a unit, by its whole-surface region, over `terminals`; its own Cp for a unit kept raw. |
+| `energies(v).surface_correction` | A `CorrectedSurfaceEpr`: `units[region]` (a `UnitCorrection`) for each corrected unit and each unit kept raw, and `by_type["MA"]` (a `TypeCorrection`) for each interface type. |
+| `surface_correction_report(modes)` | A `SurfaceCorrectionReport` over several modes, each a set of terminal voltages by mode name. |
+
+#### The definition {#electrostatic-surface-correction-definition}
+
+The correction follows C. Wang et al., *Surface participation and dielectric
+loss in superconducting qubits*, Appl. Phys. Lett. **107**, 162601 (2015)
+([arXiv:1509.01854](https://arxiv.org/abs/1509.01854)), supplementary
+Sec. I.A, Eqs. S1–S4, with F_SA from Eq. S5 of
+[Smirnov et al., arXiv:2311.16794](https://arxiv.org/abs/2311.16794). For an
+interface type τ (MA, MS or SA):
+
+$$
+p_\tau = p_\tau(\ge x_0) + F_\tau\, p_\tau[x_0/2,\ x_0),\qquad
+F_\tau = \frac{\int_0^{x_0}\!dx \int_{\text{film}} f^2\,dz}{\int_{x_0/2}^{x_0}\!dx \int_{\text{film}} f^2\,dz}.
+$$
+
+- $p(\ge m)$ is the participation of the part of a surface at least $m$ from
+  the nearest gap edge, from the 3D run, and $p[x_0/2, x_0)$ the strip
+  between the two margins.
+- $f(x, z)$ is the shape of the field across the edge in a 2D electrostatic
+  section that draws the films and the metal's thickness; $F_\tau \ge 1$.
+- F_MA's numerator also holds the film on the metal's side wall (Eq. S4).
+- In SCGSim's terms, with the [margin rows](#surface-epr-margins) at
+  $m_1 = x_0/2$ and $m_2 = x_0$ (0.5 and 1 µm for $x_0$ = 1 µm), the corrected
+  matrix of a unit u is
+
+  $$
+  Cp^{corr}(u) = Cp(u,\ \ge m_2) + F_\tau\,\big[Cp(u,\ \ge m_1) - Cp(u,\ \ge m_2)\big].
+  $$
+
+  The 3D strip $[0, m_1)$ is replaced. Margin rows are found by their whole
+  surface (`baseline_index`) and margin (`margin_um`), never by name.
+- One F per interface type, for every region, Entity and mode: the record's
+  `scope` is `"global"`. It applies on Route A and Route B; Route A has no
+  side walls.
+- The total ½ vᴴ C v does not change: the films are not part of C.
+
+#### What happens to each unit {#electrostatic-surface-correction-units}
+
+A **unit** is one whole-surface region: a banded row over all its bands, or
+an unbanded row.
+
+| Status | Which units | Value after |
+|---|---|---|
+| `corrected` | A banded unit with margin rows at $m_1$ and $m_2$, of a type the record has a factor for. | $Cp(\ge m_2) + F\,[Cp(\ge m_1) - Cp(\ge m_2)]$ |
+| `replaced` | An MA side wall whose conductor's banded MA units are all corrected. | Part of those units' value. |
+| `kept_raw` | Every other unit. `reason` says why: the record has no factor for its type; it has no bands (the substrate underside, a face with no gap edge, or a spec that asks for no margins); it lacks the margin row at $m_1$ or $m_2$, because no part of it lies that far from a gap edge; or it is an MA side wall at no gap. | Its 3D value. |
+
+**Side walls.** F_MA covers the film on the metal's side wall, so the 3D MA
+side wall is replaced along with the 3D strip $[0, m_1)$. The geometry does not
+change: SGB keeps each conductor's side walls one unbanded row, and the report
+lists them apart.
+
+- A side wall whose conductor has one banded MA unit is listed with that unit
+  (`sidewalls`), and its value is in that unit's Sidewall column.
+- A side wall whose conductor has several banded MA units belongs to none of
+  them alone: it is in the MA total's Sidewall column only.
+- A side wall whose conductor has no banded MA unit has no gap edge beside it,
+  such as a conductor that reaches only the model's boundary. The paper does
+  not cover it: it is kept raw, and its `reason` begins `at no gap`.
+
+**Columns.** Each unit and each type total has the same columns, all
+participations, shares of ½ vᴴ C v:
+
+| Column | Meaning |
+|---|---|
+| `band0` | Band0, the 3D strip $[0, m_1)$: $p(u) - p(u, \ge m_1)$. |
+| `sidewall` | Sidewall, the 3D side walls replaced with the unit. |
+| `sidewall_plus_band0` | Sidewall + Band0: the 3D values the correction replaces. |
+| `band1` | Band1, the 3D strip $[m_1, m_2)$. |
+| `factor`, `factor_times_band1` | F, and F × Band1: what replaces them. |
+| `interior` | The 3D part at least $m_2$ from a gap edge. |
+| `before`, `after` | The 3D value (Band0 + Band1 + interior + Sidewall) and the corrected one (interior + F × Band1). |
+| `absolute_difference`, `relative_difference` | After − before, and that over before. |
+| `run_ratio` | (Band0 + Band1 + Sidewall) ÷ Band1: the factor that would leave the value as solved. |
+
+A type total adds up its corrected units and every replaced side wall, and
+lists its units kept raw apart (`kept_raw`, `kept_raw_units`); its before and
+after include them. A unit kept raw, a side wall at no gap included, has no
+bands and no Sidewall (`None`), and its before and after
+are equal.
+
+**Flags.** No unit is left out: a narrow structure or a junction lead is
+corrected like any other unit, and flagged for a later look.
+
+- `narrowest_w_or_g_um` is the narrowest conductor width or gap at a unit;
+  below 10 µm, the paper's smallest pads, the unit is outside the paper's
+  applicability.
+- `junction_lead` says whether a unit borders a junction.
+
+This version reports both as `"not evaluated: <why>"`: a run's records hold
+neither its conductor widths and gaps nor which lumped sheet is a junction.
+No value is guessed.
+
+#### The correction record {#electrostatic-surface-correction-record}
+
+The factors come from a versioned record that its producer writes as JSON;
+the OrcaPen SC PDK publishes the first. SCGSim computes no factor itself yet.
+`read_surface_epr_correction(path)` reads one, and
+`SurfaceEprCorrection.from_payload()` reads the same values from a mapping.
+
+```text
+{
+  "schema_version": "scgsim.surface-epr-correction.v1",
+  "definition": "wang2015-edge-factor.v1",
+  "factors": [
+    {"interface_type": "MA", "inner_margin_um": 0.5, "outer_margin_um": 1.0, "factor": <F_MA>, "scope": "global"},
+    {"interface_type": "MS", "inner_margin_um": 0.5, "outer_margin_um": 1.0, "factor": <F_MS>, "scope": "global"},
+    {"interface_type": "SA", "inner_margin_um": 0.5, "outer_margin_um": 1.0, "factor": <F_SA>, "scope": "global"}
+  ],
+  "films": {
+    "MA": {"thickness_m": 2e-9, "relative_permittivity": 10.0},
+    "MS": {"thickness_m": 2e-9, "relative_permittivity": 11.4},
+    "SA": {"thickness_m": 2e-9, "relative_permittivity": 6.635}
+  },
+  "conductor": {"thickness_m": 1e-7},
+  "cross_sections": [{"name": "pad edge", "conductor_width_um": 200, "gap_um": 20}],
+  "producer": {"name": "orcapen-sc-pdk", "version": "<release>"}
+}
+```
+
+The values in angle brackets are the producer's; no factor is given here.
+
+| Key | What it holds |
+|---|---|
+| `schema_version` | `"scgsim.surface-epr-correction.v1"`. |
+| `definition` | `"wang2015-edge-factor.v1"`, the definition above; version 1 has no other. |
+| `factors` | One per interface type: `interface_type` (MA, MS or SA), `inner_margin_um` ($x_0/2$) and `outer_margin_um` ($x_0$), which must be half and whole of one $x_0$, `factor` (finite, at least 1) and `scope` (`"global"` only). |
+| `films` | For each type of `factors`, the film the 2D section drew: `thickness_m` and `relative_permittivity`. |
+| `conductor` | The section's metal: `thickness_m`. |
+| `cross_sections` | At least one section the factors were computed on, as the producer describes it (name, conductor width, gap, substrate, solver); kept as provenance. |
+| `producer` | Who computed the factors: `name`, and a version or record id; kept as provenance. |
+
+Every key is required, and no other is read. The record's SHA-256, of its
+canonical JSON, names it in a result (`record_sha256`).
+
+**Refusals.** `electrostatic_result(surface_correction=...)` refuses:
+
+- a run without Cp, with the reason of its `cp_status`;
+- a record whose film of a type differs from the run's Surface-EPR film of
+  that type, naming each unit;
+- a banded unit cut at margins that do not include the record's $m_1$ and
+  $m_2$;
+- any conductor of the model drawn as a volume whose thickness differs from
+  the record's `conductor`. The thickness is read from the geometry sidecar, whose SHA-256
+  the run's sealed mesh manifest records; a sidecar whose bytes differ is
+  refused. A conductor drawn as a sheet (Route A) has no thickness in the run's
+  records: `conductor_check` says `not evaluated` for it.
+
+`corrected_capacitance()` refuses a replaced side wall, whose value is in its
+conductor's MA units, and `surface_correction_report()` refuses a result read
+without a record.
+
+**Saved results.** `to_payload()` writes
+`scgsim.palace.electrostatic-result.v3`: version 2 with the applied
+correction (the record, its hash, the conductor check and each unit by its
+region's Palace index). An older payload is refused. The report's
+`to_payload()` writes `scgsim.palace.surface-correction-report.v1`.
 
 ### The field of terminal voltages {#electrostatic-fields}
 

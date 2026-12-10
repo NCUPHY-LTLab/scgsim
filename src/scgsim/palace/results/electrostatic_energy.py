@@ -26,6 +26,7 @@ from types import MappingProxyType
 import numpy as np
 
 from scgsim.palace.results.energy_regions import EnergyRegion
+from scgsim.palace.results.surface_correction_records import CorrectedSurfaceEpr
 from scgsim.refusal import Declared, found_text
 
 _WHERE_ENERGIES = "the voltages passed to PalaceElectrostaticResult.energies"
@@ -38,13 +39,16 @@ class TerminalEnergies:
     ``voltages_v`` are the voltages evaluated, by terminal name in the run's order.  ``total_energy_j`` is
     ½ vᴴ C v with the Maxwell matrix; ``region_energy_j[region]`` is ½ vᴴ Cp v with the region's matrix, and
     ``participation[region]`` their ratio.  Regions are separate evaluations: overlapping regions (the margins of
-    one surface) are each counted whole, so their energies do not add up to anything.
+    one surface) are each counted whole, so their energies do not add up to anything.  ``surface_correction`` is
+    the Surface EPR corrected by the result's edge correction record, beside the participation as solved, or None
+    when the result was read without one.
     """
 
     voltages_v: Mapping[str, float | complex]
     total_energy_j: float
     region_energy_j: Mapping[EnergyRegion, float]
     participation: Mapping[EnergyRegion, float]
+    surface_correction: CorrectedSurfaceEpr | None = None
 
 
 def terminal_energies(

@@ -7,6 +7,7 @@ The groups and the mesh manifest come from SGB's own sidecar of the pad-in-groun
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -62,10 +63,17 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True):
     run = directory / "run"
     (run / "metadata").mkdir(parents=True)
     (run / MESH).write_text("$MeshFormat\n4.1 0 8\n$EndMeshFormat\n", encoding="utf-8")
+    # The sidecar is in the run folder where the manifest records it, as mesh() leaves it: a result reads it.
+    (run / "geometry").mkdir()
+    sidecar_bytes = json.dumps(sidecar).encode("utf-8")
+    (run / "geometry/sidecar.json").write_bytes(sidecar_bytes)
     manifest = build_mesh_manifest(
         groups=groups,
         sidecar=sidecar,
-        sidecar_file={"path": "geometry/sidecar.json", "sha256": "0" * 64},
+        sidecar_file={
+            "path": "geometry/sidecar.json",
+            "sha256": hashlib.sha256(sidecar_bytes).hexdigest(),
+        },
         mesh_name=MESH,
         route="B",
         route_a_thin_film=None,

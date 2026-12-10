@@ -10,6 +10,9 @@ column ``Cp_elec[k][i][j] (F)`` of ``domain-Cp`` belongs to the domain energy ro
 ``Cp_surf[k][i][j] (F)`` of ``surface-Cp`` to the Surface-EPR row with ``Index`` k.  Those tables are read only
 when the run's receipt records them; a Palace that does not write them leaves the result's Cp absent, and the
 status says why.
+
+A Surface-EPR edge correction record passed to ``electrostatic_result`` is applied when the run is read
+(``surface_correction``): it needs the run's Cp, and is refused when it does not fit the run.
 """
 
 from __future__ import annotations
@@ -41,8 +44,11 @@ from scgsim.palace.results.result_folder import (
     output_record,
     table_folder,
 )
+from scgsim.palace.results.surface_correction import bind_surface_correction
+from scgsim.palace.results.surface_correction_records import AppliedSurfaceCorrection
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared, found_text
+from scgsim.semantics.surface_correction import SurfaceEprCorrection
 
 _WHERE_CALL = "the call to electrostatic_result"
 
@@ -51,19 +57,25 @@ MAXWELL_TABLE = "terminal-C"
 
 
 def electrostatic_result(
-    run: ResolvedRunData, *, palace_iteration: int | None = None
+    run: ResolvedRunData,
+    *,
+    palace_iteration: int | None = None,
+    surface_correction: SurfaceEprCorrection | None = None,
 ) -> PalaceElectrostaticResult:
     """The capacitance matrices of a resolved Electrostatic run over its named terminals, detached.
 
     The values are those of the run's result: the top level of ``results/palace``, or the last pass of a run
     stopped at convergence.  ``palace_iteration=N`` reads the sealed folder of adaptive pass N instead.  The
     Maxwell matrix is always there; the region matrices are there when the Palace that ran wrote them and the
-    receipt records them (``cp_status``).
+    receipt records them (``cp_status``).  ``surface_correction`` applies a Surface-EPR edge correction record to
+    the run's surface units; the solved values stay as they are.
 
     Raises:
-        TypeError: ``run`` is not a resolved Palace Electrostatic run.
+        TypeError: ``run`` is not a resolved Palace Electrostatic run, or ``surface_correction`` is not a
+            ``SurfaceEprCorrection``.
         ValueError: ``palace_iteration`` is not a pass the receipt seals, or a matrix's rows or columns do not
-            match the index map's terminals.
+            match the index map's terminals; or the correction needs a Cp the run does not hold, or does not fit
+            the run's films, margins or conductor.
     """
     require_electrostatic(run, "electrostatic_result")
     source = "verified_final_palace_tables"
@@ -103,7 +115,33 @@ def electrostatic_result(
                 *(_cp_tables(regions) if status == CP_AVAILABLE else ()),
             ),
         ),
+        surface_correction=None
+        if surface_correction is None
+        else _applied_correction(run, regions, status, surface_correction),
     )
+
+
+def _applied_correction(
+    run: ResolvedRunData,
+    regions: tuple[EnergyRegion, ...],
+    status: str,
+    record: SurfaceEprCorrection,
+) -> AppliedSurfaceCorrection:
+    """``record`` applied to the run, which must hold every region's Cp: the correction is a sum of Cp matrices."""
+    if not isinstance(record, SurfaceEprCorrection):
+        raise TypeError(
+            Declared("surface_correction", _WHERE_CALL).refusal(
+                "must be a SurfaceEprCorrection, such as read_surface_epr_correction(path) reads; "
+                + found_text(type(record).__name__)
+            )
+        )
+    if status != CP_AVAILABLE:
+        raise ValueError(
+            Declared("Surface-EPR correction", _WHERE_CALL).refusal(
+                f"needs each region's participation-weighted capacitance (Cp), and the run's is {status}"
+            )
+        )
+    return bind_surface_correction(run, regions, record)
 
 
 def require_electrostatic(run: object, call: str) -> None:
