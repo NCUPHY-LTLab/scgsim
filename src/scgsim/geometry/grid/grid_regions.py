@@ -631,15 +631,14 @@ def _merge_findings(
     Where the polygonal parts of two snapped drawn parts share an edge or an
     area is where they merged; parts that share only a point stay separate in
     the union, so a point is no merge.  A collapsed line of one drawn part is
-    not area and joins nothing.  The narrowest drawn gap between them is a true
-    measure, though not necessarily of that place.
+    not area and joins nothing.  The narrowest drawn gap between them and where
+    it lies are true, though not necessarily of that place (Issue #334).
     """
-    from shapely import union_all  # noqa: PLC0415 - optional geometry dependency, loaded on the refusal path only
+    from shapely import shortest_line, union_all  # noqa: PLC0415 - optional geometry dependency, loaded on the refusal path only
 
-    gap = format_length(
-        min(a.distance(b) for k, a in enumerate(drawn) for b in drawn[k + 1 :]),
-        grid_um,
-    )
+    pairs = [(a, b) for k, a in enumerate(drawn) for b in drawn[k + 1 :]]
+    nearest = min(pairs, key=lambda pair: pair[0].distance(pair[1]))
+    gap = format_length(nearest[0].distance(nearest[1]), grid_um)
     snapped = [_snapped(part, grid_um) for part in drawn]
     areas = [None if part is None else _polygonal(part) for part in snapped]
     meetings = _parts_above(
@@ -657,7 +656,8 @@ def _merge_findings(
         return [
             f"{len(drawn)} drawn {kind}s merge into the one at "
             f"{format_place(merged, grid_um)}, at a place that could not be isolated; "
-            f"the narrowest drawn gap between them is {gap}"
+            f"the narrowest drawn gap between them is {gap}, at "
+            f"{format_place(shortest_line(*nearest), grid_um)}"
         ]
     return [
         *(f"two drawn {kind}s merge at {format_place(m, grid_um)}" for m in meetings),

@@ -12,12 +12,20 @@ from dataclasses import dataclass
 from math import degrees, isfinite
 from typing import Any, cast
 
+from scgsim.documentation import see_also
 from scgsim.geometry.grid.booleans import (
     FIX_EMPTY,
     polygon_boolean,
+    polygon_rings,
     split_gdstk_cutline_loop,
 )
-from scgsim.geometry.grid.grid_regions import GridPoint, canonical_grid_point
+from scgsim.geometry.grid.grid_regions import (
+    GridPoint,
+    GridRegion,
+    canonical_grid_point,
+    format_place,
+    topology_changes,
+)
 from scgsim.geometry.grid.scope import GridScope
 from scgsim.geometry.models.input import LayoutPolygonSpec
 from scgsim.refusal import internal
@@ -140,19 +148,12 @@ def _fused_component(
     scope: GridScope, candidates: Sequence[Any], indexes: Sequence[int]
 ) -> FusedComponent:
     """One group of touching drawn polygons as a single region, with the polygons it fuses."""
+    group = tuple(candidates[index] for index in indexes)
     regions = polygon_boolean(
-        scope,
-        tuple(candidates[index] for index in indexes),
-        (),
-        "or",
-        precision=scope.bound_grid().grid_size_um,
+        scope, group, (), "or", precision=scope.bound_grid().grid_size_um
     )
     if not regions or len(regions) != 1:
-        raise ValueError(
-            internal(
-                f"touching drawn polygons {list(indexes)} fused into {len(regions or ())} regions, not one"
-            )
-        )
+        raise ValueError(_fused_split_refusal(scope, group, regions or ()))
     outer, holes = split_gdstk_cutline_loop(
         scope, ring_from_gdstk_polygon(scope, regions[0])
     )
@@ -166,6 +167,72 @@ def _fused_component(
         ),
         source_indexes,
         sum(float(candidates[index].area()) for index in source_indexes),
+    )
+
+
+_FIX_FUSED = (
+    "Fix the layout: draw each gap, neck and hole named here on the grid, widening or "
+    "closing it; where polygons of one Net meet, let them overlap by more than one grid step."
+)
+
+
+def _fused_split_refusal(
+    scope: GridScope, group: Sequence[Any], regions: Sequence[Any]
+) -> str:
+    """The refusal of a group of touching drawn polygons that is not one region on the grid.
+
+    The group's polygons overlap or share an edge. On the grid a neck, gap or slit no wider
+    than one grid step, where they meet or inside one of them, collapses and cuts the region
+    apart, even when every vertex is already on the grid (Issue #334): the layout breaks the
+    rule that snapping to the grid changes no topology, and the refusal compares the drawn
+    union with the regions on the grid to say where. The reference evaluation overlays the
+    polygons as drawn, where nothing collapses, so a split there is SCGSim's own.
+    """
+    if scope.reference:
+        return internal(
+            f"touching drawn polygons fused into {len(regions)} regions as drawn, not one"
+        )
+    from shapely import MultiPolygon, union_all  # noqa: PLC0415 -- optional geometry dependency, loaded on the refusal path only
+    from shapely.errors import GEOSException  # noqa: PLC0415 -- optional geometry dependency, loaded on the refusal path only
+
+    grid_um = scope.bound_grid().grid_size_um
+    rings = [polygon_rings(scope, polygon) for polygon in group]
+    fused = [
+        _layout_polygon(scope, (region.exterior, region.holes)) for region in regions
+    ]
+    try:
+        drawn = union_all([_layout_polygon(scope, ring) for ring in rings])
+        located = topology_changes(drawn, MultiPolygon(fused), grid_um)
+    except GEOSException:
+        # A drawn union GEOS cannot form gives no finding; the refusal itself still stands.
+        located = ()
+    if not located and fused:
+        located = (
+            f"the regions lie at {', '.join(format_place(r, grid_um) for r in fused)}",
+        )
+    # Every drawn polygon of the layer is fused before an Entity's selector picks its own,
+    # so the place, not the Entity the refusal names, says whose metal it is.
+    findings = [
+        "of the drawn polygons on the layer, the touching ones within "
+        f"{scope.place([point for outer, _ in rings for point in outer])} fuse into "
+        f"{len(fused)} regions on the grid",
+        *located,
+    ]
+    return scope.refusal(
+        "fused source polygon component/hole topology changed at grid",
+        findings,
+        _FIX_FUSED + see_also("docs/reference/supported-scope", "rules-grid"),
+    )
+
+
+def _layout_polygon(scope: GridScope, rings: GridRegion) -> Any:
+    """One polygon's rings, read in the polygon frame, as a shapely polygon in the assembled layout."""
+    from shapely import Polygon  # noqa: PLC0415 -- optional geometry dependency, loaded on the refusal path only
+
+    outer, holes = rings
+    return Polygon(
+        [scope.to_layout(point) for point in outer],
+        [[scope.to_layout(point) for point in ring] for ring in holes],
     )
 
 
