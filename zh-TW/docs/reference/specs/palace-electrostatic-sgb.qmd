@@ -1,6 +1,6 @@
 ---
 title: "Palace Electrostatic、網格與收斂"
-description: "ElectrostaticSim 依序的呼叫、兩種 Palace 模擬共用的網格設定、收斂宣告與收斂時的停止、Electrostatic 的預設值與接地，以及結果裡的電容矩陣。"
+description: "ElectrostaticSim 依序的呼叫、兩種 Palace 模擬共用的網格設定、收斂宣告與收斂時的停止、Electrostatic 的預設值與接地，以及結果裡的電容矩陣與各區域的能量。"
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/specs/palace-electrostatic-sgb"
@@ -243,7 +243,8 @@ PalaceElectrostaticResult.from_payload(payload)   # read back, checked
 | `terminals` | 依 Palace 順序排列的端子。每個 `Terminal` 有 Palace 給它的編號 `index`、`add_terminal` 給它的名稱 `name`，以及它的 `net_id`；`terminals["pad"]` 依名稱找出一個端子。 |
 | `reference` | 保持 0 V、又不屬於任何端子的部分：Net（`net_ids`；其中 `requested_net_ids` 是 `add_ground` 指定的）、它們的導體（`conductor_component_ids`），以及外邊界是否也保持 0 V（`exterior_boundary`）。 |
 | `capacitance` | 單位為法拉的 Maxwell 電容矩陣（`convention` 是 `"maxwell"`，`unit` 是 `"F"`）。 |
-| `provenance` | 交接、路線、數值讀自哪個資料夾、Palace 的版本標記、執行腳本遇到的 Palace（`runtime_identity`，只記錄、不要求），以及收據對每個輸入檔與每個讀取檔案的記錄（路徑、大小、SHA-256）。 |
+| `regions`、`cp_status` | 這次計算積分能量的各區域，以及結果是否有每個區域的 Cp；見[每個區域裡的能量](#electrostatic-regions)。 |
+| `provenance` | 交接、路線、數值讀自哪個資料夾、Palace 的版本標記、執行腳本遇到的 Palace（`runtime_identity`，只記錄、不要求；見[執行設定檔](execution-profiles.qmd#palace-identity)），以及收據對每個輸入檔與每個讀取檔案的記錄（路徑、大小、SHA-256）。 |
 
 **Maxwell 慣例。** 端子 j 為 1 V、其他端子與參考點都是 0 V 時，C[i][j] 是端子 i 上每伏特的電荷。對角元素是一個端子對其他一切的電容；非對角元素是兩個端子之間電容的負值，所以是負數或 0。端子電壓 v 的電能是 ½ vᵀ C v。沒有任何東西保持 0 V 時，每一欄的元素加起來是 0。
 
@@ -252,3 +253,37 @@ PalaceElectrostaticResult.from_payload(payload)   # read back, checked
 **依名稱，不依位置。** 每一列、每一欄都依端子在這次計算的索引對照表（index map）中的 Palace 編號找出，從不依它在表格中的位置。計算中沒有的名稱會被拒絕；漏掉或重複某個端子的 `order` 也會被拒絕：少了某個端子的列與欄，就是另一個問題的矩陣，也就是那個端子保持 0 V 的問題。
 
 **拒絕。** `electrostatic_result()` 拒絕 Eigenmode 計算、列或欄與索引對照表的端子對不上的表格、收據沒有記錄的表格，以及收據沒有封存的回合。它從不補上缺少的數值。Palace 的 `terminal-Cm` 與 `terminal-Cinv` 表格不會被讀取。
+
+### 每個區域裡的能量 {#electrostatic-regions}
+
+一次計算會對它的每個**區域**積分電能：每個求解體積（`domain`，例如基板或真空），以及每一列 Surface-EPR（`surface`：一層 MA、MS 或 SA 薄膜，整面，或從某個 [margin](#surface-epr-margins) 往內）。會寫出 Cp 的 Palace，對每個區域給一個與 C 同一組端子的矩陣 Cp：端子電壓為 v 時，½ vᵀ Cp v 是該區域裡的電能，就像 ½ vᵀ C v 是整個模型的電能。有了它們，計算完成之後，不必重新求解，就能算出任一組端子電壓在每個區域裡占的比例。
+
+```python
+es.cp_status                          # "available", or "absent: <why>"
+regions = {region.name: region for region in es.regions}
+top = regions["MA::chip/PAD__top"]    # the metal-air film on the pad's top face
+es.region_capacitance(top)["pad", "ground"]   # Cp[pad][ground] in farads, signed
+ev = es.energies({"pad": 1.0, "ground": -1.0})
+ev.total_energy_j                     # ½ vᵀ C v, in joules
+ev.region_energy_j[top]               # ½ vᵀ Cp v
+ev.participation[top]                 # vᵀ Cp v ÷ vᵀ C v
+```
+
+| 部分 | 內容 |
+|---|---|
+| `regions` | 各區域：先 domain 後 surface，各依 Palace 編號排序。每個 `EnergyRegion` 有它的 `kind`、Palace 給它的編號 `index`、名稱 `name` 與 `selection`：domain 是材料與 Entity（`DomainSelection`）；surface 是介面類型、它涵蓋的 sidecar 列、面、Entity 與 Net，以及它的 margin（`SurfaceSelection`；整面薄膜的 `margin_um` 是 `None`）。 |
+| `cp_status` | 結果對每個區域都有 Cp 時是 `"available"`，否則是 `"absent: "` 加上原因。 |
+| `region_capacitance(region)` | `regions` 中一個區域的 `RegionCapacitance`：以法拉為單位、在 `terminals` 上的 Cp，和 `capacitance` 一樣依名稱讀取。 |
+| `energies(voltages)` | 一組端子電壓的 `TerminalEnergies`：`total_energy_j`，以及每個區域的 `region_energy_j` 與 `participation`。 |
+
+**哪個 Palace 寫出 Cp。** Palace 0.18.1 不寫，它的結果讀起來是 `"absent: Palace <它的版本標記> wrote no domain-Cp.csv or surface-Cp.csv in results/palace"`。以上游 pull request 1123 建置的 Palace，會用同一份設定寫出 `domain-Cp.csv` 與 `surface-Cp.csv`，不需要任何設定來開啟。這樣的 Palace 也走同一個入口：以它呼叫 `prepare_handoff(executable=...)`，執行腳本，再 `resolve_palace_result(...)` 與 `electrostatic_result()`。Cp 只從那次計算讀取，連同它的索引對照表與收據；在別處寫出的 Cp 檔案一律不讀。以加入 Cp 之前的 SCGSim 準備的計算，讀起來是「沒有」：它的收據不記錄這些檔案。
+
+**怎麼讀 Cp。** 對角元素除以 Maxwell 的 C[i][i]，就是只有端子 i 為 1 V 時這個區域的參與率，也就是 Palace 對那個端子寫出的 `p_elec`（domain）或 `p_surf`（surface）。元素有正負號。非對角元素是兩個端子的場在該區域裡的交叉項，可正可負，不是兩者之間的電容，所以 Cp 從不由它的對角項推估。單位是 Palace 寫出的法拉；SCGSim 不再除以任何數。
+
+**總能量是模型的能量。** `total_energy_j` 只用 Maxwell C。surface 區域是在模型旁另外評估的薄膜，不屬於 C，它的能量從不加進總能量。因此參與率是模型電能中的占比。對電路的一個模態而言，模態總能量的占比還要算進模型以外的部分，例如 junction 的電容與磁能：這部分由呼叫端用這些能量自行記帳。Cp 只給出能量；一組端子電壓組合起來的場，是另一種重建，SCGSim 不提供。
+
+**區域不會加總。** 每個區域都是各自獨立的評估：同一層薄膜的各個 margin 互相重疊，surface 薄膜也在 C 之外。domain 列涵蓋每個求解體積，所以它們的 Cp 加起來等於 C。
+
+**電壓。** `voltages` 依名稱給每個端子一個電壓，單位是伏特，從[參考點](#electrostatic-results)量起。漏給的端子會被拒絕，不會被當成 0 V：浮接的端子，或會被電路消去的端子，它的電壓只有呼叫端知道。計算中沒有的名稱，以及不是有限數值的電壓，也會被拒絕。實數電壓給出 ½ vᵀ C v。複數電壓是峰值相量，給出取 v 共軛的 ½ vᴴ C v；時間平均能量是它的一半，而參與率是比值，兩種都一樣。總能量為 0 時（例如所有端子都是 0 V），參與率沒有定義，`energies()` 直接拒絕，不回報 0。
+
+**拒絕。** 沒有 Cp 時，`region_capacitance()` 與 `energies()` 會說明原因並拒絕；不會推估矩陣，也不會補零。欄位所指的區域或端子與這次計算的索引對照表不符的 Cp 表格，會在讀取計算時被拒絕。Cp 的欄位依區域與端子的 Palace 編號找出，從不依它在表格中的位置。

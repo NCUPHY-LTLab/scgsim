@@ -58,6 +58,10 @@ aliases:
 
 `CapacitanceMatrix`, `GroundReference`, `PalaceElectrostaticResult`, `Terminal`, `TerminalBasis`.
 
+**各區域的能量.** 讀取每個區域的參與加權電容（Cp），以及給定端子電壓在每個區域裡的能量。 [說明](specs/palace-electrostatic-sgb.qmd#electrostatic-regions)
+
+`DomainSelection`, `EnergyRegion`, `RegionCapacitance`, `SurfaceSelection`, `TerminalEnergies`.
+
 **EPR.** 取出、重新讀取、重新分析並繪製 EPR 結果。 [說明](specs/palace-eigenmode.qmd#results-and-offline-analysis)
 
 `PalaceEprResult`, `epr_result`, `reanalyze_epr`, `resolve_epr_result`, `show_epr`.
@@ -119,14 +123,14 @@ aliases:
 | 來源 | SHA-256 |
 |---|---|
 | `scripts/generate_knowledge_reference.py` | `a66b84bc16c213b694b20d3ef1c6f8867d3dfb30a7d6f9d5034ac2e292c0eb49` |
-| `docs/knowledge-sources.json` | `2e1b8fc25aba2969c3c0a4081848b336343cdbe62b8b672a379b6f2249b4dd12` |
+| `docs/knowledge-sources.json` | `1810de5ab5fa3f6cd61c1195ce889fbe34738440d1b599853487370f5e860f01` |
 | `src/scgsim/aedt/epr/workflow.py` | `67e0c56b737aa0b7d7804b8c2836ebe107af0850573c496fe432b8658eebd760` |
 | `docs/reference/api/analyze-epr-usage.md` | `99d31a61922a5b4938bb2b6d5f0bc094037045b51377ee711c1683c78cd7e728` |
 | `zh-TW/docs/reference/api/analyze-epr-usage.md` | `a91990007fa95a2979b3a2d039c4e70f3d4efcdb950835e552bee4c1a6fcf779` |
 | `src/scgsim/aedt/__init__.py` | `e826ea4631ce25d51151e4d730793dea1b4672f19ebf672ff8b963e48e6039c8` |
 | `src/scgsim/aedt/specs/__init__.py` | `4a3e47c42a136f11ee1db472436411c715106c367cfe80e7d34342627814e15c` |
 | `src/scgsim/geometry/__init__.py` | `542d6fe45d106be73696e75f83c8ad555e5aca2fb690edfa5ff62acffc0f26cb` |
-| `src/scgsim/palace/__init__.py` | `153083880c83050625a80743ddcaed6edf6f2c26fff2c0c9ca941828be08aa73` |
+| `src/scgsim/palace/__init__.py` | `17694f9c448b0e7fc9f1c7e00f0c354c1b5732f226e7fdc78ba221ef57c41969` |
 | `src/scgsim/semantics/__init__.py` | `54cfd5f6a8ee0d9864601ec9ac6290a34c04b18949db1760f4c460bf722e8f61` |
 | `src/scgsim/visualization/__init__.py` | `89a6eb15003c49dc9243c7f2c9bf5cd4adfd8c4c2494b031d25e3cfef4feb8b7` |
 
