@@ -544,12 +544,13 @@ def test_epr_result_of_a_driven_run_points_to_its_surface_epr(tmp_path):
         epr_result(result)
 
 
-def test_driven_result_of_another_problem_is_refused(tmp_path):
-    """``driven_result`` reads Driven tables only and names what an Eigenmode run yields instead."""
-    result = replace(
-        fixture_result(copied_run(UNIFORM_RUN, tmp_path)), problem="Eigenmode"
-    )
+@pytest.mark.parametrize("problem", ["Eigenmode", "Electrostatic"])
+def test_driven_result_of_another_problem_is_refused(tmp_path, problem):
+    """``driven_result`` reads Driven tables only and names what an Eigenmode or Electrostatic run yields."""
+    result = replace(fixture_result(copied_run(UNIFORM_RUN, tmp_path)), problem=problem)
     with pytest.raises(
-        TypeError, match="driven_result requires a resolved Palace Driven run"
+        TypeError,
+        match=r"driven_result requires a resolved Palace Driven run.*epr_result\(\).*"
+        r"electrostatic_result\(\)",
     ):
         result.driven_result()

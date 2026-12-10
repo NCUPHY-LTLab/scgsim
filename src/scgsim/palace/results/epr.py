@@ -8,9 +8,9 @@ import hashlib
 import json
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 
 from scgsim.contracts.palace_index_map import (
     DIELECTRIC_SECTION,
@@ -21,13 +21,11 @@ from scgsim.contracts.palace_run_folder import (
     CONFIG,
     DRIVEN,
     EIGENMODE,
+    ELECTROSTATIC,
     EPR_SELECTION_SCHEMA,
     INDEX_MAP,
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
-    confined_path,
-    iteration_number,
-    sha256,
     table_name,
 )
 from scgsim.palace.results.epr_records import (
@@ -35,13 +33,13 @@ from scgsim.palace.results.epr_records import (
     checked_number,
 )
 from scgsim.palace.results.resolved_records import ResolvedRunData
-from scgsim.palace.results.surface_contract import entry_rows
-from scgsim.palace.results.tables import (
-    count_index_entries,
-    lumped_ports,
-    output_families,
-    read_result_table,
+from scgsim.palace.results.result_folder import (
+    iteration_run,
+    native_iteration,
+    output_record,
 )
+from scgsim.palace.results.surface_contract import entry_rows
+from scgsim.palace.results.tables import lumped_ports
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared, found_text
 from scgsim.semantics.epr import (
@@ -72,113 +70,6 @@ def resolve_epr_result(path: str | Path) -> PalaceEprResult:
     return PalaceEprResult.from_payload(json.loads(source.read_text(encoding="utf-8")))
 
 
-class _IterationRun(NamedTuple):
-    """A resolved run read at one sealed AMR iteration, and the folder of that iteration's outputs."""
-
-    run: ResolvedRunData
-    output_prefix: str
-
-
-def _iteration_result(result: ResolvedRunData, iteration: int) -> _IterationRun:
-    """Read one sealed native iteration with the table validators of ``results.tables``."""
-
-    if type(iteration) is not int or iteration <= 0:
-        raise ValueError(
-            Declared(
-                "palace_iteration must be a positive integer", _WHERE_EPR_RESULT_CALL
-            ).refusal(found_text(iteration))
-        )
-    records = {item["path"]: item for item in result.returned_receipt.output_files}
-    prefix = _iteration_prefix(records, iteration)
-    native = json.loads(
-        _verified_artifact(result, records, prefix, NATIVE_METADATA_NAME).read_text(
-            encoding="utf-8"
-        )
-    )
-    if (
-        not isinstance(native, dict)
-        or not isinstance(native.get("Problem"), dict)
-        or native["Problem"].get("Iteration") != iteration
-    ):
-        raise ValueError(
-            Declared(
-                f"native iteration metadata in {prefix}/{NATIVE_METADATA_NAME} disagrees with selected directory",
-                RETURNED_RUN_FOLDER,
-            ).refusal(
-                found_text(
-                    native.get("Problem", {}).get("Iteration")
-                    if isinstance(native, dict)
-                    and isinstance(native.get("Problem"), dict)
-                    else None,
-                    iteration,
-                )
-            )
-        )
-    counts = count_index_entries(result.provenance.index_map)
-    tables = {}
-    for family in output_families(result.problem, result.provenance.config, counts):
-        tables[family] = read_result_table(
-            _verified_artifact(result, records, prefix, table_name(family)),
-            result.problem,
-            counts,
-            result.provenance.config,
-        )
-    return _IterationRun(
-        replace(
-            result,
-            tables=tables,
-            provenance=replace(result.provenance, palace_json=native),
-        ),
-        prefix,
-    )
-
-
-def _iteration_prefix(records: dict[str, Any], iteration: int) -> str:
-    """The one receipt-bound output folder of ``iteration``."""
-    prefixes = set()
-    for path in records:
-        parts = Path(path).parts
-        if (
-            len(parts) != 4
-            or parts[:2] != Path(OUTPUT_DIR).parts
-            or parts[3] != NATIVE_METADATA_NAME
-        ):
-            continue
-        if iteration_number(parts[2]) == iteration:
-            prefixes.add("/".join(parts[:3]))
-    if len(prefixes) != 1:
-        raise ValueError(
-            Declared(
-                f"requested native iteration {iteration} lacks one receipt-bound directory",
-                RETURNED_RUN_FOLDER,
-            ).refusal(found_text(sorted(prefixes)))
-        )
-    return prefixes.pop()
-
-
-def _verified_artifact(
-    result: ResolvedRunData, records: dict[str, Any], prefix: str, name: str
-) -> Path:
-    """An iteration artifact, only when its receipt size and hash still match the file."""
-    relative = f"{prefix}/{name}"
-    record = records.get(relative)
-    path = confined_path(result.run_dir, relative)
-    if (
-        record is None
-        or record.get("present") is not True
-        or not path.is_file()
-        or path.stat().st_size != record.get("bytes")
-        or sha256(path) != record.get("sha256")
-    ):
-        raise ValueError(
-            Declared(
-                f"native iteration artifact {relative} is missing or changed",
-                RETURNED_RUN_FOLDER,
-            ).refusal(found_text(record))
-        )
-    return path
-
-
 def epr_result(
     result: ResolvedRunData, *, palace_iteration: int | None = None
 ) -> PalaceEprResult:
@@ -194,6 +85,8 @@ def epr_result(
         detail = found_text(problem, EIGENMODE.name)
         if problem == DRIVEN.name:
             detail += "; a Driven run's Surface EPR is in driven_result().surface_epr"
+        elif problem == ELECTROSTATIC.name:
+            detail += "; an Electrostatic run's capacitance matrix is in electrostatic_result()"
         raise TypeError(
             Declared(
                 "epr_result requires a resolved Palace Eigenmode run",
@@ -202,7 +95,9 @@ def epr_result(
         )
     output_prefix = OUTPUT_DIR
     if palace_iteration is not None:
-        result, output_prefix = _iteration_result(result, palace_iteration)
+        result, output_prefix = iteration_run(
+            result, palace_iteration, _WHERE_EPR_RESULT_CALL
+        )
     index = result.provenance.index_map
     config = result.provenance.config
     l0 = checked_number(config["Model"]["L0"], "Model.L0", positive=True)
@@ -415,18 +310,7 @@ def _source_provenance(
         for family in ("eig", "domain-E", "surface-Q", "port-EPR", "port-Q")
     }
     source_outputs.add(f"{output_prefix}/{NATIVE_METADATA_NAME}")
-    palace_output = next(
-        (
-            item
-            for item in result.returned_receipt.output_files
-            if item.get("path") == f"{output_prefix}/{NATIVE_METADATA_NAME}"
-        ),
-        None,
-    )
-    palace_problem = result.provenance.palace_json.get("Problem")
-    palace_iteration = (
-        palace_problem.get("Iteration") if isinstance(palace_problem, Mapping) else None
-    )
+    palace_output = output_record(result, f"{output_prefix}/{NATIVE_METADATA_NAME}")
     provenance = {
         "handoff_id": result.returned_receipt.handoff_id,
         "route": result.route,
@@ -435,7 +319,7 @@ def _source_provenance(
         else "verified_iteration_palace_tables",
         "analysis_request": request,
         "surface_scope": "recorded_native_MA_MS_SA; sidewalls_uncomputed_if_unselected",
-        "palace_native_iteration": palace_iteration,
+        "palace_native_iteration": native_iteration(result),
         "palace_json_sha256": (
             palace_output.get("sha256") if palace_output is not None else None
         ),

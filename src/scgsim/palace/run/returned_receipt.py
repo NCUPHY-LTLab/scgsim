@@ -463,7 +463,8 @@ def _output_paths(
     A run's result is its top-level tables, each required.  A solver the runner ended during its adaptive loop
     left no solve of its own at the top level (links into its last pass, or a solve under way): those tables
     are recorded when present, and for a stop at convergence the tables of the last pass recorded are
-    required instead.
+    required instead.  The problem's optional tables, which only some Palace builds write, are recorded where
+    they are present and never required.
     """
     families = _written_families(handoff.problem, config)
     result_folder = ended.required_result_folder()
@@ -473,6 +474,11 @@ def _output_paths(
             for family in families
             if not ended.stopped
             or confined_path(request.root, output_table(family)).is_file()
+        ),
+        *(
+            output_table(family)
+            for family in palace_problem(handoff.problem).optional_families
+            if confined_path(request.root, output_table(family)).is_file()
         ),
         NATIVE_METADATA,
         *([request.log_path] if request.log_path else []),
@@ -529,9 +535,10 @@ def _written_families(problem: str, config: dict[str, Any]) -> tuple[str, ...]:
 def iteration_output_paths(
     root: Path, problem: str, *, config: dict[str, Any]
 ) -> list[str]:
-    """The output tables and ``palace.json`` present in the ``iteration<N>`` folders, by pass number."""
+    """The output tables, optional ones included, and ``palace.json`` present in the ``iteration<N>`` folders."""
     names = [
         *(table_name(family) for family in _written_families(problem, config)),
+        *(table_name(family) for family in palace_problem(problem).optional_families),
         NATIVE_METADATA_NAME,
     ]
     return [
@@ -794,7 +801,11 @@ def _verify_config(argv: list[str]) -> int:
         "SCGSim Palace config compatibility: "
         f"schema={probe.config_schema} dry_run_exit={dry_run.exit_code} "
         f"compatible={str(dry_run.verified).lower()} native_git_tag={observed_label} "
-        f"binary_sha_recorded={str(observed['runtime_binary_sha256'] is not None).lower()}"
+        "binary_sha_recorded="
+        + str(
+            observed["runtime_binary_sha256"] is not None
+            or observed["announced_binary_sha256"] is not None
+        ).lower()
     )
     return 0 if dry_run.verified else 78
 
@@ -820,13 +831,17 @@ def _probe_request(argv: list[str]) -> _ProbeRequest:
 
 
 def _observe_palace(probe: _ProbeRequest) -> ObservedIdentity:
-    """The release and schema Palace prints for ``--version``, and the binary it runs from."""
+    """The release and schema Palace prints for ``--version``, the executable it was given, and the binary it runs.
+
+    For ``command_style`` ``binary`` the executable is the binary.  For a wrapper, the binary is the one the
+    wrapper announces it runs for ``--version`` (``_announced_binary``), and none when it announces none.
+    """
     version = _run_probe(probe.command("--version"))
     native_git_tag = _single_line_value("Palace version", version.text)
-    binary = (
-        _resolved_executable(probe.executable)
-        if probe.command_style == "binary"
-        else None
+    executable = _resolved_executable(probe.executable)
+    binary = executable if probe.command_style == "binary" else None
+    announced = (
+        _announced_binary(version.text) if probe.command_style == "wrapper" else None
     )
     supported = version.exit_code == 0 and native_git_tag in _SUPPORTED_PALACE_TAGS
     return {
@@ -836,7 +851,32 @@ def _observe_palace(probe: _ProbeRequest) -> ObservedIdentity:
         "version_probe_exit_code": version.exit_code,
         "runtime_binary_identity": binary.name if binary is not None else None,
         "runtime_binary_sha256": sha256(binary) if binary is not None else None,
+        "executable_sha256": sha256(executable) if executable is not None else None,
+        "announced_binary_identity": announced.name if announced is not None else None,
+        "announced_binary_sha256": sha256(announced) if announced is not None else None,
     }
+
+
+# Palace's wrapper prints the command it is about to run: ``>> <binary> --version`` for the serial version
+# probe, after ``cd <dir> &&`` when it runs in a set work folder.  The binary path holds no space: the wrapper
+# runs it unquoted.
+_ANNOUNCED_COMMAND = re.compile(r"(?m)^>> (?:cd \S+ && )?(/\S+) --version\s*$")
+
+
+def _announced_binary(text: str) -> Path | None:
+    """The binary a wrapper announced it ran for ``--version``: None unless it names exactly one existing file.
+
+    The announcement is the wrapper's own statement of the command it runs next, as Palace's wrapper prints it;
+    SCGSim does not watch the process, so a wrapper that announced one binary and ran another would not show.
+    """
+    announced = _ANNOUNCED_COMMAND.findall(text)
+    if len(announced) != 1:
+        return None
+    try:
+        path = Path(announced[0]).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    return path if path.is_file() else None
 
 
 def _single_line_value(label: str, text: str) -> str | None:

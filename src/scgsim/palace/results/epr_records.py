@@ -5,10 +5,10 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from types import MappingProxyType
 from typing import Any
 
 from scgsim.palace.results.artifacts import checked_number
+from scgsim.palace.results.detached import frozen, plain
 from scgsim.refusal import Declared, found_text, internal
 from scgsim.semantics.epr import film_assumptions, inverse_quality_factor
 
@@ -17,40 +17,6 @@ _WHERE_EPR_FILE = "the EPR result file passed to resolve_epr_result"
 EPR_RESULT_SCHEMA = "scgsim.palace.epr-result.v3"
 """v3 adds each row's ``external`` group: a v2 row has none, and reading its silence as no coupling loss would
 misstate a run whose ports have a resistance, so a v2 result is refused."""
-
-
-def _plain(value: Any) -> Any:
-    """Convert immutable EPR mappings and sequences into JSON-compatible containers."""
-    if isinstance(value, Mapping):
-        return {str(key): _plain(item) for key, item in value.items()}
-    if isinstance(value, (tuple, list)):
-        return [_plain(item) for item in value]
-    if value is None or isinstance(value, (str, bool, int, float)):
-        return value
-    raise TypeError(internal(f"unsupported EPR value {type(value).__name__}"))
-
-
-def _freeze(value: Any, *, verified: Any = None) -> Any:
-    """Detach immutable EPR containers, reusing already verified nested values."""
-    if verified is not None and value is verified:
-        return verified
-    if isinstance(value, Mapping):
-        prior = verified if isinstance(verified, Mapping) else {}
-        return MappingProxyType(
-            {
-                str(key): _freeze(item, verified=prior.get(str(key)))
-                for key, item in value.items()
-            }
-        )
-    if isinstance(value, (tuple, list)):
-        prior = verified if isinstance(verified, (tuple, list)) else ()
-        return tuple(
-            _freeze(item, verified=prior[index] if index < len(prior) else None)
-            for index, item in enumerate(value)
-        )
-    if value is None or isinstance(value, (str, bool, int, float)):
-        return value
-    raise TypeError(internal(f"unsupported EPR value {type(value).__name__}"))
 
 
 @dataclass(frozen=True)
@@ -103,7 +69,7 @@ class PalaceEprResult:
             self,
             "rows",
             tuple(
-                _freeze(
+                frozen(
                     row, verified=prior_rows[index] if index < len(prior_rows) else None
                 )
                 for index, row in enumerate(rows)
@@ -112,7 +78,7 @@ class PalaceEprResult:
         object.__setattr__(
             self,
             "provenance",
-            _freeze(
+            frozen(
                 self.provenance,
                 verified=self._verified_source.provenance
                 if self._verified_source is not None
@@ -124,8 +90,8 @@ class PalaceEprResult:
         """Serialize mode rows and provenance under the detached EPR schema."""
         return {
             "schema_version": EPR_RESULT_SCHEMA,
-            "rows": _plain(self.rows),
-            "provenance": _plain(self.provenance),
+            "rows": plain(self.rows),
+            "provenance": plain(self.provenance),
         }
 
     @classmethod

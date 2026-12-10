@@ -1,6 +1,6 @@
 ---
 title: "Palace Electrostatic, mesh and convergence"
-description: "The ElectrostaticSim calls in order, the mesh settings every Palace simulation shares, the convergence declaration and its stop, and the Electrostatic defaults and grounds."
+description: "The ElectrostaticSim calls in order, the mesh settings every Palace simulation shares, the convergence declaration and its stop, the Electrostatic defaults and grounds, and the capacitance matrices a result holds, with the energy in each region."
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/specs/palace-electrostatic-sgb"
@@ -10,8 +10,8 @@ aliases:
 
 `ElectrostaticSim` computes the capacitance matrix of a layout with Palace.
 This page is the reference of its calls, of the mesh settings that every Palace
-simulation shares, and of the convergence declaration that Electrostatic and
-Eigenmode use. The
+simulation shares, of the convergence declaration that Electrostatic and
+Eigenmode use, and of [the result](#electrostatic-results) a run gives. The
 [capacitance guide](../../guides/capacitance-palace.qmd) runs a full study, and
 [Convergence and reports](../../guides/convergence-and-reports.qmd) shows how
 to declare convergence and read the result. Eigenmode has its own page,
@@ -365,3 +365,129 @@ faces of the model instead, and the two are recorded apart.
 
 []{#source-and-geometry-authority}The simulation's geometry comes only from the
 plan it is given; [GeometryPlan and SGB](geometry-plan.qmd) is its reference.
+
+## What a result holds {#electrostatic-results}
+
+`resolve_palace_result(run_dir, expected_handoff_id=...)` reads a completed
+run, and `result.electrostatic_result()` gives its capacitance matrices as a
+`PalaceElectrostaticResult`. For the two terminals `pad` and `ground` of a
+run that holds the outer boundary at 0 V:
+
+```python
+es = result.electrostatic_result()
+es.terminals.names                    # ("pad", "ground"): Palace's order
+es.capacitance["pad", "ground"]       # C[pad][ground] in farads
+es.capacitance.matrix_f(order=["ground", "pad"])  # a numpy array in that order
+es.reference.exterior_boundary        # True: the outer boundary is at 0 V
+payload = es.to_payload()             # JSON values, to save
+PalaceElectrostaticResult.from_payload(payload)   # read back, checked
+```
+
+| Part | What it holds |
+|---|---|
+| `terminals` | The terminals in Palace's order. Each `Terminal` has the `index` Palace numbers it by, the `name` `add_terminal` gave it and its `net_id`; `terminals["pad"]` finds one by name. |
+| `reference` | What is held at 0 V and is in no terminal: the Nets (`net_ids`; `requested_net_ids` are those `add_ground` named), their conductors (`conductor_component_ids`), and whether the outer boundary is (`exterior_boundary`). |
+| `capacitance` | The Maxwell capacitance matrix in farads (`convention` is `"maxwell"`, `unit` is `"F"`). |
+| `regions`, `cp_status` | The regions whose energy the run integrates, and whether the result holds each one's Cp; see [Energy in each region](#electrostatic-regions). |
+| `provenance` | The handoff, the route, the folder the values were read from, Palace's version tag, the Palace the run script met (`runtime_identity`, recorded and never required; see [Execution profiles](execution-profiles.qmd#palace-identity)), and the receipt's record (path, size, SHA-256) of every input and of each file read. |
+
+**The Maxwell convention.** With terminal j at 1 V, and every other terminal
+and the reference at 0 V, C[i][j] is the charge on terminal i per volt. A
+diagonal entry is a terminal's capacitance to everything else; an
+off-diagonal entry is minus the capacitance between two terminals, so it is
+negative or zero. The electric energy of terminal voltages v is ½ vᵀ C v.
+When nothing is held at 0 V, the entries of each column add up to zero.
+
+**Which values.** The values are the run's result: the final solve, or for a
+run stopped at convergence the pass it stopped after.
+`electrostatic_result(palace_iteration=N)` reads adaptive pass N instead.
+`provenance["result_folder"]` says which folder was read.
+
+**Names, not places.** A row and a column are found by the terminal's Palace
+index in the run's index map, never by their place in the table. A name the
+run does not have is refused, and so is an `order` that leaves out or repeats
+a terminal: the matrix without a terminal's row and column would be that of
+another problem, one where that terminal is held at 0 V.
+
+**Refusals.** `electrostatic_result()` refuses an Eigenmode or Driven run, a
+table whose rows or columns do not match the index map's terminals, a table
+the receipt does not record, and a pass the receipt does not seal. It never
+fills in a missing value. Palace's `terminal-Cm` and `terminal-Cinv` tables
+are not read.
+
+### Energy in each region {#electrostatic-regions}
+
+A run integrates the electric energy of each of its **regions**: each solution
+volume (a `domain`, such as the substrate or the vacuum) and each Surface-EPR
+row (a `surface`: one MA, MS or SA film, whole or from one
+[margin](#surface-epr-margins) inward). A Palace that writes Cp gives, for
+each region, a matrix Cp over the same terminals as C: for terminal voltages
+v, ½ vᵀ Cp v is the electric energy in that region, as ½ vᵀ C v is the energy
+of the whole model. With these, the share of any set of terminal voltages in
+each region can be evaluated after the run, without solving again.
+
+```python
+es.cp_status                          # "available", or "absent: <why>"
+regions = {region.name: region for region in es.regions}
+top = regions["MA::chip/PAD__top"]    # the metal-air film on the pad's top face
+es.region_capacitance(top)["pad", "ground"]   # Cp[pad][ground] in farads, signed
+ev = es.energies({"pad": 1.0, "ground": -1.0})
+ev.total_energy_j                     # ½ vᵀ C v, in joules
+ev.region_energy_j[top]               # ½ vᵀ Cp v
+ev.participation[top]                 # vᵀ Cp v ÷ vᵀ C v
+```
+
+| Part | What it holds |
+|---|---|
+| `regions` | The regions, domains then surfaces, each in the order of its Palace index. Each `EnergyRegion` has its `kind`, the `index` Palace numbers it by, its `name` and its `selection`: for a domain the material and Entities (`DomainSelection`), for a surface the interface type, the sidecar rows, faces, Entities and Nets it covers, and its margin (`SurfaceSelection`: `margin_um` is `None` for a whole film). |
+| `cp_status` | `"available"` when the result holds a Cp for every region, otherwise `"absent: "` and the reason. |
+| `region_capacitance(region)` | The `RegionCapacitance` of one of `regions`: Cp in farads over `terminals`, read by name like `capacitance`. |
+| `energies(voltages)` | A `TerminalEnergies` for one set of terminal voltages: `total_energy_j`, and `region_energy_j` and `participation` for each region. |
+
+**Which Palace writes Cp.** Palace 0.18.1 writes none, and its result reads
+as `"absent: Palace <its version tag> wrote no domain-Cp.csv or
+surface-Cp.csv in results/palace"`. A Palace built with upstream pull request
+1123 writes `domain-Cp.csv` and `surface-Cp.csv` from the same configuration;
+no setting turns them on. Use such a Palace through the same entry:
+`prepare_handoff(executable=...)` with that Palace, run the script, then
+`resolve_palace_result(...)` and `electrostatic_result()`. A Cp is read only
+from that run, with its index map and its receipt; a Cp file written
+elsewhere is never read. A run prepared with an SCGSim from before Cp reads as
+absent: its receipt does not record the files.
+
+**Reading Cp.** A diagonal entry over the Maxwell C[i][i] is the region's
+participation with terminal i alone at 1 V: the `p_elec` (domain) or `p_surf`
+(surface) Palace writes for that terminal. The entries are signed. An off-diagonal entry is the
+cross term of two terminals' fields in the region, positive or negative, and
+not a capacitance between them, so a Cp is never estimated from its diagonal.
+The unit is the farad Palace writes; SCGSim divides by nothing.
+
+**The total is the model's energy.** `total_energy_j` uses the Maxwell C
+alone. A surface region is a thin film evaluated beside the model, not part of
+C, and its energy is never added to the total. A participation is therefore a
+share of the model's electric energy. For a circuit mode, the share of the
+mode's whole energy also counts what lies outside the model, such as a
+junction's capacitance and the magnetic energy: that accounting is the
+caller's, from these energies. Cp gives energies only; the field of a
+combination of terminal voltages is a separate reconstruction, which SCGSim
+does not offer.
+
+**Regions do not add up.** Each region is its own evaluation: the margins of
+one film overlap, and the surface films lie outside C. The domain rows cover
+every solution volume, so their Cp add up to C.
+
+**Voltages.** `voltages` gives every terminal a voltage, by name, in volts
+from the [reference](#electrostatic-results). A terminal left out is refused,
+not taken as 0 V: a floating terminal, or one a circuit eliminates, has a
+voltage only the caller knows. A name the run does not have, and a value that
+is not a finite number, are refused too. Real voltages give ½ vᵀ C v. Complex
+voltages are peak phasors and give ½ vᴴ C v, with the conjugate of v; the
+time-averaged energy is half of it, and a participation, a ratio, is the same
+either way. When the total energy is zero, as with every terminal at 0 V, no
+participation is defined and `energies()` refuses rather than give 0.
+
+**Refusals.** Without Cp, `region_capacitance()` and `energies()` refuse with
+the reason; no matrix is estimated or filled with zeros. A Cp table whose
+columns name other regions or terminals than the run's index map is refused
+when the run is read. A Cp column is found by the region's Palace index and the
+terminal's, never by its place in the table.

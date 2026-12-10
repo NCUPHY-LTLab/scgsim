@@ -95,7 +95,8 @@ def _require_driven(run: object) -> None:
                 _WHERE_DRIVEN_RESULT_CALL,
             ).refusal(
                 found_text(getattr(run, "problem", type(run).__name__), DRIVEN.name)
-                + "; an Eigenmode run's results are in epr_result()"
+                + "; an Eigenmode run's results are in epr_result(), an Electrostatic run's in "
+                "electrostatic_result()"
             )
         )
 

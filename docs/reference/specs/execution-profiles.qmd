@@ -98,6 +98,17 @@ Before the solve, each script runs Palace with `--dry-run` on the copied
 `config.json`; if Palace refuses it, nothing is solved and the receipt records
 why ([details](palace-electrostatic-sgb.qmd#electrostatic-calls)).
 
+[]{#palace-identity}The script also records which Palace it met, as facts no
+check requires: the version tag Palace prints for `--version`, and the
+SHA-256 of the executable it was given. For `command_style="binary"` that
+executable is the binary, recorded by file name too. Palace's wrapper prints
+the command it runs, `>> <binary> --version`, before it runs it, and the
+script records the file name and SHA-256 of that binary. This is the
+wrapper's own statement: SCGSim does not watch which process runs, and when
+the wrapper names no single existing file, no binary is recorded. The record
+is `metadata/palace_runtime_compatibility.json`; a detached Electrostatic
+result carries it as `provenance["runtime_identity"]`.
+
 ## With a convergence declaration {#convergence-runner}
 
 When the simulation [declared its convergence](palace-electrostatic-sgb.qmd#convergence-declaration),

@@ -102,15 +102,11 @@ subprocess.run(["bash", "run_palace.sh"], cwd=handoff.run_dir, check=True)
 result = resolve_palace_result(handoff.run_dir, expected_handoff_id=handoff.handoff_id)
 print("Status:", result.status)
 print("Convergence:", result.convergence.verdict.state)
-terminals = {
-    entry["index"]: entry["terminal_name"]
-    for entry in result.provenance.index_map["entries"]
-    if entry["role"] == "terminal"
-}
-print("Capacitance matrix (fF):", *terminals.values())
-for row in result.tables["terminal-C"].rows:
-    values = [row[f"C[i][{column}] (F)"] * 1e15 for column in terminals]
-    print(f"{terminals[int(row['i'])]:>8}", *(f"{value:10.2f}" for value in values))
+capacitance = result.electrostatic_result().capacitance
+names = capacitance.terminals.names
+print("Capacitance matrix (fF):", *names)
+for row in names:
+    print(f"{row:>8}", *(f"{capacitance[row, column] * 1e15:10.2f}" for column in names))
 ```
 
 What each section does:
@@ -147,8 +143,11 @@ What each section does:
    accepts `config.json`, then solves and records how the run ended.
 7. **Result.** `resolve_palace_result` reads the finished run folder and
    checks that it is the run this script prepared and that Palace completed.
-   `terminal-C` is Palace's capacitance table, in farads; the run's index map
-   names the terminal on each row.
+   `electrostatic_result()` gives its capacitance matrix:
+   `capacitance[row, column]` is one entry in farads, each terminal called by
+   the name `add_terminal` gave it, and `capacitance.terminals.names` lists
+   the names in the matrix's order
+   ([What a result holds](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-results)).
 
 ## Run it {#run-it}
 

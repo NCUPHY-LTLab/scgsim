@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
@@ -81,8 +81,8 @@ def validate_runtime_compatibility(
 ) -> None:
     """Bind successful native dry-run observations to the exact sealed config bytes."""
     _validate_dry_run(payload, palace_identity, root)
-    runtime_binary_identity = _observed_binary_identity(payload)
-    _validate_probe_command_record(payload, runtime_binary_identity)
+    binaries = _observed_binaries(payload)
+    _validate_probe_command_record(payload, binaries)
 
 
 def _validate_dry_run(
@@ -127,57 +127,80 @@ def _validate_dry_run(
         )
 
 
-def _observed_binary_identity(payload: Mapping[str, Any]) -> str | None:
-    """The observed Palace version, and the binary identity: a basename and its SHA-256, both or neither."""
+class _ObservedBinaries(NamedTuple):
+    """The binaries a runtime record identifies: the configured binary, and the one a wrapper announced."""
+
+    configured: str | None
+    announced: str | None
+
+
+def _observed_binaries(payload: Mapping[str, Any]) -> _ObservedBinaries:
+    """The observed Palace version, the executable's SHA-256, and each binary as a basename with its SHA-256.
+
+    ``executable_sha256`` and the ``announced_binary_*`` pair are absent from a record written before SCGSim
+    recorded them; absent reads as null.
+    """
     observed = expect_mapping(
         payload.get("observed_identity"), "runtime observed identity"
     )
     _validate_observed_version(observed)
-    runtime_binary_identity = observed.get("runtime_binary_identity")
-    runtime_binary_sha256 = observed.get("runtime_binary_sha256")
-    if (runtime_binary_identity is None) != (runtime_binary_sha256 is None):
+    executable_sha256 = observed.get("executable_sha256")
+    if executable_sha256 is not None and not _is_sha256(executable_sha256):
         raise ValueError(
             Declared(
-                "Palace runtime binary provenance must be complete or absent",
+                "Palace runtime executable SHA-256 is not 64 hex digits",
+                RETURNED_RUN_FOLDER,
+            ).refusal(found_text(executable_sha256))
+        )
+    return _ObservedBinaries(
+        configured=_binary_identity(observed, "runtime_binary"),
+        announced=_binary_identity(observed, "announced_binary"),
+    )
+
+
+def _binary_identity(observed: Mapping[str, Any], prefix: str) -> str | None:
+    """One binary of the record: ``<prefix>_identity``, a basename, and ``<prefix>_sha256``, both or neither."""
+    identity = observed.get(f"{prefix}_identity")
+    digest = observed.get(f"{prefix}_sha256")
+    if (identity is None) != (digest is None):
+        raise ValueError(
+            Declared(
+                f"Palace {prefix} provenance must be complete or absent",
                 RETURNED_RUN_FOLDER,
             ).refusal(
-                found_text(
-                    {
-                        "runtime_binary_identity": runtime_binary_identity,
-                        "runtime_binary_sha256": runtime_binary_sha256,
-                    }
-                )
+                found_text({f"{prefix}_identity": identity, f"{prefix}_sha256": digest})
             )
         )
-    if runtime_binary_identity is not None:
-        if (
-            not isinstance(runtime_binary_identity, str)
-            or not runtime_binary_identity
-            or Path(runtime_binary_identity).name != runtime_binary_identity
-        ):
-            raise ValueError(
-                Declared(
-                    "Palace runtime binary identity must be a basename",
-                    RETURNED_RUN_FOLDER,
-                ).refusal(found_text(runtime_binary_identity))
-            )
-        if (
-            not isinstance(runtime_binary_sha256, str)
-            or re.fullmatch(r"[0-9a-f]{64}", runtime_binary_sha256) is None
-        ):
-            raise ValueError(
-                Declared(
-                    "Palace runtime binary SHA-256 is not 64 hex digits",
-                    RETURNED_RUN_FOLDER,
-                ).refusal(found_text(runtime_binary_sha256))
-            )
-    return runtime_binary_identity
+    if identity is None:
+        return None
+    if not isinstance(identity, str) or not identity or Path(identity).name != identity:
+        raise ValueError(
+            Declared(
+                f"Palace {prefix} identity must be a basename", RETURNED_RUN_FOLDER
+            ).refusal(found_text(identity))
+        )
+    if not _is_sha256(digest):
+        raise ValueError(
+            Declared(
+                f"Palace {prefix} SHA-256 is not 64 hex digits", RETURNED_RUN_FOLDER
+            ).refusal(found_text(digest))
+        )
+    return identity
+
+
+def _is_sha256(value: Any) -> bool:
+    """Whether ``value`` is a SHA-256 as the recorder writes it: 64 lowercase hex digits."""
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
 def _validate_probe_command_record(
-    payload: Mapping[str, Any], runtime_binary_identity: str | None
+    payload: Mapping[str, Any], binaries: _ObservedBinaries
 ) -> None:
-    """The probe's command: a known style, a basename executable, and a binary hash only for a binary."""
+    """The probe's command: a known style, a basename executable, and each binary only for its style.
+
+    The configured binary is recorded only for ``command_style`` ``binary``, and an announced binary only for a
+    wrapper, whose announcement is the only statement of what it runs.
+    """
     command = expect_mapping(payload.get("command"), "runtime compatibility command")
     if command.get("command_style") not in {"binary", "wrapper"}:
         raise ValueError(
@@ -193,12 +216,19 @@ def _validate_probe_command_record(
                 "Palace runtime executable must be a basename", RETURNED_RUN_FOLDER
             ).refusal(found_text(executable_identity))
         )
-    if runtime_binary_identity is not None and command.get("command_style") != "binary":
+    if binaries.configured is not None and command.get("command_style") != "binary":
         raise ValueError(
             Declared(
                 "Palace runtime binary SHA may describe only the configured binary",
                 RETURNED_RUN_FOLDER,
             ).refusal(found_text(command.get("command_style"), "binary"))
+        )
+    if binaries.announced is not None and command.get("command_style") != "wrapper":
+        raise ValueError(
+            Declared(
+                "Palace announced binary may describe only a wrapper's binary",
+                RETURNED_RUN_FOLDER,
+            ).refusal(found_text(command.get("command_style"), "wrapper"))
         )
 
 

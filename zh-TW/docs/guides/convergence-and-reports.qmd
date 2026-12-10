@@ -81,15 +81,11 @@ result = resolve_palace_result(handoff.run_dir, expected_handoff_id=handoff.hand
 verdict = result.convergence.verdict
 print("Status:", result.status)
 print("Convergence:", verdict.state, "at pass", verdict.pass_number)
-terminals = {
-    entry["index"]: entry["terminal_name"]
-    for entry in result.provenance.index_map["entries"]
-    if entry["role"] == "terminal"
-}
-print("Capacitance matrix (fF):", *terminals.values())
-for row in result.tables["terminal-C"].rows:
-    values = [row[f"C[i][{column}] (F)"] * 1e15 for column in terminals]
-    print(f"{terminals[int(row['i'])]:>8}", *(f"{value:10.2f}" for value in values))
+capacitance = result.electrostatic_result().capacitance
+names = capacitance.terminals.names
+print("Capacitance matrix (fF):", *names)
+for row in names:
+    print(f"{row:>8}", *(f"{capacitance[row, column] * 1e15:10.2f}" for column in names))
 ```
 
 第 3 與第 4 步就是宣告：
@@ -175,7 +171,7 @@ Capacitance matrix (fF): pad
 
 ## 在腳本中讀出數值 {#numbers-in-a-script}
 
-腳本第 6 步讀取矩陣的方式與[第一個模擬](../start/first-simulation.qmd#the-script)相同：`result.tables["terminal-C"]` 是 Palace 以法拉為單位的電容表，執行的索引對照 `result.provenance.index_map["entries"]` 則標出每一列、每一欄是哪個端子。更簡單的讀法正在 [issue #273](https://github.com/NCUPHY-LTLab/scgsim/issues/273) 中討論。
+腳本第 6 步讀取矩陣的方式與[第一個模擬](../start/first-simulation.qmd#the-script)相同：`result.electrostatic_result()` 給出這次計算結果的電容矩陣，單位是法拉，每個值都以它的兩個端子命名。要保存每一個回合的數值，`result.electrostatic_result(palace_iteration=N)` 會讀出第 N 個回合（[結果裡有什麼](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-results)）。
 
 ## 數值要連同狀態、條件與歷程一起保存 {#interpret-for-scq-use}
 
