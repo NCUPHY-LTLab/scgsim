@@ -18,7 +18,14 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from palace_field_fixtures import CELLS, field, linear_product, write_collections
+from palace_convergence_support import electrostatic
+from palace_field_fixtures import (
+    CELLS,
+    cell_nodes,
+    field,
+    linear_product,
+    write_collections,
+)
 from palace_stop_support import prepared_run, rewrite_json, run_script
 
 from scgsim.contracts.palace_field_manifest import FIELD_MANIFEST_SCHEMA
@@ -28,7 +35,13 @@ from scgsim.contracts.palace_run_folder import (
     RETURNED_RECEIPT,
     read_json,
 )
-from scgsim.palace import ElectrostaticFieldBasis, FieldMap, resolve_palace_result
+from scgsim.palace import (
+    ElectrostaticFieldBasis,
+    ElectrostaticSim,
+    FieldMap,
+    resolve_palace_result,
+)
+from scgsim.palace.results.electrostatic_fields import electrostatic_field_basis
 from scgsim.palace.results.field_map import VACUUM_PERMITTIVITY_F_PER_M
 from scgsim.palace.results.tetra_integrals import tetra_integrals
 
@@ -114,8 +127,6 @@ def test_a_partial_save_is_refused(tmp_path):
 
 def test_saved_fields_with_paraview_off_are_refused(tmp_path):
     """A saved field Palace would write in no ParaView file is refused, not written as a config."""
-    from palace_convergence_support import electrostatic
-
     sim = electrostatic(tmp_path / "model")
     sim.set_electrostatic(save_fields="all")
     sim.set_numerical(output_paraview=False)
@@ -125,8 +136,6 @@ def test_saved_fields_with_paraview_off_are_refused(tmp_path):
 
 def test_save_fields_takes_all_or_a_count():
     """Another text than ``"all"`` is refused when it is set."""
-    from scgsim.palace import ElectrostaticSim
-
     with pytest.raises(ValueError, match="must be 0, 'all' or a number of terminals"):
         ElectrostaticSim().set_electrostatic(save_fields="every")
 
@@ -380,8 +389,6 @@ def test_the_field_map_writes_a_vtu_outside_the_run_folder(returned, tmp_path):
 
 def test_a_curved_cell_is_not_integrated():
     """A node off its straight lattice point is refused: the rule is exact only on straight cells."""
-    from palace_field_fixtures import cell_nodes
-
     points = cell_nodes(CELLS[0][0])
     points[4] += (0.0, 0.0, 0.25)
     with pytest.raises(
@@ -395,3 +402,12 @@ def test_a_curved_cell_is_not_integrated():
             1e-6,
             "a curved cell",
         )
+
+
+def test_only_an_electrostatic_run_has_a_field_basis():
+    """Anything but a resolved Electrostatic run is refused, and the refusal names this call."""
+    with pytest.raises(
+        TypeError,
+        match="electrostatic_field_basis requires a resolved Palace Electrostatic run",
+    ):
+        electrostatic_field_basis(object())

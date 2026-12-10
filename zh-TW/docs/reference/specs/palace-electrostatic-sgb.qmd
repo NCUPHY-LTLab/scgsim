@@ -1,6 +1,6 @@
 ---
 title: "Palace Electrostatic、網格與收斂"
-description: "ElectrostaticSim 依序的呼叫、所有 Palace 模擬共用的網格設定、收斂宣告與收斂時的停止、Electrostatic 的預設值與接地，以及結果裡的電容矩陣與各區域的能量。"
+description: "ElectrostaticSim 依序的呼叫、所有 Palace 模擬共用的網格設定、收斂宣告與收斂時的停止、Electrostatic 的預設值與接地，以及結果裡的電容矩陣、各區域的能量與任一組端子電壓的場。"
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/specs/palace-electrostatic-sgb"
@@ -211,7 +211,7 @@ sim.set_convergence(
 
 | 設定 | 預設值 |
 |---|---|
-| `save_fields` | `0` |
+| `save_fields` | `0`：不存場；`"all"` 存下每個端子的場，供[場基底](#electrostatic-fields)使用 |
 | `unassigned_conductor_policy` | `"ground"` |
 | `exterior_boundary_policy` | `"none"` |
 | `Model.Refinement.Nonconformal` | `false`，除非你設定 `amr_nonconformal=True` |
@@ -280,10 +280,50 @@ ev.participation[top]                 # vᵀ Cp v ÷ vᵀ C v
 
 **怎麼讀 Cp。** 對角元素除以 Maxwell 的 C[i][i]，就是只有端子 i 為 1 V 時這個區域的參與率，也就是 Palace 對那個端子寫出的 `p_elec`（domain）或 `p_surf`（surface）。元素有正負號。非對角元素是兩個端子的場在該區域裡的交叉項，可正可負，不是兩者之間的電容，所以 Cp 從不由它的對角項推估。單位是 Palace 寫出的法拉；SCGSim 不再除以任何數。
 
-**總能量是模型的能量。** `total_energy_j` 只用 Maxwell C。surface 區域是在模型旁另外評估的薄膜，不屬於 C，它的能量從不加進總能量。因此參與率是模型電能中的占比。對電路的一個模態而言，模態總能量的占比還要算進模型以外的部分，例如 junction 的電容與磁能：這部分由呼叫端用這些能量自行記帳。Cp 只給出能量；一組端子電壓組合起來的場，是另一種重建，SCGSim 不提供。
+**總能量是模型的能量。** `total_energy_j` 只用 Maxwell C。surface 區域是在模型旁另外評估的薄膜，不屬於 C，它的能量從不加進總能量。因此參與率是模型電能中的占比。對電路的一個模態而言，模態總能量的占比還要算進模型以外的部分，例如 junction 的電容與磁能：這部分由呼叫端用這些能量自行記帳。Cp 只給出能量；一組端子電壓組合起來的場，見[場基底](#electrostatic-fields)。
 
 **區域不會加總。** 每個區域都是各自獨立的評估：同一層薄膜的各個 margin 互相重疊，surface 薄膜也在 C 之外。domain 列涵蓋每個求解體積，所以它們的 Cp 加起來等於 C。
 
 **電壓。** `voltages` 依名稱給每個端子一個電壓，單位是伏特，從[參考點](#electrostatic-results)量起。漏給的端子會被拒絕，不會被當成 0 V：浮接的端子，或會被電路消去的端子，它的電壓只有呼叫端知道。計算中沒有的名稱，以及不是有限數值的電壓，也會被拒絕。實數電壓給出 ½ vᵀ C v。複數電壓是峰值相量，給出取 v 共軛的 ½ vᴴ C v；時間平均能量是它的一半，而參與率是比值，兩種都一樣。總能量為 0 時（例如所有端子都是 0 V），參與率沒有定義，`energies()` 直接拒絕，不回報 0。
 
 **拒絕。** 沒有 Cp 時，`region_capacitance()` 與 `energies()` 會說明原因並拒絕；不會推估矩陣，也不會補零。欄位所指的區域或端子與這次計算的索引對照表不符的 Cp 表格，會在讀取計算時被拒絕。Cp 的欄位依區域與端子的 Palace 編號找出，從不依它在表格中的位置。
+
+### 端子電壓的場 {#electrostatic-fields}
+
+以 `set_electrostatic(save_fields="all")` 準備的計算，會存下每個端子那次求解的場。`result.electrostatic_field_basis()` 把它們讀成**場基底**：每個端子每伏特的場。求解是線性的，所以任一組端子電壓的場都是它們的加權和；一個電路模態的電壓、或任何其他組合的場，都不必重新求解：
+
+```python
+basis = result.electrostatic_field_basis()
+basis.field_status                    # "available", or "absent: <why>"
+basis.excitation_v                    # {"pad": 19.41..., ...}: the voltage Palace excited each at
+fm = basis.field({"pad": 1.0, "ground": -1.0})
+fm.electric_field_v_per_m             # E at each node of Palace's grid, V/m
+fm.potential_v                        # the potential at the same nodes, V
+fm.energy_j()                         # ½ ∫ ε |E|² dV, in joules
+es.capacitive_energy_j({"pad": 1.0, "ground": -1.0})   # ½ vᵀ C v, to compare
+fm.write("fields/pad_minus_ground.vtu")                # for ParaView, outside the run folder
+basis.gram_f()                        # ∫ ε Eᵢ · Eⱼ dV per volt, in farads: compare with C
+```
+
+| 部分 | 內容 |
+|---|---|
+| `terminals` | 與 `electrostatic_result().terminals` 相同的端子，順序也相同。 |
+| `excitation_v` | Palace 激發每個端子時用的電壓，取自 `terminal-V.csv`。 |
+| `field_status` | 每個端子的場都在時是 `"available"`，否則是 `"absent: "` 加上原因。 |
+| `provenance` | 與結果的 `provenance` 相同，另加場 manifest 的 SHA-256（`field_manifest_sha256`），以及 manifest 對基底讀取的每個場檔的記錄（`field_files`）。 |
+| `field(voltages)` | 一個 `FieldMap`：場 Σ vᵢ Eᵢ / V_inc,i 與對應的電位，放在 Palace 自己格點（`grid`）的節點上，不重新取樣。 |
+| `gram_f(order=None)` | 每伏特場的矩陣 ∫ ε Eᵢ · Eⱼ dV，單位法拉，列與欄依 `order` 排列。 |
+| `FieldMap.energy_j()` | 整個模型上的 ½ ∫ ε E · Ē dV，單位焦耳。 |
+| `FieldMap.write(path)` | 給 ParaView 的 `.vtu` 檔：格點、cell 陣列 `attribute`，以及點陣列 `E` 與 `V`；複數電壓時則是 `E_real`、`E_imag`、`V_real` 與 `V_imag`。需要 `scgsim[visualization]`。 |
+
+**每伏特。** Palace 激發端子時用的不是 1 V，而是它自己的電壓單位，在 Palace 0.18.1 約為 19.41 V，並把這個電壓寫進 `terminal-V.csv`。它存下的是這個電壓下的場。基底把每個端子的場除以它自己的 `excitation_v`，所以 `field({"pad": 1.0, ...})` 就是焊墊為 1 V 時的場。[電壓規則](#electrostatic-regions)與 `energies()` 相同：每個端子依名稱給電壓，不會把任何端子當成 0 V，數值必須有限，複數是峰值相量，給出複數的場。
+
+**讀哪些數值。** 場從讀取電容矩陣的同一個資料夾讀出：這次計算的結果，或以 `electrostatic_field_basis(palace_iteration=N)` 讀第 N 個回合。因此場與它的矩陣一定屬於同一次求解、同一個網格。只有計算保留每個回合時（`save_adapt_iterations=True`，收斂宣告會這樣設定），回合才保有自己的場。
+
+**能量檢查。** `field(v).energy_j()` 在每個 cell 上精確積分 ½ ε |E|²，每個 cell 的介電常數依它的網格 attribute 從這次計算的 `config.json` 查出。場與 Palace 的電容矩陣來自同一個解，所以 `energy_j()` 等於 ½ vᴴ C v（`PalaceElectrostaticResult.capacitive_energy_j`），`gram_f()` 等於 C，差別只在 Palace 寫進場檔的單精度數值的捨入。只有一個端子為它的 `excitation_v`、其他為 0 V 時，`energy_j()` 就是 `domain-E.csv` 中那個端子的 `E_elec`。SCGSim 不為這些檢查設定容差。積分在直邊四面體上是精確的；有彎曲 cell 的網格（`geometry_order` 大於 1）會被 `energy_j()` 與 `gram_f()` 拒絕，而不是近似地積分。
+
+**場在哪裡。** Palace 把每個端子的場寫在 `results/palace/paraview/electrostatic/` 之下（`electrostatic_boundary/` 另有一份邊界上的副本，基底不讀），每個 MPI rank 一個檔案。求解之後，收據記錄器寫出 `metadata/palace_field_manifest.json`：對每個輸出資料夾、每個集合、每個 cycle，記錄 cycle 的種類（`excitation`、`mode` 或 `final`）、它的端子 Index，以及每個檔案的大小與 SHA-256。收據記錄的是 manifest，而不是場檔，所以不論場檔多大，讀取計算都一樣快。基底打開每個場檔時會重新計算雜湊，而且每個檔案只打開一次。場檔很大：一個 10⁵ 個 cell、2 階的網格，每個端子有數十 MB；它們留在執行資料夾裡，SCGSim 不刪除任何檔案，`write()` 也拒絕寫進執行資料夾，因為那裡的檔案由收據封存。
+
+**為什麼會沒有。** 以下情況 `field_status` 是 absent，並附上原因：計算沒有存場（`save_fields=0`，預設值）、只存了部分端子的場、沒有寫出 ParaView 檔，或由加入場 manifest 之前的 SCGSim 準備、收據裡沒有記錄 manifest；或 manifest 在那個資料夾裡少了某個端子的 cycle。沒有的基底就沒有場：`field()` 與 `gram_f()` 會說明原因並拒絕，不會推估，也不會補零。
+
+**拒絕。** `set_electrostatic(save_fields=...)` 接受 `0`、`"all"` 或一個數字；`write_config()` 拒絕只涵蓋部分端子的數字，也拒絕在 `set_numerical(output_paraview=False)` 時存場。`electrostatic_field_basis()` 拒絕 Eigenmode 或 Driven 計算，以及位元組與收據記錄不符的場 manifest。`field()` 與 `gram_f()` 拒絕位元組與 manifest 記錄不符的場檔，以及兩個端子的場在不同格點上的情況。

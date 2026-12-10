@@ -1,6 +1,6 @@
 ---
 title: "Palace Electrostatic, mesh and convergence"
-description: "The ElectrostaticSim calls in order, the mesh settings every Palace simulation shares, the convergence declaration and its stop, the Electrostatic defaults and grounds, and the capacitance matrices a result holds, with the energy in each region."
+description: "The ElectrostaticSim calls in order, the mesh settings every Palace simulation shares, the convergence declaration and its stop, the Electrostatic defaults and grounds, and the capacitance matrices a result holds, with the energy in each region and the field of any terminal voltages."
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/specs/palace-electrostatic-sgb"
@@ -339,7 +339,7 @@ values; they are defaults of the implementation, not recommendations:
 
 | Setting | Default |
 |---|---|
-| `save_fields` | `0` |
+| `save_fields` | `0`: no field is saved; `"all"` saves every terminal's, for the [field basis](#electrostatic-fields) |
 | `unassigned_conductor_policy` | `"ground"` |
 | `exterior_boundary_policy` | `"none"` |
 | `Model.Refinement.Nonconformal` | `false` unless you set `amr_nonconformal=True` |
@@ -469,8 +469,7 @@ share of the model's electric energy. For a circuit mode, the share of the
 mode's whole energy also counts what lies outside the model, such as a
 junction's capacitance and the magnetic energy: that accounting is the
 caller's, from these energies. Cp gives energies only; the field of a
-combination of terminal voltages is a separate reconstruction, which SCGSim
-does not offer.
+combination of terminal voltages is the [field basis](#electrostatic-fields).
 
 **Regions do not add up.** Each region is its own evaluation: the margins of
 one film overlap, and the surface films lie outside C. The domain rows cover
@@ -491,3 +490,92 @@ the reason; no matrix is estimated or filled with zeros. A Cp table whose
 columns name other regions or terminals than the run's index map is refused
 when the run is read. A Cp column is found by the region's Palace index and the
 terminal's, never by its place in the table.
+
+### The field of terminal voltages {#electrostatic-fields}
+
+A run prepared with `set_electrostatic(save_fields="all")` saves the field of
+each terminal's solve. `result.electrostatic_field_basis()` reads them as a
+**field basis**: each terminal's field per volt. Because the solve is linear,
+the field of any terminal voltages is a weighted sum of them, so the field of
+a circuit mode's voltages, or of any other combination, needs no new solve:
+
+```python
+basis = result.electrostatic_field_basis()
+basis.field_status                    # "available", or "absent: <why>"
+basis.excitation_v                    # {"pad": 19.41..., ...}: the voltage Palace excited each at
+fm = basis.field({"pad": 1.0, "ground": -1.0})
+fm.electric_field_v_per_m             # E at each node of Palace's grid, V/m
+fm.potential_v                        # the potential at the same nodes, V
+fm.energy_j()                         # ½ ∫ ε |E|² dV, in joules
+es.capacitive_energy_j({"pad": 1.0, "ground": -1.0})   # ½ vᵀ C v, to compare
+fm.write("fields/pad_minus_ground.vtu")                # for ParaView, outside the run folder
+basis.gram_f()                        # ∫ ε Eᵢ · Eⱼ dV per volt, in farads: compare with C
+```
+
+| Part | What it holds |
+|---|---|
+| `terminals` | The same terminals, in the same order, as `electrostatic_result().terminals`. |
+| `excitation_v` | The voltage Palace excited each terminal at, from `terminal-V.csv`. |
+| `field_status` | `"available"` when every terminal's field is there, otherwise `"absent: "` and the reason. |
+| `provenance` | As the result's `provenance`, with the SHA-256 of the field manifest (`field_manifest_sha256`) and the manifest's record of every field file the basis reads (`field_files`). |
+| `field(voltages)` | A `FieldMap`: the field Σ vᵢ Eᵢ / V_inc,i and the matching potential, at the nodes of Palace's own grid (`grid`), with no resampling. |
+| `gram_f(order=None)` | The matrix ∫ ε Eᵢ · Eⱼ dV of the per-volt fields, in farads, rows and columns in `order`. |
+| `FieldMap.energy_j()` | ½ ∫ ε E · Ē dV over the model, in joules. |
+| `FieldMap.write(path)` | A `.vtu` file for ParaView: the grid, the cell array `attribute`, and the point arrays `E` and `V`, or `E_real`, `E_imag`, `V_real` and `V_imag` for complex voltages. It needs `scgsim[visualization]`. |
+
+**Per volt.** Palace does not excite a terminal at 1 V but at its own unit of
+voltage, about 19.41 V in Palace 0.18.1, and writes that voltage in
+`terminal-V.csv`. The field it saves is the field at that voltage. The basis
+divides each terminal's field by its own `excitation_v`, so that
+`field({"pad": 1.0, ...})` is the field with the pad at 1 V. The
+[voltage rules](#electrostatic-regions) are those of `energies()`: every
+terminal by name, none taken as 0 V, finite values, and complex values as peak
+phasors, which give a complex field.
+
+**Which values.** The fields are read from the folder the capacitance matrix
+is read from: the run's result, or pass N with
+`electrostatic_field_basis(palace_iteration=N)`. The field and its matrix are
+therefore always of one solve and one mesh. A pass keeps its fields only when
+the run keeps each pass (`save_adapt_iterations=True`, as a convergence
+declaration sets).
+
+**The energy check.** `field(v).energy_j()` integrates ½ ε |E|² exactly over
+each cell, with each cell's permittivity looked up by its mesh attribute in
+the run's `config.json`. The field and Palace's capacitance matrix come from
+the same solution, so `energy_j()` equals ½ vᴴ C v
+(`PalaceElectrostaticResult.capacitive_energy_j`), and `gram_f()` equals C,
+up to the rounding of the single-precision numbers Palace writes into its
+field files. With one terminal at its `excitation_v` and the others at 0 V,
+`energy_j()` is that terminal's `E_elec` in `domain-E.csv`. SCGSim sets no
+tolerance for these checks. The integration is exact on straight tetrahedra; a
+mesh with curved cells (`geometry_order` above 1) is refused by `energy_j()`
+and `gram_f()` rather than integrated approximately.
+
+**Where the fields are.** Palace writes each terminal's field under
+`results/palace/paraview/electrostatic/` (with a boundary copy in
+`electrostatic_boundary/`, which the basis does not read), one file per MPI
+rank. After the solve, the receipt recorder writes
+`metadata/palace_field_manifest.json`: for every output folder, collection and
+cycle, the cycle's kind (`excitation`, `mode` or `final`), its terminal Index,
+and the size and SHA-256 of each file. The receipt records the manifest, not
+the field files, so resolving a run stays as fast however large they are. The
+basis hashes each field file again when it opens it, and opens it once. The
+files are large, tens of MB per terminal for a mesh of 10⁵ cells at order 2;
+they stay in the run folder, SCGSim deletes none, and `write()` refuses a path
+inside the run folder, whose files the receipt seals.
+
+**Why it can be absent.** `field_status` is absent, with the reason, when the
+run saved no field (`save_fields=0`, the default), saved some terminals' and
+not all, wrote no ParaView file, or was prepared by an SCGSim from before the
+field manifest, whose receipt records none; or when the manifest lacks a
+terminal's cycle in that folder. An absent basis has no field:
+`field()` and `gram_f()` refuse with the reason, and nothing is estimated or
+filled with zeros.
+
+**Refusals.** `set_electrostatic(save_fields=...)` takes `0`, `"all"` or a
+number; `write_config()` refuses a number of some terminals but not all, and
+saved fields with `set_numerical(output_paraview=False)`.
+`electrostatic_field_basis()` refuses an Eigenmode or Driven run and a field
+manifest whose bytes are not the ones the receipt records. `field()` and
+`gram_f()` refuse a field file whose bytes are not the ones the manifest
+records, and fields of two terminals on different grids.

@@ -10,7 +10,7 @@ outside the run folder.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +32,8 @@ class FieldGrid:
     """Palace's own grid of a cycle's field files: each cell's nodes, its VTK type and its mesh attribute.
 
     ``points`` are in the model's length unit, ``length_unit_m`` metres (``Model.L0``); ``connectivity`` lists
-    each cell's nodes in turn, ``offsets[c]`` is where cell c's end, as in VTK.
+    each cell's nodes in turn, ``offsets[c]`` is where cell c's end, as in VTK.  The arrays are not changed
+    after the grid is built, so its integrals are found once and kept.
     """
 
     points: np.ndarray
@@ -41,6 +42,9 @@ class FieldGrid:
     cell_types: np.ndarray
     attributes: np.ndarray
     length_unit_m: float
+    _kept: dict[str, TetraIntegrals] = field(
+        default_factory=dict, init=False, repr=False
+    )
 
     def integrals(self, where: str) -> TetraIntegrals:
         """The exact cell integrals over this grid; ``where`` names it in a refusal.
@@ -48,14 +52,16 @@ class FieldGrid:
         Raises:
             ValueError: a cell is not a straight Lagrange tetrahedron.
         """
-        return tetra_integrals(
-            self.points,
-            self.connectivity,
-            self.offsets,
-            self.cell_types,
-            self.length_unit_m,
-            where,
-        )
+        if "integrals" not in self._kept:
+            self._kept["integrals"] = tetra_integrals(
+                self.points,
+                self.connectivity,
+                self.offsets,
+                self.cell_types,
+                self.length_unit_m,
+                where,
+            )
+        return self._kept["integrals"]
 
     def cell_permittivity(
         self, permittivity_f_per_m: Mapping[int, float]

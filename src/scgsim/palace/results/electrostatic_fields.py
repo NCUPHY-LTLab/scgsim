@@ -6,7 +6,7 @@ other terminal and the reference at 0 V.  V_inc is not 1 V but the voltage unit 
 field at V_inc.  The basis field of terminal i is that field divided by V_inc,i: its field per volt.  The solve
 is linear, so the field of terminal voltages v is Σ vᵢ Eᵢ / V_inc,i and its potential Σ vᵢ Vᵢ / V_inc,i
 (``ElectrostaticFieldBasis.field``).  The Gram matrix ∫ ε Eᵢ · Eⱼ dV of the per-volt fields is the Maxwell
-capacitance matrix the same solve gives, up to the discretisation (``gram_f``).
+capacitance matrix of the same solution, up to the rounding of the Float32 values Palace writes (``gram_f``).
 
 The fields are read where the run's capacitance matrix is: the run's result, or pass N with
 ``palace_iteration=N``.  Only files the run's field manifest records are read, and the manifest only when the
@@ -183,8 +183,8 @@ class ElectrostaticFieldBasis:
         """The Gram matrix ∫ ε Eᵢ · Eⱼ dV of the per-volt fields, in farads, rows and columns in ``order``.
 
         ``order`` names every terminal once; the basis order by default.  Each entry is integrated exactly over
-        Palace's cells (``FieldMap.energy_j``), so the matrix differs from the Maxwell matrix only by what the
-        fields carry: the discretisation and their Float32 values.
+        Palace's cells (``FieldMap.energy_j``).  Palace's Maxwell matrix is the same integral of the same
+        solution, so the two differ only by the rounding of the Float32 values Palace writes into its field files.
 
         Raises:
             ValueError: the basis holds no fields (``field_status`` says why), ``order`` does not name every
