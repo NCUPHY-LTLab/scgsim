@@ -1,14 +1,16 @@
-"""The detached result of a Palace Electrostatic run: the Maxwell capacitance matrix over named terminals.
+"""The detached result of a Palace Electrostatic run: its capacitance matrices over named terminals.
 
 ``PalaceElectrostaticResult`` holds the run's terminals as the simulation named them, in Palace's order (their
-native ``Index``), the reference their voltages are measured from, and the Maxwell capacitance matrix in farads
-over them.  It holds Python and numpy values only and no handle on the run folder: ``to_payload()`` gives JSON
-values and ``from_payload()`` reads them back, checked.
+native ``Index``), the reference their voltages are measured from, the Maxwell capacitance matrix in farads over
+them, and the regions whose energy the run integrates, with each region's participation-weighted matrix when the
+Palace that ran wrote them.  It holds Python and numpy values only and no handle on the run folder:
+``to_payload()`` gives JSON values and ``from_payload()`` reads them back, checked.
 
 The Maxwell matrix is Palace's ``terminal-C``: with terminal j at 1 V and every other terminal and the reference
 at 0 V, C[i][j] is the charge on terminal i per volt.  A diagonal entry is a terminal's capacitance to everything
 else; an off-diagonal entry is minus the capacitance between two terminals, so it is negative or zero.  The
-electric energy of terminal voltages v is ½ vᵀ C v.
+electric energy of terminal voltages v is ½ vᵀ C v, and a region's matrix Cp gives the part of it in that
+region, ½ vᵀ Cp v (``PalaceElectrostaticResult.energies``).
 """
 
 from __future__ import annotations
@@ -21,12 +23,30 @@ from typing import Any, ClassVar
 import numpy as np
 
 from scgsim.palace.results.detached import frozen, plain
+from scgsim.palace.results.electrostatic_energy import (
+    TerminalEnergies,
+    terminal_energies,
+)
+from scgsim.palace.results.energy_regions import (
+    EnergyRegion,
+    region_from_payload,
+    region_payload,
+)
 from scgsim.refusal import Declared, found_text
 
-ELECTROSTATIC_RESULT_SCHEMA = "scgsim.palace.electrostatic-result.v1"
+ELECTROSTATIC_RESULT_SCHEMA = "scgsim.palace.electrostatic-result.v2"
+"""Version 2 adds the energy regions and their matrices; a version-1 payload, which has neither, is refused."""
+
+CP_AVAILABLE = "available"
+"""``cp_status`` of a result holding a participation-weighted matrix for each of its regions."""
+
+CP_ABSENT = "absent: "
+"""How ``cp_status`` of a result without those matrices begins; the reason follows."""
 
 _WHERE_PAYLOAD = "the payload passed to PalaceElectrostaticResult.from_payload"
 _WHERE_NAMES = "the terminal names passed to the result: use its terminals.names"
+_WHERE_REGIONS = "the region passed to the result: use one of its regions"
+_WHERE_CP_RUN = "the run the result was read from: run a handoff this SCGSim prepared with a Palace that writes Cp"
 
 
 @dataclass(frozen=True)
@@ -172,10 +192,10 @@ class GroundReference:
 
 
 @dataclass(frozen=True)
-class CapacitanceMatrix:
-    """The Maxwell capacitance matrix of a run, in farads, over its terminal basis.
+class _TerminalMatrix:
+    """A matrix in farads over a terminal basis, read by terminal name.
 
-    ``values_f[i][j]`` is C[i][j] for the terminals at positions i and j of ``terminals``;
+    ``values_f[i][j]`` is the entry for the terminals at positions i and j of ``terminals``;
     ``matrix["island", "reservoir"]`` reads one entry by name, and ``matrix_f(order=...)`` the whole matrix as a
     numpy array with its rows and columns in the order asked for.
 
@@ -186,7 +206,6 @@ class CapacitanceMatrix:
     terminals: TerminalBasis
     values_f: tuple[tuple[float, ...], ...]
 
-    convention: ClassVar[str] = "maxwell"
     unit: ClassVar[str] = "F"
 
     def __post_init__(self) -> None:
@@ -195,7 +214,7 @@ class CapacitanceMatrix:
         )
 
     def __getitem__(self, pair: tuple[str, str]) -> float:
-        """C[row][column] in farads, the terminals given by name.
+        """The entry [row][column] in farads, the terminals given by name.
 
         Raises:
             KeyError: a name is not a terminal of the run.
@@ -221,21 +240,62 @@ class CapacitanceMatrix:
 
 
 @dataclass(frozen=True)
-class PalaceElectrostaticResult:
-    """The named Maxwell capacitance matrix of one Palace Electrostatic run, with where it came from.
+class CapacitanceMatrix(_TerminalMatrix):
+    """The Maxwell capacitance matrix of a run, in farads, over its terminal basis.
 
-    ``terminals`` are the run's terminals in Palace's order; ``reference`` is what their voltages are measured
-    from; ``capacitance`` is the Maxwell matrix in farads over ``terminals``.  ``provenance`` names the run (its
-    handoff, route and Palace), the folder the values were read from (the run's result or one adaptive pass) and
-    the receipt's record of every file read.
+    ``values_f[i][j]`` is C[i][j] for the terminals at positions i and j of ``terminals``;
+    ``matrix["island", "reservoir"]`` reads one entry by name, and ``matrix_f(order=...)`` the whole matrix as a
+    numpy array with its rows and columns in the order asked for.
 
     Raises on build:
-        ValueError: ``capacitance`` is over another basis than ``terminals``, or ``provenance`` names no handoff.
+        ValueError: the values are not a square matrix over the basis of finite numbers.
+    """
+
+    convention: ClassVar[str] = "maxwell"
+
+
+@dataclass(frozen=True)
+class RegionCapacitance(_TerminalMatrix):
+    """The participation-weighted capacitance matrix Cp of one region, in farads, over the run's terminal basis.
+
+    For terminal voltages v, ½ vᵀ Cp v is the electric energy in ``region``, as ½ vᵀ C v is the energy of the
+    whole model.  A diagonal entry over the Maxwell C[i][i] is the region's participation with terminal i alone
+    at 1 V.  The entries are signed: an off-diagonal entry is the cross term of two terminals' fields in the
+    region, positive or negative, and is not a capacitance between them.  A surface region's energy is the
+    Surface-EPR thin film's, evaluated beside the model and not part of C.
+
+    ``matrix["island", "reservoir"]`` reads one entry by name, ``matrix_f(order=...)`` the whole matrix.
+
+    Raises on build:
+        ValueError: the values are not a square matrix over the basis of finite numbers.
+    """
+
+    region: EnergyRegion
+
+
+@dataclass(frozen=True)
+class PalaceElectrostaticResult:
+    """The named capacitance matrices of one Palace Electrostatic run, with where they came from.
+
+    ``terminals`` are the run's terminals in Palace's order; ``reference`` is what their voltages are measured
+    from; ``capacitance`` is the Maxwell matrix in farads over ``terminals``.  ``regions`` are the domain and
+    surface regions whose energy the run integrates.  ``cp_status`` is ``"available"`` when the run holds each
+    region's participation-weighted matrix (``region_capacitance``), and otherwise ``"absent: <reason>"``, such as
+    a Palace that writes no such matrix; ``region_capacitances`` are those matrices, one per region in order, or
+    none.  ``provenance`` names the run (its handoff, route and Palace), the folder the values were read from (the
+    run's result or one adaptive pass) and the receipt's record of every file read.
+
+    Raises on build:
+        ValueError: a matrix is over another basis than ``terminals``, the regions repeat, ``cp_status`` and the
+            region matrices disagree, or ``provenance`` names no handoff.
     """
 
     terminals: TerminalBasis
     reference: GroundReference
     capacitance: CapacitanceMatrix
+    regions: tuple[EnergyRegion, ...]
+    cp_status: str
+    region_capacitances: tuple[RegionCapacitance, ...]
     provenance: Mapping[str, Any]
 
     def __post_init__(self) -> None:
@@ -246,6 +306,14 @@ class PalaceElectrostaticResult:
                     f"{list(self.terminals.names)}"
                 )
             )
+        object.__setattr__(self, "regions", _distinct_regions(self.regions))
+        object.__setattr__(
+            self,
+            "region_capacitances",
+            _region_matrices(
+                self.cp_status, self.regions, self.region_capacitances, self.terminals
+            ),
+        )
         if not isinstance(self.provenance, Mapping) or not isinstance(
             self.provenance.get("handoff_id"), str
         ):
@@ -255,6 +323,58 @@ class PalaceElectrostaticResult:
                 )
             )
         object.__setattr__(self, "provenance", frozen(self.provenance))
+
+    def region_capacitance(self, region: EnergyRegion) -> RegionCapacitance:
+        """The participation-weighted matrix of ``region``, one of ``regions``, in farads over ``terminals``.
+
+        Raises:
+            KeyError: ``region`` is not one of this result's regions.
+            ValueError: the result holds no such matrix; ``cp_status`` says why.  No matrix is estimated, from
+                the diagonal or otherwise, and none is filled with zeros.
+        """
+        if region not in self.regions:
+            raise KeyError(
+                Declared(
+                    f"energy region {getattr(region, 'name', region)!r}", _WHERE_REGIONS
+                ).refusal(
+                    f"is not a region of this run; its regions are {[item.name for item in self.regions]}"
+                )
+            )
+        self._require_cp()
+        return self.region_capacitances[self.regions.index(region)]
+
+    def energies(self, voltages: Mapping[str, complex]) -> TerminalEnergies:
+        """The electric energy of terminal voltages ``voltages``, in total, in each region and each region's share.
+
+        ``voltages`` maps every terminal name to its voltage in volts, measured from ``reference``.  The total is
+        ½ vᴴ C v with the Maxwell matrix, the finite-element energy alone; a region's energy is ½ vᴴ Cp v and its
+        participation vᴴ Cp v ÷ vᴴ C v.  Real voltages give ½ vᵀ C v.  Complex voltages are peak phasors: the
+        conjugate form gives the peak-phasor energy, twice the time average, and a participation is the same
+        either way.
+
+        Raises:
+            ValueError: the result holds no region matrices (``cp_status`` says why); ``voltages`` leaves out a
+                terminal (none is taken as 0 V), names one the run does not have, or holds a value that is not a
+                finite number; or the total energy is not positive, so no participation is defined.
+        """
+        self._require_cp()
+        return terminal_energies(
+            self.terminals.names,
+            self.capacitance.matrix_f(),
+            tuple((item.region, item.matrix_f()) for item in self.region_capacitances),
+            voltages,
+        )
+
+    def _require_cp(self) -> None:
+        """Refuse a use of the region matrices when the result has none, saying why."""
+        if self.cp_status != CP_AVAILABLE:
+            raise ValueError(
+                Declared(
+                    "participation-weighted capacitance (Cp)", _WHERE_CP_RUN
+                ).refusal(
+                    f"is not in this result, {self.cp_status}; no value is estimated or filled with zeros"
+                )
+            )
 
     def to_payload(self) -> dict[str, Any]:
         """The result as JSON values, under ``ELECTROSTATIC_RESULT_SCHEMA``."""
@@ -275,12 +395,21 @@ class PalaceElectrostaticResult:
                 "unit": CapacitanceMatrix.unit,
                 "values": [list(row) for row in self.capacitance.values_f],
             },
+            "regions": [region_payload(region) for region in self.regions],
+            "region_capacitance": {
+                "status": self.cp_status,
+                "unit": RegionCapacitance.unit,
+                "values": [
+                    [list(row) for row in matrix.values_f]
+                    for matrix in self.region_capacitances
+                ],
+            },
             "provenance": plain(self.provenance),
         }
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> PalaceElectrostaticResult:
-        """Read a result ``to_payload`` wrote, checking its schema, its convention and every value.
+        """Read a result ``to_payload`` wrote, checking its schema, its conventions and every value.
 
         Raises:
             ValueError: the payload is of another schema or convention, or a part of it is missing or malformed.
@@ -310,6 +439,9 @@ class PalaceElectrostaticResult:
                     )
                 )
             )
+        regions = tuple(
+            region_from_payload(item) for item in _list(payload["regions"], "regions")
+        )
         return cls(
             terminals=terminals,
             reference=GroundReference(
@@ -330,13 +462,103 @@ class PalaceElectrostaticResult:
             capacitance=CapacitanceMatrix(
                 terminals, _square_matrix(capacitance.get("values"), len(terminals))
             ),
+            regions=regions,
+            **_region_capacitance_payload(
+                payload["region_capacitance"], regions, terminals
+            ),
             provenance=payload["provenance"],
         )
 
 
+def _distinct_regions(regions: Any) -> tuple[EnergyRegion, ...]:
+    """``regions`` as a tuple, when each is an ``EnergyRegion`` and no kind and Index repeats."""
+    items = tuple(regions)
+    keys = [
+        (getattr(item, "kind", None), getattr(item, "index", None)) for item in items
+    ]
+    if any(not isinstance(item, EnergyRegion) for item in items) or len(
+        set(keys)
+    ) != len(keys):
+        raise ValueError(
+            Declared("energy regions", _WHERE_PAYLOAD).refusal(
+                f"must be distinct regions, one per kind and Index; {found_text(keys)}"
+            )
+        )
+    return items
+
+
+def _region_matrices(
+    status: Any,
+    regions: tuple[EnergyRegion, ...],
+    matrices: Any,
+    terminals: TerminalBasis,
+) -> tuple[RegionCapacitance, ...]:
+    """The region matrices, when they agree with ``status``: one per region in order, or none when absent."""
+    items = tuple(matrices)
+    if status == CP_AVAILABLE:
+        agrees = (
+            bool(regions)
+            and all(isinstance(item, RegionCapacitance) for item in items)
+            and tuple(item.region for item in items) == regions
+            and all(item.terminals == terminals for item in items)
+        )
+    else:
+        agrees = (
+            isinstance(status, str)
+            and status.startswith(CP_ABSENT)
+            and bool(status.removeprefix(CP_ABSENT).strip())
+            and not items
+        )
+    if not agrees:
+        raise ValueError(
+            Declared("region capacitance", _WHERE_PAYLOAD).refusal(
+                f"status {status!r} must be {CP_AVAILABLE!r}, with one matrix over the result's terminals for "
+                f"each region in order, or {CP_ABSENT!r} and a reason, with none; found {len(items)} matrices "
+                f"for {len(regions)} regions"
+            )
+        )
+    return items
+
+
+def _region_capacitance_payload(
+    value: Any, regions: tuple[EnergyRegion, ...], terminals: TerminalBasis
+) -> dict[str, Any]:
+    """The ``cp_status`` and ``region_capacitances`` of a payload's ``region_capacitance`` part."""
+    part = _mapping(value, "region_capacitance")
+    status = _field(part, "status", str, "region_capacitance")
+    if part.get("unit") != RegionCapacitance.unit:
+        raise ValueError(
+            Declared("region capacitance unit", _WHERE_PAYLOAD).refusal(
+                found_text(part.get("unit"), RegionCapacitance.unit)
+            )
+        )
+    values = _list(part.get("values"), "region_capacitance values")
+    if len(values) not in {0, len(regions)}:
+        raise ValueError(
+            Declared("region capacitance values", _WHERE_PAYLOAD).refusal(
+                f"must hold one matrix per region or none; found {len(values)} for {len(regions)} regions"
+            )
+        )
+    return {
+        "cp_status": status,
+        "region_capacitances": tuple(
+            RegionCapacitance(terminals, _square_matrix(matrix, len(terminals)), region)
+            for region, matrix in zip(regions, values, strict=False)
+        ),
+    }
+
+
 def _checked_payload(payload: Any) -> Mapping[str, Any]:
-    """The payload, when it is of this schema with exactly its five keys."""
-    keys = {"schema_version", "terminals", "reference", "capacitance", "provenance"}
+    """The payload, when it is of this schema with exactly its keys."""
+    keys = {
+        "schema_version",
+        "terminals",
+        "reference",
+        "capacitance",
+        "regions",
+        "region_capacitance",
+        "provenance",
+    }
     if not isinstance(payload, Mapping):
         raise ValueError(
             Declared("Palace Electrostatic payload", _WHERE_PAYLOAD).refusal(

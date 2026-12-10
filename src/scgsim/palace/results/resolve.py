@@ -295,11 +295,12 @@ def _discover_results(  # noqa: PLR0913 -- the tables, where they are, and what 
     receipt: dict[str, Any],
     result_folder: str = OUTPUT_DIR,
 ) -> dict[str, ParsedTable]:
-    """Read every required native table of the run's result and validate its sealed config/index correspondence.
+    """Read every native table of the run's result and validate its sealed config/index correspondence.
 
     The result is the top level of ``results/palace`` or ``result_folder``.  Wherever it is, a table is read
     only when ``receipt`` lists it: the receipt check compared a listed file's hash, so its bytes are the
-    ones returned.
+    ones returned.  Each required table must be there; an optional one is read when the receipt lists it,
+    and otherwise left out, as a Palace that does not write it leaves it out.
     """
     discovered: dict[str, ParsedTable] = {}
     for family in output_families(problem, config, index_counts):
@@ -313,17 +314,29 @@ def _discover_results(  # noqa: PLR0913 -- the tables, where they are, and what 
             )
         _require_receipt_bound(receipt, relative)
         discovered[family] = read_result_table(path, problem, index_counts, config)
+    for family in palace_problem(problem).optional_families:
+        relative = output_table(family, result_folder)
+        if relative in _receipt_listed(receipt):
+            discovered[family] = read_result_table(
+                root / relative, problem, index_counts, config
+            )
     return discovered
+
+
+def _receipt_listed(receipt: dict[str, Any]) -> set[str]:
+    """The paths of the returned files the receipt lists as present, each with the hash the receipt check compared."""
+    return {
+        entry["path"]
+        for entry in receipt.get("output_files", [])
+        if isinstance(entry, dict)
+        and entry.get("present") is True
+        and isinstance(entry.get("path"), str)
+    }
 
 
 def _require_receipt_bound(receipt: dict[str, Any], relative: str) -> None:
     """A result file is read only when the receipt lists it (its hash was checked)."""
-    listed = {
-        entry.get("path")
-        for entry in receipt.get("output_files", [])
-        if isinstance(entry, dict) and entry.get("present") is True
-    }
-    if relative not in listed:
+    if relative not in _receipt_listed(receipt):
         raise ValueError(
             Declared(f"result file {relative}", RETURNED_RUN_FOLDER).refusal(
                 f"is not among the outputs {RETURNED_RECEIPT} records, so its bytes are not the ones returned"

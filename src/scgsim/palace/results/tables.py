@@ -627,6 +627,61 @@ def _validate_electrostatic_table(
         validate_surface_table(table, index_counts["surface"], expected_rows)
     elif table.name == "error-indicators":
         _validate_error_indicators(table)
+    elif table.name in _REGION_MATRIX_COLUMNS:
+        _validate_region_matrix_table(table, index_counts)
+
+
+# Palace pull request 1123 (head 1736ad5, ``ElectrostaticSolver::PostprocessTerminals``): for each region k
+# of its kind, ascending, and each terminal j, ascending, the column ``<name>[k][i][j] (F)``.  ``k`` is the
+# Energy Index of a domain (that of ``E_elec[k]``) or the Dielectric Index of a surface (``p_surf[k]``).
+_REGION_MATRIX_COLUMNS = {
+    "domain-Cp": ("Cp_elec", "domain"),
+    "surface-Cp": ("Cp_surf", "surface"),
+}
+
+
+def _validate_region_matrix_table(
+    table: ParsedTable, index_counts: dict[str, int]
+) -> None:
+    """Require one row per terminal and one column per region and terminal, each named by its Palace index.
+
+    The regions and terminals are the index map's, numbered 1..K and 1..N, so a header naming another index
+    is refused: no column is bound by its place.
+    """
+    name, kind = _REGION_MATRIX_COLUMNS[table.name]
+    regions, terminals = index_counts[kind], index_counts["terminal"]
+    if regions <= 0:
+        raise ValueError(
+            Declared(
+                f"the index map configures no {kind} region, but the {table.name} table is present",
+                RETURNED_RUN_FOLDER,
+            ).refusal(found_text(regions))
+        )
+    expected_headers = (
+        "i",
+        *(
+            f"{name}[{k}][i][{j}] (F)"
+            for k in range(1, regions + 1)
+            for j in range(1, terminals + 1)
+        ),
+    )
+    if table.headers != expected_headers:
+        raise ValueError(
+            Declared(f"{table.path} {table.name} headers", RETURNED_RUN_FOLDER).refusal(
+                f"must be 'i' and {name}[k][i][j] (F) for the index map's {regions} {kind} regions k and "
+                f"{terminals} terminals j; found {len(table.headers)} columns starting "
+                f"{list(table.headers[:3])}"
+            )
+        )
+    if len(table.rows) != terminals:
+        raise ValueError(
+            Declared(f"{table.path}", RETURNED_RUN_FOLDER).refusal(
+                f"must contain {terminals} terminal rows; found {len(table.rows)}"
+            )
+        )
+    for row in table.rows:
+        _require_finite_data(row)
+    _require_ordered_index(table, "i", terminals)
 
 
 def _validate_eigenmode_table(

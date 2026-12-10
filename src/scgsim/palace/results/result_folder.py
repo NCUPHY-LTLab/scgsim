@@ -18,6 +18,7 @@ from scgsim.contracts.palace_run_folder import (
     OUTPUT_DIR,
     confined_path,
     iteration_number,
+    palace_problem,
     sha256,
     table_name,
 )
@@ -41,8 +42,8 @@ class IterationRun(NamedTuple):
 def iteration_run(result: ResolvedRunData, iteration: int, where: str) -> IterationRun:
     """Read one sealed native iteration with the table validators of ``results.tables``.
 
-    ``where`` is the call that asked for the iteration, named in the refusal of an iteration that is not a
-    positive integer.
+    Its optional tables are read when the receipt records them in that iteration's folder.  ``where`` is the
+    call that asked for the iteration, named in the refusal of an iteration that is not a positive integer.
     """
 
     if type(iteration) is not int or iteration <= 0:
@@ -79,7 +80,16 @@ def iteration_run(result: ResolvedRunData, iteration: int, where: str) -> Iterat
         )
     counts = count_index_entries(result.provenance.index_map)
     tables = {}
-    for family in output_families(result.problem, result.provenance.config, counts):
+    # The required tables of the pass, then the optional ones the receipt records there.
+    families = [
+        *output_families(result.problem, result.provenance.config, counts),
+        *(
+            family
+            for family in palace_problem(result.problem).optional_families
+            if records.get(f"{prefix}/{table_name(family)}", {}).get("present") is True
+        ),
+    ]
+    for family in families:
         tables[family] = read_result_table(
             _verified_artifact(result, records, prefix, table_name(family)),
             result.problem,
