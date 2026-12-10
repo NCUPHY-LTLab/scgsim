@@ -23,7 +23,6 @@ from typing import Any
 from scgsim.contracts.palace_index_map import TERMINAL_SECTION
 from scgsim.contracts.palace_run_folder import (
     ELECTROSTATIC,
-    NATIVE_METADATA_NAME,
     table_name,
 )
 from scgsim.palace.results.electrostatic_records import (
@@ -40,8 +39,7 @@ from scgsim.palace.results.energy_regions import EnergyRegion, energy_regions
 from scgsim.palace.results.resolved_records import ParsedTable, ResolvedRunData
 from scgsim.palace.results.result_folder import (
     iteration_run,
-    native_iteration,
-    output_record,
+    result_provenance,
     table_folder,
 )
 from scgsim.palace.results.surface_correction import bind_surface_correction
@@ -273,42 +271,3 @@ def _bound_table(run: ResolvedRunData, family: str) -> ParsedTable:
             )
         )
     return table
-
-
-def result_provenance(
-    run: ResolvedRunData, source: str, families: tuple[str, ...]
-) -> dict[str, Any]:
-    """The run, the folder ``families`` were read from, the Palace that wrote them and the receipt's record of each file."""
-    folder = table_folder(run, families[0])
-    read = [f"{folder}/{table_name(family)}" for family in families]
-    metadata = f"{folder}/{NATIVE_METADATA_NAME}"
-    palace_json = output_record(run, metadata)
-    compatibility = run.provenance.returned_receipt.get("runtime_compatibility")
-    observed = (
-        compatibility.get("observed_identity")
-        if isinstance(compatibility, Mapping)
-        else None
-    )
-    palace_identity = run.provenance.handoff_metadata.get("palace_identity")
-    return {
-        "solver": "Palace",
-        "problem": ELECTROSTATIC.name,
-        "handoff_id": run.returned_receipt.handoff_id,
-        "route": run.route,
-        "source": source,
-        "result_folder": folder,
-        "palace_native_iteration": native_iteration(run),
-        "palace_json_sha256": None if palace_json is None else palace_json["sha256"],
-        "solver_git_tag": run.provenance.palace_json.get("GitTag"),
-        "runtime_identity": observed,
-        "runtime_identity_semantics": palace_identity.get("runtime_identity_semantics")
-        if isinstance(palace_identity, Mapping)
-        else None,
-        "receipt_timestamp_utc": run.returned_receipt.timestamp_utc,
-        "input_files": list(run.returned_receipt.input_hashes),
-        "output_files": [
-            record
-            for record in run.returned_receipt.output_files
-            if record.get("path") in {*read, metadata}
-        ],
-    }

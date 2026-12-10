@@ -122,7 +122,8 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
 
     ``adaptive`` makes a Driven run's sweep adaptive, declared by the error indicator alone, since Maximum
     Delta S compares full solves.  ``logs`` is the text each pass prints as its solve starts.  ``save_fields``
-    is an Electrostatic run's ``set_electrostatic(save_fields=...)``.
+    is an Electrostatic run's ``set_electrostatic(save_fields=...)`` and an Eigenmode run's
+    ``set_eigenmode(save=...)``; an Eigenmode run has as many modes as each pass of ``values`` has frequencies.
     """
     if problem == "Electrostatic":
         sim = electrostatic(tmp_path / "model")
@@ -140,13 +141,22 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
         )
         write = write_driven_pass
     else:
-        sim = eigenmode(tmp_path / "model", num_modes=1)
         values = values or [(5.0,), (5.2,), (5.2001,), (5.2001,), (5.2001,), (5.2001,)]
+        sim = eigenmode(tmp_path / "model", num_modes=len(values[0]))
+        sim.set_eigenmode(num_modes=len(values[0]), target=5e9, save=save_fields)
         criteria = (ModeFrequency().within(percent=0.1), ErrorIndicator().below(0.05))
         write = write_eigenmode_pass
+    # An undeclared Eigenmode or Driven run states its own AMR tolerance; a declared one takes the declaration's.
     sim.set_numerical(
         amr_max_passes=len(values) - 1,
-        **({} if problem == "Electrostatic" else {"amr_update_fraction": 0.7}),
+        **(
+            {}
+            if problem == "Electrostatic"
+            else {
+                "amr_update_fraction": 0.7,
+                **({} if declare else {"amr_tolerance": 1e-3}),
+            }
+        ),
     )
     if declare:
         sim.set_convergence(*criteria, minimum_converged_passes=2)

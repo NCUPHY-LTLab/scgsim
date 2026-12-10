@@ -8,8 +8,8 @@ One folder per stage, in the order the work flows:
 - ``config``: from the mesh's groups and the problem's settings to ``config.json`` and the index map.
 - ``run``: the run folder handed to Palace, and what Palace returns.
 - ``results``: from a returned run folder to the checked records of the run and the detached results it yields:
-  an Electrostatic run's capacitance matrices and field basis, an Eigenmode run's EPR, a Driven run's
-  S-parameters.
+  an Electrostatic run's capacitance matrices and field basis, an Eigenmode run's EPR and mode fields, a Driven
+  run's S-parameters, and two fields compared at one sampling.
 - ``reports``: the result a user holds (``resolve_palace_result``) and the notebook views of it.
 
 A public entry point refuses state it cannot run from (no bound plan, a stage called out of order, a name that
@@ -46,6 +46,7 @@ from .results.driven_records import (
     DrivenSurfaceEpr,
     PalaceDrivenResult,
 )
+from .results.eigenmode_fields import EigenmodeFieldSet
 from .results.electrostatic_energy import TerminalEnergies
 from .results.electrostatic_fields import ElectrostaticFieldBasis
 from .results.electrostatic_records import (
@@ -59,7 +60,9 @@ from .results.electrostatic_records import (
 from .results.energy_regions import DomainSelection, EnergyRegion, SurfaceSelection
 from .results.epr import epr_result, reanalyze_epr, resolve_epr_result
 from .results.epr_records import PalaceEprResult
+from .results.field_comparison import FieldComparison, compare_fields
 from .results.field_map import FieldMap
+from .results.field_sampling import FieldSamples, FieldSampling
 from .results.inspection_records import (
     PalaceFailureDiagnosis,
     PalaceResultSelection,
@@ -103,12 +106,16 @@ __all__ = [
     "DrivenSurfaceEpr",
     "DrivenTrustReport",
     "DomainSelection",
+    "EigenmodeFieldSet",
     "EigenmodeSim",
     "ElectrostaticFieldBasis",
     "ElectrostaticSim",
     "EnergyRegion",
     "ErrorIndicator",
+    "FieldComparison",
     "FieldMap",
+    "FieldSamples",
+    "FieldSampling",
     "GroundReference",
     "Linear",
     "Log",
@@ -148,6 +155,7 @@ __all__ = [
     "TerminalEnergies",
     "TypeCorrection",
     "UnitCorrection",
+    "compare_fields",
     "epr_result",
     "inspect_run_trustworthiness",
     "reanalyze_epr",

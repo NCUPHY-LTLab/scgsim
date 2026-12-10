@@ -43,7 +43,7 @@ from scgsim.palace import (
 )
 from scgsim.palace.results.electrostatic_fields import electrostatic_field_basis
 from scgsim.palace.results.field_map import VACUUM_PERMITTIVITY_F_PER_M
-from scgsim.palace.results.tetra_integrals import tetra_integrals
+from scgsim.palace.results.tetra_cells import tetra_cells
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the run script is a POSIX shell script"
@@ -394,7 +394,7 @@ def test_a_curved_cell_is_not_integrated():
     with pytest.raises(
         ValueError, match="not at the lattice points of a straight cell"
     ):
-        tetra_integrals(
+        tetra_cells(
             points,
             np.arange(10),
             np.array([10]),
