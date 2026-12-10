@@ -224,10 +224,13 @@ comes from the sizing rules, not from anything else in the run.
 ### Index map rows, sides and cracked sheets {#index-map-rows}
 
 ::: {.callout-note collapse="true" title="Rows, sides and cracked sheets"}
-The index map (schema v3) records, for each surface row, its `row` and `group`,
-`interface_type`, `band`, `side`, `face_sides`, `entities`, `net` and
-`attributes`, and the lineage membership as attribution only: lineage weights
-nothing. A one-sided row maps `above` or `below` to Palace's postprocessing side.
+The index map (schema v4) records, for each surface row, its `row` and `group`,
+`interface_type`, `face_kind`, `sidewall_edge`, `band`, `side`, `face_sides`,
+`entities`, `net` and `attributes`, and the lineage membership as attribution
+only: lineage weights nothing. `sidewall_edge` is `gap` or `no_gap` on the
+metal-air side-wall rows of a conductor with a banded face, whose faces lie on
+a gap edge or on none, and `null` on every other row; the rows of one entry
+share it. A one-sided row maps `above` or `below` to Palace's postprocessing side.
 A Route A sheet with vacuum on both sides is one face integrated from both sides,
 which needs Palace's internal-boundary cracking; SCGSim writes
 `Model.CrackInternalBoundaryElements` exactly when a configured row has a

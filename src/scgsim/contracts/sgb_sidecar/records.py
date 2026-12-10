@@ -1,4 +1,4 @@
-"""The definition of the SGB sidecar ``scgsim.sgb.sidecar.v7``: every table and record, as a ``TypedDict``.
+"""The definition of the SGB sidecar ``scgsim.sgb.sidecar.v8``: every table and record, as a ``TypedDict``.
 
 Owns the shape of the file: its tables, the fields of each record, their types, enums and bounds, the table
 each id names, and which records accept more keys.  The value types and the ids of each table are in :mod:`.values`, and the
@@ -66,6 +66,7 @@ from .values import (
     RowSide,
     SheetSide,
     SidecarFile,
+    SidewallEdge,
     SolutionKind,
     SourceCurveRef,
     SpacePoint,
@@ -670,6 +671,15 @@ class SurfaceGroup(TypedDict):
     adjacent_domains: list[AdjacentDomain]
     adjacent_volumes: list[VolumeRef]
     band: GroupBand | None
+    sidewall_edge: Annotated[
+        SidewallEdge | None,
+        Doc(
+            "A metal-air side-wall group of a conductor with a banded face: gap when its faces lie on a gap edge"
+            " (an edge bands are measured from, a support primitive's origin), no_gap when none does (such as"
+            " the conductor's edge on the die edge with vacuum beyond it).  Null for every other group, the"
+            " side walls of a conductor with no banded face included, whose gap edges SGB did not measure."
+        ),
+    ]
     area_um2: NonNegative
 
 

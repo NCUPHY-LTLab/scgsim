@@ -1,10 +1,11 @@
-"""Where each carrier of a model comes from (design brief section 7), for the sidecar's ``carrier`` table.
+"""Where each carrier of the labelled arrangements comes from (design brief section 7).
 
-Owns the one lookup the writer needs to describe a carrier id that lies on an emitted edge: its lineage (a
-source polygon edge or arc, or a member of a cut family) and, for a source carrier, the source curve it lies
-on.  The catalogue's table of known carriers (``PrismCatalogue.known_carriers``) and the derived arcs of the
-model say which curve a witness chord or a derived arc belongs to; the sidecar states the relation as a field,
-and neither the writer nor a reader reads it from an id.
+Owns the one lookup that describes a carrier id lying on an edge: its lineage (a source polygon edge or arc, or a
+member of a cut family) and, for a source carrier, the source curve it lies on.  The catalogue's table of known
+carriers (``PrismCatalogue.known_carriers``) and the derived arcs of the arrangements say which curve a witness
+chord or a derived arc belongs to.  Routing reads it to find the side walls on a gap edge
+(``topology.routes.sidewall_edges``), and the sidecar's ``carrier`` table states the relation as a field, so
+neither SGB nor a reader reads it from an id.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from dataclasses import dataclass
 
 from scgsim.geometry.exact.carriers import ArcCarrier, Lineage
 from scgsim.geometry.exact.errors import SgbError
-from scgsim.geometry.sgb.model import ConformalModel
+from scgsim.geometry.sgb.arrangement.derivation.labelled import LabelledArrangements
 from scgsim.geometry.sgb.records.prisms import PrismCatalogue
 from scgsim.refusal import internal
 
@@ -22,8 +23,8 @@ BAND_FAMILY_ROLE = "inset_band"
 
 @dataclass(frozen=True)
 class CarrierLineage:
-    """The lineage of every carrier id a model knows, the curve each lies on, the source curves, and the role of
-    each cut family."""
+    """The lineage of every carrier id the arrangements know, the curve each lies on, the source curves, and the
+    role of each cut family."""
 
     known: dict[str, Lineage]
     curves: dict[str, str]
@@ -32,13 +33,13 @@ class CarrierLineage:
     roles: dict[str, str]
 
     @classmethod
-    def of(cls, model: ConformalModel) -> CarrierLineage:
-        """The carriers of ``model``: source line carriers and arcs, family members, derived arcs."""
-        catalogue = model.labelled.catalogue
+    def of(cls, labelled: LabelledArrangements) -> CarrierLineage:
+        """The carriers of ``labelled``: source line carriers and arcs, family members, derived arcs."""
+        catalogue = labelled.catalogue
         table = catalogue.known_carriers()
         known = {carrier_id: entry.lineage for carrier_id, entry in table.items()}
         curves = {carrier_id: entry.curve for carrier_id, entry in table.items()}
-        for arc_id, arc in model.labelled.arcs.items():
+        for arc_id, arc in labelled.arcs.items():
             known.setdefault(arc_id, arc.lineage)
             for piece in arc.pieces():
                 known.setdefault(piece.id, arc.lineage)
@@ -47,7 +48,7 @@ class CarrierLineage:
             known,
             curves,
             _source_curves(catalogue),
-            dict(model.labelled.arcs),
+            dict(labelled.arcs),
             {f.family_id: f.role for f in catalogue.families},
         )
 

@@ -29,9 +29,9 @@ from shapely.ops import unary_union
 
 from scgsim.geometry.exact.grid import Grid, exact_z
 from scgsim.geometry.sgb.arrangement.arcs import face_exact_area
+from scgsim.geometry.sgb.arrangement.derivation.lineage import CarrierLineage
 from scgsim.geometry.sgb.bands.requests import InsetRequest, InterfaceSurfaces
 from scgsim.geometry.sgb.model import ConformalModel, build_model_from_catalogue
-from scgsim.geometry.sgb.output.sidecar.lineage import CarrierLineage
 from scgsim.geometry.sgb.records.interfaces import interface_type_of
 from scgsim.geometry.sgb.records.prisms import (
     Footprint,
@@ -496,7 +496,7 @@ def short_band_edges(model: ConformalModel, steps: int) -> list[str]:
     """
     topology = model.topology
     um = topology.grid_um
-    lineage = CarrierLineage.of(model)
+    lineage = CarrierLineage.of(model.labelled)
     found = []
     for edge in topology.edges.values():
         if edge.kind != "horizontal" or not any(

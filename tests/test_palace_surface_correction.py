@@ -63,7 +63,7 @@ def test_each_unit_is_corrected_replaced_or_kept_raw_with_its_reason():
     assert "no gap edge" in units["MA::chip/GROUND__top"].reason
     ground_wall = units["MA::chip/GROUND__sidewall"]
     assert ground_wall.status == "kept_raw"
-    assert ground_wall.reason.startswith("at no gap")
+    assert ground_wall.reason.startswith("no MA face of its conductor is banded")
     underside = units["SA::gap__unbanded"]
     assert (underside.status, "substrate underside" in underside.reason) == (
         "kept_raw",
@@ -113,6 +113,7 @@ def test_the_two_terminal_case_worked_by_hand():
     assert ma.sidewalls == ("MA::chip/PAD__sidewall",)
     assert ma.kept_raw_units == ("MA::chip/GROUND__sidewall", "MA::chip/GROUND__top")
     close(ma.kept_raw, 6 * UNIT)
+    close(ma.sidewall_no_gap, 0.0)
     close(ma.before, 19 * UNIT)
     close(ma.after, 15 * UNIT)
     sa = ev.surface_correction.by_type["SA"]
@@ -254,6 +255,69 @@ def test_a_side_wall_of_a_conductor_with_two_ma_units_is_in_the_type_total_only(
     # Before: pad top 10, pad bottom 8, side wall 3, kept raw 6; after: 4 + 2.5 × 2 and 3 + 2.5 × 2, kept raw 6.
     close(ma.before, 27 * UNIT)
     close(ma.after, 23 * UNIT)
+
+
+def test_a_side_wall_on_no_gap_edge_is_kept_raw_and_listed_apart():
+    """The pad's side walls are two rows, as SGB writes them for a conductor that reaches the die edge.
+
+    The row on a gap edge (k 3) goes with the pad's top; the row on no gap edge (k 1.5) keeps its 3D value, with
+    its reason, and the MA total gives it apart.  It is in before and after alike, so the correction leaves it.
+    The edge is read from the saved region: a region turned into a gap row would make the wall replaced, which the
+    saved view does not say.
+    """
+    no_gap = surface(
+        14,
+        "MA::chip/PAD__sidewall__no_gap",
+        "MA",
+        kinds=("sidewall",),
+        entities=PAD,
+        sidewall_edge="no_gap",
+    )
+    facts = {**FACTS, 14: FACTS[1]}
+    es = result(record(), regions=(*REGIONS, (no_gap, 1.5)), facts=facts)
+    wall = es.surface_correction.unit(no_gap)
+    assert (wall.status, wall.reason, wall.factor) == (
+        "kept_raw",
+        "side wall on no gap edge",
+        None,
+    )
+    top = es.surface_correction.unit(named(es, "MA::chip/PAD__top"))
+    assert [item.name for item in top.sidewalls] == ["MA::chip/PAD__sidewall"]
+    ev = es.energies(DIFFERENTIAL)
+    close(ev.surface_correction.units[no_gap].before, 1.5 * UNIT)
+    close(ev.surface_correction.units[no_gap].after, 1.5 * UNIT)
+    ma = ev.surface_correction.by_type["MA"]
+    assert ma.sidewalls == ("MA::chip/PAD__sidewall",)
+    assert "MA::chip/PAD__sidewall__no_gap" in ma.kept_raw_units
+    close(ma.sidewall, 3 * UNIT)
+    close(ma.sidewall_no_gap, 1.5 * UNIT)
+    # Kept raw: the ground's side wall 1 and top 5, the pad's side wall on no gap edge 1.5.
+    close(ma.kept_raw, 7.5 * UNIT)
+    close(ma.before, 20.5 * UNIT)
+    close(ma.after, 16.5 * UNIT)
+    rows = es.surface_correction_report({"m": DIFFERENTIAL}).rows()
+    total = next(
+        row for row in rows if row["row"] == "type" and row["interface_type"] == "MA"
+    )
+    close(total["sidewall_no_gap"], 1.5 * UNIT)
+    listed = next(row for row in rows if row.get("unit") == no_gap.name)
+    assert (listed["status"], listed["reason"]) == (
+        "kept_raw",
+        "side wall on no gap edge",
+    )
+    payload = json.loads(json.dumps(es.to_payload()))
+    assert PalaceElectrostaticResult.from_payload(payload) == es
+    turned = [
+        {**item, "selection": {**item["selection"], "sidewall_edge": "gap"}}
+        if item["name"] == no_gap.name
+        else item
+        for item in payload["regions"]
+    ]
+    with pytest.raises(
+        ValueError,
+        match="MA::chip/PAD__sidewall__no_gap: status found 'kept_raw', expected 'replaced'",
+    ):
+        PalaceElectrostaticResult.from_payload({**payload, "regions": turned})
 
 
 def test_units_without_a_factor_or_a_margin_row_stay_raw():
@@ -468,7 +532,7 @@ def test_the_report_lists_mode_by_unit_and_by_type():
         close(top[column], getattr(item, column))
     assert top["sidewalls"] == ["MA::chip/PAD__sidewall"]
     payload = json.loads(json.dumps(report.to_payload()))
-    assert payload["schema_version"] == "scgsim.palace.surface-correction-report.v1"
+    assert payload["schema_version"] == "scgsim.palace.surface-correction-report.v2"
     assert payload["correction"]["record_sha256"] == es.surface_correction.record_sha256
     assert [mode["mode"] for mode in payload["modes"]] == ["mode_1", "mode_2"]
     assert payload["rows"] == json.loads(json.dumps(rows))

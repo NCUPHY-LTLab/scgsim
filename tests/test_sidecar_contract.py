@@ -1,5 +1,5 @@
 """The sidecar contract ``scgsim.contracts.sgb_sidecar`` (#170): one definition gives the schema file, the pinned
-digest beside the version, and the shared reader, and they describe ``scgsim.sgb.sidecar.v7`` as SGB writes it."""
+digest beside the version, and the shared reader, and they describe ``scgsim.sgb.sidecar.v8`` as SGB writes it."""
 
 from __future__ import annotations
 
@@ -120,13 +120,17 @@ def test_read_sidecar_returns_the_written_file_as_decoded(tmp_path, sidecars):
 
 
 def test_another_version_is_refused_by_name(sidecars):
-    """A sidecar of another version is named as such, before its structure is looked at, with what to do."""
-    v6 = {**sidecars["pad_a"], "schema": "scgsim.sgb.sidecar.v6"}
+    """A sidecar of another version is named as such, before its structure is looked at, with what to do.
+
+    v7 is the version before each conductor's metal-air side walls were split by edge (#336): read as v8, its one
+    side-wall group would be taken for the faces on a gap edge alone.
+    """
+    v7 = {**sidecars["pad_a"], "schema": "scgsim.sgb.sidecar.v7"}
     with pytest.raises(SidecarError) as refused:
-        check_sidecar(v6)
+        check_sidecar(v7)
     message = str(refused.value)
-    assert "'scgsim.sgb.sidecar.v6' is not supported" in message
-    assert "reads only 'scgsim.sgb.sidecar.v7'" in message
+    assert "'scgsim.sgb.sidecar.v7' is not supported" in message
+    assert "reads only 'scgsim.sgb.sidecar.v8'" in message
     assert "Rebuild the geometry with this SCGSim" in message
     with pytest.raises(
         SidecarError, match=r"'scgsim\.sgb\.sidecar\.v2' is not supported"

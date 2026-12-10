@@ -32,7 +32,7 @@ def build_surface_epr_postprocessing(
     *,
     model_l0_m: float = 1e-6,
 ) -> IndexedRows[SurfaceEprEntry]:
-    """Emit Palace ``Dielectric`` rows and their index entries (index map schema 3) from the Surface-EPR rows of ``groups``.
+    """Emit Palace ``Dielectric`` rows and their index entries (index map schema 4) from the Surface-EPR rows of ``groups``.
 
     For each spec (interface type) and each surface unit of that type -- an unbanded row, or all bands of
     one band family -- one baseline row covers every attribute of the unit.  For each inset margin of the
@@ -204,7 +204,8 @@ class _MarginRequest:
 def _units(rows: Mapping[str, Mapping[str, Any]], spec: SurfaceEprSpec) -> list[_Unit]:
     """The surface units of the spec's interface type, in sorted row order.
 
-    A row with no band is a unit of its own (a sidewall, or a face SGB did not band), named by its row id.  The
+    A row with no band is a unit of its own (a sidewall, or a face SGB did not band), named by its row id: the
+    metal-air side walls of a conductor with a banded face are two such units, on a gap edge and on none.  The
     banded rows of one band family are one unit: SGB gives each face one family, whose bands are listed in the
     sidecar, and the unit is named by the surface the rows are bands of (``banded_surface``).
     """
@@ -305,6 +306,7 @@ def _surface_row(row: Mapping[str, Any]) -> SurfaceRow:
         group=row["group"],
         interface_type=row["interface_type"],
         face_kind=row["face_kind"],
+        sidewall_edge=row["sidewall_edge"],
         band=row["band"],
         side=row["side"],
         face_sides=row["face_sides"],

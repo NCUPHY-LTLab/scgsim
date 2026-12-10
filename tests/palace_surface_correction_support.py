@@ -20,15 +20,8 @@ from scgsim.palace import (
     Terminal,
     TerminalBasis,
 )
-from scgsim.palace.results.surface_correction import (
-    apply_surface_correction,
-    is_ma_sidewall,
-)
-from scgsim.palace.results.surface_correction_records import (
-    NonGapFaces,
-    SurfaceFacts,
-    UnitFacts,
-)
+from scgsim.palace.results.surface_correction import apply_surface_correction
+from scgsim.palace.results.surface_correction_records import SurfaceFacts, UnitFacts
 from scgsim.semantics import (
     EdgeFactor,
     SectionConductor,
@@ -46,7 +39,15 @@ UNIT = 1e-5
 
 
 def surface(  # noqa: PLR0913 -- one region record, each field independent
-    index, name, interface_type, *, kinds, entities, baseline=None, margin=None
+    index,
+    name,
+    interface_type,
+    *,
+    kinds,
+    entities,
+    baseline=None,
+    margin=None,
+    sidewall_edge=None,
 ):
     """A surface region as the index map records it: whole when ``margin`` is None."""
     return EnergyRegion(
@@ -57,6 +58,7 @@ def surface(  # noqa: PLR0913 -- one region record, each field independent
             interface_type=interface_type,
             rows=(name,),
             face_kinds=kinds,
+            sidewall_edge=sidewall_edge,
             sides=(),
             entities=entities,
             nets=(),
@@ -69,13 +71,20 @@ def surface(  # noqa: PLR0913 -- one region record, each field independent
     )
 
 
-# The pad's MA top is banded and has a side wall; the ground's MA top has no gap edge, so neither it nor its side
-# wall is banded.  MS under the pad and the SA gap are banded; the SA underside is not.  Each entry: the region and
+# The pad's MA top is banded and its side wall lies on a gap edge; the ground's MA top has no gap edge, so neither
+# it nor its side wall is banded, and SGB did not sort the ground's side walls by edge.  MS under the pad and the SA gap are banded; the SA underside is not.  Each entry: the region and
 # its synthetic k, its participation in units of 1e-5 for v = (1, -1).
 PAD, GND, SUB = ("chip/PAD",), ("chip/GROUND",), ("D0_SUBSTRATE", "VACUUM_REGION")
 REGIONS = (
     (
-        surface(1, "MA::chip/PAD__sidewall", "MA", kinds=("sidewall",), entities=PAD),
+        surface(
+            1,
+            "MA::chip/PAD__sidewall",
+            "MA",
+            kinds=("sidewall",),
+            entities=PAD,
+            sidewall_edge="gap",
+        ),
         3.0,
     ),
     (surface(2, "MA::chip/PAD__top", "MA", kinds=("top",), entities=PAD), 10.0),
@@ -201,15 +210,9 @@ def result(
     matrices = matrices or {region: k * 1e-18 * SHAPE for region, k in regions}
     applied = None
     if record is not None:
-        # Every side wall's faces are synthetic and all at the gap: no mixed row here.
         run_facts = SurfaceFacts(
             units=facts,
             conductors_um=thicknesses or {"chip/PAD": (0.1,), "chip/GROUND": (0.1,)},
-            non_gap={
-                region.index: NonGapFaces((), 0.0)
-                for region in regions_only
-                if region.selection.margin_um is None and is_ma_sidewall(region)
-            },
         )
         applied = apply_surface_correction(regions_only, run_facts, record)
     return PalaceElectrostaticResult(

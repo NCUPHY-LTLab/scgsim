@@ -2,7 +2,9 @@
 
 MA, MS and SA denote metal-air, metal-substrate and substrate-air interfaces.  An index entry of the index map
 (``INDEX_MAP_SCHEMA_VERSION``) is one Palace ``Dielectric`` row.  It lists the sidecar rows it integrates (``metadata.rows``, each
-with its group, band, side, entities, Net and attributes) and the film it applies (``epr_spec``).  A
+with its group, band, side, side-wall edge, entities, Net and attributes) and the film it applies (``epr_spec``).
+The metal-air side walls of a conductor with a banded face are two entries: the rows whose ``sidewall_edge`` is
+``gap`` lie on a gap edge, those whose ``sidewall_edge`` is ``no_gap`` on none.  A
 whole-surface entry has ``baseline_index == index``.  A margin entry carries ``inset`` and is the union of
 the bands of a whole-surface entry from the margin's band inwards; its margins are those of the spec, or of
 the customised conductor the surface belongs to (``inset_margins_by_entity_um``).  Native Mask/Inset rows do not exist.
@@ -31,6 +33,7 @@ SURFACE_INTERFACE_TYPES = ("MA", "MS", "SA")
 
 _SIDES = {"above", "below", "both"}
 _ROW_SIDES = _SIDES | {"mixed"}
+_SIDEWALL_EDGES = {"gap", "no_gap"}
 
 
 def surface_epr_entries(index_map: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
@@ -186,6 +189,13 @@ def _validate_entry(entry: dict[str, Any]) -> None:
                 RETURNED_RUN_FOLDER,
             ).refusal(found_text(sorted({row["interface_type"] for row in rows})))
         )
+    if len({row["sidewall_edge"] for row in rows}) != 1:
+        raise ValueError(
+            Declared(
+                f"surface EPR rows of entry {entry.get('index')} must share one side-wall edge",
+                RETURNED_RUN_FOLDER,
+            ).refusal(found_text(sorted(str(row["sidewall_edge"]) for row in rows)))
+        )
     attributes = _positive_ints(entry.get("attributes"), "surface EPR attributes")
     row_attributes = sorted({a for row in rows for a in row["attributes"]})
     if attributes != row_attributes:
@@ -217,6 +227,7 @@ def _validate_row(row: dict[str, Any]) -> None:
                 RETURNED_RUN_FOLDER,
             ).refusal(found_text(row.get("interface_type")))
         )
+    _validate_sidewall_edge(row)
     band = row.get("band")
     if band is not None and (type(band) is not int or band < 0):
         raise ValueError(
@@ -257,6 +268,38 @@ def _validate_row(row: dict[str, Any]) -> None:
     _positive_ints(row.get("attributes"), "surface EPR row attributes")
     lineage = expect_mapping(row.get("lineage"), "surface EPR row lineage")
     expect_mapping(lineage.get("membership"), "surface EPR lineage membership")
+
+
+def _validate_sidewall_edge(row: dict[str, Any]) -> None:
+    """``gap`` or ``no_gap`` on a metal-air side-wall row of a conductor with a banded face; None on any other row."""
+    if "sidewall_edge" not in row:
+        raise ValueError(
+            Declared(
+                f"surface EPR row {row.get('row')!r} has no sidewall_edge",
+                RETURNED_RUN_FOLDER,
+            ).refusal(
+                "an index map of this schema records it on every row: prepare the run again with this SCGSim"
+            )
+        )
+    edge = row["sidewall_edge"]
+    if edge is None:
+        return
+    kind = (row.get("interface_type"), row.get("face_kind"))
+    if edge not in _SIDEWALL_EDGES or kind != ("MA", "sidewall"):
+        raise ValueError(
+            Declared(
+                f"surface EPR row {row.get('row')!r} sidewall_edge", RETURNED_RUN_FOLDER
+            ).refusal(
+                found_text(
+                    {
+                        "sidewall_edge": edge,
+                        "interface_type": kind[0],
+                        "face_kind": kind[1],
+                    },
+                    "gap or no_gap on an MA sidewall row, null on any other",
+                )
+            )
+        )
 
 
 def _validate_film(spec: dict[str, Any]) -> None:

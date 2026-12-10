@@ -25,14 +25,14 @@ from scgsim.contracts.sgb_sidecar.records import (
     UnknownCarrier,
 )
 from scgsim.geometry.exact.carriers import LineEdge, RingPrimitive
+from scgsim.geometry.sgb.arrangement.derivation.lineage import (
+    BAND_FAMILY_ROLE,
+    CarrierLineage,
+)
 from scgsim.geometry.sgb.model import ConformalModel
 from scgsim.geometry.sgb.output.emission.measures import rounded
 from scgsim.geometry.sgb.output.emission.plan import BrepPlan
 from scgsim.geometry.sgb.output.sidecar.groups import FamilyBands, band_groups
-from scgsim.geometry.sgb.output.sidecar.lineage import (
-    BAND_FAMILY_ROLE,
-    CarrierLineage,
-)
 from scgsim.geometry.sgb.output.sidecar.sources import (
     arc_curve,
     arc_length_um,
@@ -41,6 +41,10 @@ from scgsim.geometry.sgb.output.sidecar.sources import (
     line_length_um,
 )
 from scgsim.geometry.sgb.records.support import SupportRegion
+from scgsim.geometry.sgb.topology.routes.sidewall_edges import (
+    is_origin,
+    source_curves_along,
+)
 
 
 def band_family_records(model: ConformalModel) -> dict[str, BandFamily]:
@@ -119,13 +123,13 @@ class _Place:
 def _place(
     region: SupportRegion, lineage: CarrierLineage, ring: int, index: int
 ) -> _Place:
-    # An empty mask means every primitive is an origin (origin_mask) or none is on the die edge (die_edge_mask).
-    origin = region.origin_mask[ring][index] if region.origin_mask else True
+    # An empty mask means no primitive is on the die edge.
     die_edge = region.die_edge_mask[ring][index] if region.die_edge_mask else False
-    carriers = region.sources[ring][index] if region.sources else ()
-    # A primitive lies on source carriers; a witness chord of a source arc is that arc's curve.
-    sources = list(dict.fromkeys(lineage.source_curve(c) for c in carriers))
-    return _Place(origin, die_edge, sources)
+    return _Place(
+        is_origin(region, ring, index),
+        die_edge,
+        source_curves_along(region, lineage, ring, index),
+    )
 
 
 def _primitive(

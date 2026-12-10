@@ -1,4 +1,4 @@
-"""The production sidecar ``scgsim.sgb.sidecar.v7`` (design brief sections 7 and 12, decision D8).
+"""The production sidecar ``scgsim.sgb.sidecar.v8`` (design brief sections 7 and 12, decision D8).
 
 The sidecar is the JSON companion of the XAO/BREP and SGB's complete record of the model: everything the build
 used, and everything the mesher, the meshing-stage check and the solver adapters need, so a reader reads and
@@ -79,7 +79,8 @@ Emitted -- the shapes that entered the model
 ``group``
     each primary group by name: ``dim``, ``tag`` (physical tag; not identity, consumers store names), and for
     surfaces ``interface_type``, ``entities`` (owner ids), ``net``, ``face_kind``, ``adjacent_domains``
-    (solution regions: kind, material), ``adjacent_volumes``, ``band`` and ``area_um2``; for volumes ``kind``
+    (solution regions: kind, material), ``adjacent_volumes``, ``band``, ``sidewall_edge`` and ``area_um2``; for
+    volumes ``kind``
     (vacuum, dielectric, conductor -- Route C conductor interiors are the volume group ``<entity>`` of kind
     conductor) and ``material``.  A face or volume names its group; the members are computed
     (``views.group_members``).  A volume group, and a Route A conductor sheet group, is named by the bare
@@ -93,7 +94,11 @@ Emitted -- the shapes that entered the model
     (``...__interface__top::band=k`` and ``...__interface__bottom::band=k``, still ``face_kind``
     ``interface``); a sheet group ``<entity>[::band=k]`` has face kind ``sheet`` without carrying it in the
     name), ``conductor_component_id`` / ``net_id`` = ``entities`` / ``net``, PEC surfaces = the groups of
-    interface type ``MA``/``MS``/``SHEET`` of a conductor.
+    interface type ``MA``/``MS``/``SHEET`` of a conductor.  The metal-air side walls of a conductor with a
+    banded face are two groups: ``MA::<entity>__sidewall``, ``sidewall_edge`` ``gap``, the faces on a gap edge,
+    and ``MA::<entity>__sidewall__no_gap``, ``sidewall_edge`` ``no_gap``, the others; either exists only when it
+    has a face.  Every other group, the side walls of a conductor with no banded face included, has
+    ``sidewall_edge`` ``None``.
 ``surface_epr_row``
     every Surface-EPR row (``MA::pad__top::band=2`` ...) and the group that carries it (whose ``entities``
     are the row's), with its band: Palace's cumulative band selection.  A band row names the surface it is a band of

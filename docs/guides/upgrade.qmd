@@ -37,10 +37,10 @@ then follows From 2.0.
 ## From 3.0.0rc5 or rc6 {#from-3-0-0rc6}
 
 Nothing in your code changes. From 3.0.0rc6 on, an install without the `aedt`
-extra imports `scgsim.aedt` and `scgsim.visualization`. Three changes affect
+extra imports `scgsim.aedt` and `scgsim.visualization`. Four changes affect
 what you prepared, ran or saved:
 
-- **Prepare it again.** An SGB model now says it is `scgsim.sgb.sidecar.v7`.
+- **Prepare it again.** An SGB model now says it is `scgsim.sgb.sidecar.v8`.
   A model, Palace run folder or AEDT handoff prepared with 3.0.0rc6 or earlier
   is refused wherever SCGSim reads its model, with an error that says to
   rebuild it. An older Route A model does not state the edges of its films,
@@ -54,6 +54,15 @@ what you prepared, ran or saved:
   Each film's edge is now meshed as on Route B, so a Route A mesh has about
   as many unknowns as Route B's.
   Route B and AEDT are not affected.
+- **Side walls on no gap edge are a row of their own.** When a conductor's
+  faces have Surface-EPR bands, its metal-air side walls on no gap edge, such
+  as a ground's outer edge when the vacuum extends beyond the die in x or y,
+  are now the row `MA::<conductor>__sidewall__no_gap`, and
+  `MA::<conductor>__sidewall` holds only the side walls along a gap edge. With
+  no vacuum beyond the die in x and y, nothing changes. A Palace run folder
+  prepared before (index map `schema_version` 3) and a saved Electrostatic
+  result before `scgsim.palace.electrostatic-result.v4` are refused; prepare
+  and run again ([Side walls](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction-units)).
 - **Save Palace EPR results again.** Each Eigenmode EPR row now has an
   `external` group, the coupling loss of each port with a resistance, and an
   Eigenmode run whose ports are all resistive, such as 50 Ω feedline ports, is
@@ -141,7 +150,7 @@ what each calculation does with them.
 []{#models-from-rc4}Four other changes affect what you prepared or ran with
 3.0.0rc4:
 
-- **Prepare it again.** An SGB model now says it is `scgsim.sgb.sidecar.v7`.
+- **Prepare it again.** An SGB model now says it is `scgsim.sgb.sidecar.v8`.
   A model, Palace run folder or AEDT handoff prepared with 3.0.0rc6 or earlier
   is refused wherever SCGSim reads its model, with an error that says to
   rebuild it. The old model may list a port sheet's two conductors in the
@@ -312,7 +321,7 @@ Work through these steps in order, then continue with
 [From 3.0.0rc1 or rc2](#from-rc1-or-rc2) from its step 2.
 
 1. **Old run folders.** Palace now writes mesh manifest `schema_version` 2 and
-   index map `schema_version` 3 and reads only those; run folders written by
+   index map `schema_version` 4 and reads only those; run folders written by
    2.0 and detached EPR results of `scgsim.palace.epr-result.v1` are refused
    ([which ones](../reference/specs/report-model.qmd#palace-run-schemas)).
    AEDT results recorded before runtime-source schema

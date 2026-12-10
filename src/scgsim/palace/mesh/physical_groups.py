@@ -42,7 +42,7 @@ Groups = Mapping[str, Mapping[str, Mapping[str, Any]]]
 
 
 def groups_from_sidecar(sidecar: Sidecar) -> Groups:
-    """The group dict of one ``scgsim.sgb.sidecar.v7`` sidecar the shared reader accepted, with attributes assigned.
+    """The group dict of one ``scgsim.sgb.sidecar.v8`` sidecar the shared reader accepted, with attributes assigned.
 
     Attributes are numbered per dimension from 1 in sorted group-name order (the parts of a split group in
     signature order), the numbering SGB itself uses for physical tags.
@@ -142,7 +142,8 @@ def _surface_groups(
 def _rows_by_group(sidecar: Mapping[str, Any]) -> defaultdict[str, dict[str, Any]]:
     """The Surface-EPR rows of each group, each with the facts a consumer needs to select its attributes.
 
-    A row carries its group's Entities, Net and face kind.  A banded row names its band family and carries the
+    A row carries its group's Entities, Net, face kind and side-wall edge (``gap`` or ``no_gap`` for a metal-air
+    side wall of a conductor with a banded face, else None).  A banded row names its band family and carries the
     family's margins (in micrometres and in model-grid units, with the grid) and bands (band index to the groups
     that carry it), all read from the sidecar.
     """
@@ -157,6 +158,7 @@ def _rows_by_group(sidecar: Mapping[str, Any]) -> defaultdict[str, dict[str, Any
             "entities": list(group["entities"]),
             "net": group["net"],
             "face_kind": group["face_kind"],
+            "sidewall_edge": group["sidewall_edge"],
         }
         if family is None:
             record.update(

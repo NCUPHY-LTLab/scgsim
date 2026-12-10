@@ -273,7 +273,7 @@ def surface_ranking_figure(
     tokens = theme_tokens(theme)
     go = plotly()
     labels = [
-        f"#{record.index} {record.interface_type} · {'/'.join(record.face_kinds)}"
+        f"#{record.index} {record.interface_type} · {_faces(record)}"
         f"<br>{record.entities[0]}"
         for record in visible
     ]
@@ -381,3 +381,9 @@ def _lineage_label(record: SurfaceEprRecord) -> str:
         {entity for owners in record.lineage.values() for entity in owners}
     )
     return f"{len(record.lineage)} face(s) shared among {', '.join(sharing) or 'no Entity'}"
+
+
+def _faces(record: SurfaceEprRecord) -> str:
+    """The face kinds of a surface row; a conductor's side walls on no gap edge say so, beside its others."""
+    kinds = "/".join(record.face_kinds)
+    return f"{kinds}, no gap edge" if record.sidewall_edge == "no_gap" else kinds

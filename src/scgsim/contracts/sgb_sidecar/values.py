@@ -44,6 +44,7 @@ InterfaceType = Literal["MA", "MS", "MM", "SA", "AA", "SS", "SHEET", "PORT", "EX
 SurfaceEprType = Literal["MA", "MS", "SA"]
 SheetSide = Literal["above", "below", "both"]
 RowSide = Literal["above", "below", "both", "mixed"]
+SidewallEdge = Literal["gap", "no_gap"]
 SidecarFile = Literal["xao", "brep", "sidecar", "sliver_report", "validation_report"]
 BandedFaceKind = Literal["sheet", "top", "bottom", "interface"]
 ConductorSide = Literal["sheet", "top", "bottom"]

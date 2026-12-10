@@ -40,13 +40,17 @@ class SurfaceSelection:
 
     ``interface_type`` is ``MA`` (metal-air), ``MS`` (metal-substrate) or ``SA`` (substrate-air).  ``rows`` are
     the sidecar rows the Dielectric row integrates, with their face kinds, sides, Entities and Nets.
-    ``baseline_index`` is the Index of the whole surface; a whole surface is its own baseline and has no margin.
-    A margin row has the margin it was cut from (``margin_um``, ``margin_index``) and the bands it unions.
+    ``sidewall_edge`` is ``gap`` or ``no_gap`` for the metal-air side walls of a conductor with a banded face, on a
+    gap edge or on none, and None for every other region, the side walls of a conductor with no banded face
+    included.  ``baseline_index`` is the Index of the whole surface; a whole surface is its own baseline and has
+    no margin.  A margin row has the margin it was cut from (``margin_um``, ``margin_index``) and the bands it
+    unions.
     """
 
     interface_type: str
     rows: tuple[str, ...]
     face_kinds: tuple[str, ...]
+    sidewall_edge: str | None
     sides: tuple[str, ...]
     entities: tuple[str, ...]
     nets: tuple[str, ...]
@@ -126,6 +130,8 @@ def _surface_region(entry: Mapping[str, Any]) -> EnergyRegion:
             interface_type=rows[0]["interface_type"],
             rows=tuple(row["row"] for row in rows),
             face_kinds=tuple(sorted({row["face_kind"] for row in rows})),
+            # The rows of one entry share it (surface_contract).
+            sidewall_edge=rows[0]["sidewall_edge"],
             sides=tuple(
                 sorted({row["side"] for row in rows if row.get("side") is not None})
             ),
@@ -175,6 +181,7 @@ def region_from_payload(payload: Any) -> EnergyRegion:
             interface_type=_text(selection, "interface_type"),
             rows=_texts(selection, "rows"),
             face_kinds=_texts(selection, "face_kinds"),
+            sidewall_edge=_sidewall_edge(selection),
             sides=_texts(selection, "sides"),
             entities=_texts(selection, "entities"),
             nets=_texts(selection, "nets"),
@@ -261,6 +268,21 @@ def _integers(item: Mapping[str, Any], key: str) -> tuple[int, ...]:
             )
         )
     return tuple(values)
+
+
+def _sidewall_edge(item: Mapping[str, Any]) -> str | None:
+    """The side-wall edge of a payload surface region: ``gap``, ``no_gap`` or None."""
+    if "sidewall_edge" not in item or item["sidewall_edge"] not in (
+        "gap",
+        "no_gap",
+        None,
+    ):
+        raise ValueError(
+            Declared("payload region sidewall_edge", _WHERE_PAYLOAD).refusal(
+                found_text(item.get("sidewall_edge"), "gap, no_gap or null")
+            )
+        )
+    return item["sidewall_edge"]
 
 
 def _margin(item: Mapping[str, Any]) -> float | None:

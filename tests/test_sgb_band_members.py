@@ -28,9 +28,9 @@ from scgsim.geometry.exact.carriers import (
     LineEdge,
     round_to_lattice,
 )
+from scgsim.geometry.sgb.arrangement.derivation.lineage import CarrierLineage
 from scgsim.geometry.sgb.build import emit_model
 from scgsim.geometry.sgb.model import ConformalModel, build_model_from_catalogue
-from scgsim.geometry.sgb.output.sidecar.lineage import CarrierLineage
 from scgsim.geometry.sgb.records.families import CurveFamilyRecord
 from scgsim.geometry.sgb.records.support import (
     DISTANCE_SLACK,
@@ -264,7 +264,7 @@ def test_a_short_band_edge_leads_to_its_source_edge_through_recorded_fields():
 
 
 def test_the_sidecar_leads_a_short_band_edge_to_the_source_edge_it_offsets(tmp_path):
-    """The #138 (c) chain read from ``scgsim.sgb.sidecar.v7`` alone, by following typed ids and reading fields.
+    """The #138 (c) chain read from ``scgsim.sgb.sidecar.v8`` alone, by following typed ids and reading fields.
 
     Edge ``e:9509e27bdf7e2d28`` of ``junction_fan`` -> its carrier, a band member of role ``edge`` at margin 1000
     grid steps -> the support primitive it offsets, place 13 on its ring, a 0.1954 um line -> the source curve it
@@ -305,7 +305,7 @@ def test_every_band_member_of_the_sidecar_names_its_place_as_the_model_does(
     """Each band-member carrier names the primitive, role, margin and piece of its in-memory ``BandMember``."""
     model = MODELS[name]()
     sidecar = read_sidecar(emit_model(model, tmp_path).sidecar)
-    lineage = CarrierLineage.of(model)
+    lineage = CarrierLineage.of(model.labelled)
     members = 0
     for carrier_id, record in sidecar["carrier"].items():
         member = lineage.lineage(carrier_id).band_member
@@ -329,16 +329,17 @@ def test_every_band_member_of_the_sidecar_names_its_place_as_the_model_does(
 
 # --------------------------------------------------------------------------- the file is pinned
 
-# SHA-256 of each model's ``scgsim.sgb.sidecar.v7`` file.  Re-pinned when v6 became v7 (#309: the outline of a
-# Route A sheet): each file differs from its v6 pin in its ``schema``, and ``pad_a_bands``, the one Route A model,
-# also in the ``sheet_outline`` features of its pad and its ground.  A change meant to change the file re-pins
-# the digests it changes and says why.
+# SHA-256 of each model's ``scgsim.sgb.sidecar.v8`` file.  Re-pinned when v7 became v8 (#336: a conductor's
+# metal-air side walls on no gap edge are a group of their own): each file differs from its v7 pin in its ``schema``
+# and in the ``sidewall_edge`` of each surface group, ``gap`` on the side walls of the conductors with a banded face
+# and null elsewhere; none of these models has a side wall on no gap edge, so no group is added.  A change meant to
+# change the file re-pins the digests it changes and says why.
 SIDECAR_SHA256 = {
-    "pad_a_bands": "5d03f23ca36f474c1fa6abfd86ba4b53862e14067416f663af43697e56c500e2",
-    "pad_b_bands": "3cfc34560a3cbfc6980c38eaaef23c1b3f3c5051f48e05864278e85d28acfd78",
-    "junction_fan": "3f5dd41ef8e9fbca8c784ee1272cc8c6b12d21adc80c46d5ac5730b1dbfa3fcb",
-    "cell13_circular_bend": "4b92cec492e1d9731c685b1b564cb950e508fde2b5c500355e437248a4126863",
-    "strip_into_pad": "e679bab6719411282feca348ac43126ee44011c39d197f16345c1b9839eb3526",
+    "pad_a_bands": "da42d520d62815c54c5677e4382f1580242e1370273691b1465533fd0702f246",
+    "pad_b_bands": "94ac81aabde06bdb9593bd8095f30f4021da14751f22e31bc7a24840c93f9d7f",
+    "junction_fan": "eb365a35f68b4955e18e264a7cfbb6a5eed214a86b975e043464ef4cdcc9f815",
+    "cell13_circular_bend": "f2baf00f4f804e0aaa6151a90d0a848899de922b3ab044e9737af2510073271c",
+    "strip_into_pad": "d535b97b42e3279e254b4361900abad9b9c344e096d79b7b9ff8bfedd77fe404",
 }
 
 

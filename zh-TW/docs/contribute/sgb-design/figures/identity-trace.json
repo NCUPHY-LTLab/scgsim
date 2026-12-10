@@ -6,7 +6,7 @@
   0.5,
   2.0
  ],
- "schema": "scgsim.sgb.sidecar.v7",
+ "schema": "scgsim.sgb.sidecar.v8",
  "step1_palace_attribute": {
   "attribute": 10,
   "resolved_name": "MA::pad__top::band=2",
@@ -37,6 +37,7 @@
    "face_kind": "top",
    "interface_type": "MA",
    "net": "pad",
+   "sidewall_edge": null,
    "tag": 10
   },
   "faces": [

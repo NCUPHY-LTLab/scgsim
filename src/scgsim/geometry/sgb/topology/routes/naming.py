@@ -52,6 +52,13 @@ the face) and ``...__interface__bottom::band=1`` (it is above).  The pass is
 :func:`~scgsim.geometry.sgb.topology.routes.face_names.name_faces`'s, after the first naming; the ``face_kind`` of
 the group stays ``interface``.  A group that still holds two families after qualifying is an error.
 
+**Qualifier of a metal-air side wall on no gap edge.**  The metal-air side walls of a conductor with a banded face
+are two groups: those on a gap edge keep ``MA::<entity>__sidewall``, and the others gain ``__no_gap``
+(``MA::ground__sidewall__no_gap``), so the edge correction of the banded face can stand for the first group alone
+(:mod:`.sidewall_edges` decides which face is which).  The side walls of a conductor with no banded face stay one
+group, ``MA::<entity>__sidewall``.  Whether a group lies on a gap edge is its ``sidewall_edge`` field in the
+sidecar, never read from the name.
+
 Surface-EPR rows keep the prefixed form for a sheet: its group ``pad::band=1`` carries the row
 ``MA::pad__sheet::band=1`` when a face of the group has vacuum on some side, and ``MS::pad__sheet::band=1``
 when a face has a dielectric on some side (see :func:`sheet_row_id` and :func:`sheet_face_sides`).  A sheet
@@ -77,9 +84,11 @@ FACE_KINDS = ("top", "bottom", "sidewall", "sheet", "interface")
 """The face kinds a primary surface group name can carry (a port face is ``port`` and is not in a name)."""
 FACE_KIND_SEPARATOR = "__"
 """Attaches the face kind (and a qualifier) to the entity part of a name; an entity id may not contain it."""
+NO_GAP_QUALIFIER = "no_gap"
+"""The qualifier of the group of a conductor's metal-air side walls on no gap edge."""
 
 
-def surface_group(  # noqa: PLR0913 - the two sides, the owner, the bands, the orientation and the qualifier
+def surface_group(  # noqa: PLR0913 - the two sides, the owner, the bands, the orientation and the two qualifiers
     neg: Domain | None,
     pos: Domain | None,
     owner: SheetOwner | None,
@@ -87,12 +96,14 @@ def surface_group(  # noqa: PLR0913 - the two sides, the owner, the bands, the o
     *,
     vertical: bool = False,
     qualified: bool = False,
+    no_gap: bool = False,
 ) -> str | None:
     """The single primary physical-group name of a face from the domains on its two sides.
 
     ``vertical`` says the face is a wall (``sidewall``); otherwise it is horizontal.  ``qualified`` adds
     :func:`interface_side` to the name of an ``interface`` face: the second naming of a band group that two
-    band families would share (see the module docstring).
+    band families would share.  ``no_gap`` adds ``__no_gap`` to the name of a ``sidewall`` face: a metal-air
+    side wall on no gap edge of a conductor with a banded face (see the module docstring).
     """
     named = _prefix_and_entity(neg, pos, owner)
     if named is None:
@@ -106,6 +117,8 @@ def surface_group(  # noqa: PLR0913 - the two sides, the owner, the bands, the o
     name = f"{prefix}::{entity}{FACE_KIND_SEPARATOR}{kind}"
     if qualified and kind == "interface":
         name = f"{name}{FACE_KIND_SEPARATOR}{interface_side(neg, pos)}"
+    if no_gap and kind == "sidewall":
+        name = f"{name}{FACE_KIND_SEPARATOR}{NO_GAP_QUALIFIER}"
     return _banded(name, bands)
 
 

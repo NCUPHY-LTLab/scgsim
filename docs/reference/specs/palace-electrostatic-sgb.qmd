@@ -568,32 +568,39 @@ an unbanded row.
 | Status | Which units | Value after |
 |---|---|---|
 | `corrected` | A banded unit with margin rows at $m_1$ and $m_2$, of a type the record has a factor for. | $Cp(\ge m_2) + F\,[Cp(\ge m_1) - Cp(\ge m_2)]$ |
-| `replaced` | An MA side wall whose conductor's banded MA units are all corrected. | Part of those units' value. |
-| `kept_raw` | Every other unit. `reason` says why: the record has no factor for its type; its conductor is drawn at another thickness than the record's section (`conductor <id> is <t> µm thick, the record's factors are for <t_rec> µm`, its side wall too); it has no bands (the substrate underside, a face with no gap edge, or a spec that asks for no margins); it lacks the margin row at $m_1$ or $m_2$, because no part of it lies that far from a gap edge; or it is an MA side wall at no gap. | Its 3D value. |
+| `replaced` | An MA side wall on a gap edge whose conductor's banded MA units are all corrected. | Part of those units' value. |
+| `kept_raw` | Every other unit. `reason` says why: the record has no factor for its type; its conductor is drawn at another thickness than the record's section (`conductor <id> is <t> µm thick, the record's factors are for <t_rec> µm`, its side walls too); it has no bands (the substrate underside, a face with no gap edge, or a spec that asks for no margins); it lacks the margin row at $m_1$ or $m_2$, because no part of it lies that far from a gap edge; it is an MA side wall on no gap edge (`side wall on no gap edge`); or it is an MA side wall whose conductor has no banded MA face. | Its 3D value. |
 
-**Side walls.** F_MA covers the film on the metal's side wall, so the 3D MA
-side wall is replaced along with the 3D strip $[0, m_1)$. The geometry does not
-change: SGB keeps each conductor's side walls one unbanded row, and the report
-lists them apart.
+**Side walls.** F_MA covers the film on the metal's side wall at a gap, so the
+3D MA side wall on a gap edge is replaced along with the 3D strip $[0, m_1)$.
+The side walls are not banded; SGB writes them apart from the faces they
+bound. For a conductor with a banded face, SGB writes its MA side walls as two
+rows, by the edge each face stands on:
 
-- A side wall whose conductor has one banded MA unit is listed with that unit
-  (`sidewalls`), and its value is in that unit's Sidewall column.
-- A side wall whose conductor has several banded MA units belongs to none of
-  them alone: it is in the MA total's Sidewall column only.
-- A side wall whose conductor has no banded MA unit has no gap edge beside it,
-  such as a conductor that reaches only the model's boundary. The paper does
-  not cover it: it is kept raw, and its `reason` begins `at no gap`.
-- **Mixed rows.** SGB keeps one side-wall row per conductor. When the
-  conductor also reaches the die edge and the model has vacuum beyond the
-  die (padding in x or y), the faces on the die edge are side walls too, on
-  no gap edge, in the same row as the faces at the gap. Palace integrates the
-  row as one, so a run cannot take them out: the row is replaced whole, and
-  its `reason` adds `mixed: non-gap faces [...] (<n> faces, <L> µm of edge)
-  cannot be separated in this run; replaced whole`. The faces are those of the
-  sidecar whose outline curves no band family measures from (a support
-  primitive's `origin`). With no padding in x and y, the die-edge faces are
-  the model's boundary and not in the row, so the row holds faces at the gap
-  only, as in the roster layouts.
+| Row | Its faces | `sidewall_edge` | What the correction does |
+|---|---|---|---|
+| `MA::<conductor>__sidewall` | Side walls on a gap edge: an edge the bands are measured from. | `gap` | Replaced with the conductor's MA units. |
+| `MA::<conductor>__sidewall__no_gap` | Side walls on no gap edge, such as the conductor's edge on the die edge with vacuum beyond it (padding in x or y). | `no_gap` | Kept raw, `reason` `side wall on no gap edge`, and listed apart. |
+
+A row with no face is not written: with no padding in x and y, the die-edge
+faces are the model's boundary, not MA faces, so a conductor has the gap row
+only, as in the roster layouts. A conductor with no banded face keeps one
+side-wall row, `MA::<conductor>__sidewall`, with `sidewall_edge` `None`: SGB did
+not measure its gap edges. Which row is which is read from the index map
+(`sidewall_edge` of each row, on the region's `selection`), never from the
+name.
+
+- A side wall on a gap edge whose conductor has one banded MA unit is listed
+  with that unit (`sidewalls`), and its value is in that unit's Sidewall
+  column.
+- A side wall on a gap edge whose conductor has several banded MA units
+  belongs to none of them alone: it is in the MA total's Sidewall column
+  only.
+- A side wall whose conductor has no banded MA unit is kept raw, and its
+  `reason` begins `no MA face of its conductor is banded`.
+- A side wall on no gap edge is a unit of its own, kept raw: the paper does
+  not cover it. Its 3D value is in its own unit row and, apart, in its type
+  total's `sidewall_no_gap`.
 
 **Columns.** Each unit and each type total has the same columns, all
 participations, shares of ½ vᴴ C v:
@@ -609,13 +616,13 @@ participations, shares of ½ vᴴ C v:
 | `before`, `after` | The 3D value (Band0 + Band1 + interior + Sidewall) and the corrected one (interior + F × Band1). |
 | `absolute_difference`, `relative_difference` | After − before, and that over before. |
 | `run_ratio` | (Band0 + Band1 + Sidewall) ÷ Band1: the factor that would leave the value as solved. |
-| `sidewall_non_gap_faces`, `sidewall_non_gap_length_um` | The faces of the replaced side walls on no gap edge, and their length along the edge in µm: the part of a mixed row F_MA does not cover, replaced with the rest. |
 
 A type total adds up its corrected units and every replaced side wall, and
 lists its units kept raw apart (`kept_raw`, `kept_raw_units`); its before and
-after include them. A unit kept raw, a side wall at no gap included, has no
-bands and no Sidewall (`None`), and its before and after
-are equal.
+after include them. Of `kept_raw`, the MA side walls on no gap edge are also
+given alone (`sidewall_no_gap`, 0 when there are none). A unit kept raw, a side
+wall on no gap edge included, has no bands and no Sidewall (`None`), and its
+before and after are equal.
 
 **Flags.** No unit is left out: a narrow structure or a junction lead is
 corrected like any other unit, and flagged for a later look.
@@ -706,20 +713,22 @@ conductor's MA units, and `surface_correction_report()` refuses a result read
 without a record.
 
 **Saved results.** `to_payload()` writes
-`scgsim.palace.electrostatic-result.v3`: version 2 with the applied
-correction. It holds the record and its hash, the run folder's facts the
-correction read (`facts`: each whole surface's bands, margins and film from
-the index map, each conductor's thickness and each MA side wall's faces on no
-gap edge from the sidecar), and, as a readable view, the conductor check and
-each unit by its region's Palace index. `from_payload()` does not take the
-units from the view: it applies the record to the facts again, by the rule a
-run is read with, so which units there are, their status, margin rows and
-factor always follow from the record and the facts. The facts must name each
-whole surface and each MA side wall exactly once and give the thickness of
-every conductor an MA or MS surface lies on; the view must be what the
-rebuild gives, every unit once, in order. Anything else is refused, naming
-each difference, and so is an older payload. The report's `to_payload()`
-writes `scgsim.palace.surface-correction-report.v1`.
+`scgsim.palace.electrostatic-result.v4`: each region's `selection` holds its
+`sidewall_edge`, and the applied correction holds the record and its hash, the
+run folder's facts the correction read (`facts`: each whole surface's bands,
+margins and film from the index map, and each conductor's thickness from the
+sidecar), and, as a readable view, the conductor check and each unit by its
+region's Palace index. `from_payload()` does not take the units from the view:
+it applies the record to the regions and the facts again, by the rule a run is
+read with, so which units there are, their status, margin rows and factor
+always follow from the record, the regions and the facts. The facts must name
+each whole surface exactly once and give the thickness of every conductor an
+MA or MS surface lies on; the view must be what the rebuild gives, every unit
+once, in order. Anything else is refused, naming each difference, and so is an
+older payload: version 3 did not record which side walls lie on a gap edge.
+The report's `to_payload()` writes
+`scgsim.palace.surface-correction-report.v2`; version 1 listed side-wall faces
+on no gap edge instead of `sidewall_no_gap`.
 
 ### The field of terminal voltages {#electrostatic-fields}
 

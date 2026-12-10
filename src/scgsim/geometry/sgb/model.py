@@ -8,7 +8,8 @@ validation report.  Validation always runs and a failed invariant raises
 The steps, in order: the prism catalogue (S2); the route and entity-name checks; the cut
 families of the inset requests (S3, measured on the physical pre-pass, S4 and S5 of the
 physical prisms alone); the labelled arrangements with those families (S4 and S5); the
-topology (S6); the route plan (S7 and S8); the validation (S9).  ``build`` writes the files
+topology (S6); the route plan (S7 and S8), which writes the metal-air side walls of a banded conductor on no gap
+edge as a group of their own; the validation (S9).  ``build`` writes the files
 of the result (S10).
 """
 
@@ -47,6 +48,7 @@ from scgsim.geometry.sgb.topology.routes.policy import (
     check_route,
     route_policy,
 )
+from scgsim.geometry.sgb.topology.routes.sidewall_edges import sidewall_edges
 
 LENGTH_UNIT = "um"
 """The unit of the model grid and of every length a hand-off carries."""
@@ -179,7 +181,8 @@ def _build(
     )
     topology = assemble_topology(labelled, watch)
     with watch.stage("routes"):
-        routed = apply_route(topology, policy)
+        edges = sidewall_edges(topology, labelled, cut_families.plan.supports)
+        routed = apply_route(topology, policy, edges)
     report = validate_model(labelled, topology, routed, watch)
     report.raise_if_failed()
     counts = {**labelled.counts, **topology.counts(), "groups": len(routed.groups)}

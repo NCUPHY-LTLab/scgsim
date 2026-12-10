@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 from palace_sgb_support import FILM
-from test_palace_index_map_v3 import Run
+from test_palace_index_map_v4 import Run
 from test_palace_input_summary import eigenmode_sim
 from test_palace_mesh_controls import STACK, stand_in_mesh_stages, two_pad_snapshot
 from test_palace_simulation_lifecycle import handed_off

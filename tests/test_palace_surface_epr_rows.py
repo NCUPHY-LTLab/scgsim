@@ -80,6 +80,7 @@ def test_each_margin_row_names_its_bands_and_lineage_in_the_index(tmp_path):
         "group",
         "interface_type",
         "face_kind",
+        "sidewall_edge",
         "band",
         "side",
         "face_sides",
@@ -90,6 +91,7 @@ def test_each_margin_row_names_its_bands_and_lineage_in_the_index(tmp_path):
         "lineage",
     }
     assert (row["interface_type"], row["entities"], row["net"]) == ("MA", ["pad"], "P")
+    assert row["sidewall_edge"] is None
     assert set(row["lineage"]) == {"membership"}
 
 
