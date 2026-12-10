@@ -89,15 +89,11 @@ result = resolve_palace_result(handoff.run_dir, expected_handoff_id=handoff.hand
 verdict = result.convergence.verdict
 print("Status:", result.status)
 print("Convergence:", verdict.state, "at pass", verdict.pass_number)
-terminals = {
-    entry["index"]: entry["terminal_name"]
-    for entry in result.provenance.index_map["entries"]
-    if entry["role"] == "terminal"
-}
-print("Capacitance matrix (fF):", *terminals.values())
-for row in result.tables["terminal-C"].rows:
-    values = [row[f"C[i][{column}] (F)"] * 1e15 for column in terminals]
-    print(f"{terminals[int(row['i'])]:>8}", *(f"{value:10.2f}" for value in values))
+capacitance = result.electrostatic_result().capacitance
+names = capacitance.terminals.names
+print("Capacitance matrix (fF):", *names)
+for row in names:
+    print(f"{row:>8}", *(f"{capacitance[row, column] * 1e15:10.2f}" for column in names))
 ```
 
 Steps 3 and 4 are the declaration:
@@ -224,10 +220,10 @@ The layout of each view, card by card, is in the
 
 Step 6 of the script reads the matrix the way
 [First simulation](../start/first-simulation.qmd#the-script) does:
-`result.tables["terminal-C"]` is Palace's capacitance table in farads, and the
-run's index map, `result.provenance.index_map["entries"]`, names the terminal
-of each row and column. A simpler call for this is tracked in
-[issue #273](https://github.com/NCUPHY-LTLab/scgsim/issues/273).
+`result.electrostatic_result()` gives the capacitance matrix of the run's
+result in farads, each entry named by its two terminals. To keep the value of
+every pass, `result.electrostatic_result(palace_iteration=N)` reads pass N
+([What a result holds](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-results)).
 
 ## Keep the status, criteria and history with the number {#interpret-for-scq-use}
 

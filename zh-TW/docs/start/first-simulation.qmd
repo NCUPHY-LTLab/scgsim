@@ -91,15 +91,11 @@ subprocess.run(["bash", "run_palace.sh"], cwd=handoff.run_dir, check=True)
 result = resolve_palace_result(handoff.run_dir, expected_handoff_id=handoff.handoff_id)
 print("Status:", result.status)
 print("Convergence:", result.convergence.verdict.state)
-terminals = {
-    entry["index"]: entry["terminal_name"]
-    for entry in result.provenance.index_map["entries"]
-    if entry["role"] == "terminal"
-}
-print("Capacitance matrix (fF):", *terminals.values())
-for row in result.tables["terminal-C"].rows:
-    values = [row[f"C[i][{column}] (F)"] * 1e15 for column in terminals]
-    print(f"{terminals[int(row['i'])]:>8}", *(f"{value:10.2f}" for value in values))
+capacitance = result.electrostatic_result().capacitance
+names = capacitance.terminals.names
+print("Capacitance matrix (fF):", *names)
+for row in names:
+    print(f"{row:>8}", *(f"{capacitance[row, column] * 1e15:10.2f}" for column in names))
 ```
 
 各段在做什麼：
@@ -110,7 +106,7 @@ for row in result.tables["terminal-C"].rows:
 4. **電容問題。** 端子是求解器設為 1 V、藉此量測電容的導體；`ground` 這個 Net 則固定在 0 V。`unassigned_conductor_policy="error"` 會讓不屬於任何 Net 的金屬直接報錯，避免有金屬在你沒指定的情況下被接地。每次執行都會在 `.artifacts/simplepad-palace/` 下建立一個新的資料夾。
 5. **網格與輸入。** `mesh()` 建立 3D 模型，再把它切成許多小四面體，也就是 Palace 用來計算的網格。`write_config()` 寫出 Palace 的輸入檔 `config.json`。
 6. **執行。** `prepare_handoff` 在執行資料夾中寫出腳本 `run_palace.sh`，並在資料夾旁放一份 `.tar.gz` 副本，方便搬到其他電腦執行。`direct-local` 表示在這台電腦上執行 Palace；`"wrapper"` 表示 `palace` 指令會自己啟動 MPI，這裡用 4 個行程分攤計算。這個執行腳本會先確認 Palace 接受 `config.json`，再開始求解，並記錄執行是怎麼結束的。
-7. **結果。** `resolve_palace_result` 讀取跑完的執行資料夾，確認它正是這支腳本準備的那一次執行，而且 Palace 已經正常完成。`terminal-C` 是 Palace 的電容表格，單位是法拉；執行的索引對照表（index map）記錄每一列是哪個端子。
+7. **結果。** `resolve_palace_result` 讀取跑完的執行資料夾，確認它正是這支腳本準備的那一次執行，而且 Palace 已經正常完成。`electrostatic_result()` 取出它的電容矩陣：`capacitance[row, column]` 是其中一個值，單位是法拉，每個端子都用 `add_terminal` 給它的名稱稱呼；`capacitance.terminals.names` 依矩陣的順序列出這些名稱（[結果裡有什麼](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-results)）。
 
 ## 執行 {#run-it}
 

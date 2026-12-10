@@ -264,6 +264,20 @@
           ]
         },
         {
+          "title": "Capacitance",
+          "title_zh": "電容",
+          "gloss": "Detach an Electrostatic run's Maxwell capacitance matrix, by terminal name, with its reference.",
+          "gloss_zh": "依端子名稱取出 Electrostatic 計算的 Maxwell 電容矩陣，以及它的參考點。",
+          "page": "specs/palace-electrostatic-sgb.qmd#electrostatic-results",
+          "names": [
+            "CapacitanceMatrix",
+            "GroundReference",
+            "PalaceElectrostaticResult",
+            "Terminal",
+            "TerminalBasis"
+          ]
+        },
+        {
           "title": "EPR",
           "title_zh": "EPR",
           "gloss": "Detach, reread, reanalyze and plot an EPR result.",
