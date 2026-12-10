@@ -248,6 +248,50 @@ def test_a_driven_run_stopped_at_convergence_is_complete_with_its_last_pass(tmp_
     assert trust.cost["problem_degrees_of_freedom"] == 4000
 
 
+def _sampling_log(status: str, error: str) -> str:
+    """One pass's adaptive sampling of a one-port sweep, as Palace 0.18.1 prints it (issue 187)."""
+    return (
+        f"Adaptive sampling {status} 3 frequency samples:\n"
+        f" n = 3, error = {error}, tol = 1.000e-03, memory = 3/3\n"
+        " Sampled frequencies (GHz): 2.000e+00, 6.000e+00, 4.000e+00\n"
+    )
+
+
+def test_an_adaptive_driven_run_stopped_in_the_next_pass_reads_its_result_pass_sampling(
+    tmp_path,
+):
+    """The result is pass 4, so its adaptive sampling is pass 4's, though pass 5 had logged its own.
+
+    An adaptive sweep declared by the error indicator, which holds from pass 2.  Pass 5 prints that its sweep
+    reached its maximum as its solve starts, then solves until the runner stops it after pass 4.  The log's
+    last record is pass 5's; the result, ``iteration4/``, is read with pass 4's.
+    """
+    logs = [
+        _sampling_log("converged with", f"{number}.000e-04") for number in range(1, 5)
+    ]
+    logs += [_sampling_log("reached maximum", "5.000e-02"), ""]
+    run = prepared_run(
+        tmp_path,
+        problem="Driven",
+        adaptive=True,
+        logs=logs,
+        solve_s=[0.05, 0.05, 0.05, 0.05, LONG_S, 0.05],
+    )
+    assert run_script(run) == 0, run.log
+    assert (
+        "Proceeding with solve/estimate iteration 5...\nAdaptive sampling reached"
+        in run.log
+    )
+    result = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    assert result.solver_end.ending == "stopped_at_convergence"
+    assert (
+        result.tables["port-S"].path == run.root / OUTPUT_DIR / "iteration4/port-S.csv"
+    )
+    (sampling,) = result.driven_result().adaptive_sampling
+    assert (sampling.excited_port, sampling.samples, sampling.error) == (1, 3, 4e-4)
+    assert sampling.sampled_frequencies_hz == (2e9, 6e9, 4e9)
+
+
 def test_a_stop_waits_for_the_launcher_behind_a_wrapper_script(tmp_path):
     """Behind a wrapper script the solver's first process ends at once on SIGTERM; its launcher takes longer.
 

@@ -8,7 +8,8 @@ their columns too, which the table validators check and the record leaves out, s
 termination of the device, not one of its ports.
 
 Whether the adaptive fast sweep converged is written only to Palace's log, so a run whose log says an excitation
-reached its maximum number of samples is refused, naming the port and ``adaptive_max_samples``.
+reached its maximum number of samples in the pass of the result is refused, naming the port and
+``adaptive_max_samples``.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from typing import Any
 from scgsim.contracts.palace_index_map import LUMPED_PORT_SECTION
 from scgsim.contracts.palace_run_folder import (
     DRIVEN,
+    NATIVE_METADATA_NAME,
     PORT_S_MAGNITUDE_COLUMN,
     PORT_S_PHASE_COLUMN,
     confined_path,
@@ -230,7 +232,11 @@ def _row_values(row: Mapping[str, Any], surface: int, suffix: str) -> dict[str, 
 # reduced model is built "Adaptive sampling converged with {N} frequency samples:" or "Adaptive sampling
 # reached maximum {N} frequency samples:", then " n = .., error = {e}, tol = .., memory = ../.." and
 # " Sampled frequencies (GHz): {f}, {f}, ...".  A run with one excitation prints no "Adding excitation" line
-# (issue 187, round 2 of slice 5).  An AMR pass repeats them; the last pass's are the result's.
+# (issue 187, round 2 of slice 5).  Each AMR pass repeats them.  Pass 1 is the solve on the input mesh; each
+# later pass k starts with "Proceeding with solve/estimate iteration {k}..." (``SolveEstimateMarkRefine`` in
+# ``palace/drivers/basesolver.cpp``).  The result's records are those of the pass its tables are from, which
+# need not be the last in the log: a run stopped at convergence may have begun the next pass.
+_PASS_LINE = re.compile(r"^Proceeding with solve/estimate iteration (\d+)\.\.\.$")
 _EXCITATION_LINE = re.compile(r"^Adding excitation index (\d+) \(\d+/\d+\):")
 _STATUS_LINE = re.compile(
     r"^Adaptive sampling (converged with|reached maximum) (\d+) frequency samples:"
@@ -258,7 +264,7 @@ def _adaptive_sampling(
     ports: tuple[SParameterPort, ...],
     sweep: DrivenSweep,
 ) -> tuple[AdaptiveSampling, ...]:
-    """The adaptive sampling of every port, from the log; a uniform sweep has none.
+    """The adaptive sampling of every port in the result's pass, from the log; a uniform sweep has none.
 
     ``excitations`` are the ports' excitation indices, in the order of ``ports``.
     """
@@ -267,9 +273,10 @@ def _adaptive_sampling(
     log = run.returned_receipt.log
     if log is None:
         raise ValueError(internal("a resolved run has no returned log record"))
+    result_pass = _result_pass(run)
     logged = _logged_sampling(
         confined_path(run.run_dir, log["path"]).read_text(encoding="utf-8"), excitations
-    )
+    ).get(result_pass, {})
     sampling = []
     for number, port in zip(excitations, ports, strict=True):
         status = logged.get(number)
@@ -284,7 +291,7 @@ def _adaptive_sampling(
             raise ValueError(
                 Declared(f"the solver log {log['path']}", RETURNED_RUN_FOLDER).refusal(
                     f"does not record how the adaptive sweep converged with port {number} ({port.name}) "
-                    "excited, which only the log says"
+                    f"excited in pass {result_pass}, the pass of the result, which only the log says"
                 )
             )
         sampling.append(
@@ -298,20 +305,46 @@ def _adaptive_sampling(
     return tuple(sampling)
 
 
+def _result_pass(run: ResolvedRunData) -> int:
+    """The AMR pass the result's tables are from: ``Problem.Iteration`` of the result's ``palace.json``.
+
+    Palace counts its solves from 1 there after each one, and its archive of pass k into ``iteration<k>/``
+    copies that ``palace.json`` with the tables, so the record and the tables name the same pass.
+    """
+    problem = run.provenance.palace_json.get("Problem")
+    number = problem.get("Iteration") if isinstance(problem, Mapping) else None
+    if type(number) is not int or number < 1:
+        path = run.tables["port-S"].path.with_name(NATIVE_METADATA_NAME)
+        raise ValueError(
+            Declared(
+                f"{path.relative_to(run.run_dir).as_posix()} Problem.Iteration",
+                RETURNED_RUN_FOLDER,
+            ).refusal(
+                "must be the pass the result's tables are from, a whole number from 1, as Palace 0.18.1 "
+                "writes it; without it the log's adaptive sampling cannot be bound to them: "
+                + found_text(number)
+            )
+        )
+    return number
+
+
 def _logged_sampling(
     text: str, excitations: tuple[int, ...]
-) -> dict[int, _LoggedSampling]:
-    """The last adaptive-sampling record of each excitation in a Palace log."""
-    logged: dict[int, _LoggedSampling] = {}
+) -> dict[int, dict[int, _LoggedSampling]]:
+    """The adaptive-sampling record of each excitation in a Palace log, by the AMR pass that printed it."""
+    logged: dict[int, dict[int, _LoggedSampling]] = {}
     # With one excitation, no line names it, so every record is that excitation's.
-    excitation = excitations[0] if len(excitations) == 1 else None
+    single = excitations[0] if len(excitations) == 1 else None
+    pass_number, excitation = 1, single
     current: _LoggedSampling | None = None
     for line in _WRAPPED_LIST.sub(", ", text).splitlines():
-        if match := _EXCITATION_LINE.match(line):
+        if match := _PASS_LINE.match(line):
+            pass_number, excitation, current = int(match[1]), single, None
+        elif match := _EXCITATION_LINE.match(line):
             excitation, current = int(match[1]), None
         elif (match := _STATUS_LINE.match(line)) and excitation is not None:
             current = _LoggedSampling(match[1] == "reached maximum", int(match[2]))
-            logged[excitation] = current
+            logged.setdefault(pass_number, {})[excitation] = current
         elif current is not None and (match := _ERROR_LINE.match(line)):
             current.error = float(match[1])
         elif current is not None and (match := _SAMPLED_LINE.match(line)):

@@ -38,6 +38,8 @@ class DrivenSurfaceEpr:
 class AdaptiveSampling:
     """How Palace's adaptive fast sweep converged with one port excited, as its log records it.
 
+    With AMR, Palace sweeps again in each pass; the record is that of the pass the result's tables are from.
+
     ``samples`` is the number of full solves the reduced model was built from, at ``sampled_frequencies_hz`` in
     the order Palace added them; ``error`` is the model's last estimated relative error, below the requested
     tolerance.

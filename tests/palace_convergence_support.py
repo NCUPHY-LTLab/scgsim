@@ -29,7 +29,7 @@ PORT = LayoutPortBinding(1, "P1", "metal", "9/0", (1.0, 0.0, 0.0), {"L": 1e-9})
 DRIVEN_PORT = LayoutPortBinding(
     1, "P1", "metal", "9/0", (1.0, 0.0, 0.0), {"R": 50.0}, excited=True
 )
-DRIVEN_FREQUENCIES_GHZ = (2.0, 6.0)
+DRIVEN_FREQUENCIES_GHZ = (2.0, 4.0, 6.0)
 # The mesher records the corner topology of the tetrahedra; a report estimates the unknowns of an ND problem from it.
 MESHING = {
     "recipe": {"name": "feature", "version": "1"},
@@ -126,14 +126,18 @@ def eigenmode(directory: Path, *, num_modes: int = 2) -> EigenmodeSim:
     return sim
 
 
-def driven(directory: Path) -> DrivenSim:
-    """A meshed Driven simulation, port ``P1`` its one 50 ohm excitation, solved in full at each frequency.
+def driven(directory: Path, *, adaptive: bool = False) -> DrivenSim:
+    """A meshed Driven simulation, port ``P1`` its one 50 ohm excitation, swept at ``DRIVEN_FREQUENCIES_GHZ``.
 
-    Without Surface EPR: a Driven run's report reads none.  Maximum Delta S compares full solves, so the sweep
-    is uniform, at ``DRIVEN_FREQUENCIES_GHZ``.
+    Without Surface EPR: a Driven run's report reads none.  The sweep solves each frequency in full, which
+    Maximum Delta S compares; ``adaptive`` makes it Palace's adaptive sweep, of at most 3 full solves.
     """
     sim = meshed(DrivenSim(), directory, surface_epr=False)
-    sim.set_driven([Points([f * 1e9 for f in DRIVEN_FREQUENCIES_GHZ])])
+    frequencies = [Points([f * 1e9 for f in DRIVEN_FREQUENCIES_GHZ])]
+    if adaptive:
+        sim.set_driven(frequencies, adaptive_tolerance=1e-3, adaptive_max_samples=3)
+    else:
+        sim.set_driven(frequencies)
     return sim
 
 

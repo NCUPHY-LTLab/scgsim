@@ -114,17 +114,27 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     shutdown_s: float = 0.0,
     finish_s: float = 0.0,
     ends_itself_on_decision: bool = False,
+    adaptive: bool = False,
+    logs: list[str] | None = None,
 ) -> SimpleNamespace:
-    """Write the config and handoff of a six-pass run with its stand-in Palace; nothing runs yet."""
+    """Write the config and handoff of a six-pass run with its stand-in Palace; nothing runs yet.
+
+    ``adaptive`` makes a Driven run's sweep adaptive, declared by the error indicator alone, since Maximum
+    Delta S compares full solves.  ``logs`` is the text each pass prints as its solve starts.
+    """
     if problem == "Electrostatic":
         sim = electrostatic(tmp_path / "model")
         values = values or SETTLES_AT_4
         criteria = DECLARED
         write = write_electrostatic_pass
     elif problem == "Driven":
-        sim = driven(tmp_path / "model")
+        sim = driven(tmp_path / "model", adaptive=adaptive)
         values = values or S11_SETTLES_AT_4
-        criteria = (SMatrix().within(delta_s=0.02), ErrorIndicator().below(0.05))
+        criteria = (
+            (ErrorIndicator().below(0.05),)
+            if adaptive
+            else (SMatrix().within(delta_s=0.02), ErrorIndicator().below(0.05))
+        )
         write = write_driven_pass
     else:
         sim = eigenmode(tmp_path / "model", num_modes=1)
@@ -149,6 +159,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
                 "norm": NORMS[number - 1],
                 "solve_s": (solve_s or [0.05] * len(values))[number - 1],
                 "refine_s": (refine_s or [0.05] * len(values))[number - 1],
+                "log": (logs or [""] * len(values))[number - 1],
             }
         )
     pids = tmp_path / "pids.json"
