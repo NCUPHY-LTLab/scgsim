@@ -81,15 +81,11 @@ result = resolve_palace_result(handoff.run_dir, expected_handoff_id=handoff.hand
 print("Status:", result.status)
 verdict = result.convergence.verdict
 print("Convergence:", verdict.state, "at pass", verdict.pass_number)
-terminals = {
-    entry["index"]: entry["terminal_name"]
-    for entry in result.provenance.index_map["entries"]
-    if entry["role"] == "terminal"
-}
-print("Capacitance matrix (fF):", *terminals.values())
-for row in result.tables["terminal-C"].rows:
-    values = [row[f"C[i][{column}] (F)"] * 1e15 for column in terminals]
-    print(f"{terminals[int(row['i'])]:>8}", *(f"{value:10.2f}" for value in values))
+capacitance = result.electrostatic_result().capacitance
+names = capacitance.terminals.names
+print("Capacitance matrix (fF):", *names)
+for row in names:
+    print(f"{row:>8}", *(f"{capacitance[row, column] * 1e15:10.2f}" for column in names))
 ```
 
 第 1、4、5 段與第一個模擬相同，每一行的說明見[第一個模擬](../start/first-simulation.qmd#the-script)。新的部分：
@@ -119,7 +115,9 @@ uv run pad_capacitance.py
 
 元素階數和網格一樣重要：在同一個第一網格上，一階元素得到第一個模擬的 112.54 fF，二階元素得到 97.20 fF。細化會把元素加在電場最強的地方，也就是焊墊邊緣與間隙附近。
 
-只有一個端子時，矩陣只有一個值：焊墊與所有 0 V 導體之間的電容。有多個端子時，Palace 回報 Maxwell 電容矩陣：每個對角元素是一個端子對其他一切的電容，每個非對角元素 C[a][b] 是端子 a 與 b 之間電容的負值（[術語與單位](../reference/terms-and-units.qmd#term-maxwell-capacitance-matrix)）。
+只有一個端子時，矩陣只有一個值：焊墊與所有 0 V 導體之間的電容。有多個端子時，Palace 回報 Maxwell 電容矩陣：每個對角元素是一個端子對其他一切的電容，每個非對角元素 C[a][b] 是端子 a 與 b 之間電容的負值（[術語與單位](../reference/terms-and-units.qmd#term-maxwell-capacitance-matrix)）。所有保持 0 V 的部分就是量測電壓的參考點：接地的 Net，以及你設為接地時的外邊界。
+
+`result.electrostatic_result()` 把以法拉為單位的矩陣交給腳本，每個值都以它的兩個端子命名（`capacitance["pad", "pad"]`），並附上 `reference`，也就是保持 0 V 的部分。[結果裡有什麼](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-results)列出它的各個部分與保存方式。
 
 ## 端子與接地 {#terminals-and-grounds}
 

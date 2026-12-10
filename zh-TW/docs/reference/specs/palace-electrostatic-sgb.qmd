@@ -1,6 +1,6 @@
 ---
 title: "Palace Electrostatic、網格與收斂"
-description: "ElectrostaticSim 依序的呼叫、所有 Palace 模擬共用的網格設定、收斂宣告與收斂時的停止，以及 Electrostatic 的預設值與接地。"
+description: "ElectrostaticSim 依序的呼叫、所有 Palace 模擬共用的網格設定、收斂宣告與收斂時的停止、Electrostatic 的預設值與接地，以及結果裡的電容矩陣。"
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/specs/palace-electrostatic-sgb"
@@ -9,7 +9,7 @@ aliases:
   - ../../specs/palace-electrostatic-sgb.html
 ---
 
-`ElectrostaticSim` 以 Palace 計算版圖的電容矩陣。本頁是它的呼叫、所有 Palace 模擬共用的網格設定，以及 Electrostatic 與 Eigenmode 共用的收斂宣告的參考。完整計算見[以 Palace 計算電容](../../guides/capacitance-palace.qmd)；如何宣告收斂並讀取結果，見[收斂與報告](../../guides/convergence-and-reports.qmd)。Eigenmode 有自己的頁面 [Palace Eigenmode](palace-eigenmode.qmd)。
+`ElectrostaticSim` 以 Palace 計算版圖的電容矩陣。本頁是它的呼叫、所有 Palace 模擬共用的網格設定、Electrostatic 與 Eigenmode 共用的收斂宣告，以及一次計算給出的[結果](#electrostatic-results)的參考。完整計算見[以 Palace 計算電容](../../guides/capacitance-palace.qmd)；如何宣告收斂並讀取結果，見[收斂與報告](../../guides/convergence-and-reports.qmd)。Eigenmode 有自己的頁面 [Palace Eigenmode](palace-eigenmode.qmd)。
 
 ## 依序的呼叫 {#electrostatic-calls}
 
@@ -223,3 +223,32 @@ Palace 自己把 `Nonconformal` 預設為 `true`；SCGSim 一律寫出這個鍵�
 **接地。** 既不是端子也不是接地的導體，預設會接地（`unassigned_conductor_policy="ground"`）。設為 `unassigned_conductor_policy="error"` 時，如開頭的範例，每個導體都必須是端子或接地：那裡焊墊是端子，接地 Net 由 `add_ground` 保持 0 V。`add_ground(net_id=...)` 讓實際的導體接地；`exterior_boundary_policy="ground"` 則讓模型的外表面接地，兩者分開記錄。
 
 []{#source-and-geometry-authority}模擬的幾何只來自它所取得的規劃；其參考是 [GeometryPlan 與 SGB](geometry-plan.qmd)。
+
+## 結果裡有什麼 {#electrostatic-results}
+
+`resolve_palace_result(run_dir, expected_handoff_id=...)` 讀取一次完成的計算，`result.electrostatic_result()` 則把它的電容矩陣取成 `PalaceElectrostaticResult`。以一次有 `pad` 與 `ground` 兩個端子、外邊界保持 0 V 的計算為例：
+
+```python
+es = result.electrostatic_result()
+es.terminals.names                    # ("pad", "ground"): Palace's order
+es.capacitance["pad", "ground"]       # C[pad][ground] in farads
+es.capacitance.matrix_f(order=["ground", "pad"])  # a numpy array in that order
+es.reference.exterior_boundary        # True: the outer boundary is at 0 V
+payload = es.to_payload()             # JSON values, to save
+PalaceElectrostaticResult.from_payload(payload)   # read back, checked
+```
+
+| 部分 | 內容 |
+|---|---|
+| `terminals` | 依 Palace 順序排列的端子。每個 `Terminal` 有 Palace 給它的編號 `index`、`add_terminal` 給它的名稱 `name`，以及它的 `net_id`；`terminals["pad"]` 依名稱找出一個端子。 |
+| `reference` | 保持 0 V、又不屬於任何端子的部分：Net（`net_ids`；其中 `requested_net_ids` 是 `add_ground` 指定的）、它們的導體（`conductor_component_ids`），以及外邊界是否也保持 0 V（`exterior_boundary`）。 |
+| `capacitance` | 單位為法拉的 Maxwell 電容矩陣（`convention` 是 `"maxwell"`，`unit` 是 `"F"`）。 |
+| `provenance` | 交接、路線、數值讀自哪個資料夾、Palace 的版本標記、執行腳本遇到的 Palace（`runtime_identity`，只記錄、不要求），以及收據對每個輸入檔與每個讀取檔案的記錄（路徑、大小、SHA-256）。 |
+
+**Maxwell 慣例。** 端子 j 為 1 V、其他端子與參考點都是 0 V 時，C[i][j] 是端子 i 上每伏特的電荷。對角元素是一個端子對其他一切的電容；非對角元素是兩個端子之間電容的負值，所以是負數或 0。端子電壓 v 的電能是 ½ vᵀ C v。沒有任何東西保持 0 V 時，每一欄的元素加起來是 0。
+
+**讀哪些數值。** 數值是這次計算的結果：最後一次求解；若計算在收斂時被停下，則是它停下前的那個回合。`electrostatic_result(palace_iteration=N)` 則改讀自適應細化的第 N 個回合。`provenance["result_folder"]` 說明讀的是哪個資料夾。
+
+**依名稱，不依位置。** 每一列、每一欄都依端子在這次計算的索引對照表（index map）中的 Palace 編號找出，從不依它在表格中的位置。計算中沒有的名稱會被拒絕；漏掉或重複某個端子的 `order` 也會被拒絕：少了某個端子的列與欄，就是另一個問題的矩陣，也就是那個端子保持 0 V 的問題。
+
+**拒絕。** `electrostatic_result()` 拒絕 Eigenmode 或 Driven 計算、列或欄與索引對照表的端子對不上的表格、收據沒有記錄的表格，以及收據沒有封存的回合。它從不補上缺少的數值。Palace 的 `terminal-Cm` 與 `terminal-Cinv` 表格不會被讀取。
