@@ -14,7 +14,6 @@ from scgsim.contracts.palace_run_folder import (
     HANDOFF_METADATA,
     INDEX_MAP,
     MESH_MANIFEST,
-    NATIVE_METADATA,
     OUTPUT_DIR,
     PROBLEMS,
     RETURNED_RECEIPT,
@@ -49,6 +48,7 @@ from scgsim.palace.results.artifacts import (
     read_optional_json,
 )
 from scgsim.palace.results.convergence import (
+    SolverEnd,
     check_passes,
     inspected_end,
     passes_allowed,
@@ -255,8 +255,8 @@ def _build_trust_report(
 ) -> PalaceTrustReport | DrivenTrustReport:
     """Bind source identity, readable snapshots and failure state into the Palace trust view.
 
-    A Driven run has its own report (``_driven_trust_report``): the AMR snapshots below read Electrostatic and
-    Eigenmode tables.
+    A Driven run has its own report (``_driven_trust_report``): it selects its result pass as this one does
+    (``_selected_result``), and ``driven_result()`` reads its tables.
     """
     try:
         run = _InspectedRun.read(root, resolved)
@@ -276,18 +276,7 @@ def _build_trust_report(
         read_surface_margin_bindings(run.index_map),
         mode_count=configured_mode_count(run.config),
     )
-    solver_end = (
-        resolved.solver_end
-        if resolved is not None
-        else inspected_end(root, run.receipt, passes_allowed(run.config))
-    )
-    selection = result_selection(
-        root=root,
-        problem=run.problem,
-        collected=collected,
-        receipt_paths=run.receipt_paths,
-        stopped_at_convergence=solver_end.ending == "stopped_at_convergence",
-    )
+    solver_end, selection = _selected_result(root, run, resolved, collected)
     failure = failure_diagnosis(root, run.receipt, run.receipt_paths)
     palace_payload = latest_palace_json(collected.passes, resolved)
     durations = recorded_durations(palace_payload)
@@ -411,6 +400,33 @@ def _read_mesh_manifest(root: Path, handoff: dict[str, Any]) -> dict[str, Any] |
     return mesh_manifest
 
 
+def _selected_result(
+    root: Path,
+    run: _InspectedRun,
+    resolved: ResolvedRunData | None,
+    collected: CollectedSnapshots,
+) -> tuple[SolverEnd, PalaceResultSelection]:
+    """How the solver ended, and the pass that is the run's result among ``collected``.
+
+    A resolved run's ending was checked against its decision record; a folder read as it came back takes the
+    receipt's (``inspected_end``).  For a solver stopped at convergence the result is its last pass, not the top
+    level of ``results/palace``, which may already hold the next solve (``result_selection``).
+    """
+    solver_end = (
+        resolved.solver_end
+        if resolved is not None
+        else inspected_end(root, run.receipt, passes_allowed(run.config))
+    )
+    selection = result_selection(
+        root=root,
+        problem=run.problem,
+        collected=collected,
+        receipt_paths=run.receipt_paths,
+        stopped_at_convergence=solver_end.ending == "stopped_at_convergence",
+    )
+    return solver_end, selection
+
+
 def _completeness(
     receipt: dict[str, Any] | None,
     collected: CollectedSnapshots,
@@ -446,16 +462,16 @@ def _driven_trust_report(
 
     A resolved run is complete, and its result is its ``driven_result()``; a run ``driven_result()`` refuses,
     an adaptive sweep that reached its maximum for a port say, is still reported, with the refusal in place of
-    the S-parameters.  A folder read as it came back is complete when the receipt says completed and the top
-    level of ``results/palace`` is a solve of its own; its S-parameters are not read.
+    the S-parameters.  A folder read as it came back is complete as an Electrostatic or Eigenmode one is
+    (``_completeness``): the receipt says completed, and its result is the top level of ``results/palace``, a
+    solve of its own, or for a solver stopped at convergence its last pass, bound by the receipt.  Its cost,
+    timers and full solves are that pass's; its S-parameters are not read.
     """
-    palace_json = (
-        resolved.provenance.palace_json
-        if resolved is not None
-        else read_optional_json(root / NATIVE_METADATA)
-    )
+    # The passes are read for where they are and what they cost; driven_result() reads a Driven run's tables.
+    collected = collect_amr_passes(root, run.problem, None, None)
+    solver_end, selection = _selected_result(root, run, resolved, collected)
+    palace_json = latest_palace_json(collected.passes, resolved)
     returned = returned_passes(root / OUTPUT_DIR)
-    status = run.receipt.get("status") if run.receipt is not None else None
     detached, refusal = _detached_result(resolved)
     cost = cost_cards(palace_json, resolved)
     return DrivenTrustReport(
@@ -463,8 +479,8 @@ def _driven_trust_report(
         route=run.route,
         profile=run.profile,
         completeness="complete"
-        if resolved is not None or (status == "completed" and returned.final == "pass")
-        else "partial",
+        if resolved is not None
+        else _completeness(run.receipt, collected, selection),
         failure=failure_diagnosis(root, run.receipt, run.receipt_paths),
         identity=_report_identity(cost, run.handoff, run.receipt, resolved),
         passes_recorded=len(returned.passes),
@@ -483,7 +499,7 @@ def _driven_trust_report(
         else check_passes(read_plan(root, run.handoff, run.problem), root),
         result=detached,
         readback_refusal=refusal,
-        solver_end=None if resolved is None else resolved.solver_end,
+        solver_end=solver_end,
         theme=checked_theme(theme),
     )
 

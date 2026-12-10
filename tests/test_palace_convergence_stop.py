@@ -212,6 +212,42 @@ def test_an_eigenmode_run_stopped_during_the_next_solve_reads_its_last_pass(tmp_
     )
 
 
+def test_a_driven_run_stopped_at_convergence_is_complete_with_its_last_pass(tmp_path):
+    """A Driven run stopped after pass 4 is reported as the result it is: pass 4, complete, and the stop.
+
+    The stand-in Palace solves a Driven config with S11 settling at pass 3 (Maximum Delta S and the error
+    indicator).  The runner stops it during pass 4's refinement, when the top level of ``results/palace``
+    links into ``iteration4/`` and its ``palace.json`` already describes the next mesh.  The folder's trust
+    report selects ``iteration4/``, bound by the receipt, as the Electrostatic and Eigenmode reports do: its
+    cost, timers and full solves are pass 4's, and the solver end is the stop.  The resolved run agrees.
+    """
+    run = prepared_run(
+        tmp_path,
+        problem="Driven",
+        refine_s=[0.05, 0.05, 0.05, LONG_S, 0.05, 0.05],
+    )
+    assert run_script(run) == 0, run.log
+    decision = decision_of(run)
+    assert decision.ending == "stopped_at_convergence"
+    assert decision.stop is not None and decision.stop.after_pass == 4
+    results = run.root / OUTPUT_DIR
+    assert read_json(results / "palace.json")["Problem"]["DegreesOfFreedom"] == 16000
+    inspected = inspect_run_trustworthiness(run.root)
+    assert inspected.completeness == "complete"
+    assert inspected.solver_end is not None
+    assert (inspected.solver_end.ending, inspected.solver_end.stopped_after) == (
+        "stopped_at_convergence",
+        4,
+    )
+    assert inspected.cost["problem_degrees_of_freedom"] == 4000
+    assert inspected.durations["Total"] == 8.0
+    assert inspected.convergence.verdict.pass_number == 4
+    resolved = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    trust = resolved.show_run_trustworthiness()
+    assert (trust.completeness, trust.solver_end) == ("complete", inspected.solver_end)
+    assert trust.cost["problem_degrees_of_freedom"] == 4000
+
+
 def test_a_stop_waits_for_the_launcher_behind_a_wrapper_script(tmp_path):
     """Behind a wrapper script the solver's first process ends at once on SIGTERM; its launcher takes longer.
 
