@@ -8,7 +8,8 @@ One folder per stage, in the order the work flows:
 - ``config``: from the mesh's groups and the problem's settings to ``config.json`` and the index map.
 - ``run``: the run folder handed to Palace, and what Palace returns.
 - ``results``: from a returned run folder to the checked records of the run and the detached results it yields:
-  an Electrostatic run's capacitance matrices, an Eigenmode run's EPR, a Driven run's S-parameters.
+  an Electrostatic run's capacitance matrices and field basis, an Eigenmode run's EPR, a Driven run's
+  S-parameters.
 - ``reports``: the result a user holds (``resolve_palace_result``) and the notebook views of it.
 
 A public entry point refuses state it cannot run from (no bound plan, a stage called out of order, a name that
@@ -46,6 +47,7 @@ from .results.driven_records import (
     PalaceDrivenResult,
 )
 from .results.electrostatic_energy import TerminalEnergies
+from .results.electrostatic_fields import ElectrostaticFieldBasis
 from .results.electrostatic_records import (
     CapacitanceMatrix,
     GroundReference,
@@ -57,6 +59,7 @@ from .results.electrostatic_records import (
 from .results.energy_regions import DomainSelection, EnergyRegion, SurfaceSelection
 from .results.epr import epr_result, reanalyze_epr, resolve_epr_result
 from .results.epr_records import PalaceEprResult
+from .results.field_map import FieldMap
 from .results.inspection_records import (
     PalaceFailureDiagnosis,
     PalaceResultSelection,
@@ -91,9 +94,11 @@ __all__ = [
     "DrivenTrustReport",
     "DomainSelection",
     "EigenmodeSim",
+    "ElectrostaticFieldBasis",
     "ElectrostaticSim",
     "EnergyRegion",
     "ErrorIndicator",
+    "FieldMap",
     "GroundReference",
     "Linear",
     "Log",

@@ -116,14 +116,17 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     ends_itself_on_decision: bool = False,
     adaptive: bool = False,
     logs: list[str] | None = None,
+    save_fields: int | str = 0,
 ) -> SimpleNamespace:
     """Write the config and handoff of a six-pass run with its stand-in Palace; nothing runs yet.
 
     ``adaptive`` makes a Driven run's sweep adaptive, declared by the error indicator alone, since Maximum
-    Delta S compares full solves.  ``logs`` is the text each pass prints as its solve starts.
+    Delta S compares full solves.  ``logs`` is the text each pass prints as its solve starts.  ``save_fields``
+    is an Electrostatic run's ``set_electrostatic(save_fields=...)``.
     """
     if problem == "Electrostatic":
         sim = electrostatic(tmp_path / "model")
+        sim.set_electrostatic(save_fields=save_fields)
         values = values or SETTLES_AT_4
         criteria = DECLARED
         write = write_electrostatic_pass

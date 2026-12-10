@@ -65,7 +65,7 @@ def electrostatic_result(
         ValueError: ``palace_iteration`` is not a pass the receipt seals, or a matrix's rows or columns do not
             match the index map's terminals.
     """
-    _require_electrostatic(run)
+    require_electrostatic(run, "electrostatic_result")
     source = "verified_final_palace_tables"
     if palace_iteration is not None:
         run = iteration_run(run, palace_iteration, _WHERE_CALL).run
@@ -106,13 +106,13 @@ def electrostatic_result(
     )
 
 
-def _require_electrostatic(run: object) -> None:
-    """Refuse anything but a resolved Electrostatic run, naming what to call for the other problems."""
+def require_electrostatic(run: object, call: str) -> None:
+    """Refuse anything but a resolved Electrostatic run for ``call``, naming what to call for the other problems."""
     if not isinstance(run, ResolvedRunData) or run.problem != ELECTROSTATIC.name:
         raise TypeError(
             Declared(
-                "electrostatic_result requires a resolved Palace Electrostatic run",
-                _WHERE_CALL,
+                f"{call} requires a resolved Palace Electrostatic run",
+                f"the call to {call}",
             ).refusal(
                 found_text(
                     getattr(run, "problem", type(run).__name__), ELECTROSTATIC.name

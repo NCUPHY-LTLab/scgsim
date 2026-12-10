@@ -5,7 +5,9 @@
 The run script calls it twice: ``verify-config`` before the solve, which records Palace's dry run of
 ``config.json``, and then with the solver's exit codes, which writes the returned-run receipt.  For a run with
 a convergence plan the receipt states how the solver ended from the runner's decision record, which it binds by
-hash.  The paths, problems and helpers it imports are the run-folder and convergence contracts; the copy
+hash.  When the config saves fields, it first writes the field manifest of the ParaView files Palace saved and
+records that manifest, not the field files, among the outputs.  The paths, problems and helpers it imports are
+the run-folder, field-manifest and convergence contracts; the copy
 ``prepare_handoff`` puts in the run folder carries their text in place of the imports, so the copy imports only
 the standard library.
 """
@@ -25,10 +27,15 @@ from scgsim.contracts.palace_convergence import (
     ConvergenceDecision,
     completed_stop_problem,
 )
+from scgsim.contracts.palace_field_manifest import (
+    field_manifest,
+    writes_paraview_fields,
+)
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONVERGENCE_DECISION,
     CONVERGENCE_PLAN,
+    FIELD_MANIFEST,
     HANDOFF_METADATA,
     NATIVE_METADATA,
     NATIVE_METADATA_NAME,
@@ -260,6 +267,8 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     runtime_compatibility = _runtime_compatibility(root, compatibility_schema)
     config = read_json(root / CONFIG)
     ended = _how_it_ended(request, handoff)
+    if writes_paraview_fields(config):
+        _write_field_manifest(request, handoff)
     output_files = [
         record_for_path(root, path)
         for path in _output_paths(request, handoff, config, compatibility_schema, ended)
@@ -304,6 +313,21 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     if handoff.metadata.get("route_a_thin_film") is not None:
         receipt["route_a_thin_film"] = handoff.metadata["route_a_thin_film"]
     return receipt
+
+
+def _write_field_manifest(request: _ReturnRequest, handoff: _Handoff) -> None:
+    """Write the manifest of the ParaView files in the output folder and in each ``iteration<N>`` folder."""
+    root = request.root
+    folders = [
+        OUTPUT_DIR,
+        *(path.relative_to(root).as_posix() for path in _iteration_directories(root)),
+    ]
+    write_json_atomic(
+        confined_path(root, FIELD_MANIFEST),
+        field_manifest(
+            root, folders, handoff_id=handoff.handoff_id, problem=handoff.problem
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -458,13 +482,14 @@ def _output_paths(
     compatibility_schema: str | None,
     ended: _Ended,
 ) -> list[str]:
-    """Every output the receipt records: the tables, ``palace.json``, the log, the dry run, adapted meshes.
+    """Every output the receipt records: the tables, ``palace.json``, the log, the dry run, adapted meshes, fields.
 
     A run's result is its top-level tables, each required.  A solver the runner ended during its adaptive loop
     left no solve of its own at the top level (links into its last pass, or a solve under way): those tables
     are recorded when present, and for a stop at convergence the tables of the last pass recorded are
     required instead.  The problem's optional tables, which only some Palace builds write, are recorded where
-    they are present and never required.
+    they are present and never required.  A config that saves fields requires the field manifest, which stands
+    for the field files: they are recorded there, not here.
     """
     families = _written_families(handoff.problem, config)
     result_folder = ended.required_result_folder()
@@ -492,6 +517,7 @@ def _output_paths(
             else []
         ),
         *([RUNTIME_COMPATIBILITY] if compatibility_schema is not None else []),
+        *([FIELD_MANIFEST] if writes_paraview_fields(config) else []),
     ]
     if collects_adapted_meshes(handoff.metadata.get("palace_identity")):
         paths.extend(adapted_mesh_output_paths(request.root, config))

@@ -19,6 +19,7 @@ outputs from here.  A path is relative to the run folder, in POSIX form::
     results/palace/                     OUTPUT_DIR: what Palace writes, see ``PalaceProblem``
     metadata/palace_convergence_decision.json  CONVERGENCE_DECISION, written by the runner during the solve
     metadata/palace_returned_run_receipt.json  RETURNED_RECEIPT, written by the recorder after the solve
+    metadata/palace_field_manifest.json  FIELD_MANIFEST, written by the recorder when the config saves fields
 
 The receipt recorder (``scgsim.palace.run.returned_receipt``) and the convergence runner
 (``scgsim.palace.run.convergence_runner``) run in the run folder with only a Python interpreter.  When
@@ -70,6 +71,8 @@ CONVERGENCE_RUNNER = "metadata/run_palace_until_converged.py"
 CONVERGENCE_DECISION = "metadata/palace_convergence_decision.json"
 """The runner's record of the passes it read, its verdict and how the solver ended."""
 RETURNED_RECEIPT = "metadata/palace_returned_run_receipt.json"
+FIELD_MANIFEST = "metadata/palace_field_manifest.json"
+"""The recorder's record of the ParaView field files Palace saved (``scgsim.contracts.palace_field_manifest``)."""
 RUNTIME_COMPATIBILITY = "metadata/palace_runtime_compatibility.json"
 
 DIRECT_LOCAL_SCRIPT = "run_palace.sh"

@@ -57,7 +57,7 @@ class ElectrostaticSim(PalaceSimulation):
         sim.set_route("B")  # optional: Route B is the default
         sim.add_terminal("pad", net_id="pad")
         sim.add_ground(net_id="ground")
-        sim.set_electrostatic(save_fields=1)
+        sim.set_electrostatic(save_fields="all")  # optional: save each terminal's field
         sim.mesh()
         sim.write_config()
         sim.prepare_handoff(
@@ -67,7 +67,7 @@ class ElectrostaticSim(PalaceSimulation):
 
     terminals: list[TerminalBinding] = field(default_factory=list)
     ground_net_ids: list[str] = field(default_factory=list)
-    save_fields: int = 0
+    save_fields: int | Literal["all"] = 0
     unassigned_conductor_policy: Literal["ground", "error"] = "ground"
     exterior_boundary_policy: Literal["none", "ground"] = "none"
 
@@ -105,18 +105,21 @@ class ElectrostaticSim(PalaceSimulation):
     def set_electrostatic(
         self,
         *,
-        save_fields: int = 0,
+        save_fields: int | Literal["all"] = 0,
         unassigned_conductor_policy: Literal["ground", "error"] = "ground",
         exterior_boundary_policy: Literal["none", "ground"] = "none",
     ) -> None:
         """Set Electrostatic boundary policies and saved-field controls.
 
+        ``save_fields="all"`` saves the field of every terminal, which ``electrostatic_field_basis()`` reads;
+        ``write_config()`` writes it as ``Solver.Electrostatic.Save`` = the number of terminals, with ParaView
+        output on.  0 saves none.  A count of some terminals but not all is refused by ``write_config()``.
         All values are checked (``ElectrostaticSettings``) before any is stored.
 
         Raises:
             ValueError: a policy is not one of its values, an exterior ground is asked for while
-                unassigned conductors are grounded, or ``save_fields`` is negative.
-            TypeError: ``save_fields`` is not an integer.
+                unassigned conductors are grounded, or ``save_fields`` is negative or a text other than "all".
+            TypeError: ``save_fields`` is not an integer or "all".
         """
         settings = ElectrostaticSettings(
             save_fields=save_fields,
@@ -199,8 +202,8 @@ class ElectrostaticSim(PalaceSimulation):
             The path of the written ``config.json``.
 
         Raises:
-            ValueError: ``mesh()`` has not built the current mesh, AMR is left open, or the config refuses
-                the bindings.
+            ValueError: ``mesh()`` has not built the current mesh, AMR is left open, the config refuses
+                the bindings, or ``save_fields`` saves the fields of some terminals and not the others'.
             FileNotFoundError: a file of the current mesh is gone from the run folder.
         """
         common = self._start_config()

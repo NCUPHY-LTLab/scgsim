@@ -1,4 +1,8 @@
-"""The electric energy of given terminal voltages, in total and per region, from a run's named matrices.
+"""Terminal voltages, and their electric energy in total and per region, from a run's named matrices.
+
+``terminal_voltage_vector`` holds the voltage rules every use of terminal voltages shares: the energies here,
+``PalaceElectrostaticResult.capacitive_energy_j`` and the field a field basis builds.  Every terminal needs a
+finite real or complex voltage, none is taken as 0 V, and complex voltages are peak phasors.
 
 For terminal voltages v over a run's terminals, the electric energy of the whole model is ½ vᴴ C v with the
 Maxwell matrix C, and the part of it in one region is ½ vᴴ Cp v with that region's participation-weighted matrix
@@ -24,7 +28,7 @@ import numpy as np
 from scgsim.palace.results.energy_regions import EnergyRegion
 from scgsim.refusal import Declared, found_text
 
-_WHERE_VOLTAGES = "the voltages passed to PalaceElectrostaticResult.energies"
+_WHERE_ENERGIES = "the voltages passed to PalaceElectrostaticResult.energies"
 
 
 @dataclass(frozen=True)
@@ -55,17 +59,17 @@ def terminal_energies(
         ValueError: ``voltages`` leaves out a terminal, names one the run does not have, or holds a value that is
             not a finite number; or the total energy is not positive, so no participation is defined.
     """
-    voltage = _voltage_vector(names, voltages)
-    total = _half_form(maxwell_f, voltage)
+    voltage = terminal_voltage_vector(names, voltages, where=_WHERE_ENERGIES)
+    total = half_form(maxwell_f, voltage)
     if total <= 0.0:
         raise ValueError(
-            Declared("terminal voltages", _WHERE_VOLTAGES).refusal(
+            Declared("terminal voltages", _WHERE_ENERGIES).refusal(
                 f"give a total electric energy ½ vᴴ C v of {total!r} J, which is not positive, so no "
                 "participation, a share of it, is defined"
             )
         )
     region_energy = {
-        region: _half_form(matrix, voltage) for region, matrix in region_matrices_f
+        region: half_form(matrix, voltage) for region, matrix in region_matrices_f
     }
     return TerminalEnergies(
         voltages_v=MappingProxyType(
@@ -79,17 +83,22 @@ def terminal_energies(
     )
 
 
-def _voltage_vector(
-    names: Sequence[str], voltages: Mapping[str, complex]
+def terminal_voltage_vector(
+    names: Sequence[str], voltages: Mapping[str, complex], *, where: str
 ) -> np.ndarray:
     """The voltages as a vector over ``names``: real when every voltage is real, complex otherwise.
 
-    Every terminal needs a voltage.  One left out is refused, not taken as 0 V: a floating terminal, or one a
-    circuit eliminates, has a voltage of its own, which only the caller knows.
+    ``voltages`` maps each terminal name to its voltage in volts.  Every terminal needs a voltage.  One left out
+    is refused, not taken as 0 V: a floating terminal, or one a circuit eliminates, has a voltage of its own,
+    which only the caller knows.  ``where`` names the call the voltages were passed to, for the refusal.
+
+    Raises:
+        ValueError: ``voltages`` is not a mapping, leaves out a terminal, names one ``names`` does not have, or
+            holds a value that is not a finite real or complex number.
     """
     if not isinstance(voltages, Mapping):
         raise ValueError(
-            Declared("terminal voltages", _WHERE_VOLTAGES).refusal(
+            Declared("terminal voltages", where).refusal(
                 f"must map each terminal name to its voltage; {found_text(voltages)}"
             )
         )
@@ -97,7 +106,7 @@ def _voltage_vector(
     missing = [name for name in names if name not in voltages]
     if unknown or missing:
         raise ValueError(
-            Declared("terminal voltages", _WHERE_VOLTAGES).refusal(
+            Declared("terminal voltages", where).refusal(
                 f"must give one voltage for each terminal of the run, {list(names)}; unknown {unknown}, "
                 f"missing {missing}: a terminal left out is not taken as 0 V"
             )
@@ -111,7 +120,7 @@ def _voltage_vector(
     }
     if malformed:
         raise ValueError(
-            Declared("terminal voltages", _WHERE_VOLTAGES).refusal(
+            Declared("terminal voltages", where).refusal(
                 f"must be finite real or complex numbers; {found_text(malformed)}"
             )
         )
@@ -121,6 +130,6 @@ def _voltage_vector(
     )
 
 
-def _half_form(matrix_f: np.ndarray, voltage: np.ndarray) -> float:
+def half_form(matrix_f: np.ndarray, voltage: np.ndarray) -> float:
     """½ Re(vᴴ M v) in joules, for M in farads and v in volts."""
     return 0.5 * float(np.real(np.conj(voltage) @ matrix_f @ voltage))
