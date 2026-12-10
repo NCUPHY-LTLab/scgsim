@@ -459,7 +459,9 @@ sweep: without `adaptive_tolerance` every frequency is solved in full
 already, and `set_driven` refuses it. The full solves count toward
 `adaptive_max_samples`, or Palace's cap of 20, together with the two at the
 lowest and the highest frequency, so a cap below them is refused. A
-full-solve frequency that falls on a frequency of another range is that
-frequency once. Palace may then compute the other range's frequency lower
-by a rounding error, keep it instead and stop as it starts, naming the
-full-solve frequency: move it more than 10 Hz away then.
+full-solve frequency must not also be a frequency of a range without
+`full_solve`: Palace keeps only one of the two, which one depends on how it
+rounds them, and stops as it starts when it keeps the other, so `set_driven`
+refuses it. Give that frequency in one range only, or keep the two more
+than 10 Hz apart. A window of an even number of points, for example, has no
+frequency at its centre.

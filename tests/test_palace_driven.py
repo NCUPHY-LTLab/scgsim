@@ -207,7 +207,7 @@ BAND_AND_WINDOW = [Linear(4e9, 9e9, points=501), Linear(7.30e9, 7.34e9, points=4
             {
                 "frequencies": [
                     Linear(4e9, 9e9, points=501),
-                    Linear(7.30e9, 7.34e9, points=5, full_solve=True),
+                    Linear(7.305e9, 7.345e9, points=5, full_solve=True),
                     Log(5.005e9, 8.005e9, points=3, full_solve=True),
                     Points([7.3566e9], full_solve=True),
                 ],
@@ -218,8 +218,8 @@ BAND_AND_WINDOW = [Linear(4e9, 9e9, points=501), Linear(7.30e9, 7.34e9, points=4
                     {"Type": "Linear", "MinFreq": 4.0, "MaxFreq": 9.0, "NSample": 501},
                     {
                         "Type": "Linear",
-                        "MinFreq": 7.3,
-                        "MaxFreq": 7.34,
+                        "MinFreq": 7.305,
+                        "MaxFreq": 7.345,
                         "NSample": 5,
                         "AddToPROM": True,
                     },
@@ -550,7 +550,7 @@ def test_a_plan_without_a_port_is_refused_by_every_call_that_prepares_it(
             lambda: {
                 "frequencies": [
                     Linear(4e9, 9e9, points=501),
-                    Points([5.5e9, 7.3566e9], full_solve=True),
+                    Points([5.505e9, 7.3566e9], full_solve=True),
                 ],
                 "adaptive_tolerance": 1e-3,
                 "adaptive_max_samples": 3,
@@ -564,7 +564,7 @@ def test_a_plan_without_a_port_is_refused_by_every_call_that_prepares_it(
             lambda: {
                 "frequencies": [
                     Linear(4e9, 9e9, points=501),
-                    Linear(5e9, 5.18e9, points=19, full_solve=True),
+                    Linear(5.005e9, 5.185e9, points=19, full_solve=True),
                 ],
                 "adaptive_tolerance": 1e-3,
             },

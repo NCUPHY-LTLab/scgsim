@@ -7,7 +7,8 @@ merged list when the sweep is set, and the read-back (``scgsim.palace.results.dr
 returned rows are that list.  So that every Palace build merges the same frequencies and prints each kept one
 apart, ``DrivenSweep`` takes each frequency only as one, to rounding, with the last one Palace keeps, or as farther
 from it than Palace's 1 Hz merge and 9 printed digits (``_merged``).  A range given ``full_solve=True`` writes
-Palace's ``AddToPROM``: an adaptive sweep solves its frequencies in full first.
+Palace's ``AddToPROM``: an adaptive sweep solves its frequencies in full first.  ``DrivenSweep`` takes none of them
+as one, to rounding, with a frequency of a range without it, since a build may keep either of the two.
 """
 
 from __future__ import annotations
@@ -207,8 +208,10 @@ class DrivenSweep:
             number, or ``adaptive_max_samples`` is not an integer.
         ValueError: ``ranges`` is empty; two frequencies are neither the same, to rounding, nor farther apart
             than Palace's 1 Hz merge and its 9 printed digits; ``adaptive_tolerance`` is not finite and above
-            zero; ``adaptive_max_samples`` or ``full_solve`` is given without ``adaptive_tolerance``; or an
-            adaptive sweep has no more frequencies than the full solves its model starts from, or a cap below them.
+            zero; ``adaptive_max_samples`` or ``full_solve`` is given without ``adaptive_tolerance``; a
+            ``full_solve`` frequency is the same, to rounding, as a frequency of a range without ``full_solve``;
+            or an adaptive sweep has no more frequencies than the full solves its model starts from, or a cap
+            below them.
     """
 
     ranges: Sequence[FrequencyRange]
@@ -224,6 +227,10 @@ class DrivenSweep:
         merge = _merged(self.samples())
         if merge.unsure is not None:
             raise ValueError(_unsure_refusal(where, merge.unsure))
+        if merge.shared_full_solve is not None:
+            raise ValueError(
+                _shared_full_solve_refusal(where, self.ranges, merge.shared_full_solve)
+            )
         frequencies = merge.frequencies
         if self.adaptive:
             _check_model_start(where, self, frequencies)
@@ -266,11 +273,31 @@ class _UnsurePair(NamedTuple):
     spacing: float
 
 
+class _Sample(NamedTuple):
+    """One frequency of a ``Samples`` entry, in GHz, the entry's place in the list, and whether it has ``AddToPROM``."""
+
+    frequency: float
+    entry: int
+    full_solve: bool
+
+
+class _SharedFullSolve(NamedTuple):
+    """A ``full_solve`` frequency and a frequency of a range without ``full_solve`` that Palace merges into one."""
+
+    full_solve: _Sample
+    other: _Sample
+
+
 class _Merge(NamedTuple):
-    """The frequencies Palace keeps, and the first one a build may keep or drop by its rounding, if any."""
+    """The frequencies Palace keeps, and the first one a build may keep or drop by its rounding, if any.
+
+    ``shared_full_solve`` is the first ``full_solve`` frequency Palace merges with a frequency of a range without
+    ``full_solve``, if any.
+    """
 
     frequencies: tuple[float, ...]
     unsure: _UnsurePair | None
+    shared_full_solve: _SharedFullSolve | None
 
 
 def _merged(entries: Iterable[Mapping[str, Any]]) -> _Merge:
@@ -287,14 +314,24 @@ def _merged(entries: Iterable[Mapping[str, Any]]) -> _Merge:
     keeps.  Below 1 GHz a printed unit is 1 Hz or less, so the merge distance sets the spacing there; from 1 GHz up
     the printed unit does.  A frequency is computed to the last place as unfused arithmetic rounds it
     (``_entry_frequencies``).
+
+    Palace merges the ``AddToPROM`` frequencies apart from the rest, the same way, and looks for each among the
+    frequencies it keeps by its exact value, stopping when one is not there (``DrivenSolverData``).  A merged
+    group of one frequency keeps its lowest value in both lists, unless that value is of a range without
+    ``AddToPROM``: then the full solve is not found.  Which value of the group is lowest is a build's rounding,
+    even when this walk computes them equal, so a group that holds both kinds is ``shared_full_solve``.
     """
     merged: list[float] = []
     unsure: _UnsurePair | None = None
-    for frequency in sorted(f for entry in entries for f in _entry_frequencies(entry)):
+    shared: _SharedFullSolve | None = None
+    # The samples merged into the last frequency kept, that frequency first.
+    group: list[_Sample] = []
+    for sample in sorted(_samples(entries)):
+        frequency = sample.frequency
         if merged:
             distance = frequency - merged[-1]
             rounding = _ROUNDING_ULPS * math.ulp(frequency)
-            spacing = max(_SAME_FREQUENCY_GHZ, printed_unit_ghz(frequency)) + rounding
+            spacing = _spacing_ghz(frequency)
             # The same value cannot round apart; any other pair keeps the rounding below the 1 Hz merge.
             same = distance == 0.0 or (
                 distance <= rounding and distance + rounding < _SAME_FREQUENCY_GHZ
@@ -302,9 +339,36 @@ def _merged(entries: Iterable[Mapping[str, Any]]) -> _Merge:
             if unsure is None and not same and distance <= spacing:
                 unsure = _UnsurePair(merged[-1], frequency, spacing)
             if distance < _SAME_FREQUENCY_GHZ:
+                group.append(sample)
                 continue
+        shared = shared or _shared_full_solve(group)
         merged.append(frequency)
-    return _Merge(tuple(merged), unsure)
+        group = [sample]
+    return _Merge(tuple(merged), unsure, shared or _shared_full_solve(group))
+
+
+def _samples(entries: Iterable[Mapping[str, Any]]) -> list[_Sample]:
+    """Every frequency of the ``Samples`` entries, with its entry's place and ``AddToPROM`` (Palace's default false)."""
+    return [
+        _Sample(frequency, k, entry.get("AddToPROM", False) is True)
+        for k, entry in enumerate(entries)
+        for frequency in _entry_frequencies(entry)
+    ]
+
+
+def _shared_full_solve(group: Sequence[_Sample]) -> _SharedFullSolve | None:
+    """A ``full_solve`` frequency of one merged ``group`` and a frequency of a range without it, if it holds both."""
+    full_solve = next((sample for sample in group if sample.full_solve), None)
+    other = next((sample for sample in group if not sample.full_solve), None)
+    if full_solve is None or other is None:
+        return None
+    return _SharedFullSolve(full_solve, other)
+
+
+def _spacing_ghz(frequency_ghz: float) -> float:
+    """How far apart two frequencies must be there, in GHz, for every build to keep both and print them apart."""
+    apart = max(_SAME_FREQUENCY_GHZ, printed_unit_ghz(frequency_ghz))
+    return apart + _ROUNDING_ULPS * math.ulp(frequency_ghz)
 
 
 def _unsure_refusal(where: Declared, pair: _UnsurePair) -> str:
@@ -315,6 +379,22 @@ def _unsure_refusal(where: Declared, pair: _UnsurePair) -> str:
         f"must be the same or more than {spacing_hz:.6g} Hz apart there: Palace takes frequencies less than 1 Hz "
         f"apart as one, and prints each with {PRINTED_DIGITS} significant digits, so closer ones could not be read "
         f"back as Palace solved them. Give them as one frequency, or more than {spacing_hz:.6g} Hz apart"
+    )
+
+
+def _shared_full_solve_refusal(
+    where: Declared, ranges: Sequence[FrequencyRange], shared: _SharedFullSolve
+) -> str:
+    """The refusal of a ``full_solve`` frequency Palace merges with a frequency of a range without ``full_solve``."""
+    full_solve, other = shared
+    spacing_hz = _spacing_ghz(full_solve.frequency) * 1e9
+    return where.refusal(
+        f"{full_solve.frequency:.12g} GHz of frequencies[{full_solve.entry}], a "
+        f"{type(ranges[full_solve.entry]).__name__} range with full_solve, is the same frequency, to rounding, as "
+        f"{other.frequency:.12g} GHz of frequencies[{other.entry}], a {type(ranges[other.entry]).__name__} range "
+        "without it: Palace keeps only one of the two, which one depends on how its build rounds them, and it "
+        "stops when the one it keeps is not the full solve. Give that frequency in one of the two ranges only, "
+        f"or keep the two more than {spacing_hz:.6g} Hz apart"
     )
 
 
@@ -459,9 +539,8 @@ def _full_solve_count(sweep: DrivenSweep, frequencies_ghz: Sequence[float]) -> i
 
     As ``DrivenSolverData`` reads ``AddToPROM``: every marked range's frequencies, merged as all of them are
     (``palace_frequencies_ghz``), less the lowest and the highest of the sweep.  Palace then looks for each one
-    among the frequencies it keeps, by its exact value, and stops when one is not there.  In an accepted sweep
-    (``_merged``) that can only be a full solve within rounding of another frequency, which a build keeps or drops by its own
-    rounding, so Palace's own check decides it.
+    among the frequencies it keeps, by its exact value, and stops when one is not there.  An accepted sweep has
+    no full solve merged with a frequency of a range without ``full_solve`` (``_merged``), so each one is there.
     """
     marked = palace_frequencies_ghz(
         item.samples_entry() for item in sweep.ranges if item.full_solve

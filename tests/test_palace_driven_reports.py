@@ -194,14 +194,14 @@ def test_the_sweep_card_marks_the_ranges_of_full_solves(tmp_path):
     sweep = DrivenSweep(
         ranges=[
             Linear(4e9, 9e9, points=501),
-            Linear(7.30e9, 7.34e9, points=5, full_solve=True),
+            Linear(7.305e9, 7.345e9, points=5, full_solve=True),
             Points([7.3566e9], full_solve=True),
         ],
         adaptive_tolerance=1e-3,
     )
     card = (
-        "4–9 GHz, 501 points; 7.3–7.34 GHz, 5 points, full solve; "
-        "7.3566 GHz, full solve; 502 frequencies"
+        "4–9 GHz, 501 points; 7.305–7.345 GHz, 5 points, full solve; "
+        "7.3566 GHz, full solve; 507 frequencies"
     )
     assert f">{card}</div>" in replace(trust, sweep=sweep).convergence_html()
 

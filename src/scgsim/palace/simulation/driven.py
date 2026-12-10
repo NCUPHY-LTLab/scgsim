@@ -99,7 +99,7 @@ class DrivenSim(PalaceSimulation):
         ``adaptive_max_samples`` caps those solves per port (Palace's own cap, 20, when omitted).  The model
         starts from full solves at the lowest and the highest frequency; a range given ``full_solve=True``,
         ``Points([7.3566e9], full_solve=True)`` say, adds full solves at each of its frequencies, which count
-        toward the cap.  Whether the adaptive sweep converged is written only to Palace's log.  The values are
+        toward the cap; none of them may also be a frequency of a range without ``full_solve``.  Whether the adaptive sweep converged is written only to Palace's log.  The values are
         checked (``DrivenSweep``) before any is stored.
 
         Raises:
@@ -107,8 +107,9 @@ class DrivenSim(PalaceSimulation):
                 ``adaptive_max_samples`` is not an integer.
             ValueError: ``frequencies`` is empty; two of its frequencies are neither the same nor that far
                 apart; ``adaptive_tolerance`` is not above 0; ``adaptive_max_samples`` or ``full_solve`` is given
-                without ``adaptive_tolerance``; or an adaptive sweep has no more frequencies than the full solves
-                its model starts from, or a cap below them.
+                without ``adaptive_tolerance``; a ``full_solve`` frequency is also a frequency of a range without
+                it; or an adaptive sweep has no more frequencies than the full solves its model starts from, or a
+                cap below them.
         """
         self.sweep = DrivenSweep(
             ranges=frequencies,

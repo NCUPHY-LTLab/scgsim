@@ -304,4 +304,4 @@ sim.set_driven(
 )
 ```
 
-`full_solve` 可用於 `Linear`、`Log` 與 `Points`，但只在自適應掃頻中有作用：不給 `adaptive_tolerance` 時，每個頻率本來就會完整求解，`set_driven` 會拒絕它。這些完整求解與最低、最高頻率的兩次求解一起計入 `adaptive_max_samples`（不給時是 Palace 的上限 20），上限低於它們就會被拒絕。落在另一個範圍某個頻率上的完整求解頻率，與那個頻率算作同一個。這時 Palace 可能把另一個範圍的頻率算低一個捨入誤差、改保留它，並在一開始就停下、指出這個完整求解頻率：這時請把它移開 10 Hz 以上。
+`full_solve` 可用於 `Linear`、`Log` 與 `Points`，但只在自適應掃頻中有作用：不給 `adaptive_tolerance` 時，每個頻率本來就會完整求解，`set_driven` 會拒絕它。這些完整求解與最低、最高頻率的兩次求解一起計入 `adaptive_max_samples`（不給時是 Palace 的上限 20），上限低於它們就會被拒絕。完整求解的頻率不能同時是某個沒有 `full_solve` 的範圍的頻率：Palace 只保留兩者之一，保留哪一個取決於它的捨入，保留了另一個時就會在一開始停下，所以 `set_driven` 會拒絕。請只在一個範圍裡給這個頻率，或讓兩者相距超過 10 Hz。例如點數為偶數的窄頻段，中心就沒有頻率。

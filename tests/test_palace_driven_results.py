@@ -599,13 +599,19 @@ def test_a_list_of_sampled_frequencies_palace_wraps_is_read_whole(tmp_path):
 def test_a_sweep_with_a_full_solve_reads_back_with_the_samples_palace_logged(tmp_path):
     """A ``Point`` entry with ``AddToPROM`` reads back as a range of full solves, and the log's samples as before.
 
-    6 GHz is a frequency of the 81-point sweep, so the rows are unchanged.  Palace solves a full-solve frequency
-    right after the two ends, so it is the third sample in the log, as in the hanger resonator's run (issue 307).
+    The 81-point sweep is written as 2 to 5.9 GHz, a full solve at 6 GHz and 6.1 to 10 GHz, so the frequencies,
+    and the rows, are unchanged; a full solve is not also a frequency of a range without it (``DrivenSweep``).
+    Palace solves a full-solve frequency right after the two ends, so it is the third sample in the log, as in
+    the hanger resonator's run (issue 307).
     """
     root = copied_run(ADAPTIVE_RUN, tmp_path)
-    full_solve = {"Type": "Point", "Freq": [6.0], "AddToPROM": True}
+    samples = [
+        {"Type": "Linear", "MinFreq": 2.0, "MaxFreq": 5.9, "NSample": 40},
+        {"Type": "Point", "Freq": [6.0], "AddToPROM": True},
+        {"Type": "Linear", "MinFreq": 6.1, "MaxFreq": 10.0, "NSample": 40},
+    ]
     _rewrite_config(
-        root, lambda config: config["Solver"]["Driven"]["Samples"].append(full_solve)
+        root, lambda config: config["Solver"]["Driven"].update(Samples=samples)
     )
     _rewrite_log(
         root,

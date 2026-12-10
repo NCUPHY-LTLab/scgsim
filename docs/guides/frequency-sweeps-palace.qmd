@@ -27,14 +27,14 @@ Each row gives the list for `set_driven`; all but the last also set
 |----------|----------------------|--------------------|
 | A broadband response | `[Linear(4e9, 9e9, points=2500)]` | 9 and 4 full solves (ports 1 and 2), 3,940 s. The points are 2.0 MHz apart: none falls in the resonance's notch, and the nearest, 0.68 MHz above $f_0$, shows \|S21\| at −0.94 dB. |
 | The $f_0$ and Q of a narrow resonance | `[Linear(4e9, 9e9, points=501), Linear(f0 - w, f0 + w, points=2001)]` with `w = 20 * f0 / Q` | 9 and 4 full solves, 3,948 s. A fit of the notch gives $f_0$ and Q; S21 agrees with the full solves of the last row to 2.4 × 10⁻⁶. |
-| The same, when you know $f_0$ | add `Points([f0], full_solve=True)` to that list | 5 and 5 full solves, $f_0$ among them, 3,588 s: the model took 921 s to build instead of 1,190 s. S21 agrees with the row above to 1.4 × 10⁻⁵. |
+| The same, when you know $f_0$ | add `Points([f0], full_solve=True)` to that list, with `points=2000` in the window so that $f_0$ is not also one of its frequencies | 5 and 5 full solves, $f_0$ among them, 3,588 s (run with the 2,001-point window, $f_0$ its centre): the model took 921 s to build instead of 1,190 s. S21 agrees with the row above to 1.4 × 10⁻⁵. |
 | A few exact frequencies, without an adaptive sweep | `[Points([...])]`, without `adaptive_tolerance`; near a high-Q resonance also `set_numerical(tolerance=1e-9)` | Every frequency in full, 117 to 119 s each per port: 9 frequencies around $f_0$ took 2,137 s and fit the same notch as the second row. |
 
 For a resonator, start from the second row: one run gives the broadband
 response and the resonance, and it needs only a rough $f_0$ and Q to place
 the window. The window above spans ±20 linewidths with 50 points per
-linewidth. How to give and combine ranges, and how a `full_solve` frequency
-shares a frequency with another range, is in
+linewidth. How to give and combine ranges, and why a `full_solve` frequency
+must not also be a frequency of a range without it, is in
 [Dense sampling where it matters](s-parameters-palace.qmd#dense-sampling).
 
 ## What a sweep costs {#what-a-sweep-costs}
