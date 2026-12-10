@@ -8,15 +8,16 @@ does with each unit (``SurfaceUnit``, in ``surface_correction_records``):
   by their whole surface (``baseline_index``) and their margin (``margin_um``), never by name.
 - An MA side wall is replaced when its conductor's banded MA units are all corrected: F_MA covers it.  It is kept
   raw when its conductor has no banded MA unit (no gap edge borders it) or one kept raw.
-- Every other unit is kept raw, with the reason: the record has no factor for its type, it has no bands (the
-  substrate underside, a face with no gap edge, a spec without margins), or it lacks a margin row because no part
-  of it lies that far from a gap edge.
+- Every other unit is kept raw, with the reason: the record has no factor for its type, its conductor is drawn
+  thicker or thinner than the record's 2D section, it has no bands (the substrate underside, a face with no gap
+  edge, a spec without margins), or it lacks a margin row because no part of it lies that far from a gap edge.
 
 Refused: a record whose film of a type differs from the run's Surface-EPR film of that type, a banded unit cut at
-other margins than the record's, and a conductor drawn as a volume of another thickness than the record's section.
-No unit is left out: a narrow structure or a junction lead is corrected like any other unit and flagged; this
-version flags both as not evaluated, since a run's records hold neither its conductor widths and gaps nor which
-lumped sheet is a junction.
+other margins than the record's, and a run whose geometry sidecar is missing or altered, so its conductors cannot
+be checked.  A conductor of another thickness is not refused: the correction stays global, and only the units on
+that conductor are kept raw and flagged (``conductor_check`` sums it up).  No unit is left out: a narrow structure
+or a junction lead is corrected like any other unit and flagged; this version flags both as not evaluated, since a
+run's records hold neither its conductor widths and gaps nor which lumped sheet is a junction.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import json
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from scgsim.geometry.source.surface_epr_specs import margins_of
@@ -52,7 +54,7 @@ JUNCTION_NOT_EVALUATED = "not evaluated: an Electrostatic run's records do not s
 
 _WHERE_RECORD = (
     "the correction record passed to electrostatic_result(surface_correction=...): use one computed for "
-    "this run's films, margins and conductor"
+    "this run's films and margins"
 )
 # Margins and thicknesses are written as decimal numbers in µm and metres; this tolerance only absorbs their
 # conversion, never a physical difference.
@@ -76,16 +78,19 @@ def bind_surface_correction(
     """The correction ``record`` applied to the surface units of ``run``, whose regions are ``regions``.
 
     Raises:
-        ValueError: the record's film of a type is not the run's, a banded unit is cut at other margins than the
-            record's, or a conductor of the model is drawn as a volume of another thickness than the record's
-            section; or the sidecar the run's mesh manifest seals is missing or altered.
+        ValueError: the record's film of a type is not the run's, or a banded unit is cut at other margins than
+            the record's; or the sidecar the run's mesh manifest seals is missing or altered.
     """
     facts = unit_facts(run.provenance.index_map)
     require_record_fits(regions, facts, record)
+    thicknesses = conductor_thicknesses_um(run)
+    units = surface_units(
+        regions, facts, record, different_conductors(thicknesses, record)
+    )
     return AppliedSurfaceCorrection(
         record=record,
-        conductor_check=conductor_check(conductor_thicknesses_um(run), record),
-        units=surface_units(regions, facts, record),
+        conductor_check=conductor_check(thicknesses, record, units),
+        units=units,
     )
 
 
@@ -196,32 +201,38 @@ def conductor_thicknesses_um(run: ResolvedRunData) -> dict[str, tuple[float, ...
     return {entity_id: tuple(values) for entity_id, values in thicknesses.items()}
 
 
-def conductor_check(
+def different_conductors(
     thicknesses_um: Mapping[str, tuple[float, ...]], record: SurfaceEprCorrection
-) -> str:
-    """Whether every conductor of the model has the thickness of the record's 2D section, in words.
+) -> dict[str, tuple[float, ...]]:
+    """The conductors drawn as a volume of another thickness than the record's section, with their thicknesses.
 
-    A conductor drawn as a volume is compared; a sheet, which a run draws at one height, is not evaluated.
-
-    Raises:
-        ValueError: a conductor drawn as a volume has another thickness, naming each.
+    F depends on the metal's thickness at the edge, so a unit on such a conductor would take a factor that is not
+    its own.  A sheet, which a run draws at one height, is not compared.
     """
-    expected_um = record.conductor.thickness_m * 1e6
-    different = {
-        entity_id: [value for value in values if value > 0.0]
+    expected_um = _section_thickness_um(record)
+    return {
+        entity_id: tuple(value for value in values if value > 0.0)
         for entity_id, values in sorted(thicknesses_um.items())
         if any(
             value > 0.0 and not math.isclose(value, expected_um, rel_tol=_SAME)
             for value in values
         )
     }
-    if different:
-        raise ValueError(
-            Declared("Surface-EPR correction record", _WHERE_RECORD).refusal(
-                f"was computed for a conductor {expected_um:g} µm thick, and the model's conductors "
-                f"{different} (µm) are not"
-            )
-        )
+
+
+def conductor_check(
+    thicknesses_um: Mapping[str, tuple[float, ...]],
+    record: SurfaceEprCorrection,
+    units: Sequence[SurfaceUnit],
+) -> str:
+    """How the model's conductors compare with the record's 2D section, in words, after ``units`` were decided.
+
+    ``"matches: ..."`` when every conductor drawn as a volume has the section's thickness, ``"differs: ..."``
+    when some do not (their units are kept raw, and it says when no unit is corrected at all), and
+    ``"not evaluated: ..."`` when every conductor is a sheet.  Sheets beside volumes are named as not evaluated.
+    """
+    expected_um = _section_thickness_um(record)
+    different = different_conductors(thicknesses_um, record)
     volumes = sorted(
         entity_id
         for entity_id, values in thicknesses_um.items()
@@ -237,16 +248,42 @@ def conductor_check(
             f"not evaluated: the run draws its conductors {sheets} as sheets, whose thickness its records "
             "do not hold"
         )
-    text = f"matches: the conductors {volumes} are {expected_um:g} µm thick, as the record's section"
-    return text + (f"; not evaluated for the sheets {sheets}" if sheets else "")
+    parts = (
+        [
+            f"differs: the conductors {different} (µm) are not {expected_um:g} µm thick, as the record's "
+            "section, and their units are kept raw"
+        ]
+        if different
+        else [
+            f"matches: the conductors {volumes} are {expected_um:g} µm thick, as the record's section"
+        ]
+    )
+    matching = [entity_id for entity_id in volumes if entity_id not in different]
+    if different and matching:
+        parts.append(f"matches for {matching}")
+    if sheets:
+        parts.append(f"not evaluated for the sheets {sheets}")
+    corrected = [unit for unit in units if unit.status == CORRECTED]
+    if different and any(unit.interface_type == "SA" for unit in corrected):
+        parts.append(
+            "SA units are corrected: the run's records do not say which conductors border an SA face"
+        )
+    if different and not corrected:
+        parts.append("no unit is corrected")
+    return "; ".join(parts)
 
 
 def surface_units(
     regions: Sequence[EnergyRegion],
     facts: Mapping[int, UnitFacts],
     record: SurfaceEprCorrection,
+    different: Mapping[str, tuple[float, ...]] = MappingProxyType({}),
 ) -> tuple[SurfaceUnit, ...]:
-    """What the correction does with each whole-surface unit of ``regions``, in region order."""
+    """What the correction does with each whole-surface unit of ``regions``, in region order.
+
+    ``different`` are the conductors of another thickness than the record's section (``different_conductors``):
+    the units on them are kept raw.
+    """
     wholes = whole_surfaces(regions)
     margin_rows = [
         region
@@ -255,12 +292,14 @@ def surface_units(
         and region.selection.margin_um is not None
     ]
     faces = {
-        whole: _face_unit(whole, facts[whole.index], margin_rows, record)
+        whole: _on_other_thickness(whole, different, record)
+        or _face_unit(whole, facts[whole.index], margin_rows, record)
         for whole in wholes
         if not _is_ma_sidewall(whole)
     }
     walls = {
-        whole: _sidewall_unit(whole, faces, facts, record)
+        whole: _on_other_thickness(whole, different, record)
+        or _sidewall_unit(whole, faces, facts, record)
         for whole in wholes
         if _is_ma_sidewall(whole)
     }
@@ -286,6 +325,33 @@ def whole_surfaces(regions: Sequence[EnergyRegion]) -> list[EnergyRegion]:
         if isinstance(region.selection, SurfaceSelection)
         and region.selection.baseline_index == region.index
     ]
+
+
+def _on_other_thickness(
+    whole: EnergyRegion,
+    different: Mapping[str, tuple[float, ...]],
+    record: SurfaceEprCorrection,
+) -> SurfaceUnit | None:
+    """A unit on a conductor of another thickness than the record's section, kept raw with the flag; else None.
+
+    A unit of a type the record has no factor for stays raw for that reason instead.
+    """
+    if record.factor(surface_type(whole)) is None:
+        return None
+    for entity_id in _entities(whole):
+        if entity_id in different:
+            thickness = ", ".join(f"{value:g}" for value in different[entity_id])
+            return _kept_raw(
+                whole,
+                f"conductor {entity_id} is {thickness} µm thick, the record's factors are for "
+                f"{_section_thickness_um(record):g} µm",
+            )
+    return None
+
+
+def _section_thickness_um(record: SurfaceEprCorrection) -> float:
+    """The thickness of the record's section conductor, in µm, as a run's sidecar gives thicknesses."""
+    return record.conductor.thickness_m * 1e6
 
 
 def _face_unit(

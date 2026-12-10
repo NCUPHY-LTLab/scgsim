@@ -347,7 +347,7 @@ $$
 |---|---|---|
 | `corrected` | 有 band、且有 $m_1$ 與 $m_2$ 兩個 margin 列的單位，而紀錄有它這種類型的係數。 | $Cp(\ge m_2) + F\,[Cp(\ge m_1) - Cp(\ge m_2)]$ |
 | `replaced` | MA 側壁，而它的導體上有 band 的 MA 單位全都已修正。 | 包含在那些單位的值裡。 |
-| `kept_raw` | 其他所有單位。`reason` 說明原因：紀錄沒有它這種類型的係數；它沒有 band（基板底面、沒有 gap 邊緣的面，或 spec 沒有要求 margin）；它缺少 $m_1$ 或 $m_2$ 的 margin 列，因為它沒有任何部分離 gap 邊緣那麼遠；或它是不在 gap 旁的 MA 側壁。 | 它的 3D 原值。 |
+| `kept_raw` | 其他所有單位。`reason` 說明原因：紀錄沒有它這種類型的係數；它的導體厚度與紀錄的截面不同（`conductor <id> is <t> µm thick, the record's factors are for <t_rec> µm`，它的側壁也一樣）；它沒有 band（基板底面、沒有 gap 邊緣的面，或 spec 沒有要求 margin）；它缺少 $m_1$ 或 $m_2$ 的 margin 列，因為它沒有任何部分離 gap 邊緣那麼遠；或它是不在 gap 旁的 MA 側壁。 | 它的 3D 原值。 |
 
 **側壁。** F_MA 涵蓋金屬側壁上的薄膜，所以 3D 的 MA 側壁與 3D 的條帶 $[0, m_1)$ 一起被取代。幾何不變：SGB 把每個導體的側壁保留為一列沒有 band 的列，報告也把它們分開列出。
 
@@ -421,7 +421,13 @@ $$
 - 沒有 Cp 的計算，並附上 `cp_status` 的原因；
 - 紀錄中某種類型的薄膜與計算中該類型的 Surface-EPR 薄膜不同，並列出每個單位；
 - 有 band 的單位，切的 margin 不包含紀錄的 $m_1$ 與 $m_2$；
-- 模型中以實體畫出、厚度與紀錄的 `conductor` 不同的任何導體。厚度從幾何 sidecar 讀取，它的 SHA-256 記在計算已封存的 mesh manifest 裡；位元組不符的 sidecar 會被拒絕。以薄片畫出的導體（Route A）在計算的紀錄裡沒有厚度：`conductor_check` 對它標為 `not evaluated`。
+- 幾何 sidecar 不見，或它的位元組與計算已封存的 mesh manifest 記錄的不符：無法檢查導體。
+
+**導體厚度。** F 取決於邊緣處的金屬厚度。每個導體的厚度從幾何 sidecar 讀取，再與紀錄的 `conductor` 比較；厚度不同的導體不會被拒絕，因為修正維持全域套用。它上面的單位與它的側壁保留原值，並標記 `conductor <id> is <t> µm thick, the record's factors are for <t_rec> µm`；厚度與紀錄相同的導體上的單位都會修正。所以畫出 junction 層、airbridge 或另一種厚度的 flip-chip die 的模型，它的 pad 仍然會被修正。`conductor_check` 總結如下：
+
+- `matches: ...`：以實體畫出的導體都與紀錄同厚；
+- `differs: ...`：列出厚度不同的導體，再列出相同的；完全沒有單位能修正時，加上 `no unit is corrected`。在計算的紀錄裡，SA 面不屬於單一導體，所以 SA 單位照樣修正，這裡也會註明；
+- `not evaluated: ...`：所有導體都是薄片（Route A），計算的紀錄裡沒有它們的厚度；紀錄照樣套用。與實體並存的薄片，會列為未評估。
 
 `corrected_capacitance()` 拒絕被取代的側壁，因為它的值在它導體的 MA 單位裡；`surface_correction_report()` 拒絕讀取時沒有給紀錄的結果。
 

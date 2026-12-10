@@ -133,7 +133,7 @@ def test_a_type_whose_spec_asks_for_no_margins_stays_raw(returned):
 
 
 def test_a_returned_run_refuses_a_record_that_does_not_fit(returned):
-    """Another film, other margins, another conductor thickness, or something that is not a record."""
+    """Another film, other margins, or something that is not a record."""
     with pytest.raises(ValueError, match="film found"):
         returned.electrostatic_result(
             surface_correction=_run_record(
@@ -149,12 +149,29 @@ def test_a_returned_run_refuses_a_record_that_does_not_fit(returned):
                 )
             )
         )
-    with pytest.raises(ValueError, match="was computed for a conductor 0.1 µm thick"):
-        returned.electrostatic_result(
-            surface_correction=_run_record(conductor=SectionConductor(1e-7))
-        )
     with pytest.raises(TypeError, match="must be a SurfaceEprCorrection"):
         returned.electrostatic_result(surface_correction=_run_record().to_payload())
+
+
+def test_conductors_of_another_thickness_keep_their_units_raw(returned):
+    """The run's conductors are 0.2 µm and the record's section 0.1 µm: every MA and MS unit stays raw, flagged.
+
+    Nothing is refused, and the conductor check says that no unit is corrected.
+    """
+    es = returned.electrostatic_result(
+        surface_correction=_run_record(conductor=SectionConductor(1e-7))
+    )
+    applied = es.surface_correction
+    assert applied.conductor_check.startswith(
+        "differs: the conductors {'ground_0000': (0.2,), 'pad': (0.2,)} (µm) are not 0.1 µm thick"
+    )
+    assert applied.conductor_check.endswith("; no unit is corrected")
+    pad = applied.unit(next(r for r in es.regions if r.name == "MA::pad__top"))
+    assert (pad.status, pad.reason) == (
+        "kept_raw",
+        "conductor pad is 0.2 µm thick, the record's factors are for 0.1 µm",
+    )
+    assert all(unit.status == "kept_raw" for unit in applied.units)
 
 
 def test_an_altered_sidecar_is_refused(returned):

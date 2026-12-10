@@ -130,7 +130,7 @@ class AppliedSurfaceCorrection:
 
     ``units`` are the run's whole-surface units in region order, each with what the correction does with it.
     ``conductor_check`` says whether the run's conductors have the thickness of the record's 2D section:
-    ``"matches: ..."``, or ``"not evaluated: <why>"`` (a run that differs is refused when it is read).
+    ``"matches: ..."``, ``"differs: ..."`` (the units on the others are kept raw), or ``"not evaluated: <why>"``.
     ``record_sha256`` names the record.
     """
 

@@ -569,7 +569,7 @@ an unbanded row.
 |---|---|---|
 | `corrected` | A banded unit with margin rows at $m_1$ and $m_2$, of a type the record has a factor for. | $Cp(\ge m_2) + F\,[Cp(\ge m_1) - Cp(\ge m_2)]$ |
 | `replaced` | An MA side wall whose conductor's banded MA units are all corrected. | Part of those units' value. |
-| `kept_raw` | Every other unit. `reason` says why: the record has no factor for its type; it has no bands (the substrate underside, a face with no gap edge, or a spec that asks for no margins); it lacks the margin row at $m_1$ or $m_2$, because no part of it lies that far from a gap edge; or it is an MA side wall at no gap. | Its 3D value. |
+| `kept_raw` | Every other unit. `reason` says why: the record has no factor for its type; its conductor is drawn at another thickness than the record's section (`conductor <id> is <t> µm thick, the record's factors are for <t_rec> µm`, its side wall too); it has no bands (the substrate underside, a face with no gap edge, or a spec that asks for no margins); it lacks the margin row at $m_1$ or $m_2$, because no part of it lies that far from a gap edge; or it is an MA side wall at no gap. | Its 3D value. |
 
 **Side walls.** F_MA covers the film on the metal's side wall, so the 3D MA
 side wall is replaced along with the 3D strip $[0, m_1)$. The geometry does not
@@ -666,11 +666,28 @@ canonical JSON, names it in a result (`record_sha256`).
   that type, naming each unit;
 - a banded unit cut at margins that do not include the record's $m_1$ and
   $m_2$;
-- any conductor of the model drawn as a volume whose thickness differs from
-  the record's `conductor`. The thickness is read from the geometry sidecar, whose SHA-256
-  the run's sealed mesh manifest records; a sidecar whose bytes differ is
-  refused. A conductor drawn as a sheet (Route A) has no thickness in the run's
-  records: `conductor_check` says `not evaluated` for it.
+- a run whose geometry sidecar is missing, or whose bytes are not the ones
+  its sealed mesh manifest records: the conductors cannot be checked.
+
+**Conductor thickness.** F depends on the metal's thickness at the edge. Each
+conductor's thickness is read from the geometry sidecar and compared with the
+record's `conductor`; a conductor of another thickness is not refused, since
+the correction stays global. The units on it, and its side walls, are kept raw
+with the flag `conductor <id> is <t> µm thick, the record's factors are for
+<t_rec> µm`, and every unit on a conductor of the record's thickness is
+corrected. A model with a drawn junction layer, an airbridge or a flip-chip die
+of another thickness still has its pads corrected. `conductor_check` sums it
+up:
+
+- `matches: ...` when every conductor drawn as a volume has the record's
+  thickness;
+- `differs: ...` naming the conductors that do not, then those that do, and
+  `no unit is corrected` when nothing could be. SA faces are not tied to one
+  conductor in a run's records, so SA units are still corrected, and it says
+  so;
+- `not evaluated: ...` when every conductor is a sheet (Route A), whose
+  thickness a run's records do not hold; the record is applied. Sheets beside
+  volumes are named as not evaluated.
 
 `corrected_capacitance()` refuses a replaced side wall, whose value is in its
 conductor's MA units, and `surface_correction_report()` refuses a result read

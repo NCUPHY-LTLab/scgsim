@@ -32,6 +32,7 @@ from scgsim.palace.results.surface_correction import (
     NARROWEST_NOT_EVALUATED,
     UnitFacts,
     conductor_check,
+    different_conductors,
     require_record_fits,
     surface_units,
 )
@@ -195,20 +196,26 @@ def _record(factors=None, **changes) -> SurfaceEprCorrection:
 
 
 def _result(
-    record=None, matrices=None, regions=_REGIONS, facts=_FACTS
+    record=None, matrices=None, regions=_REGIONS, facts=_FACTS, thicknesses=None
 ) -> PalaceElectrostaticResult:
-    """A result over the synthetic regions, each with its synthetic Cp, with ``record`` applied."""
+    """A result over the synthetic regions, each with its synthetic Cp, with ``record`` applied.
+
+    ``thicknesses`` are the conductors' thicknesses in µm, by Entity, as a run's sidecar gives them; by default
+    every conductor has the record's.
+    """
     regions_only = tuple(region for region, _ in regions)
     matrices = matrices or {region: k * 1e-18 * _SHAPE for region, k in regions}
-    applied = (
-        None
-        if record is None
-        else AppliedSurfaceCorrection(
-            record=record,
-            conductor_check="matches: synthetic",
-            units=surface_units(regions_only, facts, record),
+    applied = None
+    if record is not None:
+        thicknesses = thicknesses or {"chip/PAD": (0.1,), "chip/GROUND": (0.1,)}
+        units = surface_units(
+            regions_only, facts, record, different_conductors(thicknesses, record)
         )
-    )
+        applied = AppliedSurfaceCorrection(
+            record=record,
+            conductor_check=conductor_check(thicknesses, record, units),
+            units=units,
+        )
     return PalaceElectrostaticResult(
         terminals=_TERMINALS,
         reference=GroundReference((), (), (), True),
@@ -503,17 +510,104 @@ def test_a_record_that_does_not_fit_the_run_is_refused():
 
 
 def test_the_conductor_is_checked_against_the_section():
-    """A volume of another thickness is refused; a sheet is not evaluated."""
+    """Every conductor matching says so; sheets are not evaluated, and are named beside volumes."""
     record = _record()
-    assert conductor_check(
-        {"chip/PAD": (0.1,), "chip/GROUND": (0.1,)}, record
-    ).startswith("matches")
-    with pytest.raises(ValueError, match=r"'chip/PAD': \[0.2\]"):
-        conductor_check({"chip/PAD": (0.2,), "chip/GROUND": (0.1,)}, record)
-    sheets = conductor_check({"chip/PAD": (0.0,)}, record)
-    assert sheets.startswith(
+    es = _result(record)
+    assert es.surface_correction.conductor_check == (
+        "matches: the conductors ['chip/GROUND', 'chip/PAD'] are 0.1 µm thick, as the record's section"
+    )
+    units = es.surface_correction.units
+    assert conductor_check({"chip/PAD": (0.0,)}, record, units).startswith(
         "not evaluated: the run draws its conductors ['chip/PAD'] as sheets"
     )
+    assert conductor_check(
+        {"chip/PAD": (0.1,), "chip/GROUND": (0.0,)}, record, units
+    ).endswith("; not evaluated for the sheets ['chip/GROUND']")
+
+
+def test_units_on_a_conductor_of_another_thickness_stay_raw_and_the_rest_are_corrected():
+    """Two conductor thicknesses: the pad's units (0.2 µm) stay raw with the flag, the ground's (0.1 µm) are corrected.
+
+    Nothing is refused: the correction stays global, and only what does not fit the record's section is flagged.
+    """
+    ground_bottom = _surface(
+        14, "MS::chip/GROUND__bottom", "MS", kinds=("bottom",), entities=_GND
+    )
+    regions = (
+        *_REGIONS,
+        (ground_bottom, 16.0),
+        (
+            _surface(
+                15,
+                "MS::chip/GROUND__bottom__inset_0",
+                "MS",
+                kinds=("bottom",),
+                entities=_GND,
+                baseline=14,
+                margin=0.5,
+            ),
+            9.0,
+        ),
+        (
+            _surface(
+                16,
+                "MS::chip/GROUND__bottom__inset_1",
+                "MS",
+                kinds=("bottom",),
+                entities=_GND,
+                baseline=14,
+                margin=1.0,
+            ),
+            7.0,
+        ),
+    )
+    facts = {**_FACTS, 14: _FACTS[5]}
+    es = _result(
+        _record(),
+        regions=regions,
+        facts=facts,
+        thicknesses={"chip/PAD": (0.2,), "chip/GROUND": (0.1,)},
+    )
+    applied = es.surface_correction
+    flag = "conductor chip/PAD is 0.2 µm thick, the record's factors are for 0.1 µm"
+    for name in ("MA::chip/PAD__top", "MA::chip/PAD__sidewall", "MS::chip/PAD__bottom"):
+        unit = applied.unit(_named(es, name))
+        assert (unit.status, unit.reason) == ("kept_raw", flag), name
+    assert applied.unit(ground_bottom).status == "corrected"
+    assert applied.unit(_named(es, "SA::gap")).status == "corrected"
+    assert applied.conductor_check == (
+        "differs: the conductors {'chip/PAD': (0.2,)} (µm) are not 0.1 µm thick, as the record's section, and "
+        "their units are kept raw; matches for ['chip/GROUND']; SA units are corrected: the run's records do not "
+        "say which conductors border an SA face"
+    )
+    ev = es.energies(_DIFFERENTIAL)
+    pad = ev.surface_correction.units[_named(es, "MS::chip/PAD__bottom")]
+    _close(pad.after, pad.before)
+    ground = ev.surface_correction.units[ground_bottom]
+    # 16 − 9 = 7 in Band0, 9 − 7 = 2 in Band1, 7 inside: after 7 + 2.0 × 2 = 11 (× 1e-5).
+    _close(ground.before, 16 * _UNIT)
+    _close(ground.after, 11 * _UNIT)
+    ms = ev.surface_correction.by_type["MS"]
+    assert (ms.corrected_units, ms.kept_raw_units) == (
+        ("MS::chip/GROUND__bottom",),
+        ("MS::chip/PAD__bottom",),
+    )
+    rows = es.surface_correction_report({"m": _DIFFERENTIAL}).rows()
+    assert {row["unit"]: row["reason"] for row in rows if row["row"] == "unit"}[
+        "MS::chip/PAD__bottom"
+    ] == flag
+
+
+def test_when_no_unit_can_be_corrected_the_check_says_so():
+    """Every conductor of another thickness and no SA factor: nothing is corrected, nothing is refused."""
+    es = _result(
+        _record({"MA": 2.5, "MS": 2.0}),
+        thicknesses={"chip/PAD": (0.2,), "chip/GROUND": (0.2,)},
+    )
+    assert es.surface_correction.conductor_check.endswith("; no unit is corrected")
+    assert all(unit.status == "kept_raw" for unit in es.surface_correction.units)
+    for total in es.energies(_DIFFERENTIAL).surface_correction.by_type.values():
+        _close(total.after, total.before)
 
 
 def test_the_correction_needs_cp_and_a_record():

@@ -139,6 +139,8 @@ class SectionFilm:
 class SectionConductor:
     """The conductor of the 2D section: its thickness in metres, which shapes the field at its edge and side wall.
 
+    A unit on a run's conductor of another thickness keeps its 3D value, flagged.
+
     Raises on build:
         ValueError: the thickness is not a finite positive number.
     """

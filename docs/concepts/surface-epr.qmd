@@ -224,7 +224,8 @@ replaced by F times band 1. An $F$ of 3.546, this run's own ratio
   Sidewall apart, and their sum Sidewall + Band0 as what is replaced.
 - **What stays as solved.** A face with no gap edge, such as the substrate's
   underside; a side wall with no gap beside it; a row without both margin
-  rows. The report says why for each.
+  rows; a row on a conductor of another thickness than the 2D section. The
+  report says why for each.
 - **Flags, not exclusions.** The paper's pads and gaps were at least 10 µm,
   and it treats junction leads another way. Every banded row is corrected all
   the same, and a row at a narrower structure or a junction lead is to be
