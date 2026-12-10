@@ -1,6 +1,6 @@
 ---
 title: "Palace Electrostatic、網格與收斂"
-description: "ElectrostaticSim 依序的呼叫、所有 Palace 模擬共用的網格設定、收斂宣告與收斂時的停止、Electrostatic 的預設值與接地，以及結果裡的電容矩陣、各區域的能量與任一組端子電壓的場。"
+description: "ElectrostaticSim 依序的呼叫、所有 Palace 模擬共用的網格設定、收斂宣告與收斂時的停止、Electrostatic 的預設值與接地，以及結果裡的電容矩陣、各區域的能量、Surface-EPR 邊緣修正與任一組端子電壓的場。"
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/specs/palace-electrostatic-sgb"
@@ -245,6 +245,7 @@ PalaceElectrostaticResult.from_payload(payload)   # read back, checked
 | `capacitance` | 單位為法拉的 Maxwell 電容矩陣（`convention` 是 `"maxwell"`，`unit` 是 `"F"`）。 |
 | `regions`、`cp_status` | 這次計算積分能量的各區域，以及結果是否有每個區域的 Cp；見[每個區域裡的能量](#electrostatic-regions)。 |
 | `provenance` | 交接、路線、數值讀自哪個資料夾、Palace 的版本標記、執行腳本遇到的 Palace（`runtime_identity`，只記錄、不要求；見[執行設定檔](execution-profiles.qmd#palace-identity)），以及收據對每個輸入檔與每個讀取檔案的記錄（路徑、大小、SHA-256）。 |
+| `surface_correction` | 讀取計算時套用的 Surface-EPR 邊緣修正，或 `None`；見 [Surface-EPR 邊緣修正](#electrostatic-surface-correction)。 |
 
 **Maxwell 慣例。** 端子 j 為 1 V、其他端子與參考點都是 0 V 時，C[i][j] 是端子 i 上每伏特的電荷。對角元素是一個端子對其他一切的電容；非對角元素是兩個端子之間電容的負值，所以是負數或 0。端子電壓 v 的電能是 ½ vᵀ C v。沒有任何東西保持 0 V 時，每一欄的元素加起來是 0。
 
@@ -287,6 +288,152 @@ ev.participation[top]                 # vᵀ Cp v ÷ vᵀ C v
 **電壓。** `voltages` 依名稱給每個端子一個電壓，單位是伏特，從[參考點](#electrostatic-results)量起。漏給的端子會被拒絕，不會被當成 0 V：浮接的端子，或會被電路消去的端子，它的電壓只有呼叫端知道。計算中沒有的名稱，以及不是有限數值的電壓，也會被拒絕。實數電壓給出 ½ vᵀ C v。複數電壓是峰值相量，給出取 v 共軛的 ½ vᴴ C v；時間平均能量是它的一半，而參與率是比值，兩種都一樣。總能量為 0 時（例如所有端子都是 0 V），參與率沒有定義，`energies()` 直接拒絕，不回報 0。
 
 **拒絕。** 沒有 Cp 時，`region_capacitance()` 與 `energies()` 會說明原因並拒絕；不會推估矩陣，也不會補零。欄位所指的區域或端子與這次計算的索引對照表不符的 Cp 表格，會在讀取計算時被拒絕。Cp 的欄位依區域與端子的 Palace 編號找出，從不依它在表格中的位置。
+
+### Surface-EPR 邊緣修正 {#electrostatic-surface-correction}
+
+3D 計算在 gap 邊緣對 Surface-EPR 薄膜解析得最差，而那裡的場最強。Wang 等人的**邊緣修正**，用 2D 截面算出的係數 F 取代每個面最靠近邊緣的部分，每種介面類型一個係數（[見下](#electrostatic-surface-correction-definition)）。把修正紀錄傳給 `electrostatic_result()`；求解值維持原樣，修正值放在旁邊：
+
+```python
+from scgsim.semantics import read_surface_epr_correction
+
+record = read_surface_epr_correction("surface-epr-correction.json")
+es = result.electrostatic_result(surface_correction=record)
+top = {region.name: region for region in es.regions}["MA::chip/PAD__top"]
+es.surface_correction.unit(top).status       # "corrected"
+es.corrected_capacitance(top)                # Cp(≥ x₀) + F [Cp(≥ x₀/2) − Cp(≥ x₀)], in farads
+ev = es.energies({"pad": 1.0, "ground": -1.0})
+ev.participation[top]                        # as solved, unchanged
+ev.surface_correction.units[top].after       # corrected
+ev.surface_correction.by_type["MA"].after    # every MA unit, corrected
+report = es.surface_correction_report({"mode_1": v1, "mode_2": v2})
+report.rows()                                # mode × unit, then mode × type
+report.to_payload()                          # JSON values, to save
+```
+
+| 部分 | 內容 |
+|---|---|
+| `surface_correction` | 一個 `AppliedSurfaceCorrection`：紀錄 `record`、它的 `record_sha256`、導體檢查 `conductor_check` 與各單位 `units`；每個單位是一個 `SurfaceUnit`，帶有 `status`、`reason`、`factor`、margin 列（`inner`、`outer`）、`sidewalls` 與標記。讀取時沒有給紀錄則為 `None`。 |
+| `corrected_capacitance(region)` | 一個單位修正後的 Cp，依它的整面區域指定，在 `terminals` 上；保留原值的單位就是它自己的 Cp。 |
+| `energies(v).surface_correction` | 一個 `CorrectedSurfaceEpr`：每個已修正與保留原值的單位有 `units[region]`（`UnitCorrection`），每種介面類型有 `by_type["MA"]`（`TypeCorrection`）。 |
+| `surface_correction_report(modes)` | 多個模態的 `SurfaceCorrectionReport`，每個模態是一組依模態名稱給的端子電壓。 |
+
+#### 定義 {#electrostatic-surface-correction-definition}
+
+修正依照 C. Wang et al., *Surface participation and dielectric loss in superconducting qubits*, Appl. Phys. Lett. **107**, 162601 (2015)（[arXiv:1509.01854](https://arxiv.org/abs/1509.01854)）補充材料 Sec. I.A 的 Eq. S1–S4；F_SA 用 [Smirnov et al., arXiv:2311.16794](https://arxiv.org/abs/2311.16794) 的 Eq. S5。對介面類型 τ（MA、MS 或 SA）：
+
+$$
+p_\tau = p_\tau(\ge x_0) + F_\tau\, p_\tau[x_0/2,\ x_0),\qquad
+F_\tau = \frac{\int_0^{x_0}\!dx \int_{\text{film}} f^2\,dz}{\int_{x_0/2}^{x_0}\!dx \int_{\text{film}} f^2\,dz}.
+$$
+
+- $p(\ge m)$ 是一個面上離最近 gap 邊緣至少 $m$ 的部分的參與率，取自 3D 計算；$p[x_0/2, x_0)$ 是兩個 margin 之間的條帶。
+- $f(x, z)$ 是 2D 靜電截面上跨過邊緣的場形；這個截面明確畫出薄膜與金屬厚度。$F_\tau \ge 1$。
+- F_MA 的分子還包含金屬側壁上的薄膜（Eq. S4）。
+- 換成 SCGSim 的寫法：[margin 列](#surface-epr-margins)取在 $m_1 = x_0/2$ 與 $m_2 = x_0$（$x_0$ = 1 µm 時為 0.5 與 1 µm），單位 u 修正後的矩陣是
+
+  $$
+  Cp^{corr}(u) = Cp(u,\ \ge m_2) + F_\tau\,\big[Cp(u,\ \ge m_1) - Cp(u,\ \ge m_2)\big].
+  $$
+
+  3D 的條帶 $[0, m_1)$ 被取代。margin 列依它的整面（`baseline_index`）與 margin（`margin_um`）找出，從不依名稱。
+- 每種介面類型一個 F，所有區域、Entity 與模態共用：紀錄的 `scope` 是 `"global"`。Route A 與 Route B 都適用；Route A 沒有側壁。
+- 總能量 ½ vᴴ C v 不變：薄膜不在 C 裡。
+
+#### 每個單位怎麼處理 {#electrostatic-surface-correction-units}
+
+**單位**是一個整面區域：涵蓋所有 band 的一列，或一列沒有 band 的列。
+
+| 狀態 | 哪些單位 | 修正後的值 |
+|---|---|---|
+| `corrected` | 有 band、且有 $m_1$ 與 $m_2$ 兩個 margin 列的單位，而紀錄有它這種類型的係數。 | $Cp(\ge m_2) + F\,[Cp(\ge m_1) - Cp(\ge m_2)]$ |
+| `replaced` | MA 側壁，而它的導體上有 band 的 MA 單位全都已修正。 | 包含在那些單位的值裡。 |
+| `kept_raw` | 其他所有單位。`reason` 說明原因：紀錄沒有它這種類型的係數；它的導體厚度與紀錄的截面不同（`conductor <id> is <t> µm thick, the record's factors are for <t_rec> µm`，它的側壁也一樣）；它沒有 band（基板底面、沒有 gap 邊緣的面，或 spec 沒有要求 margin）；它缺少 $m_1$ 或 $m_2$ 的 margin 列，因為它沒有任何部分離 gap 邊緣那麼遠；或它是不在 gap 旁的 MA 側壁。 | 它的 3D 原值。 |
+
+**側壁。** F_MA 涵蓋金屬側壁上的薄膜，所以 3D 的 MA 側壁與 3D 的條帶 $[0, m_1)$ 一起被取代。幾何不變：SGB 把每個導體的側壁保留為一列沒有 band 的列，報告也把它們分開列出。
+
+- 導體只有一個有 band 的 MA 單位時，側壁列在那個單位下（`sidewalls`），它的值在那個單位的 Sidewall 欄。
+- 導體有好幾個有 band 的 MA 單位時，側壁不單獨屬於其中任何一個：它只出現在 MA 合計的 Sidewall 欄。
+- 導體沒有任何有 band 的 MA 單位時，側壁旁沒有 gap 邊緣，例如只延伸到模型邊界的導體。論文沒有涵蓋這種側壁：它保留原值，`reason` 以 `at no gap` 開頭。
+- **混合的列。** SGB 每個導體只保留一列側壁。導體同時延伸到晶粒邊緣、而模型在晶粒外還有真空（x 或 y 方向有 padding）時，晶粒邊緣上的面也是側壁，不在任何 gap 邊緣，卻和 gap 旁的面在同一列。Palace 把這一列當成一個整體積分，計算無法把它們分開：這一列整列被取代，`reason` 加上 `mixed: non-gap faces [...] (<n> faces, <L> µm of edge) cannot be separated in this run; replaced whole`。這些面取自 sidecar：它們所在的輪廓曲線，沒有任何 band family 從它量起（support primitive 的 `origin`）。x、y 方向沒有 padding 時，晶粒邊緣上的面是模型的邊界，不在這一列裡，所以這一列只有 gap 旁的面，roster 的版圖就是如此。
+
+**欄位。** 每個單位與每種類型的合計都有同樣的欄位，全部是參與率，即 ½ vᴴ C v 中的占比：
+
+| 欄位 | 意義 |
+|---|---|
+| `band0` | Band0，3D 的條帶 $[0, m_1)$：$p(u) - p(u, \ge m_1)$。 |
+| `sidewall` | Sidewall，與這個單位一起被取代的 3D 側壁。 |
+| `sidewall_plus_band0` | Sidewall + Band0：修正取代的 3D 值。 |
+| `band1` | Band1，3D 的條帶 $[m_1, m_2)$。 |
+| `factor`、`factor_times_band1` | F，以及 F × Band1：取代它們的值。 |
+| `interior` | 3D 中離 gap 邊緣至少 $m_2$ 的部分。 |
+| `before`、`after` | 3D 原值（Band0 + Band1 + interior + Sidewall）與修正值（interior + F × Band1）。 |
+| `absolute_difference`、`relative_difference` | 修正後減修正前，以及它除以修正前。 |
+| `run_ratio` | (Band0 + Band1 + Sidewall) ÷ Band1：讓值維持求解值所需的係數。 |
+| `sidewall_non_gap_faces`、`sidewall_non_gap_length_um` | 被取代的側壁中不在 gap 邊緣的面，以及它們沿邊緣的長度（µm）：混合的列中 F_MA 沒有涵蓋、卻和其餘部分一起被取代的部分。 |
+
+類型合計加總它已修正的單位與每一個被取代的側壁，並把保留原值的單位分開列出（`kept_raw`、`kept_raw_units`）；它的修正前與修正後都包含這些單位。保留原值的單位（包括不在 gap 旁的側壁）沒有 band，也沒有 Sidewall（`None`），修正前與修正後相等。
+
+**標記。** 不排除任何單位：窄結構與 junction 導線也和其他單位一樣修正，並加上標記，供之後檢視。
+
+- `narrowest_w_or_g_um` 是單位處最窄的導體寬度或 gap；低於 10 µm（論文最小的 pad）時，這個單位超出論文的適用範圍。
+- `junction_lead` 說明單位是否鄰接 junction。
+
+這一版兩者都回報為 `"not evaluated: <原因>"`：計算的紀錄既沒有導體寬度與 gap，也沒有哪一片集總面是 junction。不填入猜測值。
+
+#### 修正紀錄 {#electrostatic-surface-correction-record}
+
+係數來自一份有版本的紀錄，由它的產生者寫成 JSON；第一份由 OrcaPen SC PDK 發布。SCGSim 目前不自己計算係數。`read_surface_epr_correction(path)` 讀取一份紀錄，`SurfaceEprCorrection.from_payload()` 從 mapping 讀取同樣的值。
+
+```text
+{
+  "schema_version": "scgsim.surface-epr-correction.v1",
+  "definition": "wang2015-edge-factor.v1",
+  "factors": [
+    {"interface_type": "MA", "inner_margin_um": 0.5, "outer_margin_um": 1.0, "factor": <F_MA>, "scope": "global"},
+    {"interface_type": "MS", "inner_margin_um": 0.5, "outer_margin_um": 1.0, "factor": <F_MS>, "scope": "global"},
+    {"interface_type": "SA", "inner_margin_um": 0.5, "outer_margin_um": 1.0, "factor": <F_SA>, "scope": "global"}
+  ],
+  "films": {
+    "MA": {"thickness_m": 2e-9, "relative_permittivity": 10.0},
+    "MS": {"thickness_m": 2e-9, "relative_permittivity": 11.4},
+    "SA": {"thickness_m": 2e-9, "relative_permittivity": 6.635}
+  },
+  "conductor": {"thickness_m": 1e-7},
+  "cross_sections": [{"name": "pad edge", "conductor_width_um": 200, "gap_um": 20}],
+  "producer": {"name": "orcapen-sc-pdk", "version": "<release>"}
+}
+```
+
+角括號裡的值由產生者填入；這裡不給任何係數。
+
+| 鍵 | 內容 |
+|---|---|
+| `schema_version` | `"scgsim.surface-epr-correction.v1"`。 |
+| `definition` | `"wang2015-edge-factor.v1"`，即上面的定義；第一版沒有其他定義。 |
+| `factors` | 每種介面類型一個：`interface_type`（MA、MS 或 SA）、`inner_margin_um`（$x_0/2$）與 `outer_margin_um`（$x_0$），兩者必須是同一個 $x_0$ 的一半與全部；`factor`（有限值，至少為 1）；`scope`（只能是 `"global"`）。 |
+| `films` | `factors` 的每種類型在 2D 截面裡畫的薄膜：`thickness_m` 與 `relative_permittivity`。 |
+| `conductor` | 截面的金屬：`thickness_m`。 |
+| `cross_sections` | 計算係數所用的截面，至少一個，依產生者的描述（名稱、導體寬度、gap、基板、求解器）；作為來源紀錄保留。 |
+| `producer` | 誰算出係數：`name`，以及版本或紀錄 id；作為來源紀錄保留。 |
+
+每個鍵都必須有，其他鍵一律不讀。紀錄以它標準 JSON 的 SHA-256 在結果中標明（`record_sha256`）。
+
+**拒絕。** `electrostatic_result(surface_correction=...)` 會拒絕：
+
+- 沒有 Cp 的計算，並附上 `cp_status` 的原因；
+- 紀錄中某種類型的薄膜與計算中該類型的 Surface-EPR 薄膜不同，並列出每個單位；
+- 有 band 的單位，切的 margin 不包含紀錄的 $m_1$ 與 $m_2$；
+- 幾何 sidecar 不見，或它的位元組與計算已封存的 mesh manifest 記錄的不符：無法檢查導體。
+
+**導體厚度。** F 取決於邊緣處的金屬厚度。每個導體的厚度從幾何 sidecar 讀取，再與紀錄的 `conductor` 比較；厚度不同的導體不會被拒絕，因為修正維持全域套用。它上面的單位與它的側壁保留原值，並標記 `conductor <id> is <t> µm thick, the record's factors are for <t_rec> µm`；厚度與紀錄相同的導體上的單位都會修正。所以畫出 junction 層、airbridge 或另一種厚度的 flip-chip die 的模型，它的 pad 仍然會被修正。`conductor_check` 總結如下：
+
+- `matches: ...`：以實體畫出的導體都與紀錄同厚；
+- `differs: ...`：列出厚度不同的導體，再列出相同的；完全沒有單位能修正時，加上 `no unit is corrected`。在計算的紀錄裡，SA 面不屬於單一導體，所以 SA 單位照樣修正，這裡也會註明；
+- `not evaluated: ...`：所有導體都是薄片（Route A），計算的紀錄裡沒有它們的厚度；紀錄照樣套用。與實體並存的薄片，會列為未評估。
+
+`corrected_capacitance()` 拒絕被取代的側壁，因為它的值在它導體的 MA 單位裡；`surface_correction_report()` 拒絕讀取時沒有給紀錄的結果。
+
+**存下的結果。** `to_payload()` 寫出 `scgsim.palace.electrostatic-result.v3`：第 2 版再加上已套用的修正。內容有紀錄與它的雜湊、修正所讀的計算資料夾事實（`facts`：每個整面的 band、margin 與薄膜，取自索引對照表；每個導體的厚度，以及每個 MA 側壁不在 gap 邊緣的面，取自 sidecar），以及作為可讀檢視的導體檢查與依區域 Palace 編號列出的每個單位。`from_payload()` 不從檢視取用單位：它用讀取計算時的同一條規則，把紀錄再套用到事實上，所以有哪些單位、它們的狀態、margin 列與係數，一律由紀錄與事實推出。事實必須對每個整面與每個 MA 側壁恰好列一次，並給出每個 MA 或 MS 面所在導體的厚度；檢視必須就是重建的結果，每個單位恰好一次、順序相同。其他情況都會被拒絕並逐項說明差異，較舊的 payload 也會被拒絕。報告的 `to_payload()` 寫出 `scgsim.palace.surface-correction-report.v1`。
 
 ### 端子電壓的場 {#electrostatic-fields}
 
