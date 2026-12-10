@@ -583,6 +583,17 @@ lists them apart.
 - A side wall whose conductor has no banded MA unit has no gap edge beside it,
   such as a conductor that reaches only the model's boundary. The paper does
   not cover it: it is kept raw, and its `reason` begins `at no gap`.
+- **Mixed rows.** SGB keeps one side-wall row per conductor. When the
+  conductor also reaches the die edge and the model has vacuum beyond the
+  die (padding in x or y), the faces on the die edge are side walls too, on
+  no gap edge, in the same row as the faces at the gap. Palace integrates the
+  row as one, so a run cannot take them out: the row is replaced whole, and
+  its `reason` adds `mixed: non-gap faces [...] (<n> faces, <L> µm of edge)
+  cannot be separated in this run; replaced whole`. The faces are those of the
+  sidecar whose outline curves no band family measures from (a support
+  primitive's `origin`). With no padding in x and y, the die-edge faces are
+  the model's boundary and not in the row, so the row holds faces at the gap
+  only, as in the roster layouts.
 
 **Columns.** Each unit and each type total has the same columns, all
 participations, shares of ½ vᴴ C v:
@@ -598,6 +609,7 @@ participations, shares of ½ vᴴ C v:
 | `before`, `after` | The 3D value (Band0 + Band1 + interior + Sidewall) and the corrected one (interior + F × Band1). |
 | `absolute_difference`, `relative_difference` | After − before, and that over before. |
 | `run_ratio` | (Band0 + Band1 + Sidewall) ÷ Band1: the factor that would leave the value as solved. |
+| `sidewall_non_gap_faces`, `sidewall_non_gap_length_um` | The faces of the replaced side walls on no gap edge, and their length along the edge in µm: the part of a mixed row F_MA does not cover, replaced with the rest. |
 
 A type total adds up its corrected units and every replaced side wall, and
 lists its units kept raw apart (`kept_raw`, `kept_raw_units`); its before and
@@ -696,8 +708,11 @@ without a record.
 **Saved results.** `to_payload()` writes
 `scgsim.palace.electrostatic-result.v3`: version 2 with the applied
 correction (the record, its hash, the conductor check and each unit by its
-region's Palace index). An older payload is refused. The report's
-`to_payload()` writes `scgsim.palace.surface-correction-report.v1`.
+region's Palace index). An older payload is refused, and so is a unit that
+disagrees with its record: a factor other than its type's, or a margin row
+that is not its own whole surface's, of its type, at the record's margin.
+The report's `to_payload()` writes
+`scgsim.palace.surface-correction-report.v1`.
 
 ### The field of terminal voltages {#electrostatic-fields}
 

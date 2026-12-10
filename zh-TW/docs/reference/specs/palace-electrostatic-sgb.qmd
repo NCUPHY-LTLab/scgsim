@@ -354,6 +354,7 @@ $$
 - 導體只有一個有 band 的 MA 單位時，側壁列在那個單位下（`sidewalls`），它的值在那個單位的 Sidewall 欄。
 - 導體有好幾個有 band 的 MA 單位時，側壁不單獨屬於其中任何一個：它只出現在 MA 合計的 Sidewall 欄。
 - 導體沒有任何有 band 的 MA 單位時，側壁旁沒有 gap 邊緣，例如只延伸到模型邊界的導體。論文沒有涵蓋這種側壁：它保留原值，`reason` 以 `at no gap` 開頭。
+- **混合的列。** SGB 每個導體只保留一列側壁。導體同時延伸到晶粒邊緣、而模型在晶粒外還有真空（x 或 y 方向有 padding）時，晶粒邊緣上的面也是側壁，不在任何 gap 邊緣，卻和 gap 旁的面在同一列。Palace 把這一列當成一個整體積分，計算無法把它們分開：這一列整列被取代，`reason` 加上 `mixed: non-gap faces [...] (<n> faces, <L> µm of edge) cannot be separated in this run; replaced whole`。這些面取自 sidecar：它們所在的輪廓曲線，沒有任何 band family 從它量起（support primitive 的 `origin`）。x、y 方向沒有 padding 時，晶粒邊緣上的面是模型的邊界，不在這一列裡，所以這一列只有 gap 旁的面，roster 的版圖就是如此。
 
 **欄位。** 每個單位與每種類型的合計都有同樣的欄位，全部是參與率，即 ½ vᴴ C v 中的占比：
 
@@ -368,6 +369,7 @@ $$
 | `before`、`after` | 3D 原值（Band0 + Band1 + interior + Sidewall）與修正值（interior + F × Band1）。 |
 | `absolute_difference`、`relative_difference` | 修正後減修正前，以及它除以修正前。 |
 | `run_ratio` | (Band0 + Band1 + Sidewall) ÷ Band1：讓值維持求解值所需的係數。 |
+| `sidewall_non_gap_faces`、`sidewall_non_gap_length_um` | 被取代的側壁中不在 gap 邊緣的面，以及它們沿邊緣的長度（µm）：混合的列中 F_MA 沒有涵蓋、卻和其餘部分一起被取代的部分。 |
 
 類型合計加總它已修正的單位與每一個被取代的側壁，並把保留原值的單位分開列出（`kept_raw`、`kept_raw_units`）；它的修正前與修正後都包含這些單位。保留原值的單位（包括不在 gap 旁的側壁）沒有 band，也沒有 Sidewall（`None`），修正前與修正後相等。
 
@@ -431,7 +433,7 @@ $$
 
 `corrected_capacitance()` 拒絕被取代的側壁，因為它的值在它導體的 MA 單位裡；`surface_correction_report()` 拒絕讀取時沒有給紀錄的結果。
 
-**存下的結果。** `to_payload()` 寫出 `scgsim.palace.electrostatic-result.v3`：第 2 版再加上已套用的修正（紀錄、它的雜湊、導體檢查，以及依區域的 Palace 編號列出的每個單位）。較舊的 payload 會被拒絕。報告的 `to_payload()` 寫出 `scgsim.palace.surface-correction-report.v1`。
+**存下的結果。** `to_payload()` 寫出 `scgsim.palace.electrostatic-result.v3`：第 2 版再加上已套用的修正（紀錄、它的雜湊、導體檢查，以及依區域的 Palace 編號列出的每個單位）。較舊的 payload 會被拒絕；與紀錄不一致的單位也會被拒絕：係數不是它類型的係數，或 margin 列不是它自己整面、同類型、位在紀錄 margin 的列。報告的 `to_payload()` 寫出 `scgsim.palace.surface-correction-report.v1`。
 
 ### 端子電壓的場 {#electrostatic-fields}
 

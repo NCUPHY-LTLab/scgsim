@@ -11,7 +11,9 @@ A **unit** is one whole-surface region of the run: a banded Surface-EPR row over
 - ``replaced``: an MA side wall whose conductor's MA units are all corrected.  F_MA covers the side wall (Eq. S4
   of Wang et al. 2015), so the side wall's 3D value is replaced along with the 3D strip [0, x₀/2).  SGB keeps the
   side wall a separate unbanded row; a side wall of a conductor with one corrected MA unit is listed with that
-  unit (``sidewalls``), one of a conductor with several only in the MA total.
+  unit (``sidewalls``), one of a conductor with several only in the MA total.  A row that also holds faces on no
+  gap edge (``non_gap_faces``, such as a conductor's edge on the die edge with vacuum beyond it) cannot be split
+  in a run, since Palace integrates it as one row: it is replaced whole and flagged ``mixed``.
 - ``kept_raw``: every other unit keeps its 3D value, and ``reason`` says why.
 
 For one set of terminal voltages, ``corrected_surface_epr`` gives each unit's participation before and after
@@ -45,6 +47,9 @@ KEPT_RAW = "kept_raw"
 """A unit that keeps its 3D value; its ``reason`` says why."""
 
 _STATUSES = (CORRECTED, REPLACED, KEPT_RAW)
+# Margins, films and thicknesses are written as decimal numbers in µm and metres; this tolerance absorbs their
+# conversion only, never a physical difference.
+_SAME = 1e-9
 _WHERE_PAYLOAD = "the payload passed to PalaceElectrostaticResult.from_payload"
 _WHERE_UNITS = "the region passed to the result: use a whole-surface region of its surface correction"
 
@@ -58,7 +63,9 @@ class SurfaceUnit:
     type's ``factor`` and its margin rows at x₀/2 (``inner``) and x₀ (``outer``), and ``sidewalls`` are the MA side
     walls replaced with it.  ``narrowest_w_or_g_um`` is the narrowest conductor width or gap at the unit, below
     10 µm outside the paper's applicability; ``narrowest_w_or_g`` and ``junction_lead`` say what is known of
-    either, ``"not evaluated: <why>"`` when SCGSim cannot tell from the run.
+    either, ``"not evaluated: <why>"`` when SCGSim cannot tell from the run.  ``non_gap_faces`` are the faces of a
+    replaced MA side wall that lie on no gap edge, and ``non_gap_length_um`` their length along the edge (None for
+    a unit that is not an MA side wall).
 
     Raises on build:
         ValueError: the status is not one of the three, or the margin rows, factor and side walls do not fit it.
@@ -74,9 +81,12 @@ class SurfaceUnit:
     narrowest_w_or_g_um: float | None
     narrowest_w_or_g: str
     junction_lead: str
+    non_gap_faces: tuple[str, ...] = ()
+    non_gap_length_um: float | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "sidewalls", tuple(self.sidewalls))
+        object.__setattr__(self, "non_gap_faces", tuple(self.non_gap_faces))
         corrected = self.status == CORRECTED
         fits = (
             self.status in _STATUSES
@@ -84,6 +94,7 @@ class SurfaceUnit:
             and (self.inner is not None and self.outer is not None) == corrected
             and (self.factor is not None) == (self.status != KEPT_RAW)
             and (not self.sidewalls or corrected)
+            and (not self.non_gap_faces or self.status == REPLACED)
             and isinstance(self.narrowest_w_or_g, str)
             and isinstance(self.junction_lead, str)
         )
@@ -140,6 +151,17 @@ class AppliedSurfaceCorrection:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "units", tuple(self.units))
+        problems = [
+            problem
+            for unit in self.units
+            for problem in _unit_against_record(unit, self.record, self.units)
+        ]
+        if problems:
+            raise ValueError(
+                Declared("surface correction units", _WHERE_PAYLOAD).refusal(
+                    "do not agree with their record and regions: " + "; ".join(problems)
+                )
+            )
 
     @property
     def record_sha256(self) -> str:
@@ -181,6 +203,8 @@ class AppliedSurfaceCorrection:
                     "narrowest_w_or_g_um": unit.narrowest_w_or_g_um,
                     "narrowest_w_or_g": unit.narrowest_w_or_g,
                     "junction_lead": unit.junction_lead,
+                    "non_gap_faces": list(unit.non_gap_faces),
+                    "non_gap_length_um": unit.non_gap_length_um,
                 }
                 for unit in self.units
             ],
@@ -193,8 +217,9 @@ class AppliedSurfaceCorrection:
         """Read what ``to_payload`` wrote, over the result's ``regions``, the record's hash checked.
 
         Raises:
-            ValueError: a part is missing or malformed, the record's hash is not the one written, or a unit names
-                a region the result does not have.
+            ValueError: a part is missing or malformed, the record's hash is not the one written, a unit names a
+                region the result does not have, or a unit disagrees with the record: its factor is not its type's,
+                or a margin row is not of its whole surface and type at the record's margin.
         """
         declared = Declared("payload surface_correction", _WHERE_PAYLOAD)
         part = _mapping(payload, declared)
@@ -343,6 +368,11 @@ def corrected_surface_epr(
     )
 
 
+def same_number(first: float, second: float) -> bool:
+    """Whether two margins, films or thicknesses written as decimals are the same number."""
+    return math.isclose(first, second, rel_tol=_SAME)
+
+
 def surface_type(region: EnergyRegion) -> str:
     """The interface type of a surface region: MA, MS or SA."""
     if not isinstance(region.selection, SurfaceSelection):
@@ -424,6 +454,50 @@ def _type_correction(
     )
 
 
+def _unit_against_record(
+    unit: SurfaceUnit,
+    record: SurfaceEprCorrection,
+    units: Sequence[SurfaceUnit],
+) -> list[str]:
+    """Where a unit disagrees with the record it was decided from: its factor, its margin rows, its side walls.
+
+    A payload repeats each unit's factor and names its margin rows by Index; a value that does not agree would
+    give a plausible but wrong corrected participation, so it is refused rather than used.
+    """
+    problems: list[str] = []
+    factor = record.factor(unit.interface_type)
+    if unit.status != KEPT_RAW and (
+        factor is None
+        or unit.factor is None
+        or not same_number(unit.factor, factor.factor)
+    ):
+        problems.append(
+            f"{unit.name}: factor {found_text(unit.factor, None if factor is None else factor.factor)}, the "
+            f"record's {unit.interface_type} factor"
+        )
+    if unit.status == CORRECTED and factor is not None:
+        for row, margin in (
+            (unit.inner, factor.inner_margin_um),
+            (unit.outer, factor.outer_margin_um),
+        ):
+            selection = None if row is None else row.selection
+            if not (
+                isinstance(selection, SurfaceSelection)
+                and selection.baseline_index == unit.region.index
+                and selection.interface_type == unit.interface_type
+                and selection.margin_um is not None
+                and same_number(selection.margin_um, margin)
+            ):
+                problems.append(
+                    f"{unit.name}: margin row {getattr(row, 'name', row)!r} is not its own row at {margin} µm"
+                )
+    replaced = {item.region for item in units if item.status == REPLACED}
+    stray = [wall.name for wall in unit.sidewalls if wall not in replaced]
+    if stray:
+        problems.append(f"{unit.name}: side walls {stray} are not replaced side walls")
+    return problems
+
+
 def _unit_from_payload(
     value: Any, surfaces: Mapping[int, EnergyRegion], declared: Declared
 ) -> SurfaceUnit:
@@ -439,6 +513,8 @@ def _unit_from_payload(
         "narrowest_w_or_g_um",
         "narrowest_w_or_g",
         "junction_lead",
+        "non_gap_faces",
+        "non_gap_length_um",
     }
     item = _mapping(value, declared.part("unit"))
     if set(item) != keys:
@@ -470,6 +546,12 @@ def _unit_from_payload(
         else _number(item["narrowest_w_or_g_um"], declared),
         narrowest_w_or_g=_text(item["narrowest_w_or_g"], declared),
         junction_lead=_text(item["junction_lead"], declared),
+        non_gap_faces=tuple(
+            _text(face, declared) for face in _list(item["non_gap_faces"], declared)
+        ),
+        non_gap_length_um=None
+        if item["non_gap_length_um"] is None
+        else _number(item["non_gap_length_um"], declared),
     )
 
 

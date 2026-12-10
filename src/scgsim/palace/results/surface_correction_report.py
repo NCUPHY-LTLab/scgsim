@@ -5,20 +5,23 @@ unit and every unit kept raw, then each interface type's total, with the columns
 Band0 [0, x₀/2), Sidewall, their sum Sidewall + Band0 (the 3D values replaced), Band1 [x₀/2, x₀), the factor F,
 F × Band1 (what replaces them), the interior (≥ x₀), before, after, their absolute and relative difference, and
 the run's own ratio (Band0 + Band1 + Sidewall) ÷ Band1.  Sidewall and Band0 stay separate columns.  A unit's flags
-(the narrowest width or gap, a junction lead) and the reason a unit is kept raw are columns too.  Every value is a
-participation, a share of the mode's ½ vᴴ C v.
+(the narrowest width or gap, a junction lead) and the reason a unit is kept raw are columns too, and so are the
+faces of its replaced side walls on no gap edge (``sidewall_non_gap_faces``, ``sidewall_non_gap_length_um``),
+which a mixed side-wall row cannot set apart.  Every value is a participation, a share of the mode's ½ vᴴ C v.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
 from scgsim.palace.results.detached import plain
 from scgsim.palace.results.electrostatic_energy import TerminalEnergies
+from scgsim.palace.results.energy_regions import EnergyRegion
 from scgsim.palace.results.surface_correction_records import (
+    REPLACED,
     AppliedSurfaceCorrection,
     TypeCorrection,
     UnitCorrection,
@@ -66,8 +69,14 @@ class SurfaceCorrectionReport:
             corrected = energies.surface_correction
             if corrected is None:
                 continue
-            rows.extend(_unit_row(mode, item) for item in corrected.units.values())
-            rows.extend(_type_row(mode, item) for item in corrected.by_type.values())
+            rows.extend(
+                _unit_row(mode, item, self.correction)
+                for item in corrected.units.values()
+            )
+            rows.extend(
+                _type_row(mode, item, self.correction)
+                for item in corrected.by_type.values()
+            )
         return rows
 
     def to_payload(self) -> dict[str, Any]:
@@ -111,7 +120,9 @@ class SurfaceCorrectionReport:
         }
 
 
-def _unit_row(mode: str, item: UnitCorrection) -> dict[str, Any]:
+def _unit_row(
+    mode: str, item: UnitCorrection, correction: AppliedSurfaceCorrection
+) -> dict[str, Any]:
     unit = item.unit
     return {
         "mode": mode,
@@ -125,10 +136,18 @@ def _unit_row(mode: str, item: UnitCorrection) -> dict[str, Any]:
         "narrowest_w_or_g_um": unit.narrowest_w_or_g_um,
         "narrowest_w_or_g": unit.narrowest_w_or_g,
         "junction_lead": unit.junction_lead,
+        **_non_gap(correction, unit.sidewalls),
     }
 
 
-def _type_row(mode: str, item: TypeCorrection) -> dict[str, Any]:
+def _type_row(
+    mode: str, item: TypeCorrection, correction: AppliedSurfaceCorrection
+) -> dict[str, Any]:
+    walls = [
+        unit.region
+        for unit in correction.units
+        if unit.status == REPLACED and unit.interface_type == item.interface_type
+    ]
     return {
         "mode": mode,
         "row": "type",
@@ -138,6 +157,22 @@ def _type_row(mode: str, item: TypeCorrection) -> dict[str, Any]:
         "kept_raw_units": list(item.kept_raw_units),
         **_columns(item),
         "kept_raw": item.kept_raw,
+        **_non_gap(correction, walls),
+    }
+
+
+def _non_gap(
+    correction: AppliedSurfaceCorrection, walls: Sequence[EnergyRegion]
+) -> dict[str, Any]:
+    """The faces of replaced side walls ``walls`` on no gap edge, and their length along the edge in µm."""
+    units = [correction.unit(wall) for wall in walls]
+    return {
+        "sidewall_non_gap_faces": [
+            face for unit in units for face in unit.non_gap_faces
+        ],
+        "sidewall_non_gap_length_um": sum(
+            unit.non_gap_length_um or 0.0 for unit in units
+        ),
     }
 
 

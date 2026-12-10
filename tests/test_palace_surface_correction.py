@@ -703,6 +703,48 @@ def test_the_result_payload_carries_the_applied_correction():
         )
 
 
+def _with_unit(payload, name, **changes):
+    """``payload`` with the unit whose region is named ``name`` changed by ``changes``."""
+    index = next(item["index"] for item in payload["regions"] if item["name"] == name)
+    part = payload["surface_correction"]
+    units = [
+        {**unit, **changes} if unit["index"] == index else unit
+        for unit in part["units"]
+    ]
+    return {**payload, "surface_correction": {**part, "units": units}}
+
+
+def test_a_payload_whose_unit_factor_is_not_the_records_is_refused():
+    """Record F_MA = 2.5 and the MA pad top's unit F = 5: the hash still holds, so the factor is checked itself.
+
+    Taking the unit's 5 would give a corrected value the type row, which reads the record's 2.5, contradicts.
+    """
+    payload = json.loads(json.dumps(_result(_record()).to_payload()))
+    changed = _with_unit(payload, "MA::chip/PAD__top", factor=5.0)
+    with pytest.raises(
+        ValueError,
+        match=r"MA::chip/PAD__top: factor found 5\.0, expected 2\.5, the record's MA factor",
+    ):
+        PalaceElectrostaticResult.from_payload(changed)
+    kept = _with_unit(payload, "MA::chip/GROUND__top", factor=2.5)
+    with pytest.raises(ValueError, match="a unit kept raw a reason alone"):
+        PalaceElectrostaticResult.from_payload(kept)
+
+
+def test_a_payload_whose_margin_row_is_another_units_is_refused():
+    """The MA pad top's inner row (Index 8) swapped for the MS pad bottom's (Index 10): refused, not combined."""
+    payload = json.loads(json.dumps(_result(_record()).to_payload()))
+    swapped = _with_unit(payload, "MA::chip/PAD__top", inner_index=10)
+    with pytest.raises(
+        ValueError,
+        match=r"MA::chip/PAD__top: margin row 'MS::chip/PAD__bottom__inset_0' is not its own row at 0\.5 µm",
+    ):
+        PalaceElectrostaticResult.from_payload(swapped)
+    crossed = _with_unit(payload, "MA::chip/PAD__top", inner_index=9, outer_index=8)
+    with pytest.raises(ValueError, match="is not its own row at 0.5 µm"):
+        PalaceElectrostaticResult.from_payload(crossed)
+
+
 def _random_matrices(seed: int) -> dict[EnergyRegion, np.ndarray]:
     """Synthetic symmetric positive-definite Cp per region, so different voltages weigh regions differently.
 

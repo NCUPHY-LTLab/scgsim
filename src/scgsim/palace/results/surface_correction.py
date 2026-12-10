@@ -7,7 +7,10 @@ does with each unit (``SurfaceUnit``, in ``surface_correction_records``):
 - A banded unit whose margin rows at x₀/2 and x₀ exist is corrected with its type's factor.  Margin rows are found
   by their whole surface (``baseline_index``) and their margin (``margin_um``), never by name.
 - An MA side wall is replaced when its conductor's banded MA units are all corrected: F_MA covers it.  It is kept
-  raw when its conductor has no banded MA unit (no gap edge borders it) or one kept raw.
+  raw when its conductor has no banded MA unit (no gap edge borders it) or one kept raw.  SGB keeps one side-wall
+  row per conductor; when that row also holds faces on no gap edge (a conductor reaching the die edge, with vacuum
+  beyond it), the run cannot separate them, so the row is replaced whole and flagged ``mixed``, with those faces
+  and their length along the edge, from the sidecar's support primitives (``origin``: a gap edge).
 - Every other unit is kept raw, with the reason: the record has no factor for its type, its conductor is drawn
   thicker or thinner than the record's 2D section, it has no bands (the substrate underside, a face with no gap
   edge, a spec without margins), or it lacks a margin row because no part of it lies that far from a gap edge.
@@ -24,7 +27,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType
@@ -40,6 +42,7 @@ from scgsim.palace.results.surface_correction_records import (
     REPLACED,
     AppliedSurfaceCorrection,
     SurfaceUnit,
+    same_number,
     surface_type,
 )
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
@@ -56,9 +59,13 @@ _WHERE_RECORD = (
     "the correction record passed to electrostatic_result(surface_correction=...): use one computed for "
     "this run's films and margins"
 )
-# Margins and thicknesses are written as decimal numbers in µm and metres; this tolerance only absorbs their
-# conversion, never a physical difference.
-_SAME = 1e-9
+
+
+class NonGapFaces(NamedTuple):
+    """The faces of one side-wall row that lie on no gap edge, and their total length along the edge in µm."""
+
+    faces: tuple[str, ...]
+    length_um: float
 
 
 class UnitFacts(NamedTuple):
@@ -83,9 +90,14 @@ def bind_surface_correction(
     """
     facts = unit_facts(run.provenance.index_map)
     require_record_fits(regions, facts, record)
-    thicknesses = conductor_thicknesses_um(run)
+    sidecar = run_sidecar(run)
+    thicknesses = conductor_thicknesses_um(sidecar)
     units = surface_units(
-        regions, facts, record, different_conductors(thicknesses, record)
+        regions,
+        facts,
+        record,
+        different_conductors(thicknesses, record),
+        non_gap_sidewall_faces(sidecar, regions),
     )
     return AppliedSurfaceCorrection(
         record=record,
@@ -138,10 +150,8 @@ def require_record_fits(
         fact = facts[whole.index]
         film = record.films[interface_type]
         if not (
-            math.isclose(fact.film_thickness_m, film.thickness_m, rel_tol=_SAME)
-            and math.isclose(
-                fact.relative_permittivity, film.relative_permittivity, rel_tol=_SAME
-            )
+            same_number(fact.film_thickness_m, film.thickness_m)
+            and same_number(fact.relative_permittivity, film.relative_permittivity)
         ):
             problems.append(
                 f"{whole.name}: film {found_text((fact.film_thickness_m, fact.relative_permittivity), (film.thickness_m, film.relative_permittivity))} "
@@ -162,11 +172,10 @@ def require_record_fits(
         )
 
 
-def conductor_thicknesses_um(run: ResolvedRunData) -> dict[str, tuple[float, ...]]:
-    """The thickness in µm of each conductor prism of the model, by Entity, from the sidecar of the run's geometry.
+def run_sidecar(run: ResolvedRunData) -> Mapping[str, Any]:
+    """The sidecar of the run's geometry, read only when its bytes are those the run's mesh manifest records.
 
-    The mesh manifest, which the run's receipt seals, records the sidecar's path and SHA-256; the sidecar is read
-    only when its bytes are those.  A sheet (Route A) has a thickness of 0 here: the sidecar draws it at one height.
+    The mesh manifest, which the run's receipt seals, records the sidecar's path and SHA-256.
 
     Raises:
         ValueError: the sidecar is missing or its bytes are not the ones the mesh manifest records.
@@ -192,13 +201,75 @@ def conductor_thicknesses_um(run: ResolvedRunData) -> dict[str, tuple[float, ...
                 + found_text(digest, recorded.get("sha256"))
             )
         )
+    return json.loads(data)
+
+
+def conductor_thicknesses_um(
+    sidecar: Mapping[str, Any],
+) -> dict[str, tuple[float, ...]]:
+    """The thickness in µm of each conductor prism of the model, by Entity, from the run's sidecar.
+
+    A sheet (Route A) has a thickness of 0 here: the sidecar draws it at one height.
+    """
     thicknesses: dict[str, list[float]] = {}
-    for entity_id, entity in json.loads(data)["entity"].items():
+    for entity_id, entity in sidecar["entity"].items():
         for prism in entity["prisms"]:
             if prism["kind"] == "conductor":
                 bottom, top = prism["z_um"]
                 thicknesses.setdefault(entity_id, []).append(float(top) - float(bottom))
     return {entity_id: tuple(values) for entity_id, values in thicknesses.items()}
+
+
+def non_gap_sidewall_faces(
+    sidecar: Mapping[str, Any], regions: Sequence[EnergyRegion]
+) -> dict[EnergyRegion, NonGapFaces]:
+    """The faces of each MA side-wall unit that lie on no gap edge, and their length along the edge.
+
+    A side-wall face stands on its conductor's outline: its horizontal edges carry the outline's source curves.
+    A source curve is a gap edge when a support primitive of a band family measures bands from it (``origin``);
+    a face none of whose source curves is one lies on no gap edge, such as the die edge with vacuum beyond it.
+    Its length is its area over its height.
+    """
+    gap_curves = {
+        curve
+        for primitive in sidecar["support_primitive"].values()
+        if primitive["origin"]
+        for curve in primitive["sources"]
+    }
+    faces_by_group: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
+    for face_id, face in sidecar["face"].items():
+        faces_by_group.setdefault(face["group"], []).append((face_id, face))
+    result: dict[EnergyRegion, NonGapFaces] = {}
+    for wall in whole_surfaces(regions):
+        if not _is_ma_sidewall(wall):
+            continue
+        groups = {sidecar["surface_epr_row"][row]["group"] for row in _rows(wall)}
+        outside = [
+            (face_id, face)
+            for group in sorted(groups)
+            for face_id, face in faces_by_group.get(group, ())
+            if not _face_curves(sidecar, face) & gap_curves
+        ]
+        result[wall] = NonGapFaces(
+            faces=tuple(face_id for face_id, _ in outside),
+            length_um=sum(
+                face["area_um2"] / (face["z_um"][1] - face["z_um"][0])
+                for _, face in outside
+            ),
+        )
+    return result
+
+
+def _face_curves(sidecar: Mapping[str, Any], face: Mapping[str, Any]) -> set[str]:
+    """The source curves a face's horizontal edges lie on, through their source carriers."""
+    curves: set[str] = set()
+    for loop in face["loops"]:
+        for edge_id in loop["edges"]:
+            for carrier_id in sidecar["edge"][edge_id]["carriers"]:
+                carrier = sidecar["carrier"][carrier_id]
+                if carrier["kind"] == "source":
+                    curves.add(carrier["source_curve"])
+    return curves
 
 
 def different_conductors(
@@ -213,10 +284,7 @@ def different_conductors(
     return {
         entity_id: tuple(value for value in values if value > 0.0)
         for entity_id, values in sorted(thicknesses_um.items())
-        if any(
-            value > 0.0 and not math.isclose(value, expected_um, rel_tol=_SAME)
-            for value in values
-        )
+        if any(value > 0.0 and not same_number(value, expected_um) for value in values)
     }
 
 
@@ -278,11 +346,13 @@ def surface_units(
     facts: Mapping[int, UnitFacts],
     record: SurfaceEprCorrection,
     different: Mapping[str, tuple[float, ...]] = MappingProxyType({}),
+    non_gap: Mapping[EnergyRegion, NonGapFaces] = MappingProxyType({}),
 ) -> tuple[SurfaceUnit, ...]:
     """What the correction does with each whole-surface unit of ``regions``, in region order.
 
     ``different`` are the conductors of another thickness than the record's section (``different_conductors``):
-    the units on them are kept raw.
+    the units on them are kept raw.  ``non_gap`` are the faces of each side-wall row on no gap edge
+    (``non_gap_sidewall_faces``): a replaced row that holds some is flagged mixed.
     """
     wholes = whole_surfaces(regions)
     margin_rows = [
@@ -299,7 +369,9 @@ def surface_units(
     }
     walls = {
         whole: _on_other_thickness(whole, different, record)
-        or _sidewall_unit(whole, faces, facts, record)
+        or _with_non_gap_faces(
+            _sidewall_unit(whole, faces, facts, record), non_gap.get(whole)
+        )
         for whole in wholes
         if _is_ma_sidewall(whole)
     }
@@ -352,6 +424,25 @@ def _on_other_thickness(
 def _section_thickness_um(record: SurfaceEprCorrection) -> float:
     """The thickness of the record's section conductor, in µm, as a run's sidecar gives thicknesses."""
     return record.conductor.thickness_m * 1e6
+
+
+def _with_non_gap_faces(unit: SurfaceUnit, outside: NonGapFaces | None) -> SurfaceUnit:
+    """A replaced side wall with its faces on no gap edge, flagged mixed when it has some.
+
+    Palace integrates the side-wall row as one: a run cannot take those faces out, so the row is replaced whole
+    and the report names them.
+    """
+    if unit.status != REPLACED or outside is None:
+        return unit
+    if not outside.faces:
+        return replace(unit, non_gap_length_um=0.0)
+    return replace(
+        unit,
+        reason=f"{unit.reason}; mixed: non-gap faces {list(outside.faces)} ({len(outside.faces)} faces, "
+        f"{outside.length_um:g} µm of edge) cannot be separated in this run; replaced whole",
+        non_gap_faces=outside.faces,
+        non_gap_length_um=outside.length_um,
+    )
 
 
 def _face_unit(
@@ -460,6 +551,11 @@ def _entities(region: EnergyRegion) -> tuple[str, ...]:
     return selection.entities if isinstance(selection, SurfaceSelection) else ()
 
 
+def _rows(region: EnergyRegion) -> tuple[str, ...]:
+    selection = region.selection
+    return selection.rows if isinstance(selection, SurfaceSelection) else ()
+
+
 def _margin_row(
     whole: EnergyRegion, margin_um: float, margin_rows: Sequence[EnergyRegion]
 ) -> EnergyRegion | None:
@@ -470,14 +566,14 @@ def _margin_row(
             isinstance(selection, SurfaceSelection)
             and selection.baseline_index == whole.index
             and selection.margin_um is not None
-            and math.isclose(selection.margin_um, margin_um, rel_tol=_SAME)
+            and same_number(selection.margin_um, margin_um)
         ):
             return row
     return None
 
 
 def _has_margin(margins_um: Sequence[float], margin_um: float) -> bool:
-    return any(math.isclose(item, margin_um, rel_tol=_SAME) for item in margins_um)
+    return any(same_number(item, margin_um) for item in margins_um)
 
 
 def _kept_raw(whole: EnergyRegion, reason: str) -> SurfaceUnit:

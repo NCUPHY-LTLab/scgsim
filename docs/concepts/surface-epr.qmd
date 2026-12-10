@@ -221,7 +221,10 @@ replaced by F times band 1. An $F$ of 3.546, this run's own ratio
 - **Side walls go with band 0.** $F$ for MA counts the film on the metal's
   side walls too, so a conductor's MA side wall row is replaced along with
   band 0 of its MA face. The rows stay separate: a report lists Band0 and
-  Sidewall apart, and their sum Sidewall + Band0 as what is replaced.
+  Sidewall apart, and their sum Sidewall + Band0 as what is replaced. A
+  conductor that also reaches the die edge, with vacuum beyond it, has side
+  walls on no gap edge in the same row; a run cannot set them apart, so the
+  row is replaced whole and the report flags it as mixed, with their length.
 - **What stays as solved.** A face with no gap edge, such as the substrate's
   underside; a side wall with no gap beside it; a row without both margin
   rows; a row on a conductor of another thickness than the 2D section. The
