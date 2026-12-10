@@ -1,6 +1,6 @@
 ---
 title: "Palace Electrostatic, mesh and convergence"
-description: "The ElectrostaticSim calls in order, the mesh settings both Palace simulations share, the convergence declaration and its stop, and the Electrostatic defaults and grounds."
+description: "The ElectrostaticSim calls in order, the mesh settings both Palace simulations share, the convergence declaration and its stop, the Electrostatic defaults and grounds, and the capacitance matrix a result holds."
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/specs/palace-electrostatic-sgb"
@@ -10,7 +10,8 @@ aliases:
 
 `ElectrostaticSim` computes the capacitance matrix of a layout with Palace.
 This page is the reference of its calls, of the mesh settings that both Palace
-simulations share, and of the convergence declaration that both use. The
+simulations share, of the convergence declaration that both use, and of
+[the result](#electrostatic-results) a run gives. The
 [capacitance guide](../../guides/capacitance-palace.qmd) runs a full study, and
 [Convergence and reports](../../guides/convergence-and-reports.qmd) shows how
 to declare convergence and read the result. Eigenmode has its own page,
@@ -363,3 +364,51 @@ faces of the model instead, and the two are recorded apart.
 
 []{#source-and-geometry-authority}The simulation's geometry comes only from the
 plan it is given; [GeometryPlan and SGB](geometry-plan.qmd) is its reference.
+
+## What a result holds {#electrostatic-results}
+
+`resolve_palace_result(run_dir, expected_handoff_id=...)` reads a completed
+run, and `result.electrostatic_result()` gives its capacitance matrix as a
+`PalaceElectrostaticResult`. For the two terminals `pad` and `ground` of a
+run that holds the outer boundary at 0 V:
+
+```python
+es = result.electrostatic_result()
+es.terminals.names                    # ("pad", "ground"): Palace's order
+es.capacitance["pad", "ground"]       # C[pad][ground] in farads
+es.capacitance.matrix_f(order=["ground", "pad"])  # a numpy array in that order
+es.reference.exterior_boundary        # True: the outer boundary is at 0 V
+payload = es.to_payload()             # JSON values, to save
+PalaceElectrostaticResult.from_payload(payload)   # read back, checked
+```
+
+| Part | What it holds |
+|---|---|
+| `terminals` | The terminals in Palace's order. Each `Terminal` has the `index` Palace numbers it by, the `name` `add_terminal` gave it and its `net_id`; `terminals["pad"]` finds one by name. |
+| `reference` | What is held at 0 V and is in no terminal: the Nets (`net_ids`; `requested_net_ids` are those `add_ground` named), their conductors (`conductor_component_ids`), and whether the outer boundary is (`exterior_boundary`). |
+| `capacitance` | The Maxwell capacitance matrix in farads (`convention` is `"maxwell"`, `unit` is `"F"`). |
+| `provenance` | The handoff, the route, the folder the values were read from, Palace's version tag, the Palace the run script met (`runtime_identity`, recorded and never required), and the receipt's record (path, size, SHA-256) of every input and of each file read. |
+
+**The Maxwell convention.** With terminal j at 1 V, and every other terminal
+and the reference at 0 V, C[i][j] is the charge on terminal i per volt. A
+diagonal entry is a terminal's capacitance to everything else; an
+off-diagonal entry is minus the capacitance between two terminals, so it is
+negative or zero. The electric energy of terminal voltages v is ½ vᵀ C v.
+When nothing is held at 0 V, the entries of each column add up to zero.
+
+**Which values.** The values are the run's result: the final solve, or for a
+run stopped at convergence the pass it stopped after.
+`electrostatic_result(palace_iteration=N)` reads adaptive pass N instead.
+`provenance["result_folder"]` says which folder was read.
+
+**Names, not places.** A row and a column are found by the terminal's Palace
+index in the run's index map, never by their place in the table. A name the
+run does not have is refused, and so is an `order` that leaves out or repeats
+a terminal: the matrix without a terminal's row and column would be that of
+another problem, one where that terminal is held at 0 V.
+
+**Refusals.** `electrostatic_result()` refuses an Eigenmode run, a table
+whose rows or columns do not match the index map's terminals, a table the
+receipt does not record, and a pass the receipt does not seal. It never
+fills in a missing value. Palace's `terminal-Cm` and `terminal-Cinv` tables
+are not read.

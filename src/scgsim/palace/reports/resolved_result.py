@@ -22,6 +22,8 @@ from scgsim.palace.reports.views import (
     PhysicsQuantitiesReport,
     SimulationBenchmarkReport,
 )
+from scgsim.palace.results.electrostatic import electrostatic_result
+from scgsim.palace.results.electrostatic_records import PalaceElectrostaticResult
 from scgsim.palace.results.epr import epr_result
 from scgsim.palace.results.epr_records import PalaceEprResult
 from scgsim.palace.results.resolve import read_resolved_run
@@ -40,7 +42,21 @@ def resolve_palace_result(
 
 @dataclass(frozen=True)
 class ResolvedPalaceResult(ResolvedRunData):
-    """One checked Palace run folder, with the EPR it yields and the views a notebook shows of it."""
+    """One checked Palace run folder, with the result it yields and the views a notebook shows of it.
+
+    An Electrostatic run yields ``electrostatic_result()``, an Eigenmode run ``epr_result()``.
+    """
+
+    def electrostatic_result(
+        self, *, palace_iteration: int | None = None
+    ) -> PalaceElectrostaticResult:
+        """Detach an Electrostatic run's Maxwell capacitance matrix in farads, over its terminals by name.
+
+        ``electrostatic_result().capacitance["pad", "pad"]`` is C[pad][pad]; ``terminals`` are in Palace's order
+        and ``reference`` is what is held at 0 V.  The values are the run's result; ``palace_iteration=N``
+        reads adaptive pass N instead.
+        """
+        return electrostatic_result(self, palace_iteration=palace_iteration)
 
     def epr_result(self) -> PalaceEprResult:
         """Detach the verified final Eigenmode EPR quantities for offline work."""

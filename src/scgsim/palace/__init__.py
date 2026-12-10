@@ -7,7 +7,8 @@ One folder per stage, in the order the work flows:
 - ``mesh``: from that input to ``palace.msh`` with its physical groups and manifest.
 - ``config``: from the mesh's groups and the problem's settings to ``config.json`` and the index map.
 - ``run``: the run folder handed to Palace, and what Palace returns.
-- ``results``: from a returned run folder to the checked records of the run.
+- ``results``: from a returned run folder to the checked records of the run and the detached results it yields:
+  an Electrostatic run's capacitance matrix, an Eigenmode run's EPR.
 - ``reports``: the result a user holds (``resolve_palace_result``) and the notebook views of it.
 
 A public entry point refuses state it cannot run from (no bound plan, a stage called out of order, a name that
@@ -35,6 +36,13 @@ from .reports.resolved_result import ResolvedPalaceResult, resolve_palace_result
 from .reports.trust import PalaceTrustReport
 from .reports.views import PhysicsQuantitiesReport, SimulationBenchmarkReport
 from .results.convergence import SolverEnd
+from .results.electrostatic_records import (
+    CapacitanceMatrix,
+    GroundReference,
+    PalaceElectrostaticResult,
+    Terminal,
+    TerminalBasis,
+)
 from .results.epr import epr_result, reanalyze_epr, resolve_epr_result
 from .results.epr_records import PalaceEprResult
 from .results.inspection_records import (
@@ -57,6 +65,7 @@ from .simulation.electrostatic import ElectrostaticSim
 
 __all__ = [
     "Capacitance",
+    "CapacitanceMatrix",
     "ConvergenceCheck",
     "ConvergencePlan",
     "ConvergenceVerdict",
@@ -65,8 +74,10 @@ __all__ = [
     "EigenmodeSim",
     "ElectrostaticSim",
     "ErrorIndicator",
+    "GroundReference",
     "ModeFrequency",
     "PalaceCost",
+    "PalaceElectrostaticResult",
     "PalaceEprResult",
     "PalaceFailureDiagnosis",
     "PalacePerformance",
@@ -86,6 +97,8 @@ __all__ = [
     "SurfaceEpr",
     "SurfaceMarginEprRecord",
     "SurfaceMarginEprSeriesSnapshot",
+    "Terminal",
+    "TerminalBasis",
     "epr_result",
     "inspect_run_trustworthiness",
     "reanalyze_epr",
