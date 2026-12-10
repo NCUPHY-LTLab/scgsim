@@ -198,11 +198,12 @@ def test_a_run_stopped_at_convergence_reads_its_last_pass(tmp_path):
 # ---- Refusals ----------------------------------------------------------------------------------------
 
 
-def test_another_problem_is_refused(returned):
-    """Only an Electrostatic run has a capacitance matrix; the refusal names the call for an Eigenmode run."""
+@pytest.mark.parametrize("problem", ["Eigenmode", "Driven"])
+def test_another_problem_is_refused(returned, problem):
+    """Only an Electrostatic run has a capacitance matrix; the refusal names the call for the others."""
     result, _ = returned
-    with pytest.raises(TypeError, match="epr_result"):
-        replace(result, problem="Eigenmode").electrostatic_result()
+    with pytest.raises(TypeError, match="epr_result.*driven_result"):
+        replace(result, problem=problem).electrostatic_result()
 
 
 def test_a_terminal_without_a_row_is_refused(returned):

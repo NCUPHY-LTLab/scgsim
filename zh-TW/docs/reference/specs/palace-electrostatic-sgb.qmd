@@ -1,6 +1,6 @@
 ---
 title: "Palace Electrostatic、網格與收斂"
-description: "ElectrostaticSim 依序的呼叫、兩種 Palace 模擬共用的網格設定、收斂宣告與收斂時的停止、Electrostatic 的預設值與接地，以及結果裡的電容矩陣與各區域的能量。"
+description: "ElectrostaticSim 依序的呼叫、所有 Palace 模擬共用的網格設定、收斂宣告與收斂時的停止、Electrostatic 的預設值與接地，以及結果裡的電容矩陣與各區域的能量。"
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/specs/palace-electrostatic-sgb"
@@ -9,7 +9,7 @@ aliases:
   - ../../specs/palace-electrostatic-sgb.html
 ---
 
-`ElectrostaticSim` 以 Palace 計算版圖的電容矩陣。本頁是它的呼叫、兩種 Palace 模擬共用的網格設定、兩者共用的收斂宣告，以及一次計算給出的[結果](#electrostatic-results)的參考。完整計算見[以 Palace 計算電容](../../guides/capacitance-palace.qmd)；如何宣告收斂並讀取結果，見[收斂與報告](../../guides/convergence-and-reports.qmd)。Eigenmode 有自己的頁面 [Palace Eigenmode](palace-eigenmode.qmd)。
+`ElectrostaticSim` 以 Palace 計算版圖的電容矩陣。本頁是它的呼叫、所有 Palace 模擬共用的網格設定、Electrostatic 與 Eigenmode 共用的收斂宣告，以及一次計算給出的[結果](#electrostatic-results)的參考。完整計算見[以 Palace 計算電容](../../guides/capacitance-palace.qmd)；如何宣告收斂並讀取結果，見[收斂與報告](../../guides/convergence-and-reports.qmd)。Eigenmode 有自己的頁面 [Palace Eigenmode](palace-eigenmode.qmd)。
 
 ## 依序的呼叫 {#electrostatic-calls}
 
@@ -135,7 +135,7 @@ Electrostatic 讀取與 Eigenmode 相同的 Surface-EPR 規格，在 `prepare()`
 
 ## 收斂宣告 {#convergence-declaration}
 
-`set_convergence(*criteria, minimum_converged_passes=1)` 宣告自適應計算何時算收斂。兩種 Palace 模擬都接受它。一個條件是一個物理量加上一個門檻；門檻沒有預設值：
+`set_convergence(*criteria, minimum_converged_passes=1)` 宣告自適應計算何時算收斂。`ElectrostaticSim` 與 `EigenmodeSim` 都接受它；在 S 參數有收斂量之前，`DrivenSim` 會拒絕它。一個條件是一個物理量加上一個門檻；門檻沒有預設值：
 
 ```python
 from scgsim.palace import Capacitance, ErrorIndicator, SurfaceEpr
@@ -252,7 +252,7 @@ PalaceElectrostaticResult.from_payload(payload)   # read back, checked
 
 **依名稱，不依位置。** 每一列、每一欄都依端子在這次計算的索引對照表（index map）中的 Palace 編號找出，從不依它在表格中的位置。計算中沒有的名稱會被拒絕；漏掉或重複某個端子的 `order` 也會被拒絕：少了某個端子的列與欄，就是另一個問題的矩陣，也就是那個端子保持 0 V 的問題。
 
-**拒絕。** `electrostatic_result()` 拒絕 Eigenmode 計算、列或欄與索引對照表的端子對不上的表格、收據沒有記錄的表格，以及收據沒有封存的回合。它從不補上缺少的數值。Palace 的 `terminal-Cm` 與 `terminal-Cinv` 表格不會被讀取。
+**拒絕。** `electrostatic_result()` 拒絕 Eigenmode 或 Driven 計算、列或欄與索引對照表的端子對不上的表格、收據沒有記錄的表格，以及收據沒有封存的回合。它從不補上缺少的數值。Palace 的 `terminal-Cm` 與 `terminal-Cinv` 表格不會被讀取。
 
 ### 每個區域裡的能量 {#electrostatic-regions}
 

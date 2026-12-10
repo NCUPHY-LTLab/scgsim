@@ -212,6 +212,86 @@ def test_an_eigenmode_run_stopped_during_the_next_solve_reads_its_last_pass(tmp_
     )
 
 
+def test_a_driven_run_stopped_at_convergence_is_complete_with_its_last_pass(tmp_path):
+    """A Driven run stopped after pass 4 is reported as the result it is: pass 4, complete, and the stop.
+
+    The stand-in Palace solves a Driven config with S11 settling at pass 3 (Maximum Delta S and the error
+    indicator).  The runner stops it during pass 4's refinement, when the top level of ``results/palace``
+    links into ``iteration4/`` and its ``palace.json`` already describes the next mesh.  The folder's trust
+    report selects ``iteration4/``, bound by the receipt, as the Electrostatic and Eigenmode reports do: its
+    cost, timers and full solves are pass 4's, and the solver end is the stop.  The resolved run agrees.
+    """
+    run = prepared_run(
+        tmp_path,
+        problem="Driven",
+        refine_s=[0.05, 0.05, 0.05, LONG_S, 0.05, 0.05],
+    )
+    assert run_script(run) == 0, run.log
+    decision = decision_of(run)
+    assert decision.ending == "stopped_at_convergence"
+    assert decision.stop is not None and decision.stop.after_pass == 4
+    results = run.root / OUTPUT_DIR
+    assert read_json(results / "palace.json")["Problem"]["DegreesOfFreedom"] == 16000
+    inspected = inspect_run_trustworthiness(run.root)
+    assert inspected.completeness == "complete"
+    assert inspected.solver_end is not None
+    assert (inspected.solver_end.ending, inspected.solver_end.stopped_after) == (
+        "stopped_at_convergence",
+        4,
+    )
+    assert inspected.cost["problem_degrees_of_freedom"] == 4000
+    assert inspected.durations["Total"] == 8.0
+    assert inspected.convergence.verdict.pass_number == 4
+    resolved = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    trust = resolved.show_run_trustworthiness()
+    assert (trust.completeness, trust.solver_end) == ("complete", inspected.solver_end)
+    assert trust.cost["problem_degrees_of_freedom"] == 4000
+
+
+def _sampling_log(status: str, error: str) -> str:
+    """One pass's adaptive sampling of a one-port sweep, as Palace 0.18.1 prints it (issue 187)."""
+    return (
+        f"Adaptive sampling {status} 3 frequency samples:\n"
+        f" n = 3, error = {error}, tol = 1.000e-03, memory = 3/3\n"
+        " Sampled frequencies (GHz): 2.000e+00, 6.000e+00, 4.000e+00\n"
+    )
+
+
+def test_an_adaptive_driven_run_stopped_in_the_next_pass_reads_its_result_pass_sampling(
+    tmp_path,
+):
+    """The result is pass 4, so its adaptive sampling is pass 4's, though pass 5 had logged its own.
+
+    An adaptive sweep declared by the error indicator, which holds from pass 2.  Pass 5 prints that its sweep
+    reached its maximum as its solve starts, then solves until the runner stops it after pass 4.  The log's
+    last record is pass 5's; the result, ``iteration4/``, is read with pass 4's.
+    """
+    logs = [
+        _sampling_log("converged with", f"{number}.000e-04") for number in range(1, 5)
+    ]
+    logs += [_sampling_log("reached maximum", "5.000e-02"), ""]
+    run = prepared_run(
+        tmp_path,
+        problem="Driven",
+        adaptive=True,
+        logs=logs,
+        solve_s=[0.05, 0.05, 0.05, 0.05, LONG_S, 0.05],
+    )
+    assert run_script(run) == 0, run.log
+    assert (
+        "Proceeding with solve/estimate iteration 5...\nAdaptive sampling reached"
+        in run.log
+    )
+    result = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    assert result.solver_end.ending == "stopped_at_convergence"
+    assert (
+        result.tables["port-S"].path == run.root / OUTPUT_DIR / "iteration4/port-S.csv"
+    )
+    (sampling,) = result.driven_result().adaptive_sampling
+    assert (sampling.excited_port, sampling.samples, sampling.error) == (1, 3, 4e-4)
+    assert sampling.sampled_frequencies_hz == (2e9, 6e9, 4e9)
+
+
 def test_a_stop_waits_for_the_launcher_behind_a_wrapper_script(tmp_path):
     """Behind a wrapper script the solver's first process ends at once on SIGTERM; its launcher takes longer.
 

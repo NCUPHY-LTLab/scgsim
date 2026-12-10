@@ -117,7 +117,7 @@ def _require_electrostatic(run: object) -> None:
                 found_text(
                     getattr(run, "problem", type(run).__name__), ELECTROSTATIC.name
                 )
-                + "; an Eigenmode run's results are in epr_result()"
+                + "; an Eigenmode run's results are in epr_result(), a Driven run's in driven_result()"
             )
         )
 

@@ -10,6 +10,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import cast
 
+from scgsim.palace.reports.driven import DrivenPhysicsReport, DrivenTrustReport
 from scgsim.palace.reports.plotting import ReportTheme
 from scgsim.palace.reports.reports import (
     show_all_results,
@@ -22,6 +23,8 @@ from scgsim.palace.reports.views import (
     PhysicsQuantitiesReport,
     SimulationBenchmarkReport,
 )
+from scgsim.palace.results.driven import driven_result
+from scgsim.palace.results.driven_records import PalaceDrivenResult
 from scgsim.palace.results.electrostatic import electrostatic_result
 from scgsim.palace.results.electrostatic_records import PalaceElectrostaticResult
 from scgsim.palace.results.epr import epr_result
@@ -44,7 +47,9 @@ def resolve_palace_result(
 class ResolvedPalaceResult(ResolvedRunData):
     """One checked Palace run folder, with the result it yields and the views a notebook shows of it.
 
-    An Electrostatic run yields ``electrostatic_result()``, an Eigenmode run ``epr_result()``.
+    An Electrostatic run yields ``electrostatic_result()``, an Eigenmode run ``epr_result()``, a Driven run
+    ``driven_result()``.  The views show every problem: a Driven run's are a ``DrivenTrustReport`` and a
+    ``DrivenPhysicsReport``, with the shared benchmark.
     """
 
     def electrostatic_result(
@@ -63,10 +68,18 @@ class ResolvedPalaceResult(ResolvedRunData):
 
         return epr_result(self)
 
+    def driven_result(self) -> PalaceDrivenResult:
+        """Detach a Driven run's S-parameters, in the plan's port order, with its Surface EPR and adaptive sampling.
+
+        ``driven_result().s(2, 1)`` is S21 at every swept frequency; ``write_touchstone(path)`` writes the
+        ``.s<N>p`` file.  An adaptive sweep whose log says it reached its maximum number of samples is refused.
+        """
+        return driven_result(self)
+
     def show_run_trustworthiness(
         self, *, theme: str = "light", show_details: bool = False
-    ) -> PalaceTrustReport:
-        """Build the identity and AMR view using the original artifact-validation order."""
+    ) -> PalaceTrustReport | DrivenTrustReport:
+        """Build the identity and convergence view using the original artifact-validation order."""
         return show_run_trustworthiness(
             self,
             theme=cast(ReportTheme, theme),
@@ -90,8 +103,11 @@ class ResolvedPalaceResult(ResolvedRunData):
 
     def show_physics_quantities(
         self, *, theme: str = "light", ranking_limit: int | None = 20
-    ) -> PhysicsQuantitiesReport:
-        """Build the selected physics view from this sealed run without recomputing solver data."""
+    ) -> PhysicsQuantitiesReport | DrivenPhysicsReport:
+        """Build the selected physics view from this sealed run without recomputing solver data.
+
+        ``ranking_limit`` caps the surfaces ranked for each mode or excitation; a Driven run's view ranks none.
+        """
         return show_physics_quantities(
             self, theme=cast(ReportTheme, theme), ranking_limit=ranking_limit
         )

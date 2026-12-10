@@ -19,6 +19,7 @@ from scgsim.contracts.palace_index_map import (
 )
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
+    DRIVEN,
     EIGENMODE,
     ELECTROSTATIC,
     EPR_SELECTION_SCHEMA,
@@ -82,7 +83,9 @@ def epr_result(
     if not isinstance(result, ResolvedRunData) or result.problem != EIGENMODE.name:
         problem = getattr(result, "problem", type(result).__name__)
         detail = found_text(problem, EIGENMODE.name)
-        if problem == ELECTROSTATIC.name:
+        if problem == DRIVEN.name:
+            detail += "; a Driven run's Surface EPR is in driven_result().surface_epr"
+        elif problem == ELECTROSTATIC.name:
             detail += "; an Electrostatic run's capacitance matrix is in electrostatic_result()"
         raise TypeError(
             Declared(

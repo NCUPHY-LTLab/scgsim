@@ -38,13 +38,21 @@ Every name below is importable from the package it is listed under. Each group l
 
 ## Simulate with Palace: `scgsim.palace` {#scgsim.palace}
 
-**Simulations.** Set up, check and prepare a capacitance or eigenmode run. [Reference](specs/palace-electrostatic-sgb.qmd)
+**Simulations.** Set up, check and prepare a capacitance, eigenmode or S-parameter run. [Reference](specs/palace-electrostatic-sgb.qmd)
 
-`EigenmodeSim`, `ElectrostaticSim`, `SimulationDrcError`, `SimulationDrcReport`.
+`DrivenSim`, `EigenmodeSim`, `ElectrostaticSim`, `SimulationDrcError`, `SimulationDrcReport`.
+
+**Frequency sweep.** The frequency ranges of an S-parameter sweep: evenly spaced, log-spaced or chosen frequencies. [Reference](../guides/s-parameters-palace.qmd#dense-sampling)
+
+`Linear`, `Log`, `Points`.
 
 **Convergence.** Declare when adaptive refinement has converged. [Reference](specs/palace-electrostatic-sgb.qmd#convergence-declaration)
 
 `Capacitance`, `ConvergenceCheck`, `ConvergencePlan`, `ConvergenceVerdict`, `Criterion`, `CriterionGroup`, `ErrorIndicator`, `ModeFrequency`, `SurfaceEpr`.
+
+**Driven convergence.** Check Maximum Delta S at the refining frequencies. [Reference](../guides/s-parameters-palace.qmd#settings-you-may-change)
+
+`SMatrix`.
 
 **Read a run.** Read a returned run folder and its records. [Reference](specs/report-model.qmd)
 
@@ -52,7 +60,7 @@ Every name below is importable from the package it is listed under. Each group l
 
 **Reports.** The run, physics and cost views of a result. [Reference](specs/report-model.qmd#common-envelope)
 
-`PalaceCost`, `PalacePerformance`, `PalaceTrustReport`, `PassCostRecord`, `PhysicsQuantitiesReport`, `SimulationBenchmarkReport`, `SurfaceMarginEprRecord`, `SurfaceMarginEprSeriesSnapshot`.
+`DrivenPhysicsReport`, `DrivenTrustReport`, `PalaceCost`, `PalacePerformance`, `PalaceTrustReport`, `PassCostRecord`, `PhysicsQuantitiesReport`, `SimulationBenchmarkReport`, `SurfaceMarginEprRecord`, `SurfaceMarginEprSeriesSnapshot`.
 
 **Capacitance.** Detach an Electrostatic run's Maxwell capacitance matrix, by terminal name, with its reference. [Reference](specs/palace-electrostatic-sgb.qmd#electrostatic-results)
 
@@ -65,6 +73,10 @@ Every name below is importable from the package it is listed under. Each group l
 **EPR.** Detach, reread, reanalyze and plot an EPR result. [Reference](specs/palace-eigenmode.qmd#results-and-offline-analysis)
 
 `PalaceEprResult`, `epr_result`, `reanalyze_epr`, `resolve_epr_result`, `show_epr`.
+
+**S-parameters.** Detach a Driven run's S-parameters, with its Surface EPR, and write its Touchstone file. [Reference](../guides/s-parameters-palace.qmd)
+
+`AdaptiveSampling`, `DrivenSurfaceEpr`, `PalaceDrivenResult`, `SParameterPort`, `SParameters`.
 
 ## Simulate with AEDT: `scgsim.aedt` {#scgsim.aedt}
 
@@ -123,15 +135,15 @@ Every name below is importable from the package it is listed under. Each group l
 | Source | SHA-256 |
 |---|---|
 | `scripts/generate_knowledge_reference.py` | `a66b84bc16c213b694b20d3ef1c6f8867d3dfb30a7d6f9d5034ac2e292c0eb49` |
-| `docs/knowledge-sources.json` | `1810de5ab5fa3f6cd61c1195ce889fbe34738440d1b599853487370f5e860f01` |
+| `docs/knowledge-sources.json` | `ba09140fe4f2db821d9533f9fed30b324042b7198b788dc878b413f151be2878` |
 | `src/scgsim/aedt/epr/workflow.py` | `67e0c56b737aa0b7d7804b8c2836ebe107af0850573c496fe432b8658eebd760` |
 | `docs/reference/api/analyze-epr-usage.md` | `99d31a61922a5b4938bb2b6d5f0bc094037045b51377ee711c1683c78cd7e728` |
 | `zh-TW/docs/reference/api/analyze-epr-usage.md` | `a91990007fa95a2979b3a2d039c4e70f3d4efcdb950835e552bee4c1a6fcf779` |
 | `src/scgsim/aedt/__init__.py` | `e826ea4631ce25d51151e4d730793dea1b4672f19ebf672ff8b963e48e6039c8` |
 | `src/scgsim/aedt/specs/__init__.py` | `4a3e47c42a136f11ee1db472436411c715106c367cfe80e7d34342627814e15c` |
 | `src/scgsim/geometry/__init__.py` | `542d6fe45d106be73696e75f83c8ad555e5aca2fb690edfa5ff62acffc0f26cb` |
-| `src/scgsim/palace/__init__.py` | `17694f9c448b0e7fc9f1c7e00f0c354c1b5732f226e7fdc78ba221ef57c41969` |
-| `src/scgsim/semantics/__init__.py` | `54cfd5f6a8ee0d9864601ec9ac6290a34c04b18949db1760f4c460bf722e8f61` |
+| `src/scgsim/palace/__init__.py` | `68234921dedcaa709b5a1d3497485a814fda871f38cf0a2171f986adf9c2f2c5` |
+| `src/scgsim/semantics/__init__.py` | `e9b198a8741516203f5dd77be7ee97d184fe1c70cfc32506e6536be609132e0a` |
 | `src/scgsim/visualization/__init__.py` | `89a6eb15003c49dc9243c7f2c9bf5cd4adfd8c4c2494b031d25e3cfef4feb8b7` |
 
 ## Public documents outside the offline bundle
@@ -165,6 +177,7 @@ The README and English `docs/*.qmd` pages are bundled; the following public docu
 - `zh-TW/docs/guides/capacitance-palace.qmd`
 - `zh-TW/docs/guides/capacitance-q3d.qmd`
 - `zh-TW/docs/guides/convergence-and-reports.qmd`
+- `zh-TW/docs/guides/frequency-sweeps-palace.qmd`
 - `zh-TW/docs/guides/hpc-sweep.qmd`
 - `zh-TW/docs/guides/inspect-the-prepared-model.qmd`
 - `zh-TW/docs/guides/inspect-the-source.qmd`
@@ -176,6 +189,7 @@ The README and English `docs/*.qmd` pages are bundled; the following public docu
 - `zh-TW/docs/guides/preview-the-geometry.qmd`
 - `zh-TW/docs/guides/run-elsewhere.qmd`
 - `zh-TW/docs/guides/s-parameters-hfss.qmd`
+- `zh-TW/docs/guides/s-parameters-palace.qmd`
 - `zh-TW/docs/guides/saved-fields.qmd`
 - `zh-TW/docs/guides/upgrade.qmd`
 - `zh-TW/docs/guides/xmon/aedt.qmd`

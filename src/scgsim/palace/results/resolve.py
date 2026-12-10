@@ -65,6 +65,7 @@ from scgsim.palace.results.resolved_records import (
 from scgsim.palace.results.tables import (
     count_index_entries,
     output_families,
+    read_problem,
     read_result_table,
 )
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
@@ -135,9 +136,8 @@ def _checked_run(root: Path, expected_handoff_id: str) -> ResolvedRunData:
                 f"route {route!r} of {HANDOFF_METADATA}", RETURNED_RUN_FOLDER
             ).refusal("must be 'A' or 'B'")
         )
-    palace_problem(
-        problem
-    )  # refuses a problem SCGSim does not write, naming those it does
+    # Refuses a problem SCGSim does not write, naming those it does, and a Driven run, which it does not read.
+    read_problem(problem, str(root))
     _check_identity(
         root,
         records,

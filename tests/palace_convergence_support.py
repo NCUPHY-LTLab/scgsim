@@ -16,7 +16,7 @@ from palace_sgb_support import MATERIALS, effective_input, sidecar_of, surface_e
 from scgsim.contracts.palace_run_folder import MESH, MESH_MANIFEST, route_provenance
 from scgsim.geometry.source.surface_epr_specs import normalize_surface_epr_specs
 from scgsim.geometry.surface_epr.insets import inset_requests
-from scgsim.palace import EigenmodeSim, ElectrostaticSim
+from scgsim.palace import DrivenSim, EigenmodeSim, ElectrostaticSim, Points
 from scgsim.palace.mesh.build import MeshBuildResult
 from scgsim.palace.mesh.manifest import build_mesh_manifest
 from scgsim.palace.mesh.physical_groups import groups_from_sidecar
@@ -25,7 +25,23 @@ from scgsim.palace.source.ports import LayoutPortBinding
 
 MARGINS = {"MA": [0.5, 1.0], "MS": [0.5, 1.0], "SA": None}
 PORT = LayoutPortBinding(1, "P1", "metal", "9/0", (1.0, 0.0, 0.0), {"L": 1e-9})
-MESHING = {"recipe": {"name": "feature", "version": "1"}, "statistics": {}}
+# The same sheet as a Driven port: 50 ohm, its own excitation.
+DRIVEN_PORT = LayoutPortBinding(
+    1, "P1", "metal", "9/0", (1.0, 0.0, 0.0), {"R": 50.0}, excited=True
+)
+DRIVEN_FREQUENCIES_GHZ = (2.0, 4.0, 6.0)
+# The mesher records the corner topology of the tetrahedra; a report estimates the unknowns of an ND problem from it.
+MESHING = {
+    "recipe": {"name": "feature", "version": "1"},
+    "statistics": {
+        "tetrahedral_topology": {
+            "vertices": 100,
+            "edges": 600,
+            "faces": 900,
+            "tetrahedra": 400,
+        }
+    },
+}
 
 
 def _banded_build(directory: Path) -> tuple[dict, dict]:
@@ -78,6 +94,8 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True):
     )
     if isinstance(sim, EigenmodeSim):
         sim._resolved_ports = [PORT]  # noqa: SLF001 -- stands for mesh()
+    elif isinstance(sim, DrivenSim):
+        sim._resolved_ports = [DRIVEN_PORT]  # noqa: SLF001 -- stands for mesh()
     sim._mesh_result = MeshBuildResult(  # noqa: SLF001 -- stands for mesh()
         output_dir=run,
         mesh_path=run / MESH,
@@ -105,6 +123,21 @@ def eigenmode(directory: Path, *, num_modes: int = 2) -> EigenmodeSim:
     """A meshed Eigenmode simulation with port ``P1`` and ``num_modes`` modes."""
     sim = meshed(EigenmodeSim(), directory)
     sim.set_eigenmode(num_modes=num_modes, target=5e9)
+    return sim
+
+
+def driven(directory: Path, *, adaptive: bool = False) -> DrivenSim:
+    """A meshed Driven simulation, port ``P1`` its one 50 ohm excitation, swept at ``DRIVEN_FREQUENCIES_GHZ``.
+
+    Without Surface EPR: a Driven run's report reads none.  The sweep solves each frequency in full, which
+    Maximum Delta S compares; ``adaptive`` makes it Palace's adaptive sweep, of at most 3 full solves.
+    """
+    sim = meshed(DrivenSim(), directory, surface_epr=False)
+    frequencies = [Points([f * 1e9 for f in DRIVEN_FREQUENCIES_GHZ])]
+    if adaptive:
+        sim.set_driven(frequencies, adaptive_tolerance=1e-3, adaptive_max_samples=3)
+    else:
+        sim.set_driven(frequencies)
     return sim
 
 
@@ -140,7 +173,10 @@ def _surface_table(
     )
 
 
-def _domain_table(path: Path, index: str, rows: int, domains: int) -> None:
+def _domain_table(
+    path: Path, index: str, rows: int, domains: int, *, keys: tuple = ()
+) -> None:
+    """``domain-E.csv``, its rows keyed 1, 2, ... or by ``keys``: a Driven table's frequencies."""
     headers = "".join(
         f",E_elec[{k}] (J),p_elec[{k}],E_mag[{k}] (J),p_mag[{k}]"
         for k in range(1, domains + 1)
@@ -148,7 +184,9 @@ def _domain_table(path: Path, index: str, rows: int, domains: int) -> None:
     cells = ",1e-20,0.5,0.0,0.0" * domains
     path.write_text(
         f"{index},E_elec (J),E_mag (J),E_cap (J),E_ind (J){headers}\n"
-        + "".join(f"{row},1e-20,0.0,0.0,0.0{cells}\n" for row in range(1, rows + 1)),
+        + "".join(
+            f"{key},1e-20,0.0,0.0,0.0{cells}\n" for key in (keys or range(1, rows + 1))
+        ),
         encoding="utf-8",
     )
 
@@ -252,5 +290,55 @@ def write_eigenmode_pass(
         )
     _domain_table(folder / "domain-E.csv", "m", modes, counts["domain"])
     _surface_table(folder / "surface-Q.csv", "m", modes, counts["surface"], number)
+    _indicators(folder / "error-indicators.csv", norm)
+    write_palace_json(folder, number)
+
+
+def write_driven_pass(
+    folder: Path,
+    number: int,
+    counts: dict[str, int],
+    s11_db_deg: tuple[float, float],
+    norm: float,
+) -> None:
+    """Every Driven table of pass ``number`` for port 1, one row per frequency of ``driven``, in Palace's headers.
+
+    S11 is ``s11_db_deg``, its magnitude in dB and its phase in degrees, at every frequency.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    columns = {
+        "port-S": (
+            ("|S[1][1]| (dB)", s11_db_deg[0]),
+            ("arg(S[1][1]) (deg.)", s11_db_deg[1]),
+        ),
+        "port-I": (
+            ("I_inc[1] (A)", 0.1414),
+            ("Re{I[1]} (A)", 0.14),
+            ("Im{I[1]} (A)", 0.0),
+        ),
+        "port-V": (
+            ("V_inc[1] (V)", 7.071),
+            ("Re{V[1]} (V)", 7.0),
+            ("Im{V[1]} (V)", 0.0),
+        ),
+    }
+    for family, cells in columns.items():
+        (folder / f"{family}.csv").write_text(
+            "f (GHz)"
+            + "".join(f",{header}" for header, _ in cells)
+            + "\n"
+            + "".join(
+                f"{f:+.8e}" + "".join(f",{value:+.12e}" for _, value in cells) + "\n"
+                for f in DRIVEN_FREQUENCIES_GHZ
+            ),
+            encoding="utf-8",
+        )
+    _domain_table(
+        folder / "domain-E.csv",
+        "f (GHz)",
+        len(DRIVEN_FREQUENCIES_GHZ),
+        counts["domain"],
+        keys=DRIVEN_FREQUENCIES_GHZ,
+    )
     _indicators(folder / "error-indicators.csv", norm)
     write_palace_json(folder, number)
