@@ -21,14 +21,15 @@ from scgsim.palace import (
 
 
 def test_the_result_payload_carries_the_applied_correction():
-    """Version 4 holds the record, its hash, the run's facts and the units; it reads back equal; a changed record is refused.
+    """Version 5 holds the record, its hash and origin, the run's facts and the units; it reads back equal; a changed
+    record is refused.
 
-    A version 3 payload is refused: its regions do not say which MA side walls lie on a gap edge, and its facts list
-    side-wall faces on no gap edge that a split run no longer has (#336).
+    A version 4 payload is refused: it says neither where its record came from nor each unit's conductors, and it
+    gives a unit's narrowest width and gap as one value.
     """
     es = result(record())
     payload = json.loads(json.dumps(es.to_payload()))
-    assert payload["schema_version"] == "scgsim.palace.electrostatic-result.v4"
+    assert payload["schema_version"] == "scgsim.palace.electrostatic-result.v5"
     part = payload["surface_correction"]
     assert part["record_sha256"] == record().sha256
     copy = PalaceElectrostaticResult.from_payload(payload)
@@ -45,10 +46,10 @@ def test_the_result_payload_carries_the_applied_correction():
             {**payload, "surface_correction": unknown}
         )
     with pytest.raises(
-        ValueError, match="only 'scgsim.palace.electrostatic-result.v4' is read"
+        ValueError, match="only 'scgsim.palace.electrostatic-result.v5' is read"
     ):
         PalaceElectrostaticResult.from_payload(
-            {**payload, "schema_version": "scgsim.palace.electrostatic-result.v3"}
+            {**payload, "schema_version": "scgsim.palace.electrostatic-result.v4"}
         )
 
 
@@ -143,7 +144,7 @@ def test_facts_must_name_each_surface_once():
         read(units=[*facts["units"], {**facts["units"][0], "index": 8}])
     with pytest.raises(
         ValueError,
-        match=r"found \['conductors', 'sidewalls', 'units'\], expected \['conductors', 'units'\]",
+        match=r"found \['conductors', 'sealed', 'sidewalls', 'units'\], expected \['conductors', 'sealed', 'units'\]",
     ):
         read(sidewalls=[{"index": 1, "non_gap_faces": [], "non_gap_length_um": 0.0}])
     with pytest.raises(ValueError, match=r"missing \['chip/PAD'\]"):

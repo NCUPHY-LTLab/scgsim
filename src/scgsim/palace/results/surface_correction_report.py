@@ -5,7 +5,9 @@ unit and every unit kept raw, then each interface type's total, with the columns
 Band0 [0, x₀/2), Sidewall, their sum Sidewall + Band0 (the 3D values replaced), Band1 [x₀/2, x₀), the factor F,
 F × Band1 (what replaces them), the interior (≥ x₀), before, after, their absolute and relative difference, and
 the run's own ratio (Band0 + Band1 + Sidewall) ÷ Band1.  Sidewall and Band0 stay separate columns.  A unit's flags
-(the narrowest width or gap, a junction lead) and the reason a unit is kept raw are columns too.  An MA side-wall
+(its narrowest width w and gap g in µm, whether either is below the 10 µm of the paper, whether it is a junction
+lead) and the reason a unit is kept raw are columns too.  The correction's own block says where the record came
+from (``origin``: sealed in the run folder, or passed as an argument).  An MA side-wall
 row on no gap edge is a unit kept raw (``side wall on no gap edge``), and a type's total gives the sum of those
 rows apart (``sidewall_no_gap``), inside ``kept_raw``.  Every value is a participation, a share of the mode's
 ½ vᴴ C v.
@@ -26,9 +28,11 @@ from scgsim.palace.results.surface_correction_records import (
     UnitCorrection,
 )
 
-SURFACE_CORRECTION_REPORT_SCHEMA = "scgsim.palace.surface-correction-report.v2"
-"""The schema of a report's JSON payload.  v2: a type row's ``sidewall_no_gap`` replaces the side-wall faces on no
-gap edge that v1 listed on unit and type rows (#336)."""
+SURFACE_CORRECTION_REPORT_SCHEMA = "scgsim.palace.surface-correction-report.v3"
+"""The schema of a report's JSON payload.  v3: a unit row gives its narrowest width and gap apart
+(``narrowest_w_um``, ``narrowest_g_um``) in place of v2's one ``narrowest_w_or_g_um``, and the correction block
+its ``origin`` and ``sealed_record_sha256`` (#330).  v2: a type row's ``sidewall_no_gap`` replaces the side-wall
+faces on no gap edge that v1 listed on unit and type rows (#336)."""
 
 _COLUMNS = (
     "band0",
@@ -82,6 +86,8 @@ class SurfaceCorrectionReport:
             "correction": {
                 "definition": record.definition,
                 "record_sha256": self.correction.record_sha256,
+                "origin": self.correction.origin,
+                "sealed_record_sha256": self.correction.sealed_record_sha256,
                 "factors": [
                     {
                         "interface_type": item.interface_type,
@@ -125,9 +131,10 @@ def _unit_row(mode: str, item: UnitCorrection) -> dict[str, Any]:
         "reason": unit.reason,
         "sidewalls": [wall.name for wall in unit.sidewalls],
         **_columns(item),
-        "narrowest_w_or_g_um": unit.narrowest_w_or_g_um,
-        "narrowest_w_or_g": unit.narrowest_w_or_g,
-        "junction_lead": unit.junction_lead,
+        "narrowest_w_um": unit.flags.narrowest_w_um,
+        "narrowest_g_um": unit.flags.narrowest_g_um,
+        "narrowest_w_or_g": unit.flags.narrowest_w_or_g,
+        "junction_lead": unit.flags.junction_lead,
     }
 
 

@@ -36,6 +36,7 @@ sim.set_plan(plan.prepare())
 | `set_nets({net_id: (entity_id, ...)})` | 宣告每個 Net 由哪些 Entity 組成。Net 是一塊具名、作為同一個導體的金屬；SCGSim 從不由彼此接觸的形狀推論 Net。一個 Entity 最多屬於一個 Net；不在任何 Net 中的 Entity 保持未指派。含有未知 Entity，或把一個 Entity 放進兩個 Net 的更新，整筆被拒絕。 |
 | `set_vacuum_region(padding=...)` | 模型周圍的真空區域，單位 µm：一個數、一組 (x, y, z)，或每個面一個值。 |
 | `set_surface_epr(specs)` | 依介面類型給出 Surface-EPR 薄膜及其邊距；見 [Eigenmode 參考](palace-eigenmode.qmd#surface-epr-margins)。 |
+| `set_surface_epr_correction(record)` | Palace Electrostatic 計算帶著、並用來讀取的 Surface-EPR 邊緣修正紀錄，或 `None`；薄膜或邊距與計算不同的紀錄，Electrostatic config 會拒絕。見 [Electrostatic 參考](palace-electrostatic-sgb.qmd#electrostatic-surface-correction)。 |
 | `set_lumped_elements(elements)` | 元件的集總元件，每個都放在版圖所畫的一張集總埠片上：接面或 R、L、C 元件，或激發埠；見[下方](#lumped-elements)。 |
 | `set_entity_priorities({entity_id: priority})` | 決定同一 Net 中兩個重疊的 Entity 誰擁有重疊區；見[下方](#overlap-priority)。 |
 | `prepare()` | 檢查各項宣告並回傳快照：正規化幾何、堆疊、GDS 位元組與出現實例記錄，不保留對元件的即時參照。 |

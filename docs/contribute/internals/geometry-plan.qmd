@@ -512,6 +512,93 @@ same layout through `GeometryPlan` and a simulation class before you report
 it. The rules and owners on this page apply to that build.
 
 
+## The sealed Surface-EPR correction {#sealed-surface-correction}
+
+`GeometryPlan.set_surface_epr_correction(record)` keeps a
+`SurfaceEprCorrection`; `prepare()` seals it
+(`scgsim.geometry.source.surface_correction_seal`) into the snapshot's
+`surface_epr_correction`, a `SealedSurfaceCorrection` of
+`scgsim.semantics.surface_correction_seal`, in two steps:
+
+1. **Widths and gaps.** `conductor_spacing`
+   (`scgsim.geometry.source.conductor_spacing`) measures each conductor
+   Entity's narrowest width w and narrowest gap g.
+2. **Junctions.** Each `LumpedElement` with an inductance is a junction; its
+   resolved record names the two conductors its sheet lands on
+   (`start`, `end`), and each gets the junction's name.
+
+`prepare()` refuses no record. Whether a record fits the run's films and
+margins shows only once SGB has banded the faces and the films are in metres:
+a spec may state its film in native units, and a conductor's margins may be
+customised (`inset_margins_by_entity_um`) while the unused default differs.
+`ElectrostaticSim.write_config()` checks it on the index map it writes, by the
+rule the reading applies (`require_record_fits`, through
+`require_record_fits_index_map`), before it writes anything. Nothing the
+reading only flags is refused: another conductor thickness, a narrow
+conductor, a junction lead.
+
+The result is one `ConductorFacts(entity, narrowest_width_um,
+narrowest_gap_um, junctions)` per conductor, in Entity order, with the record.
+`ElectrostaticSim.write_config()` writes it as
+`metadata/surface_epr_correction.json`; the run folder side is under
+[Palace run records](report-records.qmd#sealed-correction-record).
+
+### How w and g are measured {#conductor-spacing}
+
+Everything below runs on the prepared `GeometryBuildInput`, in integer grid
+steps (`lattice_ring` of each conductor's polygons from `conductor_loops`):
+
+- **Levels.** Conductors are grouped by the exact height their metal starts
+  at (`geometry["z_um"]`); g is measured within a level only.
+- **Outlines.** Each ring is oriented with its metal on the left: outer rings
+  counter-clockwise, holes clockwise. Repeated points are dropped.
+- **Gap edges.** An edge loses each part along which an edge of another
+  conductor of the level runs back over it (collinear, opposite direction,
+  overlapping): there two conductors touch. The cut points are endpoints of
+  the two edges, so every part keeps integer coordinates. w uses the whole
+  outline; g uses the gap edges only.
+- **Opposite edges.** Two edges e and f lie opposite each other across a
+  region when they share no vertex, the dot product of their directions is
+  negative (they run against each other at less than 90°), and a part of one,
+  of positive length, has its perpendicular foot on the other edge. Across
+  the metal (w) the region is on the left and both edges belong to one
+  conductor; across the substrate (g) it is on the right and they belong to
+  two.
+- **Distance.** For each direction, the part of f straight across from e is
+  a sub-segment; its height above e's line is linear along it, so its least
+  value is at an end. The pair's squared distance is the smaller of the two
+  directions', a `Fraction`. A height of 0, a point of f on e, is two
+  conductors touching, and the pair counts for nothing.
+- **Search.** Each conductor's edges get their own `STRtree`, and the
+  conductors as wholes one more, to find the conductors near one another for
+  g. The radius starts at 10 µm and doubles; a conductor is settled once its
+  nearest opposite pair lies within the radius, since the distance of a pair
+  is never less than the distance between its edges, by which the index
+  proposes pairs. Floating point ranks the proposed pairs, nearest first,
+  and the exact test decides each in turn: a pair it finds touching or not
+  opposite is passed over, so a rounding never hides a farther pair. Once one
+  pair is decided, only the pairs within rounding of its distance are looked
+  at, and of those with equal floating-point distances one decides for all.
+- **Length.** The square root of an exact rational square is exact
+  (`_length_um`), so a gap of 10000 grid steps on a 1 nm grid is exactly
+  `10.0`, and the comparison with 10 µm at read time is exact for every width
+  or gap between edges along the axes.
+
+Worked on the pad in ground of the tests (a 100 µm die, a 40 µm cutout in its
+middle, a 20 µm pad in the cutout): the pad's left and right sides are
+20 000 grid steps apart, so w = 20 µm; the pad's right side and the cutout's
+right side face each other across 10 000 steps of substrate, so g = 10 µm for
+both; the ground's narrowest metal is between the cutout and the die edge,
+30 µm. The diagonal from the pad's corner to the cutout's corner,
+10√2 µm, is no pair: the pad's top side and the cutout's right side are
+perpendicular, and the pad's right side and the cutout's right side are
+already 10 µm apart where they lie straight across.
+
+A pair proposed as near is not trusted: `conductor_spacing` keeps the
+floating-point index to proposals and ranking, and every test that decides a
+pair (shared vertex, direction, side, straight-across part, touching) is
+exact.
+
 ## Lumped-port sheets on the grid {#lumped-port-lattice}
 
 How a lumped-port sheet becomes a rectangle is stated for users on

@@ -325,7 +325,9 @@ def test_eigenmode_epr_request_is_checked_against_the_rows_of_the_index(case, tm
     )
     sim._stage = Stage.MESHED  # noqa: SLF001 -- stands for set_plan() and mesh()
     # Stands for set_plan() of a plan prepared with an MA spec.
-    sim._plan = SimpleNamespace(surface_epr_specs=surface_epr_specs(MA=None))  # noqa: SLF001
+    sim._plan = SimpleNamespace(  # noqa: SLF001
+        surface_epr_specs=surface_epr_specs(MA=None), surface_epr_correction=None
+    )
     sim.set_numerical(amr_max_passes=0)
     sim.set_epr_request(surface_interfaces=["MA"])
     assert sim.write_config() == tmp_path / "config.json"

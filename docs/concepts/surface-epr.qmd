@@ -236,15 +236,16 @@ replaced by F times band 1. An $F$ of 3.546, this run's own ratio
   says why for each.
 - **Flags, not exclusions.** The paper's pads and gaps were at least 10 µm,
   and it treats junction leads another way. Every banded row is corrected all
-  the same, and a row at a narrower structure or a junction lead is to be
-  flagged. This version cannot yet tell either from a run, and says "not
-  evaluated".
+  the same, and flagged when its conductor is narrower than 10 µm or lies less
+  than 10 µm from another (a 7 µm line in 6 µm gaps is; a 200 µm pad in a
+  30 µm gap is not), or when a junction lands on its conductor.
 - **Where F comes from.** $F$ comes from a versioned record, such as the
   OrcaPen SC PDK publishes; SCGSim does not compute it yet.
 
-The correction applies to the Cp of a Palace Electrostatic run, read with
-`electrostatic_result(surface_correction=record)`. The participation as solved
-stays beside the corrected one, and the model's total energy does not change.
+The correction applies to the Cp of a Palace Electrostatic run. Set the
+record on the plan with `set_surface_epr_correction(record)`: the run carries
+it, and `electrostatic_result()` applies it. The participation as solved stays
+beside the corrected one, and the model's total energy does not change.
 The [Electrostatic reference](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction)
 gives the record, the report and its columns.
 

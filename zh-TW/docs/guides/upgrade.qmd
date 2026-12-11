@@ -17,7 +17,7 @@ SCGSim 3.0 的每個預發行版都改了一些呼叫，而且沒有相容層：
 
 | 你的程式碼是為哪個版本寫的 | 最大的改變 | 你的清單 |
 |---|---|---|
-| 3.0.0rc5 或 3.0.0rc6 | 程式碼不需要改。請重新準備模型、重新執行 Palace Route A，並重新儲存 Palace EPR 結果 | [從 3.0.0rc5 或 rc6 升級](#from-3-0-0rc6) |
+| 3.0.0rc5 或 3.0.0rc6 | 程式碼不需要改。請重新準備模型、重新執行 Palace Route A，並重新儲存 Palace EPR 與 Electrostatic 結果 | [從 3.0.0rc5 或 rc6 升級](#from-3-0-0rc6) |
 | 3.0.0rc4 | 接面、集總 RLC 與 Driven 埠改為宣告在計畫上，不再宣告在模擬上 | [從 3.0.0rc4 升級](#from-3-0-0rc4) |
 | 3.0.0rc3 | Surface EPR 與真空區域改為設定在計畫上，不再設定在模擬上 | [從 3.0.0rc3 升級](#from-3-0-0rc3) |
 | 3.0.0rc1 或 3.0.0rc2 | 版圖檢查改為接收計畫，AEDT 的每個 3D 模型都從計畫建立 | [從 3.0.0rc1 或 rc2 升級](#from-rc1-or-rc2) |
@@ -27,12 +27,13 @@ SCGSim 3.0 的每個預發行版都改了一些呼叫，而且沒有相容層：
 
 ## 從 3.0.0rc5 或 rc6 升級 {#from-3-0-0rc6}
 
-程式碼不需要改。從 3.0.0rc6 起，沒有 `aedt` extra 的安裝也能匯入 `scgsim.aedt` 與 `scgsim.visualization`。有四項改變會影響你準備、執行或儲存過的東西：
+程式碼不需要改。從 3.0.0rc6 起，沒有 `aedt` extra 的安裝也能匯入 `scgsim.aedt` 與 `scgsim.visualization`。有五項改變會影響你準備、執行或儲存過的東西：
 
 - **重新準備。** SGB 模型現在標示為 `scgsim.sgb.sidecar.v8`。用 3.0.0rc6 或更早版本準備的模型、Palace 執行資料夾或 AEDT 交接資料夾，在 SCGSim 讀取其模型時都會被拒絕，錯誤訊息會請你重建。較舊的 Route A 模型沒有列出各層膜的邊緣，而網格現在依這些邊緣決定元素大小。請呼叫 `plan.prepare()`，重新準備模擬。
 - **重新執行 Palace Route A。** 在 Route A（`set_route("A")`）上，3.0.0rc6 及更早版本用模型的粗網格尺寸切分每層膜的邊緣，一條 CPW 縫可能只有一個元素寬。結果因此偏差很大，卻不會報錯：在一個 CPW 測試版圖上，加密邊緣後，第一個本徵頻率從 2.04 GHz 變成 4.12 GHz，電容從 1.19 pF 變成 0.29 pF。現在每層膜的邊緣與 Route B 用同樣的方式切分，所以 Route A 網格的未知數也與 Route B 相近。Route B 與 AEDT 不受影響。
-- **不在間隙邊上的側壁自成一列。** 導體的面切了 Surface-EPR 條帶時，它不在間隙邊上的金屬－空氣側壁（例如真空在 x 或 y 方向延伸到晶粒之外時，接地金屬的外緣）現在是 `MA::<conductor>__sidewall__no_gap` 這一列，`MA::<conductor>__sidewall` 只包含沿間隙邊的側壁。晶粒外在 x、y 方向沒有真空時，什麼都不變。之前準備的 Palace 執行資料夾（索引對照 `schema_version` 3），以及 `scgsim.palace.electrostatic-result.v4` 之前存下的 Electrostatic 結果都會被拒絕；請重新準備並重新執行（[側壁](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction-units)）。
+- **不在間隙邊上的側壁自成一列。** 導體的面切了 Surface-EPR 條帶時，它不在間隙邊上的金屬－空氣側壁（例如真空在 x 或 y 方向延伸到晶粒之外時，接地金屬的外緣）現在是 `MA::<conductor>__sidewall__no_gap` 這一列，`MA::<conductor>__sidewall` 只包含沿間隙邊的側壁。晶粒外在 x、y 方向沒有真空時，什麼都不變。之前準備的 Palace 執行資料夾（索引對照 `schema_version` 3），以及 `scgsim.palace.electrostatic-result.v5` 之前存下的 Electrostatic 結果都會被拒絕；請重新準備並重新執行（[側壁](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction-units)）。
 - **重新儲存 Palace EPR 結果。** 每個 Eigenmode EPR 列現在多了 `q`（Palace 算出的該模態 Q），以及 `external` 群組，列出每個帶電阻的埠所造成的耦合損耗；所有埠都是電阻的 Eigenmode 執行（例如 50 Ω 的饋線埠）現在會被讀取，不再被拒絕。較早儲存的獨立 EPR 結果（`scgsim.palace.epr-result.v3` 或更早）缺少這些欄位，所以 `resolve_epr_result` 會拒絕它；請重新儲存新執行的 `epr_result()`（[結果包含什麼](../reference/specs/palace-eigenmode.qmd#results-and-offline-analysis)）。
+- **plan 可以帶著邊緣修正紀錄。** 這是新的、可選用的功能：`plan.set_surface_epr_correction(record)` 把 Surface-EPR 修正紀錄和 plan 放在一起，Palace Electrostatic 執行會帶著它，`electrostatic_result()` 不用傳參數就會套用。每個表面單位現在會標出它的導體是否窄於 10 µm、間隙是否小於 10 µm，以及是否有 junction 落在上面。`scgsim.palace.electrostatic-result.v5` 之前存下的 Electrostatic 結果會被拒絕；請從執行重新儲存。修正報告現在是 `scgsim.palace.surface-correction-report.v3`，寬度與間隙各有自己的欄位；請從執行重新寫出（[Surface-EPR 邊緣修正](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction)）。
 
 ## 從 3.0.0rc4 升級 {#from-3-0-0rc4}
 

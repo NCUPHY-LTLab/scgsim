@@ -30,11 +30,10 @@ from scgsim.palace import (
     PalaceElectrostaticResult,
 )
 from scgsim.palace.results.surface_correction import (
-    JUNCTION_NOT_EVALUATED,
-    NARROWEST_NOT_EVALUATED,
     conductor_check,
     require_record_fits,
 )
+from scgsim.palace.results.surface_correction_flags import NOT_SEALED
 from scgsim.semantics import (
     EdgeFactor,
     SectionConductor,
@@ -69,10 +68,8 @@ def test_each_unit_is_corrected_replaced_or_kept_raw_with_its_reason():
         "kept_raw",
         True,
     )
-    for unit in units.values():
-        assert unit.narrowest_w_or_g_um is None
-        assert unit.narrowest_w_or_g == NARROWEST_NOT_EVALUATED
-        assert unit.junction_lead == JUNCTION_NOT_EVALUATED
+    # Without a record sealed with the run's plan, neither flag is evaluated.
+    assert {unit.flags for unit in units.values()} == {NOT_SEALED}
 
 
 def test_the_two_terminal_case_worked_by_hand():
@@ -440,8 +437,8 @@ def test_units_on_a_conductor_of_another_thickness_stay_raw_and_the_rest_are_cor
     assert applied.unit(named(es, "SA::gap")).status == "corrected"
     assert applied.conductor_check == (
         "differs: the conductors {'chip/PAD': (0.2,)} (µm) are not 0.1 µm thick, as the record's section, and "
-        "their units are kept raw; matches for ['chip/GROUND']; SA units are corrected: the run's records do not "
-        "say which conductors border an SA face"
+        "their units are kept raw; matches for ['chip/GROUND']; SA units are corrected: an SA face lies on no "
+        "conductor, and only the units on one of another thickness are kept raw"
     )
     ev = es.energies(DIFFERENTIAL)
     pad = ev.surface_correction.units[named(es, "MS::chip/PAD__bottom")]
@@ -532,7 +529,7 @@ def test_the_report_lists_mode_by_unit_and_by_type():
         close(top[column], getattr(item, column))
     assert top["sidewalls"] == ["MA::chip/PAD__sidewall"]
     payload = json.loads(json.dumps(report.to_payload()))
-    assert payload["schema_version"] == "scgsim.palace.surface-correction-report.v2"
+    assert payload["schema_version"] == "scgsim.palace.surface-correction-report.v3"
     assert payload["correction"]["record_sha256"] == es.surface_correction.record_sha256
     assert [mode["mode"] for mode in payload["modes"]] == ["mode_1", "mode_2"]
     assert payload["rows"] == json.loads(json.dumps(rows))

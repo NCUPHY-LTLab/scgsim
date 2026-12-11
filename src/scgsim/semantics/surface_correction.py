@@ -39,6 +39,10 @@ SURFACE_EPR_CORRECTION_SCHEMA = "scgsim.surface-epr-correction.v1"
 WANG_2015_EDGE_FACTOR = "wang2015-edge-factor.v1"
 """The definition of Wang et al. 2015 (Eqs. S1-S4, F_SA by Eq. S5 of Smirnov et al.), the only one version 1 has."""
 
+WANG_2015_SMALLEST_FEATURE_UM = 10.0
+"""The narrowest pad and gap, in µm, of the cross-sections Wang et al. 2015 validated their factors on: a unit whose
+conductor is narrower, or whose gap is smaller, lies outside that range, and the correction report flags it."""
+
 GLOBAL_SCOPE = "global"
 """One factor per interface type for every region, Entity and mode: the only scope version 1 has."""
 
@@ -46,6 +50,9 @@ INTERFACE_TYPES = ("MA", "MS", "SA")
 """Metal-air, metal-substrate and substrate-air."""
 
 _WHERE_RECORD = "the Surface-EPR correction record, which its producer (such as the OrcaPen SC PDK) writes"
+# Margins, films and thicknesses are written as decimal numbers in µm and metres; this tolerance absorbs their
+# conversion only, never a physical difference.
+_SAME = 1e-9
 _PAYLOAD_KEYS = (
     "schema_version",
     "definition",
@@ -113,6 +120,13 @@ class EdgeFactor:
                 )
             )
 
+    def cut_at(self, margins_um: Sequence[float]) -> bool:
+        """Whether inset margins ``margins_um`` hold both of this factor's: the bands it multiplies are cut there."""
+        return all(
+            any(same_decimal(item, margin) for item in margins_um)
+            for margin in (self.inner_margin_um, self.outer_margin_um)
+        )
+
 
 @dataclass(frozen=True)
 class SectionFilm:
@@ -133,6 +147,12 @@ class SectionFilm:
             object.__setattr__(
                 self, field, _positive(getattr(self, field), declared.part(field))
             )
+
+    def matches(self, thickness_m: float, relative_permittivity: float) -> bool:
+        """Whether a run's or a plan's Surface-EPR film is this one, as their decimals give it."""
+        return same_decimal(thickness_m, self.thickness_m) and same_decimal(
+            relative_permittivity, self.relative_permittivity
+        )
 
 
 @dataclass(frozen=True)
@@ -332,6 +352,11 @@ def read_surface_epr_correction(path: Path | str) -> SurfaceEprCorrection:
             ).refusal(f"is not JSON: {error}")
         ) from None
     return SurfaceEprCorrection.from_payload(payload)
+
+
+def same_decimal(first: float, second: float) -> bool:
+    """Whether two margins, films or thicknesses written as decimals are the same number."""
+    return math.isclose(first, second, rel_tol=_SAME)
 
 
 def _type_order(factor: EdgeFactor) -> int:

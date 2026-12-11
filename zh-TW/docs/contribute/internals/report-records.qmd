@@ -104,6 +104,26 @@ Palace 0.18.1 根據設定類型及相鄰求解元素建立原生表面被積函
 
 有宣告時，宣告的準則取代 Palace 自己的容許誤差。`write_config()` 把 `Model.Refinement.Tol` 寫成最小的正規雙精度浮點數，使得只有 `amr_max_passes` 會結束執行，並寫出 `SaveAdaptIterations: true`，讓 Palace 把每個回合保留在 `results/palace/iteration<k>`。它把檢查的計畫寫到 `metadata/palace_convergence_plan.json`：每條準則在報告中顯示的標籤；每個數的結果表、列、欄位與欄位的組合方式（參與率是其各列欄位的總和）；檢定、門檻，以及 `minimum_converged_passes`。一個量由哪些欄位組成，只在這裡、依同一份設定寫出的索引對照表條目決定一次。`prepare_handoff()` 把計畫與其他輸入一起封存，因此回傳的執行若計畫已改變會被拒絕。沒有宣告時，以上都不會寫出，設定檔只由 AMR 控制決定。
 
+### 封存的修正紀錄 {#sealed-correction-record}
+
+plan 封存了 Surface-EPR 修正紀錄時，Electrostatic config 把它寫到 `metadata/surface_epr_correction.json`（`SURFACE_EPR_CORRECTION`，schema 為 `scgsim.sealed-surface-epr-correction.v1`）：內容是紀錄的 payload，以及每個導體一筆，含 `entity`、`narrowest_width_um`、`narrowest_gap_um` 與 `junctions`。寫出之前，config 先以讀取時的相符檢查比對它寫出的索引對照表，不相符的紀錄在這裡就被拒絕。沒有紀錄的 config 會刪掉先前的檔案。這個檔案在 `SEALED_WHEN_PRESENT` 裡，所以 `prepare_handoff()` 在四個封存輸入之後也對它雜湊，收據也像約束它們一樣約束它。`sealed_correction`（`scgsim.palace.results.sealed_correction`）只依 handoff 封存的樣子讀它：handoff 沒有封存的檔案、封存了卻不見的檔案、封存後被改過的檔案，都會被拒絕，和收斂計畫一樣。
+
+計算資料夾的版本都不變。這個檔案是選用的：沒有它就準備好的計算資料夾，不論是這一版還是更早的 SCGSim 準備的，都沒有它的雜湊項目，讀起來就是沒有封存紀錄，也確實如此。較早的 SCGSim 讀到帶有它的計算資料夾時，不認得這個檔案，照舊不修正地讀取計算，永遠不會讀錯。
+
+計算有 Cp 時，`electrostatic_result()` 套用封存的紀錄（`origin` 為 `"sealed"`）；以 `surface_correction` 傳入的紀錄會取代它（`origin` 為 `"argument"`），封存的紀錄則由 `sealed_record_sha256` 標明。有封存紀錄但沒有 Cp 的計算，讀取時不修正，並在 `provenance["surface_correction"]` 說明原因。
+
+**單位的導體。** `unit_facts` 給每個整面單位它的 `conductors`：MA 與 MS 是它各列 Entity 中的導體；SA 是它的條帶量起的那些間隙邊所屬的導體，循 sidecar 的型別參照追出，從不依名稱：
+
+```text
+index map row ── group ──> sidecar group ── band.family ──> band family
+support_ring (family) ── primitives ──> support_primitive (origin: true)
+support_primitive ── sources ──> source_curve ── entity ──> a conductor
+```
+
+沒有條帶的 SA 單位沒有 family，因此也沒有導體。標記（`scgsim.palace.results.surface_correction_flags`）從封存的事實取單位各導體中最小的 w 與 g，與 `WANG_2015_SMALLEST_FEATURE_UM`（10 µm）比較，並列出落在它們上面的 junction。
+
+**存下的結果。** 已套用修正的 payload 加入 `origin`、每個單位事實的 `conductors`，以及事實的 `sealed`（封存檔的 payload，或 `null`）；單位分開給出 `narrowest_w_um` 與 `narrowest_g_um`：結果 payload 是 `scgsim.palace.electrostatic-result.v5`，報告是 `scgsim.palace.surface-correction-report.v3`。第 4 版的結果 payload 會被拒絕而不會被讀錯：它的 `narrowest_w_or_g_um` 只有一個值，無法拆成 w 與 g，也沒有說紀錄從哪裡來。SCGSim 只寫報告、不讀報告；報告改版，是為了不讓第 2 版的讀者誤解。讀回結果 payload 時，標記和單位一樣，由封存的事實重新推出。
+
 ### 收斂執行器 {#convergence-runner}
 
 執行腳本透過收斂執行器 `metadata/run_palace_until_converged.py` 啟動求解器命令；`prepare_handoff()` 把它複製到執行資料夾，它只需要 Python 標準函式庫。執行器：

@@ -19,7 +19,7 @@ from typing import Any
 
 from scgsim.geometry.models.input import GeometryBuildInput
 from scgsim.geometry.models.representation import RepresentationContext
-from scgsim.geometry.source.plan import GeometryPlanSnapshot
+from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 from scgsim.refusal import Declared, found_text
 
 from .ports import LayoutPortBinding, RequestedPort

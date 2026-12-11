@@ -498,16 +498,23 @@ A 3D run resolves a Surface-EPR film worst at the gap edges, where its field
 is strongest. The **edge correction** of Wang et al. replaces the part of each
 surface nearest the edge with a factor F from a 2D cross-section, one factor
 per interface type ([below](#electrostatic-surface-correction-definition)).
-Pass the correction record to `electrostatic_result()`; the solved values stay
-as they are, and the corrected ones sit beside them:
+Set the correction record on the plan, beside its Surface-EPR specs: the run
+then carries it, and `electrostatic_result()` applies it. The solved values
+stay as they are, and the corrected ones sit beside them:
 
 ```python
 from scgsim.semantics import read_surface_epr_correction
 
 record = read_surface_epr_correction("surface-epr-correction.json")
-es = result.electrostatic_result(surface_correction=record)
+plan.set_surface_epr(specs)
+plan.set_surface_epr_correction(record)       # before plan.prepare()
+sim.set_plan(plan.prepare())
+# ... mesh(), write_config(), prepare_handoff(), run, resolve_palace_result(...)
+es = result.electrostatic_result()           # applies the record the run carries
+es.surface_correction.origin                 # "sealed"
 top = {region.name: region for region in es.regions}["MA::chip/PAD__top"]
 es.surface_correction.unit(top).status       # "corrected"
+es.surface_correction.unit(top).flags        # its narrowest w and g, a junction lead
 es.corrected_capacitance(top)                # Cp(≥ x₀) + F [Cp(≥ x₀/2) − Cp(≥ x₀)], in farads
 ev = es.energies({"pad": 1.0, "ground": -1.0})
 ev.participation[top]                        # as solved, unchanged
@@ -518,9 +525,25 @@ report.rows()                                # mode × unit, then mode × type
 report.to_payload()                          # JSON values, to save
 ```
 
+**The record the run carries.** `prepare()` keeps the record with the plan,
+together with what the plan knows of each conductor and the run does not:
+its narrowest width and gap, and the junctions on it
+([flags](#electrostatic-surface-correction-flags)). `write_config()` of an
+`ElectrostaticSim` writes them into the run folder as
+`metadata/surface_epr_correction.json`, and `prepare_handoff()` seals that file
+with the config and the mesh, so the run is read with the record it was
+prepared with. Eigenmode and Driven runs do not carry it.
+
+**Another record.** `electrostatic_result(surface_correction=record)` applies
+the record given instead, for example a newer one; `origin` is then
+`"argument"`, and `sealed_record_sha256` still names the record the run
+carries. The flags come from the plan either way. A run prepared without a
+record reads as before: no correction, unless one is given, and then its flags
+are `not evaluated`.
+
 | Part | What it holds |
 |---|---|
-| `surface_correction` | An `AppliedSurfaceCorrection`: the `record`, its `record_sha256`, the `conductor_check` and the `units`, each a `SurfaceUnit` with its `status`, `reason`, `factor`, margin rows (`inner`, `outer`), `sidewalls` and flags. `None` when the result was read without a record. |
+| `surface_correction` | An `AppliedSurfaceCorrection`: the `record`, its `record_sha256`, its `origin` (`"sealed"`, the record the run carries, or `"argument"`), the `sealed_record_sha256` of the record the run carries (`None` without one), the `conductor_check` and the `units`, each a `SurfaceUnit` with its `status`, `reason`, `factor`, margin rows (`inner`, `outer`), `sidewalls` and `flags`. `None` when the result was read without a record. |
 | `corrected_capacitance(region)` | The corrected Cp of a unit, by its whole-surface region, over `terminals`; its own Cp for a unit kept raw. |
 | `energies(v).surface_correction` | A `CorrectedSurfaceEpr`: `units[region]` (a `UnitCorrection`) for each corrected unit and each unit kept raw, and `by_type["MA"]` (a `TypeCorrection`) for each interface type. |
 | `surface_correction_report(modes)` | A `SurfaceCorrectionReport` over several modes, each a set of terminal voltages by mode name. |
@@ -624,17 +647,53 @@ given alone (`sidewall_no_gap`, 0 when there are none). A unit kept raw, a side
 wall on no gap edge included, has no bands and no Sidewall (`None`), and its
 before and after are equal.
 
-**Flags.** No unit is left out: a narrow structure or a junction lead is
-corrected like any other unit, and flagged for a later look.
+#### Flags {#electrostatic-surface-correction-flags}
 
-- `narrowest_w_or_g_um` is the narrowest conductor width or gap at a unit;
-  below 10 µm, the paper's smallest pads, the unit is outside the paper's
-  applicability.
-- `junction_lead` says whether a unit borders a junction.
+No unit is left out: a narrow structure or a junction lead is corrected like
+any other unit, with the same F, and flagged for a later look. A unit's
+`flags` (a `UnitFlags`) and its report row give:
 
-This version reports both as `"not evaluated: <why>"`: a run's records hold
-neither its conductor widths and gaps nor which lumped sheet is a junction.
-No value is guessed.
+| Flag | What it says |
+|---|---|
+| `narrowest_w_um`, `narrowest_g_um` | The narrowest width **w** of the unit's conductors and the narrowest gap **g** from them to another conductor, in µm. `None` when not known, and for g also when no other conductor lies across a gap from them. |
+| `narrowest_w_or_g` | `outside the paper's validated range: ...` when w or g is below 10 µm, `within the paper's validated range: ...` when both are at least 10 µm, `not evaluated: <why>` otherwise. Wang et al. drew their sections with pads and gaps of at least 10 µm. |
+| `junction_lead` | `junction lead: ...` when a junction's sheet lands on one of the unit's conductors, `no junction lead: ...` when none does, `not evaluated: <why>` otherwise. No lead factor (F′ of Smirnov et al.) is applied. |
+
+**A unit's conductors.** An MA or MS unit lies on its conductor. An SA unit,
+the bare substrate, takes the conductors whose edges its bands are measured
+from: for the substrate around a pad in a ground plane, the pad and the
+ground. Its w and g are the least of theirs. An SA face with no bands has no
+such conductor, and its w and g are `not evaluated`.
+
+**w and g.** Both are measured on the layout's grid when the plan is
+prepared, from the outline of each conductor:
+
+- **w** is the smallest distance between two sides of the conductor that lie
+  straight across its metal from each other;
+- **g** is the smallest distance between a side of the conductor and a side of
+  another conductor that lie straight across bare substrate from each other.
+
+"Straight across" means the two sides face each other, at less than 90°, and
+a part of one lies directly opposite the other. So a corner never reads as
+narrow: at a corner two sides meet or turn away from each other, and the
+corners of two pads that only meet diagonally are no gap. A tip that points
+at a side does count. Where two conductors touch along a side, such as a lead
+drawn against a pad, that side borders metal and is no gap; a hole or slot
+inside one conductor is no gap either. Only conductors whose metal starts at
+the same height count for g: an airbridge above a line is no gap.
+
+| Layout | w | g | `narrowest_w_or_g` |
+|---|---|---|---|
+| A 7 µm line, a ground plane 6 µm from each side | 7 µm | 6 µm | outside: w 7 µm and g 6 µm |
+| A 200 µm square pad in a 30 µm gap to the ground | 200 µm | 30 µm | within |
+| That pad with a 2 µm-wide, 20 µm-long lead in its outline | 2 µm | 30 µm | outside: w 2 µm |
+| A 20 µm pad in a 10 µm gap | 20 µm | 10 µm | within: exactly 10 µm is not below |
+
+The 200 µm pad's corners are 30√2 µm from the ground's, and neither counts;
+its w and g are those of its sides. Where neither can be told, the flag says
+`not evaluated` and why, and no value is guessed: a run prepared without a
+record, a conductor the plan did not measure, a conductor with no two sides
+across from each other (a triangle).
 
 #### The correction record {#electrostatic-surface-correction-record}
 
@@ -678,9 +737,19 @@ The values in angle brackets are the producer's; no factor is given here.
 Every key is required, and no other is read. The record's SHA-256, of its
 canonical JSON, names it in a result (`record_sha256`).
 
-**Refusals.** `electrostatic_result(surface_correction=...)` refuses:
+**Refusals.** `write_config()` of an `ElectrostaticSim` refuses a record
+whose film of a type differs from the run's Surface-EPR film, or whose margins
+are not those a banded face of the run is cut at: the check the reading makes,
+made before the run is handed off, so a run never carries a record it cannot
+be read with. `prepare()` refuses no record, since whether one fits shows only
+once the faces are banded, and nothing the reading only flags is refused.
+`electrostatic_result()` refuses:
 
-- a run without Cp, with the reason of its `cp_status`;
+- with `surface_correction=...`, a run without Cp, with the reason of its
+  `cp_status`. A run without Cp that carries a record is read without the
+  correction, and its `provenance["surface_correction"]` says why;
+- a record file in the run folder that the handoff did not seal, one it sealed
+  that is gone, and one changed since;
 - a record whose film of a type differs from the run's Surface-EPR film of
   that type, naming each unit;
 - a banded unit cut at margins that do not include the record's $m_1$ and
@@ -701,9 +770,8 @@ up:
 - `matches: ...` when every conductor drawn as a volume has the record's
   thickness;
 - `differs: ...` naming the conductors that do not, then those that do, and
-  `no unit is corrected` when nothing could be. SA faces are not tied to one
-  conductor in a run's records, so SA units are still corrected, and it says
-  so;
+  `no unit is corrected` when nothing could be. An SA face lies on no
+  conductor, so SA units are still corrected, and it says so;
 - `not evaluated: ...` when every conductor is a sheet (Route A), whose
   thickness a run's records do not hold; the record is applied. Sheets beside
   volumes are named as not evaluated.
@@ -713,22 +781,25 @@ conductor's MA units, and `surface_correction_report()` refuses a result read
 without a record.
 
 **Saved results.** `to_payload()` writes
-`scgsim.palace.electrostatic-result.v4`: each region's `selection` holds its
-`sidewall_edge`, and the applied correction holds the record and its hash, the
-run folder's facts the correction read (`facts`: each whole surface's bands,
-margins and film from the index map, and each conductor's thickness from the
-sidecar), and, as a readable view, the conductor check and each unit by its
-region's Palace index. `from_payload()` does not take the units from the view:
-it applies the record to the regions and the facts again, by the rule a run is
-read with, so which units there are, their status, margin rows and factor
-always follow from the record, the regions and the facts. The facts must name
-each whole surface exactly once and give the thickness of every conductor an
-MA or MS surface lies on; the view must be what the rebuild gives, every unit
-once, in order. Anything else is refused, naming each difference, and so is an
-older payload: version 3 did not record which side walls lie on a gap edge.
-The report's `to_payload()` writes
-`scgsim.palace.surface-correction-report.v2`; version 1 listed side-wall faces
-on no gap edge instead of `sidewall_no_gap`.
+`scgsim.palace.electrostatic-result.v5`: each region's `selection` holds its
+`sidewall_edge`, and the applied correction holds the record, its hash and
+`origin`, the run folder's facts the correction read (`facts`: each whole
+surface's bands, margins, film and conductors, each conductor's thickness, and
+the record the run carries with the plan's facts of its conductors), and, as a
+readable view, the conductor check and each unit by its region's Palace index.
+`from_payload()` does not take the units from the view: it applies the record
+to the regions and the facts again, by the rule a run is read with, so which
+units there are, their status, margin rows, factor and flags always follow
+from the record, the regions and the facts. The facts must name each whole
+surface exactly once and give the thickness of every conductor an MA or MS
+surface lies on; the view must be what the rebuild gives, every unit once, in
+order; an `origin` of `"sealed"` must name the record the facts carry.
+Anything else is refused, naming each difference, and so is an older payload:
+version 4 gave a unit's w and g as one value and did not say where its record
+came from. The report's `to_payload()` writes
+`scgsim.palace.surface-correction-report.v3`, with w and g apart and the
+record's `origin`; version 2 gave them as one value, and version 1 listed
+side-wall faces on no gap edge instead of `sidewall_no_gap`.
 
 ### The field of terminal voltages {#electrostatic-fields}
 

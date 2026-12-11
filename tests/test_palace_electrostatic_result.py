@@ -128,7 +128,7 @@ def test_the_payload_round_trip_gives_the_same_result(returned):
     """``to_payload`` is JSON; ``from_payload`` of it is equal, with the run's provenance."""
     _, es = returned
     payload = json.loads(json.dumps(es.to_payload()))
-    assert payload["schema_version"] == "scgsim.palace.electrostatic-result.v4"
+    assert payload["schema_version"] == "scgsim.palace.electrostatic-result.v5"
     assert payload["capacitance"]["values"] == [list(row) for row in _FINAL_F]
     copy = PalaceElectrostaticResult.from_payload(payload)
     assert copy == es

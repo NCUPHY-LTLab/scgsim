@@ -28,11 +28,8 @@ from scgsim.contracts.palace_run_folder import (
     ProblemName,
 )
 from scgsim.geometry.models.physical import ApproximationProfile
-from scgsim.geometry.source.plan import (
-    GeometryPlan,
-    GeometryPlanSnapshot,
-    simulation_plan,
-)
+from scgsim.geometry.source.plan import GeometryPlan, simulation_plan
+from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 from scgsim.geometry.source.summary import InputSummary, summarize_geometry_input
 from scgsim.meshing import Budgets, MesherOptions, SizingRecipe
 from scgsim.refusal import Declared, found_text
@@ -556,12 +553,14 @@ class PalaceSimulation(ABC):
         config: Mapping[str, Any],
         metadata: Sequence[MetadataFile],
         entries: Sequence[IndexEntry],
+        removed: Sequence[str] = (),
     ) -> Path:
         """Plan the declared convergence, write each metadata file in order, then ``config.json`` last.
 
         The plan is derived from the config's index ``entries`` before anything is written, so a criterion
         the config cannot satisfy leaves the run folder as it was.  Without a declaration an earlier plan is
-        removed.  The simulation then reaches ``CONFIG_WRITTEN``.
+        removed, and so is each of ``removed``, a file an earlier config of the problem wrote and this one does
+        not.  The simulation then reaches ``CONFIG_WRITTEN``.
         """
         mesh = self._require("write_config", self._mesh_result)
         config_path = mesh.output_dir / CONFIG
@@ -577,7 +576,7 @@ class PalaceSimulation(ABC):
             else (*metadata, MetadataFile(CONVERGENCE_PLAN, plan.to_payload())),
             config_path=config_path,
             config=config,
-            removed=(CONVERGENCE_PLAN,) if plan is None else (),
+            removed=(*removed, *((CONVERGENCE_PLAN,) if plan is None else ())),
         )
         self._stage = Stage.CONFIG_WRITTEN
         return config_path
