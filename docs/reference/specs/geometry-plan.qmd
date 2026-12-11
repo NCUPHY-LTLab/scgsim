@@ -113,7 +113,10 @@ entry. How the records are resolved is in
 that the model does not draw as metal: a Josephson junction as its inductance,
 a resistor, a capacitor, or the port a measurement drives. Each one sits on a
 port sheet the component draws and declares among the ports of its
-`component_semantics`, joining the two conductors the sheet lands on. Declare
+`component_semantics`, joining the two conductors the sheet lands on. Of a
+component's ports the plan reads only those its `ports` name; any other port,
+whatever its type or layer, is never read, so a PDK can draw ports for display,
+such as Net ports for KLayout's Show Ports, without changing the model. Declare
 every lumped element once, on the plan, by the qualified name of its sheet;
 every simulation reads them from the snapshot:
 

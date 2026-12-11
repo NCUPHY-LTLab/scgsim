@@ -69,7 +69,7 @@ sim.set_plan(plan.prepare())
 
 ### 集總元件 {#lumped-elements}
 
-[]{#explicit-rectangular-junctions}集總元件是模型不畫成金屬的元件部分：以電感表示的約瑟夫森接面、電阻、電容，或量測所驅動的埠。每個集總元件都放在元件所畫、並在其 `component_semantics` 的 ports 中宣告的一張集總埠片上，連接該埠片落在其上的兩個導體。每個集總元件在規劃上以其埠片的完整名稱宣告一次；每種模擬都從快照讀取它們：
+[]{#explicit-rectangular-junctions}集總元件是模型不畫成金屬的元件部分：以電感表示的約瑟夫森接面、電阻、電容，或量測所驅動的埠。每個集總元件都放在元件所畫、並在其 `component_semantics` 的 ports 中宣告的一張集總埠片上，連接該埠片落在其上的兩個導體。元件的埠中，規劃只讀取 `ports` 指名的埠；其他的埠不論型別或圖層，都不會被讀取。因此 PDK 可以為了顯示而畫埠，例如給 KLayout 的 Show Ports 用的 Net 埠，模型不會因此改變。每個集總元件在規劃上以其埠片的完整名稱宣告一次；每種模擬都從快照讀取它們：
 
 ```python
 from scgsim.geometry import LumpedElement, LumpedPort

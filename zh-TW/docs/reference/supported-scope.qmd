@@ -98,11 +98,11 @@ SCGSim 不修補版圖：它不閉合奈米級間隙、不移除短邊、不磨�
 
 | 規則 | SCGSim 為何需要它 | 回報方式 | 細節 |
 |---|---|---|---|
-| 根元件帶有 `schema_version=2` 的 `component_semantics` 紀錄。 | SCGSim 只從這份紀錄讀取導體、埠與接地貢獻，從不由圖形推測。 | 規劃時 `ValueError` | [GeometryPlan](specs/geometry-plan.qmd#component-to-backend-geometry-contract) |
+| 根元件帶有 `schema_version=2` 的 `component_semantics` 紀錄。 | SCGSim 只從這份紀錄讀取導體、埠與接地貢獻，從不由圖形推測；紀錄沒有指名的埠，從不被讀取。 | 規劃時 `ValueError` | [GeometryPlan](specs/geometry-plan.qmd#component-to-backend-geometry-contract) |
 | 每個帶有自己 `component_semantics` 的子出現實例都以 `register_instance` 註冊，且先註冊父層。陣列參照要先展開成個別參照再註冊。 | 一個註冊的出現實例對應一個 GDS 參照；未註冊的子元件會在版圖攤平時消失。 | 規劃時 `ValueError` | [GeometryPlan](specs/geometry-plan.qmd#component-to-backend-geometry-contract) |
 | 由你以 `set_nets` 宣告 Net，且每個 Entity 最多屬於一個 Net。 | SCGSim 從不依形狀是否接觸推斷電氣連接。兩個互相接觸、卻分屬不同 Net 的焊墊是短路，而不是同一個導體。 | 規劃時 `ValueError` | [Net](terms-and-units.qmd#term-net) |
 | 每個選取點（導體、排除區、埠薄片或接地貢獻的選取點）都恰好落在所屬圖層的一個多邊形內。 | 宣告靠選取點指出它指的是哪個多邊形；落在零個或兩個多邊形內的點等於沒有指出任何東西。 | 規劃時 `ValueError` | [GeometryPlan](specs/geometry-plan.qmd#component-to-backend-geometry-contract) |
-| 埠紀錄提供 `name`、`layer` 與 `target_layer`。接地貢獻恰好提供 `local_id`、`plane_id`、`level`、`layer` 與 `selector_point_um`。 | 這些欄位決定哪片薄片是埠、金屬併入哪一片平面；沒有一項是用猜的。 | 規劃時 `ValueError` | [GeometryPlan](specs/geometry-plan.qmd#component-to-backend-geometry-contract) |
+| 埠紀錄提供 `name`（元件的一個埠）、`layer` 與 `target_layer`。接地貢獻恰好提供 `local_id`、`plane_id`、`level`、`layer` 與 `selector_point_um`。 | 這些欄位決定哪片薄片是埠、金屬併入哪一片平面；沒有一項是用猜的。 | 規劃時 `ValueError` | [GeometryPlan](specs/geometry-plan.qmd#component-to-backend-geometry-contract) |
 | Entity id 不含 `::` 或 `__`，也不等於任何介面前綴（`MA`、`MS`、`MM`、`SA`、`AA`、`SS`、`EXT`、`PORT`）。 | 物理群組名稱由這些部分組成，例如 `MA::D1_pad__bottom`；這樣的 id 會讓名稱產生歧義。 | 建構時 `InputError` | 本頁 |
 
 ### 曲線 {#rules-curves}
