@@ -75,6 +75,16 @@ reference and drawn again directly unions to one outline. Physical contact,
 hole and component checks still compare against the original, unrounded
 inputs.
 
+Before that rounding, every drawn outline is checked as drawn, in assembled
+layout coordinates (`realized_on_lattice`). An outline whose edges cross each
+other, such as a bowtie, is refused at the crossing point
+([rule 14](../../reference/supported-scope.qmd#rules-conductors)); GEOS reports
+it as `Self-intersection`. The check must come first: a symmetric bowtie has
+zero signed area, and rounding leaves out polygons of zero area, so its metal
+would otherwise vanish without an error. An outline that only touches itself
+at a point (`Ring Self-intersection`) is not a crossing; it reaches the
+cut-line check, which refuses it where its boundary meets itself.
+
 ## Source occurrence records {#source-occurrence-records}
 
 For component-semantics schema v2, the paired stack adds derived source
