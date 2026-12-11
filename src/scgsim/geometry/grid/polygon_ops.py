@@ -27,6 +27,7 @@ from scgsim.geometry.grid.grid_regions import (
     format_place,
     topology_changes,
 )
+from scgsim.geometry.grid.planar_loops import cutline_boundary_loops
 from scgsim.geometry.grid.scope import GridScope
 from scgsim.geometry.models.grid import format_extent, format_point
 from scgsim.geometry.models.input import LayoutPolygonSpec
@@ -390,9 +391,18 @@ def _refuse_crossing(scope: GridScope, points: Sequence[Sequence[float]]) -> Non
     """
     from shapely import Polygon, is_valid_reason  # noqa: PLC0415 -- optional geometry dependency, loaded when realizing a source recipe
 
-    if len(points) < 3:
+    walk = tuple((float(x), float(y)) for x, y in points)
+    if len(walk) < 3 or _CROSSING.fullmatch(is_valid_reason(Polygon(walk))) is None:
         return
-    crossing = _CROSSING.fullmatch(is_valid_reason(Polygon(points)))
+    # gdstk stores a polygon with holes as one walk whose paired, opposite cutlines run over
+    # each other or along a hole's edge, which GEOS also calls a crossing: read the walk as
+    # its outer and hole loops first, as every later step does.
+    try:
+        outer, holes = cutline_boundary_loops(walk)
+    except ValueError:
+        # A walk that is no set of loops is refused where it is split, with its own place.
+        return
+    crossing = _CROSSING.fullmatch(is_valid_reason(Polygon(outer, holes)))
     if crossing is None:
         return
     grid_um = scope.grid_size_um
@@ -401,7 +411,7 @@ def _refuse_crossing(scope: GridScope, points: Sequence[Sequence[float]]) -> Non
         scope.refusal(
             "drawn polygon outline crosses itself",
             [
-                f"the outline within {format_extent(points, grid_um)} crosses itself at {at}"
+                f"the outline within {format_extent(walk, grid_um)} crosses itself at {at}"
             ],
             _FIX_CROSSING
             + see_also("docs/reference/supported-scope", "rules-conductors"),

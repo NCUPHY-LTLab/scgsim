@@ -18,6 +18,13 @@ LOOPED = ((0, 0), (20, 0), (20, 20), (5, 20), (5, 5), (15, 5), (15, 15), (0, 15)
 NOTCH_TOUCHING = ((0, 0), (10, 0), (10, 10), (6, 10), (5, 0), (4, 10), (0, 10))
 
 
+# Two rectangles and a circle cut from a 40 um plate. Written through KLayout, the GDS joins the
+# holes to the outline by cutlines that GEOS reads as a crossing at (27.01, 31.759): the walk is
+# valid and the holes real (one of 61 such plates among about 9000 random holed plates).
+PLATE_HOLES = (((21, 5), (24, 8)), ((27, 20), (28, 25)))
+PLATE_CIRCLE = ((30, 32), 3)
+
+
 def refusal(component, **plan_options) -> str:
     """The message ``prepare()`` refuses the plan of ``component`` with."""
     with pytest.raises(ValueError) as refused:
@@ -67,3 +74,49 @@ def test_an_outline_that_only_touches_itself_keeps_its_own_refusal(monkeypatch):
 
     assert "crosses itself" not in message
     assert "its boundary meets itself at (5.000, 0.000) um" in message
+
+
+def test_holes_joined_by_cutlines_geos_reads_as_crossing_are_holes(
+    monkeypatch, tmp_path
+):
+    """A holed plate whose GDS walk GEOS calls a crossing is read as its loops and prepared."""
+    import gdsfactory as gf  # noqa: PLC0415 -- optional layout stack, imported only by the tests that need it
+    import gdstk  # noqa: PLC0415 -- the native GDS kernel the source stage reads with
+    from shapely import Polygon, is_valid_reason  # noqa: PLC0415 -- optional geometry dependency
+
+    # Restore process-local PDK state after this public generic fixture.
+    monkeypatch.setattr(
+        gf.pdk,
+        "_ACTIVE_PDK",
+        gf.pdk._ACTIVE_PDK,  # noqa: SLF001 -- preserve the active PDK during test setup
+    )
+    gf.gpdk.PDK.activate()
+    (plate,) = gdstk.boolean(
+        gdstk.rectangle((0, 0), (40, 40)),
+        [
+            *(gdstk.rectangle(*corners) for corners in PLATE_HOLES),
+            gdstk.ellipse(*PLATE_CIRCLE, tolerance=0.01),
+        ],
+        "not",
+        precision=1e-3,
+    )
+    component = gf.Component()
+    component.add_polygon(plate.points, layer=(1, 0))
+    component.info["component_semantics"] = {
+        "schema_version": 2,
+        "conductor_regions": [
+            {"semantic_id": "plate", "level": "metal", "gds_layer": [1, 0]}
+        ],
+    }
+    component.write_gds(tmp_path / "plate.gds")
+    (written,) = (
+        polygon
+        for cell in gdstk.read_gds(str(tmp_path / "plate.gds")).cells
+        for polygon in cell.polygons
+        if (polygon.layer, polygon.datatype) == (1, 0)
+    )
+    assert is_valid_reason(Polygon(written.points)).startswith("Self-intersection")
+
+    (polygon,) = layout_plan(component).prepare().geometry_input.polygons
+
+    assert len(polygon.holes) == 3
