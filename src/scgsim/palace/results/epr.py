@@ -30,6 +30,7 @@ from scgsim.contracts.palace_run_folder import (
 )
 from scgsim.palace.results.epr_records import (
     PalaceEprResult,
+    checked_mode_q,
     checked_number,
 )
 from scgsim.palace.results.resolved_records import ResolvedRunData
@@ -75,7 +76,8 @@ def epr_result(
 ) -> PalaceEprResult:
     """Extract final or explicitly selected sealed-iteration Eigenmode EPR.
 
-    Each row is one mode: its ``surface``, ``bulk`` and ``junction`` participations, and ``external``, the
+    Each row is one mode: its ``frequency_hz`` (Re f) and ``q``, Palace's Q of the mode from the losses
+    the model solves; its ``surface``, ``bulk`` and ``junction`` participations; and ``external``, the
     coupling loss 1/Q_ext of each resistive lumped port from Palace's ``port-Q``.  Like a surface item's
     ``inverse_q``, it is a 1/Q, so the loss channels add.
     """
@@ -431,6 +433,7 @@ class _ModeExtraction:
                         mode_row["Re{f} (GHz)"], "frequency", positive=True
                     )
                     * 1e9,
+                    "q": checked_mode_q(mode_row.get("Q"), RETURNED_RUN_FOLDER),
                     "normalization_energy_j": normalization,
                     "surface": surface_items,
                     "bulk": self._bulk_items(domain_row),

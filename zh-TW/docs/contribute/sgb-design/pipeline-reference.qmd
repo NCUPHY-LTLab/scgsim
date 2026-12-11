@@ -50,7 +50,7 @@ S0 與 S1 是 `scgsim.geometry` 的 fixed-grid source preparation 與物理解�
 | 輸出 | normalized source：帶有 source identity 的 polygon，以及 `GeometryGridContext`（`grid_size_um`、`coordinate_frame`） |
 | Record | 既有的 source contract |
 | 工作單位 | occurrence |
-| 失敗 | 既有 contract 的 source 驗證 |
+| 失敗 | 既有 contract 的 source 驗證；外框自我交叉的多邊形（例如領結形）在取整到格點之前就被拒絕，訊息附交叉點（[GeometryPlan 內部](../internals/geometry-plan.qmd#grid-noding)） |
 :::
 
 ### S1 Physical interpretation

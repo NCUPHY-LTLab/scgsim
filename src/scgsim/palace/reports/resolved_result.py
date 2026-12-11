@@ -103,10 +103,14 @@ class ResolvedPalaceResult(ResolvedRunData):
         """
         return eigenmode_fields(self, palace_iteration=palace_iteration)
 
-    def epr_result(self) -> PalaceEprResult:
-        """Detach the verified final Eigenmode EPR quantities for offline work."""
+    def epr_result(self, *, palace_iteration: int | None = None) -> PalaceEprResult:
+        """Detach an Eigenmode run's values by mode: frequency, Q and energy participations, with provenance.
 
-        return epr_result(self)
+        ``epr_result().rows[0]["frequency_hz"]`` and ``["q"]`` are mode 1's frequency and Q; each row's
+        ``surface``, ``bulk``, ``junction`` and ``external`` items carry their index-map names.  It reads the
+        pass the run stopped at; ``palace_iteration=N`` reads adaptive pass N.
+        """
+        return epr_result(self, palace_iteration=palace_iteration)
 
     def driven_result(self) -> PalaceDrivenResult:
         """Detach a Driven run's S-parameters, in the plan's port order, with its Surface EPR and adaptive sampling.

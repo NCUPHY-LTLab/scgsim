@@ -63,11 +63,11 @@ what you prepared, ran or saved:
   prepared before (index map `schema_version` 3) and a saved Electrostatic
   result before `scgsim.palace.electrostatic-result.v4` are refused; prepare
   and run again ([Side walls](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction-units)).
-- **Save Palace EPR results again.** Each Eigenmode EPR row now has an
-  `external` group, the coupling loss of each port with a resistance, and an
-  Eigenmode run whose ports are all resistive, such as 50 Ω feedline ports, is
-  read instead of refused. A detached EPR result saved with 3.0.0rc6 or
-  earlier (`scgsim.palace.epr-result.v2`) has no such group, so
+- **Save Palace EPR results again.** Each Eigenmode EPR row now has `q`,
+  Palace's Q of the mode, and an `external` group, the coupling loss of each
+  port with a resistance; an Eigenmode run whose ports are all resistive, such
+  as 50 Ω feedline ports, is read instead of refused. A detached EPR result
+  saved earlier (`scgsim.palace.epr-result.v3` or before) lacks them, so
   `resolve_epr_result` refuses it; save `epr_result()` of the new run again
   ([What a result holds](../reference/specs/palace-eigenmode.qmd#results-and-offline-analysis)).
 
@@ -407,7 +407,7 @@ Work through these steps in order, then continue with
    |---|---|
    | `SurfaceMaskEprRecord`, `SurfaceMaskEprSeriesSnapshot` | `SurfaceMarginEprRecord`, `SurfaceMarginEprSeriesSnapshot` |
    | `PhysicsQuantitiesReport.masked_snapshots` | `PhysicsQuantitiesReport.margin_snapshots` |
-   | `scgsim.palace.epr-result.v1` | `scgsim.palace.epr-result.v3` |
+   | `scgsim.palace.epr-result.v1` | `scgsim.palace.epr-result.v4` |
    | `surface-mask-Q.csv` and `surface-mask-energy.csv` | Margin rows are read from `surface-Q.csv` |
    :::
 

@@ -70,6 +70,10 @@ substrate. [Terms and units](terms-and-units.qmd) defines the rest.
 13. **Let the die edge cut conductors on straight edges,** with no notch or
     curve of the die outline within the largest margin of the cut
     ([what is refused](supported-geometry.qmd#unsupported)).
+14. **Draw each outline so it never crosses itself.** A bowtie, or an outline
+    that loops back over its own area, encloses some area twice or turned the
+    wrong way, so it does not say which area is metal. Draw such a shape as
+    separate polygons.
 
 The rules in full, with the error each one raises, are
 [below](#rules-in-full).
@@ -195,6 +199,7 @@ succeeds means that model was accepted; it does not promise that it meshes, and 
 | Conductors of different Nets do not overlap. | The same: overlapping metal of two Nets has no single owner. | `OverlapError` at build, with the location | [Check a layout](../guides/check-a-layout.qmd) |
 | Overlapping conductors of one Net carry different priorities, so one owns the overlap. | Two Entities of one Net may overlap, but the overlap must belong to exactly one of them. | `OverlapError` at build ("… overlap … with equal priority") | [Overlaps](specs/geometry-plan.qmd#overlap-priority) |
 | No region touches itself along a single vertical edge. Examples: two pieces of one Net that meet only at a corner; a conductor that reaches the layout's planar extent only at a point. | Two cells of one volume that share only a vertex give a non-manifold solid that cannot be meshed. | `NonManifoldError` at build, with the location | [A conductor that touches the boundary at one point](known-geometry-problems.qmd#boundary-point-pinch) |
+| No drawn outline crosses itself, as a bowtie does. | A crossing outline encloses some area twice or turned the wrong way, so it does not say which area is metal; a symmetric bowtie even has zero area. | `ValueError` at plan ("drawn polygon outline crosses itself"), with the crossing point | This page |
 | Each Entity is either a sheet, with zero thickness after the physical interpretation, or a body with a positive Z extent. | A sheet with thickness, or a body with none, has no consistent place in the stack. | `InputError` at build ("… is a sheet but its effective Z interval is …", "… has a non-positive Z extent …") | [Physical representation](specs/physical-representation.qmd) |
 
 ### Ports {#rules-ports}

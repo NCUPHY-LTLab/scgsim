@@ -25,6 +25,8 @@ Palace 與 AEDT 使用同一個選定解讀。不同明確近似設定保留不�
 
 有向邊轉換決定面成員資格，每個運算元由相同單元重建，不再進行另一次格點吸附。來源路徑不明確或標籤不一致會明確失敗。來源配方在布林運算之前，將攤平後的版圖點捨入至格點，因此經旋轉參照放置、又直接繪製一次的遮罩會聯集成單一外框。物理接觸、孔洞及分量檢查仍與未捨入的原始輸入比較。
 
+在捨入之前，每條畫出的外框都先以原始座標、在組合後的版圖座標中檢查（`realized_on_lattice`）。外框的邊彼此交叉時，例如領結形，會在交叉點被拒絕（[第 14 條規則](../../reference/supported-scope.qmd#rules-conductors)）；GEOS 把這種情況報為 `Self-intersection`。這個檢查必須先做：對稱領結形的有號面積為零，而捨入會丟掉面積為零的多邊形，否則它的金屬會沒有任何錯誤就消失。只在一點碰到自己的外框（`Ring Self-intersection`）不算交叉，它會進到切線檢查，在邊界碰到自己的位置被拒絕。
+
 ## 來源出現實例記錄 {#source-occurrence-records}
 
 對元件語意結構 v2，配對堆疊加入衍生來源出現實例紀錄，不新增使用者多邊形選取 API。每列 `metadata.source_occurrences` 將註冊路徑與父路徑綁定至儲存格名稱、組合轉換及 `reference_index`：此值為父儲存格內從零起算的參考序號，根則為 `null`。一個註冊出現實例命名一個實際 GDS 參考。使用端必須先將陣列展開為明確個別參考；`GeometryPlan` 不自動展開陣列。各層 `geometry.source_occurrence_polygons_um` 及各 `metadata.port_sheet_source_layers` 項目的 `source_occurrence_polygon_um`，以微米保留選定外環與孔洞環。讀取器檢查配對 GDS 雜湊，將各路徑綁定至紀錄的父參考與子儲存格，轉換來源資料庫單位、重新套用組合轉換，並重新計算環線。這讓不同具名出現實例中相接的同層幾何保持區別。既有 schema-v1 堆疊讀取器保留其選取器解碼行為。
