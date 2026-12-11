@@ -1,6 +1,6 @@
 ---
 title: "GeometryPlan internals"
-description: "How a GeometryPlan's sources become the normalized build input: source authorities, grid noding, occurrence and ground-contribution records, the semantic projection, AEDT's shared facts, preparation caches, physical declarations for PDK authors, calls below the supported entry, and the lattice of lumped-port sheets."
+description: "How a GeometryPlan's sources become the normalized build input: source authorities, grid noding, occurrence and ground-contribution records, flux-trap holes, the semantic projection, AEDT's shared facts, preparation caches, physical declarations for PDK authors, calls below the supported entry, and the lattice of lumped-port sheets."
 scgsim-kind: "implementation"
 scgsim-status: "CONVERGING"
 scgsim-id: "docs/contribute/internals/geometry-plan"
@@ -137,6 +137,46 @@ separately declared local conductor on the same physical level is rejected.
 These includes become part of the residual plane before polygon lowering; they
 are not separate conductor Entities or Net assignments, and GeometryPlan does
 not infer connectivity or promise separate measurements.
+
+## Flux-trap holes {#flux-trap-holes}
+
+A die-face Ground (`geometry_source="die_face_minus_ground_mask"`) is derived
+by one recipe, `scgsim.geometry.source.ground.derived_ground_polygons`, on
+both paths: the root plane, whose plane is its solution region's bounds, and
+an occurrence's own plane, drawn on its PDK plane layer. The recipe is
+`plane − (mask ∪ holes) ∪ includes`, where `holes` is empty unless the stack
+cuts them.
+
+- **Marker.** The PDK names a face's hole layer in that face's M1 level as
+  `geometry["flux_trap_hole_layer"]`, a `(layer, datatype)` pair; the plan
+  carries it into the Ground's stack record with the rest of the level's
+  geometry. SCGSim reads holes only from this field, never from a layer
+  name.
+- **Switch.** `GeometryPlan.set_flux_trap_holes` writes the stack's
+  `metadata.flux_trap_holes`, `false` by default and always written. The
+  lowering reads it from the stack (`cuts_flux_trap_holes`), so a saved
+  stack and GDS pair is lowered as `prepare()` lowered it, and a stack
+  without the field, written before it existed, cuts no hole. With the field
+  true and no die-face Ground naming a hole layer, the stack is refused
+  (`set_flux_trap_holes(True)` at `prepare()`): nothing would be cut while
+  the record says holes.
+- **Checks.** The holes are read on the grid with the mask
+  (`realized_on_lattice`), so the self-crossing check, the grid topology
+  audit and every later build and meshing rule apply to them as to any
+  ground opening; a refusal of a hole outline names the hole layer.
+  Includes are unioned after the cut, as the PDK's derivation protects
+  `M1_DRAW` from the holes.
+- **What is never evaluated.** The PDK's own `LayerLevel.layer` for M1 is
+  the GDSFactory `DerivedLayer` `M1_DOMAIN − ((M1_ETCH ∪ FLUX_TRAP_HOLE) −
+  M1_DRAW)`, which always subtracts the holes. No SCGSim path evaluates a
+  conductor level's `layer`; the plan reads `LayerLevel.layer` only for the
+  solution region an occurrence Ground's plane is drawn on, which must be a
+  `LogicalLayer`. Off is therefore exactly the Ground without a hole layer.
+
+The field is new and no stored field changes meaning, so no contract version
+moves: the stack's `component_semantics_schema_version` stays 2 and the SGB
+sidecar stays `scgsim.sgb.sidecar.v8`. The sidecar itself does not record the
+switch; a Palace run folder records it in `geometry/design.stack.json`.
 
 ## Rectangular junction derivation {#rectangular-junction-derivation}
 

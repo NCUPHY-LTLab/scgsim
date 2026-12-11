@@ -1,6 +1,6 @@
 ---
 title: "GeometryPlan and SGB"
-description: "How to build a GeometryPlan: the calls in order and what each checks, the grid, overlaps, the vacuum region, the lumped elements, the curves a plan accepts, the routes, and 2D cross-sections."
+description: "How to build a GeometryPlan: the calls in order and what each checks, the grid, overlaps, the vacuum region, flux-trap holes, the lumped elements, the curves a plan accepts, the routes, and 2D cross-sections."
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/geometry-sgb"
@@ -10,7 +10,8 @@ aliases:
 
 A `GeometryPlan` holds everything about your layout that every solver shares:
 the drawn component, its layer stack and materials, the Nets you declare, the
-vacuum region, the Surface-EPR films and the lumped elements. `plan.prepare()` freezes it into a
+vacuum region, whether flux-trap holes are cut, the Surface-EPR films and the
+lumped elements. `plan.prepare()` freezes it into a
 *snapshot*, and each simulation takes that snapshot with `set_plan`. SCGSim's
 geometry builder, SGB, then builds the 3D model from it, the same model for
 Palace and AEDT. This page gives the calls in order, what each one checks,
@@ -44,6 +45,7 @@ sim.set_plan(plan.prepare())
 | `plan.entities` | The Entities of the plan, each with its qualified `.semantic_id`. |
 | `set_nets({net_id: (entity_id, ...)})` | Declares which Entities form each Net: one piece of metal that is one conductor. SCGSim never infers a Net from shapes that touch. An Entity belongs to at most one Net; an Entity in no Net stays unassigned. An update with an unknown Entity, or one in two Nets, is refused whole. |
 | `set_vacuum_region(padding=...)` | The box of empty space around the model, in µm: one number, an (x, y, z) tuple, or one value per face. |
+| `set_flux_trap_holes(enabled)` | Whether the flux-trap holes drawn in a ground plane are cut from it (`True`) or stay metal (`False`, the default); see [below](#flux-trap-holes). |
 | `set_surface_epr(specs)` | The Surface-EPR films and their inset margins, by interface type; see the [Eigenmode reference](palace-eigenmode.qmd#surface-epr-margins). |
 | `set_surface_epr_correction(record)` | The Surface-EPR edge correction record a Palace Electrostatic run carries and is read with, or `None`; an Electrostatic config refuses one whose film or margins are not the run's. See the [Electrostatic reference](palace-electrostatic-sgb.qmd#electrostatic-surface-correction). |
 | `set_lumped_elements(elements)` | The device's lumped elements, each on a port sheet the layout draws: a junction or an R, L, C element, or an excitation port; see [below](#lumped-elements). |
@@ -96,6 +98,29 @@ of its own inside the box.
 
 On the outer faces of the vacuum, Palace leaves its natural boundary (PMC),
 and HFSS assigns the same condition, Perfect H, to its Region.
+
+### Flux-trap holes {#flux-trap-holes}
+
+A ground plane may carry flux-trap holes: small openings, drawn on a layer of
+their own, that pin vortices. For each die face whose ground is the face minus
+its ground mask, the PDK names that layer. By default the plan leaves the
+holes as metal, so the model is the one the layout gives without them. To cut
+them, set it before `prepare()`:
+
+```python
+plan.set_flux_trap_holes(True)
+```
+
+The holes are then cut like the ground mask, and metal the ground keeps inside
+its mask stays. Palace and AEDT receive the same ground. A cut hole is an
+opening of the ground like any other, so it follows the
+[layout rules](../supported-scope.qmd#layout-rules), such as rules 4 and 5:
+wider than one grid step, no fine structure. A refused hole is named by its
+layer. `prepare()` refuses the holes on when the PDK names no hole layer for
+any ground of the plan, because nothing would be cut. The snapshot's stack
+records the choice as `flux_trap_holes` in its metadata, and a Palace run
+folder keeps that stack beside its GDS; a stack without the field has no
+holes cut.
 
 ### Ground metal from a child component {#ground-plane-contributions-user}
 

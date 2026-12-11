@@ -3,6 +3,12 @@
 Both the stack adapter and GeometryPlan occurrence lowering use this recipe.
 The caller supplies the actual local plane outline when one exists; occurrence
 transforms remain at the occurrence boundary and are applied exactly once.
+
+A Ground is its plane minus its mask, plus the metal it includes.  When the
+stack cuts flux-trap holes (its metadata ``flux_trap_holes``), the holes drawn
+on the layer the Ground's PDK level names (``flux_trap_hole_layer``) are cut
+with the mask.  SCGSim reads the holes only from that field; it never
+evaluates the PDK's own derived M1 layer, which always subtracts them.
 """
 
 from __future__ import annotations
@@ -25,7 +31,44 @@ from scgsim.geometry.grid.polygon_ops import (
 )
 from scgsim.geometry.grid.scope import GridScope
 from scgsim.geometry.models.input import LayoutPolygonSpec, SemanticEntitySpec
+from scgsim.geometry.source.normalization import gds_layer
 from scgsim.refusal import Declared
+
+FLUX_TRAP_HOLES = "flux_trap_holes"
+"""The stack metadata field that says whether the Grounds' flux-trap holes are cut; a stack without it cuts none."""
+
+
+def cuts_flux_trap_holes(
+    metadata: Mapping[str, Any], layers: Sequence[Any], owner: Declared
+) -> bool:
+    """Whether a stack cuts its Grounds' flux-trap holes: its ``metadata`` field, False when absent.
+
+    Holes on need a Ground that names the layer they are drawn on.  Without one nothing would be cut,
+    and the stack would record holes its model does not have, so ``owner``, which sets the field, is
+    refused.  A Ground that names the layer and draws no hole there is the Ground without holes.
+    """
+    value = metadata.get(FLUX_TRAP_HOLES, False)
+    if not isinstance(value, bool):
+        raise TypeError(owner.expected(FLUX_TRAP_HOLES, "True or False", value))
+    if value and not any(_names_hole_layer(record) for record in layers):
+        raise ValueError(
+            owner.refusal(
+                "it turns flux-trap holes on, but no die-face Ground's PDK level names a "
+                "flux_trap_hole_layer, so no hole would be cut; use a PDK whose die-face "
+                "M1 levels name it, or leave the holes off"
+            )
+        )
+    return value
+
+
+def _names_hole_layer(record: Any) -> bool:
+    """Whether a stack layer record is a die-face Ground whose geometry names its flux-trap hole layer."""
+    geometry = record.get("geometry") if isinstance(record, Mapping) else None
+    return (
+        isinstance(geometry, Mapping)
+        and geometry.get("geometry_source") == "die_face_minus_ground_mask"
+        and geometry.get("flux_trap_hole_layer") is not None
+    )
 
 
 def _ground(entity: SemanticEntitySpec) -> Declared:
@@ -63,24 +106,28 @@ def derived_ground_polygons(
     *,
     polygons_by_layer: Mapping[tuple[int, int], tuple[Any, ...]],
     plane: DrawnPlane | PlaneBounds,
+    cut_flux_trap_holes: bool = False,
 ) -> tuple[LayoutPolygonSpec, ...]:
     """Derive one positive Ground from its plane, mask and explicit includes.
 
     A declared source recipe: its callers run it through ``audited_declared_source``.
     The refusals of the drawn polygons it reads name the Ground and its mask layer; a
-    refusal of a drawn plane outline names the plane's layer instead.
+    refusal of a drawn plane outline names the plane's layer instead.  With
+    ``cut_flux_trap_holes`` the holes on the Ground's ``flux_trap_hole_layer`` are cut
+    with the mask, so the metal it includes stays, and their refusals name that layer.
     """
     import gdstk  # noqa: PLC0415 -- Ground construction is the boundary that requires the optional native GDS kernel
 
     mask_key = _mask_key(entity)
     named = scope.naming(entity.semantic_id, f"{mask_key[0]}/{mask_key[1]}")
     base = _ground_plane(named, gdstk, entity, plane)
+    cuts = [*realized_on_lattice(named, polygons_by_layer.get(mask_key, ()))]
+    if cut_flux_trap_holes:
+        cuts.extend(_flux_trap_holes(scope, entity, polygons_by_layer))
     without_mask = polygon_boolean(
         named,
         base,
-        _merged_gdstk_polygons(
-            named, realized_on_lattice(named, polygons_by_layer.get(mask_key, ()))
-        ),
+        _merged_gdstk_polygons(named, cuts),
         "not",
         precision=1e-9,
     )
@@ -153,6 +200,21 @@ def _ground_plane(
     if plane.layer is not None:
         _read_rings_on_layer(scope, entity, plane.layer, base)
     return base
+
+
+def _flux_trap_holes(
+    scope: GridScope,
+    entity: SemanticEntitySpec,
+    polygons_by_layer: Mapping[tuple[int, int], tuple[Any, ...]],
+) -> Sequence[Any]:
+    """The holes drawn on the layer the Ground's PDK level names, on the grid; none when it names no layer."""
+    layer = entity.geometry.get("flux_trap_hole_layer")
+    if layer is None:
+        return ()
+    key = gds_layer(layer, _ground(entity), "flux_trap_hole_layer")
+    # The holes are drawn on their own layer, so their refusals name it.
+    named = scope.naming(entity.semantic_id, f"{key[0]}/{key[1]}")
+    return realized_on_lattice(named, polygons_by_layer.get(key, ()))
 
 
 def _ground_includes(

@@ -1,7 +1,7 @@
 ---
 title: "GeometryPlan 內部實作"
 lang: zh-TW
-description: "GeometryPlan 的來源如何變成正規化建構輸入：來源權威、格點節點化、出現實例與接地貢獻記錄、語意投影、AEDT 共用事實、準備快取、PDK 作者的物理宣告、支援入口以下的呼叫，以及集總埠片的格點推導。"
+description: "GeometryPlan 的來源如何變成正規化建構輸入：來源權威、格點節點化、出現實例與接地貢獻記錄、flux-trap 孔、語意投影、AEDT 共用事實、準備快取、PDK 作者的物理宣告、支援入口以下的呼叫，以及集總埠片的格點推導。"
 scgsim-kind: "implementation"
 scgsim-status: "CONVERGING"
 scgsim-id: "docs/contribute/internals/geometry-plan"
@@ -38,6 +38,17 @@ Palace 與 AEDT 使用同一個選定解讀。不同明確近似設定保留不�
 元件語意 v2 也接受 `component_semantics.ground_plane_contributions`。每筆紀錄恰好包含 `local_id`、`plane_id`、`level`、`layer` 及 `selector_point_um`。局部 ID 命名元件局部金屬貢獻；`plane_id` 命名根局部衍生平面。`level` 是物理導體層級，必須符合目標平面的 `metadata.logical_layer_id`；`layer` 是與局部選取點搭配的來源 GDS layer／datatype 配對。因此繪圖或遮罩層不會隱含選擇目標導體面。
 
 準備使用選取器，在宣告的來源 GDS 層解析出一個連通的出現實例局部金屬區域。此區域可包含多個融合的原始 GDS 多邊形。根平面與出現實例路徑使用相同局部平面／遮罩／納入幾何配方。GeometryPlan 套用出現實例轉換一次，依配對 GDS 驗證所得外環與孔洞環，並記錄於根平面的 `geometry.source_occurrence_includes`。根平面 `metadata.ground_plane_contribution_sources` 保留出現實例路徑、局部 ID、物理層級及來源層。選定區域若包含同一物理層級另外宣告的局部導體，會遭拒。這些納入區域在多邊形轉換前成為殘餘平面的一部分；它們不是獨立導體 Entity 或 Net 指派，GeometryPlan 不推論連通性或保證分開量測。
+
+## Flux-trap 孔 {#flux-trap-holes}
+
+晶粒表面接地（`geometry_source="die_face_minus_ground_mask"`）在兩條路徑上都由同一個配方 `scgsim.geometry.source.ground.derived_ground_polygons` 推導：根平面的平面是它的求解區域範圍；出現實例自己的平面畫在 PDK 指定的平面圖層上。配方是 `plane − (mask ∪ holes) ∪ includes`，除非堆疊要挖孔，否則 `holes` 是空的。
+
+- **標記。** PDK 在每個表面的 M1 層級以 `geometry["flux_trap_hole_layer"]` 指名該表面的孔圖層，值是 `(layer, datatype)`；規劃把它和該層級其他幾何欄位一起帶進接地的堆疊紀錄。SCGSim 只從這個欄位讀孔，從不由圖層名稱推測。
+- **開關。** `GeometryPlan.set_flux_trap_holes` 寫入堆疊的 `metadata.flux_trap_holes`，預設 `false`，而且一律寫出。下層轉換從堆疊讀取它（`cuts_flux_trap_holes`），所以存下的堆疊與 GDS 配對會照 `prepare()` 的方式轉換；這個欄位出現前寫出、沒有它的堆疊，不挖任何孔。欄位為 true，卻沒有任何晶粒表面接地指名孔圖層時，堆疊會被拒絕（在 `prepare()` 時指向 `set_flux_trap_holes(True)`）：否則紀錄寫著有孔，卻什麼都沒挖。
+- **檢查。** 孔和遮罩一起在格點上讀取（`realized_on_lattice`），所以自我交叉檢查、格點拓樸稽核，以及之後的每條建構與網格規則，都和任何接地開口一樣套用在孔上；孔輪廓被拒絕時，訊息指名孔圖層。納入的金屬在挖孔之後才聯集，與 PDK 推導讓 `M1_DRAW` 不被孔挖掉的做法一致。
+- **從不計算的運算式。** PDK 自己的 M1 `LayerLevel.layer` 是 GDSFactory 的 `DerivedLayer` `M1_DOMAIN − ((M1_ETCH ∪ FLUX_TRAP_HOLE) − M1_DRAW)`，一律扣掉孔。SCGSim 沒有任何路徑計算導體層級的 `layer`；規劃只讀取出現實例接地平面所在之求解區域的 `LayerLevel.layer`，而它必須是 `LogicalLayer`。因此關閉時，結果恰好就是沒有孔圖層的接地。
+
+這個欄位是新的，沒有任何已存欄位改變意義，所以沒有契約版本變動：堆疊的 `component_semantics_schema_version` 維持 2，SGB sidecar 維持 `scgsim.sgb.sidecar.v8`。sidecar 本身不記錄這個開關；Palace 執行資料夾把它記在 `geometry/design.stack.json`。
 
 ## 矩形接面的推導 {#rectangular-junction-derivation}
 

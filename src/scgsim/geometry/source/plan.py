@@ -1,8 +1,8 @@
 """Compose components into a detached source: place each occurrence with its transform and take the Net membership the caller sets last.
 
 A component's local facts stay as the component declares them.  The plan also holds the facts of the model that
-do not depend on the solver: its vacuum region, its Surface-EPR specs, its Surface-EPR correction record and its
-lumped elements, which every backend reads from the snapshot ``prepare()`` returns (``plan_snapshot``).
+do not depend on the solver: its vacuum region, its flux-trap holes, its Surface-EPR specs, its Surface-EPR correction
+record and its lumped elements, which every backend reads from the snapshot ``prepare()`` returns (``plan_snapshot``).
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ from scgsim.geometry.source.curves import (
     transform_boundary,
     with_drawn_rings,
 )
+from scgsim.geometry.source.ground import FLUX_TRAP_HOLES, cuts_flux_trap_holes
 from scgsim.geometry.source.lumped_elements import (
     Declaration,
     checked_lumped_elements,
@@ -92,6 +93,8 @@ from scgsim.geometry.source.vacuum import apply_vacuum_region_to_stack
 from scgsim.refusal import Declared, internal
 from scgsim.semantics.surface_correction import SurfaceEprCorrection
 
+_HOLES_ON = plan_call("set_flux_trap_holes", "set_flux_trap_holes(True)")
+
 
 @dataclass(frozen=True)
 class _WrittenLayout:
@@ -116,8 +119,9 @@ class GeometryPlan:
     """Bind named source occurrences and final Nets before backend preparation."""
 
     # Immutable defaults, so a plan assembled without ``__init__`` (tests build them that way) has no priorities,
-    # no Surface EPR, no correction record and no lumped elements.
+    # no flux-trap holes cut, no Surface EPR, no correction record and no lumped elements.
     _entity_priorities: Mapping[str, int] = MappingProxyType({})
+    _flux_trap_holes: bool = False
     _surface_epr_specs: Mapping[str, Mapping[str, Any]] | None = None
     _surface_epr_correction: SurfaceEprCorrection | None = None
     _lumped_elements: tuple[Declaration, ...] = ()
@@ -165,6 +169,7 @@ class GeometryPlan:
         self._nets: dict[str, tuple[str, ...]] = {}
         self._entity_priorities = MappingProxyType({})
         self._vacuum_region: VacuumRegionSpec | None = None
+        self._flux_trap_holes = False
         self._surface_epr_specs = None
         self._surface_epr_correction = None
         self._boundary_curves = ()
@@ -203,6 +208,24 @@ class GeometryPlan:
         """Set one explicit six-face outer envelope for the next snapshot."""
         prepared = VacuumRegionSpec.from_padding(padding)
         self._vacuum_region = prepared
+
+    def set_flux_trap_holes(self, enabled: bool) -> None:
+        """Cut the Grounds' flux-trap holes in the next snapshot (``True``), or keep them metal (``False``, the default).
+
+        A die-face Ground whose PDK level names a ``flux_trap_hole_layer`` loses the polygons on that layer with its
+        mask; off, it is the Ground without them.  The snapshot's stack records the value as ``flux_trap_holes``, and
+        ``prepare()`` refuses the holes on when no Ground names a hole layer.
+
+        Raises:
+            TypeError: ``enabled`` is not ``True`` or ``False``.
+        """
+        if not isinstance(enabled, bool):
+            raise TypeError(
+                plan_call("set_flux_trap_holes", "enabled").expected(
+                    "enabled", "True or False", enabled
+                )
+            )
+        self._flux_trap_holes = enabled
 
     def set_surface_epr(self, specs: Mapping[str, Mapping[str, Any]] | None) -> None:
         """Request Surface EPR with ``specs`` by interface type for the next snapshot, or turn it off with ``None``.
@@ -414,6 +437,7 @@ class GeometryPlan:
         for record in stack["layers"]:
             if record["semantic_id"] in self._entity_priorities:
                 record["priority"] = self._entity_priorities[record["semantic_id"]]
+        stack["metadata"][FLUX_TRAP_HOLES] = self._flux_trap_holes
         return stack
 
     @with_grid_work_cache
@@ -454,6 +478,7 @@ class GeometryPlan:
             self._entity_priorities,
             {record["semantic_id"] for record in stack["layers"]},
         )
+        cuts_flux_trap_holes(stack["metadata"], stack["layers"], _HOLES_ON)
         if self._vacuum_region is not None:
             stack = dict(apply_vacuum_region_to_stack(stack, self._vacuum_region))
         return stack
@@ -520,6 +545,7 @@ class GeometryPlan:
         self, scope: GridScope, stack: dict[str, Any], source: _WrittenLayout
     ) -> tuple[SourceGridAudit, ...]:
         occurrence_targets: list[dict[str, Any]] = []
+        cut_holes = stack["metadata"][FLUX_TRAP_HOLES]
 
         def occurrence_jobs():
             for diagnostic_index, record in enumerate(stack["layers"]):
@@ -557,7 +583,8 @@ class GeometryPlan:
                             {
                                 "plane_layer": stack["solution_regions"][
                                     record["geometry"]["plane_bounds_ref"]
-                                ]["metadata"]["source_layer_datatype"]
+                                ]["metadata"]["source_layer_datatype"],
+                                "cut_flux_trap_holes": cut_holes,
                             }
                             if local_ground
                             else {}
