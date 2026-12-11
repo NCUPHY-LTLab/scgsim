@@ -571,9 +571,11 @@ steps (`lattice_ring` of each conductor's polygons from `conductor_loops`):
   g. The radius starts at 10 µm and doubles; a conductor is settled once its
   nearest opposite pair lies within the radius, since the distance of a pair
   is never less than the distance between its edges, by which the index
-  proposes pairs. Floating point ranks the proposed pairs; the exact distance
-  of one pair at each floating-point value within rounding of the least
-  decides.
+  proposes pairs. Floating point ranks the proposed pairs, nearest first,
+  and the exact test decides each in turn: a pair it finds touching or not
+  opposite is passed over, so a rounding never hides a farther pair. Once one
+  pair is decided, only the pairs within rounding of its distance are looked
+  at, and of those with equal floating-point distances one decides for all.
 - **Length.** The square root of an exact rational square is exact
   (`_length_um`), so a gap of 10000 grid steps on a 1 nm grid is exactly
   `10.0`, and the comparison with 10 µm at read time is exact for every width

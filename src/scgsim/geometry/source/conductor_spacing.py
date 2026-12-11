@@ -359,25 +359,32 @@ def _nearest(
 ) -> Fraction | None:
     """The exact smallest squared distance of the pairs ``edge``–``other`` that lie opposite, or None.
 
-    Floating point ranks the pairs; the exact distance of one pair at each floating-point value within rounding of
-    the smallest decides (pairs whose floating-point distances are equal are taken as equal).
+    Floating point ranks the pairs, nearest first; the exact arithmetic decides each in turn.  A pair the exact
+    test finds touching or not opposite is passed over, so a rounding in the ranking never hides a farther pair.
+    Once one pair is decided, only the pairs within rounding of its distance are looked at, and of those whose
+    floating-point distances are equal one decides for all (they are taken as equal).
     """
     a, b = edges.start[edge].astype(float), edges.end[edge].astype(float)
     c, d = edges.start[other].astype(float), edges.end[other].astype(float)
     distance = np.minimum(
         _float_across(a, b, c, d, across), _float_across(c, d, a, b, across)
     )
-    if not np.isfinite(distance).any():
-        return None
-    bound = distance.min() * (1.0 + 1e-9)
-    near = np.nonzero(distance <= bound)[0]
-    _, first = np.unique(distance[near], return_index=True)
-    exact = [
-        _opposite_distance(edges.edge(int(edge[k])), edges.edge(int(other[k])), across)
-        for k in near[first]
-    ]
-    found = [value for value in exact if value is not None]
-    return min(found) if found else None
+    candidates = np.nonzero(np.isfinite(distance))[0]
+    best: Fraction | None = None
+    decided: set[float] = set()
+    for k in candidates[np.argsort(distance[candidates], kind="stable")]:
+        value = float(distance[k])
+        if best is not None and value > math.sqrt(best) * (1.0 + 1e-9):
+            break
+        if value in decided:
+            continue
+        exact = _opposite_distance(
+            edges.edge(int(edge[k])), edges.edge(int(other[k])), across
+        )
+        if exact is not None:
+            decided.add(value)
+            best = exact if best is None else min(best, exact)
+    return best
 
 
 def _float_across(

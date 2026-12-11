@@ -212,3 +212,21 @@ def test_a_triangle_has_no_width():
     """Every two sides of a triangle meet at a corner, so no two face each other."""
     found = spacing(conductor("triangle", ((0, 0), (30, 0), (0, 30))))
     assert found["triangle"] == ConductorSpacing(width_um=None, gap_um=None)
+
+
+def test_a_conductor_touching_at_a_tip_is_no_gap_and_hides_none():
+    """A pointed bar 2 µm wide whose tip touches the plane, and a pad 7 µm above the plane.
+
+    The tip's two sides run against the plane's top and meet it at the tip: touching metal, no gap, whatever the
+    ranking in floating point makes of it.  The plane's gap is the pad's 7 µm, and the bar's to the pad.
+    """
+    tip = 13.337
+    bar = ((tip, 0), (tip + 1, 3), (tip + 1, 30), (tip - 1, 30), (tip - 1, 3))
+    found = spacing(
+        conductor("plane", box(-50, -100, 100, 0)),
+        conductor("bar", bar),
+        conductor("pad", box(60, 7, 80, 27)),
+    )
+    assert found["plane"].gap_um == 7.0
+    assert found["pad"].gap_um == 7.0
+    assert math.isclose(found["bar"].gap_um, 60 - (tip + 1), rel_tol=1e-12)
