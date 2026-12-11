@@ -75,7 +75,9 @@ def surface_correction_from_payload(
         raise ValueError(declared.refusal(found_text(sorted(part), sorted(_KEYS))))
     record = _record(part, declared)
     facts = _facts(part["facts"], regions, declared.part("facts"))
-    applied = apply_surface_correction(regions, facts, record, _text(part["origin"], declared))
+    applied = apply_surface_correction(
+        regions, facts, record, _text(part["origin"], declared)
+    )
     surfaces = {
         region.index: region
         for region in regions
@@ -133,7 +135,8 @@ def _facts(
             film_thickness_m=_number(item["film_thickness_m"], declared),
             relative_permittivity=_number(item["relative_permittivity"], declared),
             conductors=tuple(
-                _text(entity, declared) for entity in _list(item["conductors"], declared)
+                _text(entity, declared)
+                for entity in _list(item["conductors"], declared)
             ),
         )
         for index, item in _exactly_once(

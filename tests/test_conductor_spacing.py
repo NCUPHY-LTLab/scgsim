@@ -58,6 +58,7 @@ def spacing(*conductors):
 
 
 def box(x0, y0, x1, y1):
+    """The rectangle from (x0, y0) to (x1, y1), in µm, counter-clockwise."""
     return ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
 
 
@@ -125,12 +126,18 @@ def test_corners_of_any_angle_do_not_read_narrow():
     octagon = ((6, 0), (14, 0), (20, 6), (20, 14), (14, 20), (6, 20), (0, 14), (0, 6))
     ell = ((0, 0), (40, 0), (40, 5), (5, 5), (5, 40), (0, 40))
     circle = [
-        (round(300 + 10 * math.cos(2 * math.pi * k / 64), 3), round(10 * math.sin(2 * math.pi * k / 64), 3))
+        (
+            round(300 + 10 * math.cos(2 * math.pi * k / 64), 3),
+            round(10 * math.sin(2 * math.pi * k / 64), 3),
+        )
         for k in range(64)
     ]
     rounded_end = [(400, 0), (450, 0)]
     rounded_end += [
-        (round(450 + 3.5 * math.sin(math.pi * k / 32), 3), round(3.5 - 3.5 * math.cos(math.pi * k / 32), 3))
+        (
+            round(450 + 3.5 * math.sin(math.pi * k / 32), 3),
+            round(3.5 - 3.5 * math.cos(math.pi * k / 32), 3),
+        )
         for k in range(1, 32)
     ]
     rounded_end += [(450, 7), (400, 7)]
@@ -142,8 +149,12 @@ def test_corners_of_any_angle_do_not_read_narrow():
     )
     assert math.isclose(found["octagon"].width_um, 14 * math.sqrt(2), rel_tol=1e-12)
     assert found["ell"].width_um == 5.0
-    assert math.isclose(found["circle"].width_um, 20 * math.cos(math.pi / 64), abs_tol=0.003)
-    assert math.isclose(found["rounded_end"].width_um, 7 * math.cos(math.pi / 64), abs_tol=0.003)
+    assert math.isclose(
+        found["circle"].width_um, 20 * math.cos(math.pi / 64), abs_tol=0.003
+    )
+    assert math.isclose(
+        found["rounded_end"].width_um, 7 * math.cos(math.pi / 64), abs_tol=0.003
+    )
 
 
 def test_a_gap_of_exactly_10_um_is_10_um():

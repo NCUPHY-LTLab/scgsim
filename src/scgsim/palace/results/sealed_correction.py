@@ -34,7 +34,9 @@ def sealed_correction(run: ResolvedRunData) -> SealedSurfaceCorrection | None:
     sealed = _sealed_entry(run.provenance.handoff_metadata)
     if sealed is None and not path.is_file():
         return None
-    subject = Declared(f"{SURFACE_EPR_CORRECTION} in {run.run_dir}", RETURNED_RUN_FOLDER)
+    subject = Declared(
+        f"{SURFACE_EPR_CORRECTION} in {run.run_dir}", RETURNED_RUN_FOLDER
+    )
     if sealed is None:
         raise ValueError(
             subject.refusal(
@@ -43,7 +45,9 @@ def sealed_correction(run: ResolvedRunData) -> SealedSurfaceCorrection | None:
             )
         )
     if not path.is_file():
-        raise ValueError(subject.refusal(f"is missing, and {HANDOFF_METADATA} sealed it"))
+        raise ValueError(
+            subject.refusal(f"is missing, and {HANDOFF_METADATA} sealed it")
+        )
     if sha256(path) != sealed.get("sha256"):
         raise ValueError(
             subject.refusal(
@@ -60,7 +64,8 @@ def _sealed_entry(handoff: Mapping[str, Any]) -> Mapping[str, Any] | None:
         (
             entry
             for entry in (hashes if isinstance(hashes, list) else ())
-            if isinstance(entry, Mapping) and entry.get("path") == SURFACE_EPR_CORRECTION
+            if isinstance(entry, Mapping)
+            and entry.get("path") == SURFACE_EPR_CORRECTION
         ),
         None,
     )

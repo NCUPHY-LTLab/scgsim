@@ -30,7 +30,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _write_cp(folder: Path, table: str, column: str, regions: int) -> None:
+def write_cp(folder: Path, table: str, column: str, regions: int) -> None:
     """A synthetic Cp table in Palace's CSV format: region k's matrix is k × 1e-18 × [[2, -1], [-1, 3]]."""
     shape = ((2.0, -1.0), (-1.0, 3.0))
     headers = [
@@ -61,13 +61,13 @@ def returned(tmp_path_factory):
     counts = count_index_entries(read_json(run.root / INDEX_MAP))
     for number in range(1, 7):
         folder = root / "solve" / f"pass{number}"
-        _write_cp(folder, "domain-Cp", "Cp_elec", counts["domain"])
-        _write_cp(folder, "surface-Cp", "Cp_surf", counts["surface"])
+        write_cp(folder, "domain-Cp", "Cp_elec", counts["domain"])
+        write_cp(folder, "surface-Cp", "Cp_surf", counts["surface"])
     assert run_script(run) == 0
     return resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
 
 
-def _run_record(**changes) -> SurfaceEprCorrection:
+def run_record(**changes) -> SurfaceEprCorrection:
     """A record for the run's films (2 nm, relative permittivity 4) and margins; the factors are synthetic."""
     values = {
         "factors": (EdgeFactor("MA", 0.5, 1.0, 2.5), EdgeFactor("MS", 0.5, 1.0, 2.0)),
@@ -87,7 +87,7 @@ def _layout_thickness_m() -> float:
 
 def test_a_returned_run_is_read_with_the_correction_applied(returned):
     """Units come from the run's index map; the conductor from the sidecar its mesh manifest seals."""
-    es = returned.electrostatic_result(surface_correction=_run_record())
+    es = returned.electrostatic_result(surface_correction=run_record())
     applied = es.surface_correction
     assert applied.conductor_check == (
         "matches: the conductors ['ground_0000', 'pad'] are 0.2 µm thick, as the record's section"
@@ -121,7 +121,7 @@ def test_a_returned_run_is_read_with_the_correction_applied(returned):
 
 def test_a_type_whose_spec_asks_for_no_margins_stays_raw(returned):
     """The run's SA spec has no inset margins, so SGB cut no SA bands: an SA factor leaves SA as solved."""
-    record = _run_record(
+    record = run_record(
         factors=(EdgeFactor("MA", 0.5, 1.0, 2.5), EdgeFactor("SA", 0.5, 1.0, 3.0)),
         films={"MA": SectionFilm(2e-9, 4.0), "SA": SectionFilm(2e-9, 4.0)},
     )
@@ -137,13 +137,13 @@ def test_a_returned_run_refuses_a_record_that_does_not_fit(returned):
     """Another film, other margins, or something that is not a record."""
     with pytest.raises(ValueError, match="film found"):
         returned.electrostatic_result(
-            surface_correction=_run_record(
+            surface_correction=run_record(
                 films={"MA": SectionFilm(2e-9, 10.0), "MS": SectionFilm(2e-9, 4.0)}
             )
         )
     with pytest.raises(ValueError, match="margins found"):
         returned.electrostatic_result(
-            surface_correction=_run_record(
+            surface_correction=run_record(
                 factors=(
                     EdgeFactor("MA", 1.0, 2.0, 2.5),
                     EdgeFactor("MS", 0.5, 1.0, 2.0),
@@ -151,7 +151,7 @@ def test_a_returned_run_refuses_a_record_that_does_not_fit(returned):
             )
         )
     with pytest.raises(TypeError, match="must be a SurfaceEprCorrection"):
-        returned.electrostatic_result(surface_correction=_run_record().to_payload())
+        returned.electrostatic_result(surface_correction=run_record().to_payload())
 
 
 def test_the_side_walls_on_the_die_edge_are_a_row_of_their_own_kept_raw(returned):
@@ -163,7 +163,7 @@ def test_the_side_walls_on_the_die_edge_are_a_row_of_their_own_kept_raw(returned
     listed apart in the MA total.  The pad's side walls are one row, on a gap edge.  The index map says which row
     is which; the names only follow.
     """
-    es = returned.electrostatic_result(surface_correction=_run_record())
+    es = returned.electrostatic_result(surface_correction=run_record())
     applied = es.surface_correction
     regions = {region.name: region for region in es.regions}
     walls = {
@@ -230,7 +230,7 @@ def test_conductors_of_another_thickness_keep_their_units_raw(returned):
     Nothing is refused, and the conductor check says that no unit is corrected.
     """
     es = returned.electrostatic_result(
-        surface_correction=_run_record(conductor=SectionConductor(1e-7))
+        surface_correction=run_record(conductor=SectionConductor(1e-7))
     )
     applied = es.surface_correction
     assert applied.conductor_check.startswith(
@@ -257,7 +257,7 @@ def test_an_altered_sidecar_is_refused(returned):
         with pytest.raises(
             ValueError, match="is not the file the run's mesh manifest records"
         ):
-            returned.electrostatic_result(surface_correction=_run_record())
+            returned.electrostatic_result(surface_correction=run_record())
     finally:
         path.write_bytes(original)
 
@@ -270,4 +270,4 @@ def test_a_run_without_cp_refuses_the_correction(tmp_path):
     with pytest.raises(
         ValueError, match="needs each region's participation-weighted capacitance"
     ):
-        result.electrostatic_result(surface_correction=_run_record())
+        result.electrostatic_result(surface_correction=run_record())

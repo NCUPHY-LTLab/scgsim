@@ -224,7 +224,9 @@ def _untouched_parts(
 
     def along(point: Point) -> int:
         """The position of a point of the edge's line along it, scaled by the edge's squared length."""
-        return (point[0] - start[0]) * direction[0] + (point[1] - start[1]) * direction[1]
+        return (point[0] - start[0]) * direction[0] + (point[1] - start[1]) * direction[
+            1
+        ]
 
     full = along(end)
     cuts = {0: start, full: end}
@@ -297,7 +299,9 @@ class _OwnerIndex:
             int(owner): np.nonzero(edges.owner == owner)[0]
             for owner in np.unique(edges.owner)
         }
-        outlines = {owner: multilinestrings(lines[rows]) for owner, rows in members.items()}
+        outlines = {
+            owner: multilinestrings(lines[rows]) for owner, rows in members.items()
+        }
         points = np.concatenate([edges.start, edges.end])
         return cls(
             edges=edges,
@@ -313,7 +317,9 @@ class _OwnerIndex:
     def near(self, owner: int, radius: float) -> list[int]:
         """The other owners with an edge within ``radius`` of one of ``owner``'s."""
         keys = list(self.members)
-        found = self.owners.query(self.outlines[owner], predicate="dwithin", distance=radius)
+        found = self.owners.query(
+            self.outlines[owner], predicate="dwithin", distance=radius
+        )
         return [keys[int(item)] for item in found if keys[int(item)] != owner]
 
     def pairs(
@@ -410,9 +416,7 @@ def _opposite_distance(
     return min(found) if found else None
 
 
-def _across(
-    a: Point, b: Point, c: Point, d: Point, across: int
-) -> Fraction | None:
+def _across(a: Point, b: Point, c: Point, d: Point, across: int) -> Fraction | None:
     """The squared perpendicular distance from edge ``a``–``b`` to the nearest point of ``c``–``d`` straight across.
 
     The part of ``c``–``d`` whose foot on the line of ``a``–``b`` falls on ``a``–``b``; the height above the line,

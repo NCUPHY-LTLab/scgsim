@@ -120,7 +120,9 @@ def electrostatic_result(
             run, regions, status, surface_correction, ARGUMENT, sealed
         )
     elif sealed is not None and status == CP_AVAILABLE:
-        applied = _applied_correction(run, regions, status, sealed.record, SEALED, sealed)
+        applied = _applied_correction(
+            run, regions, status, sealed.record, SEALED, sealed
+        )
     elif sealed is not None:
         provenance["surface_correction"] = (
             f"the sealed record {sealed.record.sha256} is not applied: the correction is a sum of the run's "
@@ -164,9 +166,7 @@ def _applied_correction(  # noqa: PLR0913 -- the run, its regions and Cp, and th
                 f"needs each region's participation-weighted capacitance (Cp), and the run's is {status}"
             )
         )
-    return bind_surface_correction(
-        run, regions, record, origin=origin, sealed=sealed
-    )
+    return bind_surface_correction(run, regions, record, origin=origin, sealed=sealed)
 
 
 def require_electrostatic(run: object, call: str) -> None:

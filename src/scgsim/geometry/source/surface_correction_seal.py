@@ -112,15 +112,24 @@ def junctions_by_conductor(
     junctions: dict[str, list[str]] = defaultdict(list)
     for element in lumped_elements:
         declaration = element.declaration
-        if isinstance(declaration, LumpedElement) and declaration.inductance_h is not None:
+        if (
+            isinstance(declaration, LumpedElement)
+            and declaration.inductance_h is not None
+        ):
             for end in (element.start, element.end):
                 junctions[end.source_entity_id].append(element.name)
     return dict(junctions)
 
 
-def _margin_lists(spec: Mapping[str, Any]) -> list[tuple[str, Sequence[float]]]:
+def _margin_lists(
+    spec: Mapping[str, Any],
+) -> Sequence[tuple[str, Sequence[float]]]:
     """Each list of inset margins a spec cuts: its own, and each customised conductor's."""
-    lists = [("inset_margins_um", spec.get("inset_margins_um") or ())]
-    for entity, margins in sorted((spec.get("inset_margins_by_entity_um") or {}).items()):
+    lists: list[tuple[str, Sequence[float]]] = [
+        ("inset_margins_um", spec.get("inset_margins_um") or ())
+    ]
+    for entity, margins in sorted(
+        (spec.get("inset_margins_by_entity_um") or {}).items()
+    ):
         lists.append((f"inset_margins_by_entity_um[{entity!r}]", margins or ()))
     return lists

@@ -43,7 +43,9 @@ _NOT_SEALED = (
     f"{NOT_EVALUATED}: the run folder holds no correction record sealed with its plan, so the plan's conductors "
     "were not measured; set the record on the plan (GeometryPlan.set_surface_epr_correction) to have them"
 )
-_NO_CONDUCTOR = f"{NOT_EVALUATED}: no conductor lies under it or borders it at a gap edge"
+_NO_CONDUCTOR = (
+    f"{NOT_EVALUATED}: no conductor lies under it or borders it at a gap edge"
+)
 
 
 @dataclass(frozen=True)
@@ -73,16 +75,21 @@ def unit_flags(
     if sealed is None:
         return NOT_SEALED
     if not conductors:
-        return UnitFlags(None, None, _NO_CONDUCTOR, f"{NO_JUNCTION_LEAD}: no conductor lies under it or borders it")
+        return UnitFlags(
+            None,
+            None,
+            _NO_CONDUCTOR,
+            f"{NO_JUNCTION_LEAD}: no conductor lies under it or borders it",
+        )
     missing = [entity for entity in conductors if entity not in sealed]
     if missing:
-        reason = (
-            f"{NOT_EVALUATED}: the plan the run was prepared with sealed no facts of its conductors {missing}"
-        )
+        reason = f"{NOT_EVALUATED}: the plan the run was prepared with sealed no facts of its conductors {missing}"
         return UnitFlags(None, None, reason, reason)
     facts = [sealed[entity] for entity in conductors]
     widths = [item.narrowest_width_um for item in facts]
-    gaps = [item.narrowest_gap_um for item in facts if item.narrowest_gap_um is not None]
+    gaps = [
+        item.narrowest_gap_um for item in facts if item.narrowest_gap_um is not None
+    ]
     width = min((value for value in widths if value is not None), default=None)
     gap = min(gaps, default=None)
     return UnitFlags(
@@ -94,7 +101,10 @@ def unit_flags(
 
 
 def _narrowest_flag(
-    width: float | None, gap: float | None, conductors: Sequence[str], unknown_width: bool
+    width: float | None,
+    gap: float | None,
+    conductors: Sequence[str],
+    unknown_width: bool,
 ) -> str:
     """The narrowest-width-or-gap flag: outside when either is below 10 µm, within when both are known and not."""
     smallest = WANG_2015_SMALLEST_FEATURE_UM

@@ -42,7 +42,6 @@ from scgsim.geometry.source.curves import (
 )
 from scgsim.geometry.source.lumped_elements import (
     Declaration,
-    LumpedElementRecord,
     checked_lumped_elements,
     resolved_lumped_elements,
 )

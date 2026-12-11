@@ -22,9 +22,7 @@ from scgsim.semantics.surface_correction import SurfaceEprCorrection
 SEALED_SURFACE_CORRECTION_SCHEMA = "scgsim.sealed-surface-epr-correction.v1"
 """The schema of a sealed correction's JSON payload, the file a Palace Electrostatic handoff writes."""
 
-_WHERE_SEAL = (
-    "the plan: set the record with GeometryPlan.set_surface_epr_correction and prepare() the plan again"
-)
+_WHERE_SEAL = "the plan: set the record with GeometryPlan.set_surface_epr_correction and prepare() the plan again"
 _PAYLOAD_KEYS = ("schema_version", "record", "conductors")
 _CONDUCTOR_KEYS = ("entity", "narrowest_width_um", "narrowest_gap_um", "junctions")
 
@@ -55,11 +53,15 @@ class ConductorFacts:
         if not isinstance(self.entity, str) or not self.entity:
             raise ValueError(declared.expected("entity", "non-empty text", self.entity))
         for field in ("narrowest_width_um", "narrowest_gap_um"):
-            object.__setattr__(self, field, _length(getattr(self, field), declared.part(field)))
+            object.__setattr__(
+                self, field, _length(getattr(self, field), declared.part(field))
+            )
         junctions = tuple(self.junctions)
         if any(not isinstance(name, str) or not name for name in junctions):
             raise ValueError(
-                declared.expected("junctions", "names of junction sheets", list(junctions))
+                declared.expected(
+                    "junctions", "names of junction sheets", list(junctions)
+                )
             )
         object.__setattr__(self, "junctions", junctions)
 
@@ -92,15 +94,21 @@ class SealedSurfaceCorrection:
         declared = Declared("sealed Surface-EPR correction", _WHERE_SEAL)
         if not isinstance(self.record, SurfaceEprCorrection):
             raise ValueError(
-                declared.expected("record", "a SurfaceEprCorrection", type(self.record).__name__)
+                declared.expected(
+                    "record", "a SurfaceEprCorrection", type(self.record).__name__
+                )
             )
         conductors = tuple(self.conductors)
         if any(not isinstance(item, ConductorFacts) for item in conductors):
-            raise ValueError(declared.expected("conductors", "ConductorFacts", conductors))
+            raise ValueError(
+                declared.expected("conductors", "ConductorFacts", conductors)
+            )
         names = [item.entity for item in conductors]
         if len(set(names)) != len(names):
             repeated = sorted({name for name in names if names.count(name) > 1})
-            raise ValueError(declared.refusal(f"names conductors {repeated} more than once"))
+            raise ValueError(
+                declared.refusal(f"names conductors {repeated} more than once")
+            )
         object.__setattr__(
             self, "conductors", tuple(sorted(conductors, key=lambda item: item.entity))
         )
@@ -126,7 +134,9 @@ class SealedSurfaceCorrection:
         """
         declared = Declared("sealed Surface-EPR correction payload", _WHERE_SEAL)
         if not isinstance(payload, Mapping):
-            raise ValueError(declared.refusal(f"must be a mapping; {found_text(payload)}"))
+            raise ValueError(
+                declared.refusal(f"must be a mapping; {found_text(payload)}")
+            )
         if payload.get("schema_version") != SEALED_SURFACE_CORRECTION_SCHEMA:
             raise ValueError(
                 declared.expected(
@@ -136,7 +146,9 @@ class SealedSurfaceCorrection:
                 )
             )
         if set(payload) != set(_PAYLOAD_KEYS):
-            raise ValueError(declared.refusal(found_text(sorted(payload), sorted(_PAYLOAD_KEYS))))
+            raise ValueError(
+                declared.refusal(found_text(sorted(payload), sorted(_PAYLOAD_KEYS)))
+            )
         return cls(
             record=SurfaceEprCorrection.from_payload(payload["record"]),
             conductors=tuple(
@@ -181,5 +193,7 @@ def _length(value: Any, declared: Declared) -> float | None:
         or not math.isfinite(value)
         or value <= 0
     ):
-        raise ValueError(declared.refusal(found_text(value, "None or a positive length in µm")))
+        raise ValueError(
+            declared.refusal(found_text(value, "None or a positive length in µm"))
+        )
     return float(value)
