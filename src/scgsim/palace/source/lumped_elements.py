@@ -16,7 +16,7 @@ from collections.abc import Callable
 from typing import Any
 
 from scgsim.geometry import LumpedElementRecord, LumpedPort
-from scgsim.geometry.source.plan import GeometryPlanSnapshot
+from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 from scgsim.refusal import Declared
 
 from .ports import RequestedPort

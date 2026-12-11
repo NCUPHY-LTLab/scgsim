@@ -11,8 +11,11 @@ column ``Cp_elec[k][i][j] (F)`` of ``domain-Cp`` belongs to the domain energy ro
 when the run's receipt records them; a Palace that does not write them leaves the result's Cp absent, and the
 status says why.
 
-A Surface-EPR edge correction record passed to ``electrostatic_result`` is applied when the run is read
-(``surface_correction``): it needs the run's Cp, and is refused when it does not fit the run.
+A Surface-EPR edge correction record is applied when the run is read (``surface_correction``): the record the run
+folder holds, sealed with the plan the run was prepared with (``sealed_correction``), or one passed to
+``electrostatic_result``, which takes its place.  It needs the run's Cp, and is refused when it does not fit the
+run.  A sealed record of a run without Cp is not applied, and the result's provenance says why
+(``"surface_correction"``); a run folder without one reads as before.
 """
 
 from __future__ import annotations
@@ -42,11 +45,17 @@ from scgsim.palace.results.result_folder import (
     result_provenance,
     table_folder,
 )
+from scgsim.palace.results.sealed_correction import sealed_correction
 from scgsim.palace.results.surface_correction import bind_surface_correction
-from scgsim.palace.results.surface_correction_records import AppliedSurfaceCorrection
+from scgsim.palace.results.surface_correction_records import (
+    ARGUMENT,
+    SEALED,
+    AppliedSurfaceCorrection,
+)
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared, found_text
 from scgsim.semantics.surface_correction import SurfaceEprCorrection
+from scgsim.semantics.surface_correction_seal import SealedSurfaceCorrection
 
 _WHERE_CALL = "the call to electrostatic_result"
 
@@ -65,15 +74,16 @@ def electrostatic_result(
     The values are those of the run's result: the top level of ``results/palace``, or the last pass of a run
     stopped at convergence.  ``palace_iteration=N`` reads the sealed folder of adaptive pass N instead.  The
     Maxwell matrix is always there; the region matrices are there when the Palace that ran wrote them and the
-    receipt records them (``cp_status``).  ``surface_correction`` applies a Surface-EPR edge correction record to
-    the run's surface units; the solved values stay as they are.
+    receipt records them (``cp_status``).  The Surface-EPR edge correction record the run folder holds, sealed
+    with its plan, is applied to the run's surface units when the run has Cp; ``surface_correction`` applies the
+    record given instead.  The solved values stay as they are.
 
     Raises:
         TypeError: ``run`` is not a resolved Palace Electrostatic run, or ``surface_correction`` is not a
             ``SurfaceEprCorrection``.
         ValueError: ``palace_iteration`` is not a pass the receipt seals, or a matrix's rows or columns do not
-            match the index map's terminals; or the correction needs a Cp the run does not hold, or does not fit
-            the run's films, margins or conductor.
+            match the index map's terminals; the sealed record is not the one the handoff sealed; or the record
+            given needs a Cp the run does not hold, or a record does not fit the run's films or margins.
     """
     require_electrostatic(run, "electrostatic_result")
     source = "verified_final_palace_tables"
@@ -86,6 +96,7 @@ def electrostatic_result(
     )
     regions = energy_regions(run.provenance.index_map)
     status = cp_status(run, regions)
+    sealed = sealed_correction(run)
     region_capacitances = (
         tuple(
             RegionCapacitance(
@@ -98,6 +109,23 @@ def electrostatic_result(
         if status == CP_AVAILABLE
         else ()
     )
+    provenance = result_provenance(
+        run,
+        source,
+        (MAXWELL_TABLE, *(_cp_tables(regions) if status == CP_AVAILABLE else ())),
+    )
+    applied = None
+    if surface_correction is not None:
+        applied = _applied_correction(
+            run, regions, status, surface_correction, ARGUMENT, sealed
+        )
+    elif sealed is not None and status == CP_AVAILABLE:
+        applied = _applied_correction(run, regions, status, sealed.record, SEALED, sealed)
+    elif sealed is not None:
+        provenance["surface_correction"] = (
+            f"the sealed record {sealed.record.sha256} is not applied: the correction is a sum of the run's "
+            f"Cp, and its Cp is {status}"
+        )
     return PalaceElectrostaticResult(
         terminals=terminals,
         reference=ground_reference(run.provenance.index_map),
@@ -105,27 +133,24 @@ def electrostatic_result(
         regions=regions,
         cp_status=status,
         region_capacitances=region_capacitances,
-        provenance=result_provenance(
-            run,
-            source,
-            (
-                MAXWELL_TABLE,
-                *(_cp_tables(regions) if status == CP_AVAILABLE else ()),
-            ),
-        ),
-        surface_correction=None
-        if surface_correction is None
-        else _applied_correction(run, regions, status, surface_correction),
+        provenance=provenance,
+        surface_correction=applied,
     )
 
 
-def _applied_correction(
+def _applied_correction(  # noqa: PLR0913 -- the run, its regions and Cp, and the record with where it came from
     run: ResolvedRunData,
     regions: tuple[EnergyRegion, ...],
     status: str,
     record: SurfaceEprCorrection,
+    origin: str,
+    sealed: SealedSurfaceCorrection | None,
 ) -> AppliedSurfaceCorrection:
-    """``record`` applied to the run, which must hold every region's Cp: the correction is a sum of Cp matrices."""
+    """``record`` applied to the run, which must hold every region's Cp: the correction is a sum of Cp matrices.
+
+    ``sealed`` is the run folder's sealed record, whose facts of the plan's conductors flag the units whichever
+    record is applied.
+    """
     if not isinstance(record, SurfaceEprCorrection):
         raise TypeError(
             Declared("surface_correction", _WHERE_CALL).refusal(
@@ -139,7 +164,9 @@ def _applied_correction(
                 f"needs each region's participation-weighted capacitance (Cp), and the run's is {status}"
             )
         )
-    return bind_surface_correction(run, regions, record)
+    return bind_surface_correction(
+        run, regions, record, origin=origin, sealed=sealed
+    )
 
 
 def require_electrostatic(run: object, call: str) -> None:

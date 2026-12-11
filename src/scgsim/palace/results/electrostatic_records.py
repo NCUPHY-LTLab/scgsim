@@ -49,10 +49,13 @@ from scgsim.palace.results.surface_correction_records import (
 from scgsim.palace.results.surface_correction_report import SurfaceCorrectionReport
 from scgsim.refusal import Declared, found_text
 
-ELECTROSTATIC_RESULT_SCHEMA = "scgsim.palace.electrostatic-result.v4"
-"""Version 4 records on each surface region whether its MA side walls lie on a gap edge (``sidewall_edge``) and
-keeps a conductor's side walls on no gap edge in a region of their own (#336); version 3 added the applied
-Surface-EPR correction, version 2 the energy regions and their matrices.  An older payload is refused."""
+ELECTROSTATIC_RESULT_SCHEMA = "scgsim.palace.electrostatic-result.v5"
+"""Version 5 records where the applied Surface-EPR correction record came from (``origin``), the record sealed in
+the run folder with the facts of its plan's conductors, each unit's conductors, and each unit's narrowest width and
+gap apart in place of version 4's one value (#330); version 4 records on each surface region whether its MA side
+walls lie on a gap edge (``sidewall_edge``) and keeps a conductor's side walls on no gap edge in a region of their
+own (#336); version 3 added the applied Surface-EPR correction, version 2 the energy regions and their matrices.
+An older payload is refused."""
 
 CP_AVAILABLE = "available"
 """``cp_status`` of a result holding a participation-weighted matrix for each of its regions."""
@@ -68,7 +71,8 @@ _WHERE_CAPACITIVE_ENERGY = (
 )
 _WHERE_CP_RUN = "the run the result was read from: run a handoff this SCGSim prepared with a Palace that writes Cp"
 _WHERE_CORRECTION = (
-    "the call to electrostatic_result: pass surface_correction=<a correction record>"
+    "the call to electrostatic_result: pass surface_correction=<a correction record>, or set one on the plan "
+    "(GeometryPlan.set_surface_epr_correction) before the run is prepared"
 )
 _WHERE_MODES = "the modes passed to PalaceElectrostaticResult.surface_correction_report"
 

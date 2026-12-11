@@ -77,6 +77,7 @@ from .results.resolved_records import (
     PalaceReturnedReceipt,
     ParsedTable,
 )
+from .results.surface_correction_flags import UnitFlags
 from .results.surface_correction_records import (
     AppliedSurfaceCorrection,
     CorrectedSurfaceEpr,
@@ -155,6 +156,7 @@ __all__ = [
     "TerminalEnergies",
     "TypeCorrection",
     "UnitCorrection",
+    "UnitFlags",
     "compare_fields",
     "epr_result",
     "inspect_run_trustworthiness",

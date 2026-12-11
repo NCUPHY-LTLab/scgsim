@@ -1,8 +1,9 @@
 """Apply a Surface-EPR edge correction record to the surface units of an Electrostatic run, when it is read.
 
 ``bind_surface_correction`` reads the run folder's facts (``SurfaceFacts``: each whole surface's bands, margins
-and film from the index map, and each conductor's thickness from the sidecar) and hands them to
-``apply_surface_correction``, the one rule a saved result is read back with too.  It refuses a record that does not
+and film from the index map and its conductors from the sidecar, each conductor's thickness from the sidecar, and
+the correction record sealed with the run's plan) and hands them to ``apply_surface_correction``, the one rule a
+saved result is read back with too.  It refuses a record that does not
 fit the run, checks the run's conductors against the record's 2D section, and decides what the correction does
 with each unit (``SurfaceUnit``, in ``surface_correction_records``):
 
@@ -22,8 +23,10 @@ Refused: a record whose film of a type differs from the run's Surface-EPR film o
 other margins than the record's, and a run whose geometry sidecar is missing or altered, so its conductors cannot
 be checked.  A conductor of another thickness is not refused: the correction stays global, and only the units on
 that conductor are kept raw and flagged (``conductor_check`` sums it up).  No unit is left out: a narrow structure
-or a junction lead is corrected like any other unit and flagged; this version flags both as not evaluated, since a
-run's records hold neither its conductor widths and gaps nor which lumped sheet is a junction.
+or a junction lead is corrected like any other unit and flagged (``surface_correction_flags``), from the facts of
+its conductors that the plan sealed in the run folder.  A unit's conductors are the conductors it lies on for MA
+and MS; for SA, those whose gap edges its bands are measured from, which the sidecar records for each band family
+(an origin primitive of the family's support rings names the source curves along it, and their Entities).
 """
 
 from __future__ import annotations
@@ -39,7 +42,9 @@ from scgsim.geometry.source.surface_epr_specs import margins_of
 from scgsim.palace.results.energy_regions import EnergyRegion, SurfaceSelection
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.surface_contract import entry_rows, surface_epr_entries
+from scgsim.palace.results.surface_correction_flags import unit_flags
 from scgsim.palace.results.surface_correction_records import (
+    ARGUMENT,
     CORRECTED,
     KEPT_RAW,
     REPLACED,
@@ -48,18 +53,16 @@ from scgsim.palace.results.surface_correction_records import (
     SurfaceUnit,
     UnitFacts,
     on_no_gap_edge,
-    same_number,
     surface_type,
 )
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared, found_text
-from scgsim.semantics.surface_correction import EdgeFactor, SurfaceEprCorrection
-
-NARROWEST_NOT_EVALUATED = "not evaluated: SCGSim does not yet measure the conductor widths and gaps at a unit from a run's records"
-"""The narrowest-width-or-gap flag of every unit in this version."""
-
-JUNCTION_NOT_EVALUATED = "not evaluated: an Electrostatic run's records do not say which lumped sheet is a junction"
-"""The junction-lead flag of every unit in this version."""
+from scgsim.semantics.surface_correction import (
+    EdgeFactor,
+    SurfaceEprCorrection,
+    same_decimal,
+)
+from scgsim.semantics.surface_correction_seal import SealedSurfaceCorrection
 
 SIDEWALL_ON_NO_GAP_EDGE = "side wall on no gap edge"
 """Why an MA side-wall row on no gap edge keeps its 3D value: F_MA covers side walls at a gap only."""
@@ -74,38 +77,50 @@ def bind_surface_correction(
     run: ResolvedRunData,
     regions: Sequence[EnergyRegion],
     record: SurfaceEprCorrection,
+    *,
+    origin: str,
+    sealed: SealedSurfaceCorrection | None,
 ) -> AppliedSurfaceCorrection:
     """The correction ``record`` applied to the surface units of ``run``, whose regions are ``regions``.
+
+    ``origin`` is ``"sealed"`` for the record the run folder holds and ``"argument"`` for one passed to
+    ``electrostatic_result``; ``sealed`` is the run folder's sealed record, whose conductor facts flag the units
+    whichever record is applied, or None.
 
     Raises:
         ValueError: the record's film of a type is not the run's, or a banded unit is cut at other margins than
             the record's; or the sidecar the run's mesh manifest seals is missing or altered.
     """
+    sidecar = run_sidecar(run)
+    thicknesses = conductor_thicknesses_um(sidecar)
     facts = SurfaceFacts(
-        units=unit_facts(run.provenance.index_map),
-        conductors_um=conductor_thicknesses_um(run_sidecar(run)),
+        units=unit_facts(run.provenance.index_map, sidecar, set(thicknesses)),
+        conductors_um=thicknesses,
+        sealed=sealed,
     )
-    return apply_surface_correction(regions, facts, record)
+    return apply_surface_correction(regions, facts, record, origin)
 
 
 def apply_surface_correction(
     regions: Sequence[EnergyRegion],
     facts: SurfaceFacts,
     record: SurfaceEprCorrection,
+    origin: str = ARGUMENT,
 ) -> AppliedSurfaceCorrection:
     """``record`` applied to the units of ``regions``, from the run folder's ``facts``.
 
-    The one rule for which units there are, what the correction does with each, and the conductor check: the
-    read-time binder calls it, and so does reading a saved result back, so neither trusts anything else.
+    The one rule for which units there are, what the correction does with each, how each is flagged, and the
+    conductor check: the read-time binder calls it, and so does reading a saved result back, so neither trusts
+    anything else.
 
     Raises:
         ValueError: the record's film of a type is not the run's, or a banded unit is cut at other margins than
-            the record's.
+            the record's; or ``origin`` is ``"sealed"`` for another record than the run folder's.
     """
     require_record_fits(regions, facts.units, record)
     units = surface_units(
         regions,
-        facts.units,
+        facts,
         record,
         different_conductors(facts.conductors_um, record),
     )
@@ -114,29 +129,60 @@ def apply_surface_correction(
         facts=facts,
         conductor_check=conductor_check(facts.conductors_um, record, units),
         units=units,
+        origin=origin,
     )
 
 
-def unit_facts(index_map: Mapping[str, Any]) -> dict[int, UnitFacts]:
-    """The facts of each whole-surface unit of the index map, by its surface Index."""
+def unit_facts(
+    index_map: Mapping[str, Any], sidecar: Mapping[str, Any], conductors: set[str]
+) -> dict[int, UnitFacts]:
+    """The facts of each whole-surface unit of the index map, by its surface Index.
+
+    ``conductors`` are the run's conductor Entities; a unit's are those it lies on, or for SA those whose gap
+    edges its bands are measured from (``gap_edge_conductors``).
+    """
     facts: dict[int, UnitFacts] = {}
     for entry in surface_epr_entries(index_map):
         if entry["baseline_index"] != entry["index"]:
             continue
         rows = entry_rows(entry)
         spec = entry["epr_spec"]
+        entities = {entity for row in rows for entity in row["entities"]}
         facts[entry["index"]] = UnitFacts(
             banded=any(row["band"] is not None for row in rows),
-            margins_um=tuple(
-                float(margin)
-                for margin in margins_of(
-                    spec, {entity for row in rows for entity in row["entities"]}
-                )
-            ),
+            margins_um=tuple(float(margin) for margin in margins_of(spec, entities)),
             film_thickness_m=float(spec["film_thickness_m"]),
             relative_permittivity=float(spec["permittivity"]),
+            conductors=gap_edge_conductors(sidecar, rows, conductors)
+            if rows[0]["interface_type"] == "SA"
+            else tuple(sorted(entities & conductors)),
         )
     return facts
+
+
+def gap_edge_conductors(
+    sidecar: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], conductors: set[str]
+) -> tuple[str, ...]:
+    """The conductors whose gap edges the band rows ``rows`` are measured from, as the sidecar records them.
+
+    A band row's group names its band family; the family's support rings list their primitives, a primitive whose
+    bands are measured from it is a distance origin (``origin``), and it names the source curves drawn along it,
+    one per Entity whose outline runs there.  An unbanded row has no family, so a unit of such rows has none.
+    """
+    families = {
+        band["family"]
+        for row in rows
+        if (band := sidecar["group"][row["group"]].get("band")) is not None
+    }
+    found = {
+        sidecar["source_curve"][source]["entity"]
+        for ring in sidecar["support_ring"].values()
+        if ring["family"] in families
+        for primitive in ring["primitives"]
+        if sidecar["support_primitive"][primitive]["origin"]
+        for source in sidecar["support_primitive"][primitive]["sources"]
+    }
+    return tuple(sorted(found & conductors))
 
 
 def require_record_fits(
@@ -160,18 +206,13 @@ def require_record_fits(
             continue
         fact = facts[whole.index]
         film = record.films[interface_type]
-        if not (
-            same_number(fact.film_thickness_m, film.thickness_m)
-            and same_number(fact.relative_permittivity, film.relative_permittivity)
-        ):
+        if not film.matches(fact.film_thickness_m, fact.relative_permittivity):
             problems.append(
                 f"{whole.name}: film {found_text((fact.film_thickness_m, fact.relative_permittivity), (film.thickness_m, film.relative_permittivity))} "
                 "(thickness m, relative permittivity)"
             )
         margins = (factor.inner_margin_um, factor.outer_margin_um)
-        if fact.banded and not all(
-            _has_margin(fact.margins_um, margin) for margin in margins
-        ):
+        if fact.banded and not factor.cut_at(fact.margins_um):
             problems.append(
                 f"{whole.name}: margins {found_text(list(fact.margins_um), list(margins))} µm"
             )
@@ -243,7 +284,7 @@ def different_conductors(
     return {
         entity_id: tuple(value for value in values if value > 0.0)
         for entity_id, values in sorted(thicknesses_um.items())
-        if any(value > 0.0 and not same_number(value, expected_um) for value in values)
+        if any(value > 0.0 and not same_decimal(value, expected_um) for value in values)
     }
 
 
@@ -302,15 +343,21 @@ def conductor_check(
 
 def surface_units(
     regions: Sequence[EnergyRegion],
-    facts: Mapping[int, UnitFacts],
+    run_facts: SurfaceFacts,
     record: SurfaceEprCorrection,
     different: Mapping[str, tuple[float, ...]] = MappingProxyType({}),
 ) -> tuple[SurfaceUnit, ...]:
-    """What the correction does with each whole-surface unit of ``regions``, in region order.
+    """What the correction does with each whole-surface unit of ``regions``, and its flags, in region order.
 
     ``different`` are the conductors of another thickness than the record's section (``different_conductors``):
     the units on them are kept raw.
     """
+    facts = run_facts.units
+    sealed = (
+        None
+        if run_facts.sealed is None
+        else {item.entity: item for item in run_facts.sealed.conductors}
+    )
     wholes = whole_surfaces(regions)
     margin_rows = [
         region
@@ -337,9 +384,11 @@ def surface_units(
         if unit.status == REPLACED and owner is not None:
             listed.setdefault(owner, []).append(wall)
     return tuple(
-        replace(faces[whole], sidewalls=tuple(listed.get(whole, ())))
-        if whole in faces
-        else walls[whole]
+        replace(
+            faces[whole] if whole in faces else walls[whole],
+            sidewalls=tuple(listed.get(whole, ())),
+            flags=unit_flags(facts[whole.index].conductors, sealed),
+        )
         for whole in wholes
     )
 
@@ -499,14 +548,10 @@ def _margin_row(
             isinstance(selection, SurfaceSelection)
             and selection.baseline_index == whole.index
             and selection.margin_um is not None
-            and same_number(selection.margin_um, margin_um)
+            and same_decimal(selection.margin_um, margin_um)
         ):
             return row
     return None
-
-
-def _has_margin(margins_um: Sequence[float], margin_um: float) -> bool:
-    return any(same_number(item, margin_um) for item in margins_um)
 
 
 def _kept_raw(whole: EnergyRegion, reason: str) -> SurfaceUnit:
@@ -520,7 +565,7 @@ def _unit(
     factor: EdgeFactor | None = None,
     margin_rows: tuple[EnergyRegion, EnergyRegion] | None = None,
 ) -> SurfaceUnit:
-    """A unit with the flags this version cannot evaluate; ``margin_rows`` are a corrected unit's at x₀/2 and x₀."""
+    """A unit, its flags still to come; ``margin_rows`` are a corrected unit's at x₀/2 and x₀."""
     inner, outer = (None, None) if margin_rows is None else margin_rows
     return SurfaceUnit(
         region=whole,
@@ -530,7 +575,4 @@ def _unit(
         inner=inner,
         outer=outer,
         sidewalls=(),
-        narrowest_w_or_g_um=None,
-        narrowest_w_or_g=NARROWEST_NOT_EVALUATED,
-        junction_lead=JUNCTION_NOT_EVALUATED,
     )

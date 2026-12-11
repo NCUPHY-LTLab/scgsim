@@ -325,7 +325,7 @@ def test_the_payload_round_trip_keeps_regions_and_matrices(returned):
     """``from_payload(to_payload())`` is equal, regions, status and matrices included."""
     _, es = returned
     payload = json.loads(json.dumps(es.to_payload()))
-    assert payload["schema_version"] == "scgsim.palace.electrostatic-result.v4"
+    assert payload["schema_version"] == "scgsim.palace.electrostatic-result.v5"
     assert payload["region_capacitance"]["status"] == "available"
     copy = PalaceElectrostaticResult.from_payload(payload)
     assert copy == es

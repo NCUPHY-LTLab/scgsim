@@ -18,7 +18,7 @@ from scgsim.contracts.palace_run_folder import (
     NUMERICAL_CONTROLS,
     PORT_INFORMATION,
 )
-from scgsim.geometry.source.plan import GeometryPlanSnapshot
+from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 
 from ..config.config import build_eigenmode_config
 from ..config.config_records import EigenmodeSettings, PortConfigBuildResult

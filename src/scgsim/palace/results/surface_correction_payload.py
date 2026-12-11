@@ -1,19 +1,21 @@
 """Read an applied Surface-EPR correction back from a saved Electrostatic result: rebuilt, never trusted.
 
-A saved result carries the correction record, the run folder's facts the correction read (``SurfaceFacts``), and,
-as a readable view, the units and the conductor check.  ``surface_correction_from_payload`` reads it back in steps:
+A saved result carries the correction record and where it came from (``origin``), the run folder's facts the
+correction read (``SurfaceFacts``), and, as a readable view, the units and the conductor check.
+``surface_correction_from_payload`` reads it back in steps:
 
 1. the record, whose SHA-256 must be the one written;
 2. the facts, which must name each whole surface of the result exactly once and give a thickness for every
-   conductor an MA or MS surface lies on;
-3. the units and the conductor check, derived again from the record and the facts by ``apply_surface_correction``,
-   the rule a run is read with, so which units exist, their status, margin rows and factor never come from the
-   payload;
+   conductor an MA or MS surface lies on, with the record sealed in the run folder, if any;
+3. the units, their flags and the conductor check, derived again from the record and the facts by
+   ``apply_surface_correction``, the rule a run is read with, so which units exist, their status, margin rows,
+   factor and flags never come from the payload;
 4. the written view, which must be what step 3 gives, unit for unit and once each: a payload that leaves a unit
    out, repeats one, or changes one is refused, naming each difference.
 
-Only the facts cannot be derived: they come from the run folder's index map and geometry sidecar, which a saved
-result does not hold.  Whether an MA side wall lies on a gap edge is on its region, which the result holds.
+Only the facts cannot be derived: they come from the run folder's index map, geometry sidecar and sealed record,
+which a saved result does not hold.  Whether an MA side wall lies on a gap edge is on its region, which the result
+holds.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from scgsim.palace.results.surface_correction import (
     apply_surface_correction,
     whole_surfaces,
 )
+from scgsim.palace.results.surface_correction_flags import UnitFlags
 from scgsim.palace.results.surface_correction_records import (
     AppliedSurfaceCorrection,
     SurfaceFacts,
@@ -36,9 +39,10 @@ from scgsim.palace.results.surface_correction_records import (
 )
 from scgsim.refusal import Declared, found_text
 from scgsim.semantics.surface_correction import SurfaceEprCorrection
+from scgsim.semantics.surface_correction_seal import SealedSurfaceCorrection
 
 _WHERE_PAYLOAD = "the payload passed to PalaceElectrostaticResult.from_payload"
-_KEYS = {"record", "record_sha256", "facts", "conductor_check", "units"}
+_KEYS = {"record", "record_sha256", "origin", "facts", "conductor_check", "units"}
 _UNIT_KEYS = {
     "index",
     "status",
@@ -47,7 +51,8 @@ _UNIT_KEYS = {
     "inner_index",
     "outer_index",
     "sidewall_indices",
-    "narrowest_w_or_g_um",
+    "narrowest_w_um",
+    "narrowest_g_um",
     "narrowest_w_or_g",
     "junction_lead",
 }
@@ -60,8 +65,9 @@ def surface_correction_from_payload(
 
     Raises:
         ValueError: a part is missing or malformed; the record's hash is not the one written; the facts do not
-            name each whole surface exactly once or leave out a conductor; the record does not fit the facts; or
-            the written units or conductor check are not what the record and facts give.
+            name each whole surface exactly once or leave out a conductor; the record does not fit the facts, or
+            its origin is sealed while the facts seal another record; or the written units or conductor check
+            are not what the record and facts give.
     """
     declared = Declared("payload surface_correction", _WHERE_PAYLOAD)
     part = _mapping(payload, declared)
@@ -69,7 +75,7 @@ def surface_correction_from_payload(
         raise ValueError(declared.refusal(found_text(sorted(part), sorted(_KEYS))))
     record = _record(part, declared)
     facts = _facts(part["facts"], regions, declared.part("facts"))
-    applied = apply_surface_correction(regions, facts, record)
+    applied = apply_surface_correction(regions, facts, record, _text(part["origin"], declared))
     surfaces = {
         region.index: region
         for region in regions
@@ -113,7 +119,7 @@ def _facts(
 ) -> SurfaceFacts:
     """The run folder's facts, each whole surface named exactly once."""
     part = _mapping(value, declared)
-    keys = {"units", "conductors"}
+    keys = {"units", "conductors", "sealed"}
     if set(part) != keys:
         raise ValueError(declared.refusal(found_text(sorted(part), sorted(keys))))
     wholes = whole_surfaces(regions)
@@ -126,6 +132,9 @@ def _facts(
             ),
             film_thickness_m=_number(item["film_thickness_m"], declared),
             relative_permittivity=_number(item["relative_permittivity"], declared),
+            conductors=tuple(
+                _text(entity, declared) for entity in _list(item["conductors"], declared)
+            ),
         )
         for index, item in _exactly_once(
             part["units"],
@@ -137,6 +146,7 @@ def _facts(
                 "margins_um",
                 "film_thickness_m",
                 "relative_permittivity",
+                "conductors",
             },
             declared.part("units"),
         ).items()
@@ -170,6 +180,9 @@ def _facts(
             )
             for entity, item in conductors.items()
         },
+        sealed=None
+        if part["sealed"] is None
+        else SealedSurfaceCorrection.from_payload(part["sealed"]),
     )
 
 
@@ -244,14 +257,7 @@ def _unit_differences(
             differences.append(
                 f"{unit.name}: margin row {getattr(row, 'name', row)!r} is not its own row at {margin} µm"
             )
-    for field in (
-        "status",
-        "reason",
-        "sidewalls",
-        "narrowest_w_or_g_um",
-        "narrowest_w_or_g",
-        "junction_lead",
-    ):
+    for field in ("status", "reason", "sidewalls", "flags"):
         if getattr(found, field) != getattr(unit, field):
             differences.append(
                 f"{unit.name}: {field} {found_text(getattr(found, field), getattr(unit, field))}"
@@ -286,11 +292,12 @@ def _unit(
         sidewalls=tuple(
             region(index) for index in _list(item["sidewall_indices"], declared)
         ),
-        narrowest_w_or_g_um=None
-        if item["narrowest_w_or_g_um"] is None
-        else _number(item["narrowest_w_or_g_um"], declared),
-        narrowest_w_or_g=_text(item["narrowest_w_or_g"], declared),
-        junction_lead=_text(item["junction_lead"], declared),
+        flags=UnitFlags(
+            narrowest_w_um=_optional_number(item["narrowest_w_um"], declared),
+            narrowest_g_um=_optional_number(item["narrowest_g_um"], declared),
+            narrowest_w_or_g=_text(item["narrowest_w_or_g"], declared),
+            junction_lead=_text(item["junction_lead"], declared),
+        ),
     )
 
 
@@ -316,6 +323,10 @@ def _boolean(value: Any, declared: Declared) -> bool:
     if not isinstance(value, bool):
         raise ValueError(declared.refusal(found_text(value, "true or false")))
     return value
+
+
+def _optional_number(value: Any, declared: Declared) -> float | None:
+    return None if value is None else _number(value, declared)
 
 
 def _number(value: Any, declared: Declared) -> float:

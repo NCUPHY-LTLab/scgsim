@@ -57,8 +57,11 @@ def _banded_build(directory: Path) -> tuple[dict, dict]:
     return sidecar, groups_from_sidecar(sidecar)
 
 
-def meshed(sim, directory: Path, *, surface_epr: bool = True):
-    """``sim`` as ``mesh()`` leaves it on the banded build, with a run folder ``directory / "run"``."""
+def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
+    """``sim`` as ``mesh()`` leaves it on the banded build, with a run folder ``directory / "run"``.
+
+    ``correction`` is the plan's sealed Surface-EPR correction record (``SealedSurfaceCorrection``), or None.
+    """
     sidecar, groups = _banded_build(directory)
     run = directory / "run"
     (run / "metadata").mkdir(parents=True)
@@ -98,7 +101,8 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True):
             materials=MATERIALS,
         )
         if surface_epr
-        else None
+        else None,
+        surface_epr_correction=correction,
     )
     if isinstance(sim, EigenmodeSim):
         sim._resolved_ports = [PORT]  # noqa: SLF001 -- stands for mesh()
@@ -119,9 +123,16 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True):
     return sim
 
 
-def electrostatic(directory: Path, *, surface_epr: bool = True) -> ElectrostaticSim:
-    """A meshed Electrostatic simulation with terminals ``pad`` (Net P) and ``plane`` (Net G), in that order."""
-    sim = meshed(ElectrostaticSim(), directory, surface_epr=surface_epr)
+def electrostatic(
+    directory: Path, *, surface_epr: bool = True, correction=None
+) -> ElectrostaticSim:
+    """A meshed Electrostatic simulation with terminals ``pad`` (Net P) and ``plane`` (Net G), in that order.
+
+    ``correction`` is the plan's sealed Surface-EPR correction record, or None.
+    """
+    sim = meshed(
+        ElectrostaticSim(), directory, surface_epr=surface_epr, correction=correction
+    )
     sim.add_terminal("pad", net_id="P")
     sim.add_terminal("plane", net_id="G")
     return sim

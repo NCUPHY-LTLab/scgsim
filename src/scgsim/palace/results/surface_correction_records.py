@@ -17,11 +17,15 @@ A **unit** is one whole-surface region of the run: a banded Surface-EPR row over
   (such as a conductor's edge on the die edge with vacuum beyond it) is one of them, listed apart in its type's
   total (``sidewall_no_gap``).
 
+Each unit also carries two flags (``UnitFlags``, ``surface_correction_flags``): its narrowest width or gap, and
+whether it is a junction lead.  They mark it and change nothing the correction does.
+
 What a run folder says that the rules read, and a saved result cannot rebuild from its regions, is kept as
-``SurfaceFacts``: each whole surface's bands, margins and film (``UnitFacts``) and each conductor's thickness.
-Whether a side-wall row lies on a gap edge is on its region (``SurfaceSelection.sidewall_edge``).  The units are
-always derived from the record, the regions and these facts (``surface_correction.apply_surface_correction``), when
-a run is read and when a saved result is read back.
+``SurfaceFacts``: each whole surface's bands, margins, film and conductors (``UnitFacts``), each conductor's
+thickness, and the correction record sealed with the run's plan, with the plan's facts of its conductors.  Whether
+a side-wall row lies on a gap edge is on its region (``SurfaceSelection.sidewall_edge``).  The units are always
+derived from the record, the regions and these facts (``surface_correction.apply_surface_correction``), when a run
+is read and when a saved result is read back.
 
 For one set of terminal voltages, ``corrected_surface_epr`` gives each unit's participation before and after
 (``UnitCorrection``) and each interface type's totals (``TypeCorrection``), with Band0 [0, x₀/2), Band1
@@ -31,18 +35,19 @@ model's electric energy ½ vᴴ C v, which the correction does not change.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from scgsim.palace.results.energy_regions import EnergyRegion, SurfaceSelection
+from scgsim.palace.results.surface_correction_flags import NOT_SEALED, UnitFlags
 from scgsim.refusal import Declared, internal
 from scgsim.semantics.surface_correction import (
     INTERFACE_TYPES,
     SurfaceEprCorrection,
 )
+from scgsim.semantics.surface_correction_seal import SealedSurfaceCorrection
 
 CORRECTED = "corrected"
 """A banded unit corrected with its type's factor."""
@@ -53,10 +58,14 @@ REPLACED = "replaced"
 KEPT_RAW = "kept_raw"
 """A unit that keeps its 3D value; its ``reason`` says why."""
 
+SEALED = "sealed"
+"""The origin of a record the run folder holds, sealed with the plan the run was prepared with."""
+
+ARGUMENT = "argument"
+"""The origin of a record passed to ``electrostatic_result(surface_correction=...)``."""
+
 _STATUSES = (CORRECTED, REPLACED, KEPT_RAW)
-# Margins, films and thicknesses are written as decimal numbers in µm and metres; this tolerance absorbs their
-# conversion only, never a physical difference.
-_SAME = 1e-9
+_ORIGINS = (SEALED, ARGUMENT)
 _WHERE_PAYLOAD = "the payload passed to PalaceElectrostaticResult.from_payload"
 _WHERE_UNITS = "the region passed to the result: use a whole-surface region of its surface correction"
 
@@ -68,9 +77,9 @@ class SurfaceUnit:
     ``region`` is the whole-surface region, ``status`` one of ``corrected``, ``replaced`` and ``kept_raw``, and
     ``reason`` says why a unit is replaced or kept raw (None for a corrected unit).  A corrected unit has its
     type's ``factor`` and its margin rows at x₀/2 (``inner``) and x₀ (``outer``), and ``sidewalls`` are the MA side
-    walls replaced with it.  ``narrowest_w_or_g_um`` is the narrowest conductor width or gap at the unit, below
-    10 µm outside the paper's applicability; ``narrowest_w_or_g`` and ``junction_lead`` say what is known of
-    either, ``"not evaluated: <why>"`` when SCGSim cannot tell from the run.
+    walls replaced with it.  ``flags`` are its narrowest width or gap and whether it is a junction lead
+    (``UnitFlags``), which change nothing the correction does; ``NOT_SEALED`` until the facts they come from are
+    read.
 
     Raises on build:
         ValueError: the status is not one of the three, or the margin rows, factor and side walls do not fit it.
@@ -83,9 +92,7 @@ class SurfaceUnit:
     inner: EnergyRegion | None
     outer: EnergyRegion | None
     sidewalls: tuple[EnergyRegion, ...]
-    narrowest_w_or_g_um: float | None
-    narrowest_w_or_g: str
-    junction_lead: str
+    flags: UnitFlags = NOT_SEALED
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "sidewalls", tuple(self.sidewalls))
@@ -96,8 +103,7 @@ class SurfaceUnit:
             and (self.inner is not None and self.outer is not None) == corrected
             and (self.factor is not None) == (self.status != KEPT_RAW)
             and (not self.sidewalls or corrected)
-            and isinstance(self.narrowest_w_or_g, str)
-            and isinstance(self.junction_lead, str)
+            and isinstance(self.flags, UnitFlags)
         )
         if not fits:
             raise ValueError(
@@ -137,24 +143,32 @@ class SurfaceUnit:
 
 
 class UnitFacts(NamedTuple):
-    """What a run's index map says of one whole-surface unit: banded or not, its margins and its film."""
+    """What a run folder says of one whole-surface unit: banded or not, its margins, its film and its conductors.
+
+    The index map gives the first four; ``conductors`` are the conductors it lies on for MA and MS, and for SA
+    those whose gap edges its bands are measured from, as the run's sidecar records them.
+    """
 
     banded: bool
     margins_um: tuple[float, ...]
     film_thickness_m: float
     relative_permittivity: float
+    conductors: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class SurfaceFacts:
     """The facts of a run folder the correction reads, which a saved result keeps because its regions do not hold them.
 
-    ``units`` are each whole surface's ``UnitFacts`` by its surface Index (from the index map), and
-    ``conductors_um`` each conductor's prism thicknesses in µm by Entity, 0 for a sheet (from the geometry sidecar).
+    ``units`` are each whole surface's ``UnitFacts`` by its surface Index (from the index map and the sidecar),
+    ``conductors_um`` each conductor's prism thicknesses in µm by Entity, 0 for a sheet (from the geometry sidecar),
+    and ``sealed`` the correction record sealed with the run's plan, with the plan's facts of its conductors, or None
+    when the run folder holds none.
     """
 
     units: Mapping[int, UnitFacts]
     conductors_um: Mapping[str, tuple[float, ...]]
+    sealed: SealedSurfaceCorrection | None = None
 
     def __post_init__(self) -> None:
         for field in ("units", "conductors_um"):
@@ -165,7 +179,7 @@ class SurfaceFacts:
             )
 
     def to_payload(self) -> dict[str, Any]:
-        """The facts as JSON lists, one entry per surface or conductor."""
+        """The facts as JSON lists, one entry per surface or conductor, and the sealed record as its payload."""
         return {
             "units": [
                 {
@@ -174,6 +188,7 @@ class SurfaceFacts:
                     "margins_um": list(fact.margins_um),
                     "film_thickness_m": fact.film_thickness_m,
                     "relative_permittivity": fact.relative_permittivity,
+                    "conductors": list(fact.conductors),
                 }
                 for index, fact in self.units.items()
             ],
@@ -181,6 +196,7 @@ class SurfaceFacts:
                 {"entity": entity_id, "thickness_um": list(values)}
                 for entity_id, values in self.conductors_um.items()
             ],
+            "sealed": None if self.sealed is None else self.sealed.to_payload(),
         }
 
 
@@ -188,25 +204,47 @@ class SurfaceFacts:
 class AppliedSurfaceCorrection:
     """A correction record applied to one run: the record, the run's facts, how its conductor was checked, every unit.
 
-    ``units`` are the run's whole-surface units in region order, each with what the correction does with it, and
-    ``conductor_check`` says whether the run's conductors have the thickness of the record's 2D section:
-    ``"matches: ..."``, ``"differs: ..."`` (the units on the others are kept raw), or ``"not evaluated: <why>"``.
-    Both are derived from ``record`` and ``facts`` by ``surface_correction.apply_surface_correction``, which builds
-    this record; ``record_sha256`` names the record.
+    ``units`` are the run's whole-surface units in region order, each with what the correction does with it and
+    its flags, and ``conductor_check`` says whether the run's conductors have the thickness of the record's 2D
+    section: ``"matches: ..."``, ``"differs: ..."`` (the units on the others are kept raw), or ``"not evaluated:
+    <why>"``.  Both are derived from ``record`` and ``facts`` by ``surface_correction.apply_surface_correction``,
+    which builds this record; ``record_sha256`` names the record.  ``origin`` says where the record came from:
+    ``"sealed"``, the record the run folder holds (``facts.sealed``), or ``"argument"``, one passed to
+    ``electrostatic_result``, which takes the place of a sealed one; ``sealed_record_sha256`` names the sealed
+    record, None when the run folder holds none.
+
+    Raises on build:
+        ValueError: ``origin`` is neither, or is ``"sealed"`` while the record is not the run folder's.
     """
 
     record: SurfaceEprCorrection
     facts: SurfaceFacts
     conductor_check: str
     units: tuple[SurfaceUnit, ...]
+    origin: str = ARGUMENT
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "units", tuple(self.units))
+        if self.origin not in _ORIGINS or (
+            self.origin == SEALED and self.sealed_record_sha256 != self.record_sha256
+        ):
+            raise ValueError(
+                Declared("surface correction origin", _WHERE_PAYLOAD).refusal(
+                    f"must be one of {list(_ORIGINS)}, and {SEALED!r} only for the record the run folder "
+                    f"holds; found {self.origin!r} for record {self.record_sha256}, sealed "
+                    f"{self.sealed_record_sha256}"
+                )
+            )
 
     @property
     def record_sha256(self) -> str:
         """The SHA-256 of the record's canonical payload."""
         return self.record.sha256
+
+    @property
+    def sealed_record_sha256(self) -> str | None:
+        """The SHA-256 of the record sealed in the run folder, None when it holds none."""
+        return None if self.facts.sealed is None else self.facts.sealed.record.sha256
 
     def unit(self, region: EnergyRegion) -> SurfaceUnit:
         """The unit whose whole-surface region is ``region``.
@@ -234,6 +272,7 @@ class AppliedSurfaceCorrection:
         return {
             "record": self.record.to_payload(),
             "record_sha256": self.record_sha256,
+            "origin": self.origin,
             "facts": self.facts.to_payload(),
             "conductor_check": self.conductor_check,
             "units": [
@@ -245,9 +284,10 @@ class AppliedSurfaceCorrection:
                     "inner_index": None if unit.inner is None else unit.inner.index,
                     "outer_index": None if unit.outer is None else unit.outer.index,
                     "sidewall_indices": [item.index for item in unit.sidewalls],
-                    "narrowest_w_or_g_um": unit.narrowest_w_or_g_um,
-                    "narrowest_w_or_g": unit.narrowest_w_or_g,
-                    "junction_lead": unit.junction_lead,
+                    "narrowest_w_um": unit.flags.narrowest_w_um,
+                    "narrowest_g_um": unit.flags.narrowest_g_um,
+                    "narrowest_w_or_g": unit.flags.narrowest_w_or_g,
+                    "junction_lead": unit.flags.junction_lead,
                 }
                 for unit in self.units
             ],
@@ -375,11 +415,6 @@ def corrected_surface_epr(
             }
         ),
     )
-
-
-def same_number(first: float, second: float) -> bool:
-    """Whether two margins, films or thicknesses written as decimals are the same number."""
-    return math.isclose(first, second, rel_tol=_SAME)
 
 
 def on_no_gap_edge(region: EnergyRegion) -> bool:

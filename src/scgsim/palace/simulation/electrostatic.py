@@ -3,7 +3,9 @@
 Everything else (the plan with its vacuum, Surface EPR and lumped elements, route, mesh controls, ``mesh()``,
 ``simulation_drc``, the summaries and the handoff) is ``PalaceSimulation`` in ``core``; this file shows only what
 the Electrostatic problem adds.  It realizes none of the plan's lumped elements: the capacitance matrix is the
-conductors', with every lumped element open, and says so (``scgsim.palace.source.lumped_elements``).
+conductors', with every lumped element open, and says so (``scgsim.palace.source.lumped_elements``).  It writes the
+plan's sealed Surface-EPR correction record beside its config (``SURFACE_EPR_CORRECTION``), which the handoff
+seals and ``electrostatic_result()`` of the run applies.
 """
 
 from __future__ import annotations
@@ -17,8 +19,9 @@ from scgsim.contracts.palace_run_folder import (
     INDEX_MAP,
     MATERIAL_RESOLUTION,
     NUMERICAL_CONTROLS,
+    SURFACE_EPR_CORRECTION,
 )
-from scgsim.geometry.source.plan import GeometryPlanSnapshot
+from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 
 from ..config.config import build_electrostatic_config
 from ..config.config_records import (
@@ -198,6 +201,10 @@ class ElectrostaticSim(PalaceSimulation):
     def write_config(self) -> Path:
         """Write ``config.json`` and its metadata for the current mesh, terminals, grounds and policies.
 
+        A plan with a Surface-EPR correction record (``GeometryPlan.set_surface_epr_correction``) has it written
+        beside them, sealed with its conductors' facts; the handoff seals that file with the config, and
+        ``electrostatic_result()`` of the run applies the record.
+
         Returns:
             The path of the written ``config.json``.
 
@@ -213,8 +220,17 @@ class ElectrostaticSim(PalaceSimulation):
             ground_net_ids=self.ground_net_ids,
             electrostatic=self._electrostatic_settings(),
         )
+        correction = self._require("write_config", self._plan).surface_epr_correction
         return self._finish_config(
-            result.config, self._metadata(result), result.index_entries
+            result.config,
+            self._metadata(result)
+            if correction is None
+            else (
+                *self._metadata(result),
+                MetadataFile(SURFACE_EPR_CORRECTION, correction.to_payload()),
+            ),
+            result.index_entries,
+            removed=(SURFACE_EPR_CORRECTION,) if correction is None else (),
         )
 
     def _electrostatic_settings(self) -> ElectrostaticSettings:

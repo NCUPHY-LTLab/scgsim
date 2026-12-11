@@ -20,7 +20,7 @@ from scgsim.contracts.palace_run_folder import (
     NUMERICAL_CONTROLS,
     PORT_INFORMATION,
 )
-from scgsim.geometry.source.plan import GeometryPlanSnapshot
+from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 from scgsim.refusal import Declared
 
 from ..config.config import build_driven_config

@@ -68,8 +68,10 @@ class ResolvedPalaceResult(ResolvedRunData):
 
         ``electrostatic_result().capacitance["pad", "pad"]`` is C[pad][pad]; ``terminals`` are in Palace's order
         and ``reference`` is what is held at 0 V.  The values are the run's result; ``palace_iteration=N``
-        reads adaptive pass N instead.  ``surface_correction=read_surface_epr_correction(path)`` applies a
-        Surface-EPR edge correction record to the run's surface units, beside the solved values.
+        reads adaptive pass N instead.  A Surface-EPR edge correction record set on the plan
+        (``GeometryPlan.set_surface_epr_correction``) is sealed in the run folder and applied to the run's
+        surface units, beside the solved values; ``surface_correction=read_surface_epr_correction(path)``
+        applies the record given instead (``es.surface_correction.origin`` says which).
         """
         return electrostatic_result(
             self,

@@ -55,7 +55,8 @@ from scgsim.geometry.source.lumped_elements import (
     LumpedElementRecord,
     LumpedPort,
 )
-from scgsim.geometry.source.plan import GeometryPlan, GeometryPlanSnapshot
+from scgsim.geometry.source.plan import GeometryPlan
+from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 from scgsim.geometry.source.summary import InputSummary, summarize_geometry_input
 from scgsim.geometry.source.vacuum import apply_vacuum_region_to_stack
 
