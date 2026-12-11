@@ -224,8 +224,12 @@ solved.
 ## What a result holds {#results-and-offline-analysis}
 
 `resolve_palace_result(run_dir, expected_handoff_id=...)` reads a completed
-run; `result.epr_result()` gives its EPR as a `PalaceEprResult`, which you can
-save with `to_payload()` and read back with `resolve_epr_result(path)`.
+run; `result.epr_result()` gives its values by mode as a `PalaceEprResult`: the
+frequency and Q of each mode, and the energy participations. It is how a script
+reads an Eigenmode run's numbers; the HTML views show the same ones. It reads
+the pass the run stopped at; `result.epr_result(palace_iteration=N)` reads
+adaptive pass N. Save it with `to_payload()` and read it back with
+`resolve_epr_result(path)`.
 `reanalyze_epr(result, surface_defaults=..., group_overrides=...)` changes the
 loss assumptions without solving again, and `show_epr(result, mode=...)` draws
 it; neither starts Palace. [Change loss assumptions without solving](../../guides/offline-loss.qmd)
@@ -240,7 +244,8 @@ Each row of `result.epr_result().rows` is one mode:
 
 | Key | What it holds |
 |---|---|
-| `mode`, `frequency_hz` | The mode's number and its frequency in hertz |
+| `mode`, `frequency_hz` | The mode's number and its frequency in hertz, Re f |
+| `q` | Palace's Q of the mode, Re f / (2 Im f): the losses the model solves (lossy materials, port resistance, absorbing boundaries), not the Surface-EPR films, whose loss is in `surface`. `+inf` for a mode the model loses nothing from |
 | `surface` | One item per Surface-EPR row: its participation and, when the film has a loss tangent, its loss `inverse_q` (1/Q) |
 | `bulk` | One item per bulk region: its participation |
 | `junction` | One item per port with an inductance: its signed `participation` |

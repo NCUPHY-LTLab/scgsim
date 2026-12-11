@@ -110,9 +110,8 @@ result = resolve_palace_result(handoff.run_dir, expected_handoff_id=handoff.hand
 print("Status:", result.status)
 verdict = result.convergence.verdict
 print("Convergence:", verdict.state, "at pass", verdict.pass_number)
-mode = result.tables["eig"].rows[0]
-print(f"Mode 1: {mode['Re{f} (GHz)']:.4f} GHz, Q = {mode['Q']:.4g}")
 epr = result.epr_result().rows[0]
+print(f"Mode 1: {epr['frequency_hz'] / 1e9:.4f} GHz, Q = {epr['q']:.4g}")
 for junction in epr["junction"]:
     print(f"junction  p = {junction['participation']:+.4f}")
 for domain in epr["bulk"]:

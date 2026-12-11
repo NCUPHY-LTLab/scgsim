@@ -469,7 +469,7 @@ def _resolved_eigenmode(run: Run) -> ResolvedRunData:
         return ParsedTable(name, Path(f"{name}.csv"), tuple(row), (row,))
 
     tables = {
-        "eig": table("eig", {"m": 1, "Re{f} (GHz)": 5.0}),
+        "eig": table("eig", {"m": 1, "Re{f} (GHz)": 5.0, "Q": 1e6}),
         "domain-E": table(
             "domain-E",
             {

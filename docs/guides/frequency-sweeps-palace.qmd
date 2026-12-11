@@ -214,8 +214,8 @@ from 6.5 GHz took 1,431 s, and the resonator was mode 1:
   $Q_i$ = 1.036 × 10⁶, the notch's.
 
 After resolving the Eigenmode run with `resolve_palace_result`, read the
-frequency and loaded Q from `result.tables["eig"].rows[0]`. For this mode,
-`result.epr_result().rows[0]["external"]` gives each resistive port's
+frequency and loaded Q from `result.epr_result().rows[0]`, as `frequency_hz`
+and `q`. For this mode, its `external` gives each resistive port's
 `port_name` and `inverse_q`, its contribution $1/Q_\text{ext}$. Include both
 feedline ports if you select ports with `set_epr_request(port_names=...)`.
 Take the reciprocal of their sum to get the combined coupling Q.
