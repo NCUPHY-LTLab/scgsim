@@ -5,12 +5,15 @@ The result is the synthetic one of ``palace_surface_correction_support``: every 
 """
 
 import json
+import re
 
 import pytest
 from palace_surface_correction_support import (
     DIFFERENTIAL,
+    FACTS,
     UNIT,
     close,
+    named,
     record,
     result,
 )
@@ -124,7 +127,9 @@ def test_a_payload_that_leaves_out_or_repeats_a_unit_is_refused():
 def test_facts_must_name_each_surface_once():
     """A fact left out, repeated or of an unknown surface is refused; so is a conductor without its thickness.
 
-    Facts in the version 3 form, with the side-wall faces on no gap edge, are refused by their keys.
+    That holds for a conductor only an SA unit's bands are measured from too: unchecked, it would leave the unit
+    corrected whatever its thickness.  Facts in the version 3 form, with the side-wall faces on no gap edge, are
+    refused by their keys.
     """
     payload = json.loads(json.dumps(result(record()).to_payload()))
     part = payload["surface_correction"]
@@ -153,6 +158,16 @@ def test_facts_must_name_each_surface_once():
                 item for item in facts["conductors"] if item["entity"] != "chip/PAD"
             ]
         )
+    gap = next(item for item in facts["units"] if item["index"] == 6)
+    with pytest.raises(ValueError, match=r"missing \['chip/OTHER'\]"):
+        read(
+            units=[
+                {**gap, "conductors": [*gap["conductors"], "chip/OTHER"]}
+                if item is gap
+                else item
+                for item in facts["units"]
+            ]
+        )
 
 
 def test_a_payload_whose_facts_change_the_units_is_refused_unless_its_view_follows():
@@ -171,3 +186,29 @@ def test_a_payload_whose_facts_change_the_units_is_refused_unless_its_view_follo
         PalaceElectrostaticResult.from_payload(
             {**payload, "surface_correction": changed}
         )
+
+
+@pytest.mark.parametrize("written", [(), ("chip/GROUND",)])
+def test_an_ma_unit_whose_facts_misname_its_conductors_is_refused(written):
+    """The pad's MA top with no conductor, or the ground, in its facts, and the pad 0.2 µm against a 0.1 µm section.
+
+    The thickness rule reads a unit's conductors, so such facts correct the pad's top, and a view written from them
+    agrees.  Reading it back refuses the facts: an MA or MS unit's conductors are those its region lies on.
+    """
+    misnamed = {**FACTS, 2: FACTS[2]._replace(conductors=written)}
+    es = result(
+        record(),
+        facts=misnamed,
+        thicknesses={"chip/PAD": (0.2,), "chip/GROUND": (0.1,)},
+    )
+    assert (
+        es.surface_correction.unit(named(es, "MA::chip/PAD__top")).status == "corrected"
+    )
+    payload = json.loads(json.dumps(es.to_payload()))
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            f"MA::chip/PAD__top: conductors found {list(written)}, expected ['chip/PAD']"
+        ),
+    ):
+        PalaceElectrostaticResult.from_payload(payload)

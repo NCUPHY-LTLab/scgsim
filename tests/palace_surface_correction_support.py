@@ -172,12 +172,16 @@ REGIONS = (
     ),
 )
 BANDED = {2, 5, 6}
+# Each unit's conductors, as ``unit_conductors`` gives them: those an MA or MS unit lies on, and for the SA gap the
+# pad and the ground, whose gap edges its bands are measured from; the unbanded SA underside has none.
+CONDUCTORS = {1: PAD, 2: PAD, 3: GND, 4: GND, 5: PAD, 6: (*GND, *PAD), 7: ()}
 FACTS = {
     region.index: UnitFacts(
         banded=region.index in BANDED,
         margins_um=(0.5, 1.0),
         film_thickness_m=FILM[region.selection.interface_type][0],
         relative_permittivity=FILM[region.selection.interface_type][1],
+        conductors=CONDUCTORS[region.index],
     )
     for region, _ in REGIONS
     if region.selection.margin_um is None

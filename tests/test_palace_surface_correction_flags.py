@@ -131,11 +131,11 @@ def test_the_junction_flag_and_what_is_not_evaluated():
     )
 
 
-def sealed_run(facts=None, conductors=None):
+def sealed_run(facts=None):
     """The synthetic result with the plan's facts sealed: the pad a 2 µm lead, the ground 100 µm wide.
 
-    ``conductors`` are each unit's conductors by surface Index: its own Entities, and for the SA gap the pad and
-    the ground; the unbanded SA underside has none.
+    Each unit's conductors are those of ``FACTS``: its own Entities, and for the SA gap the pad and the ground; the
+    unbanded SA underside has none.
     """
     sealed = SealedSurfaceCorrection(
         record(),
@@ -145,23 +145,10 @@ def sealed_run(facts=None, conductors=None):
             ConductorFacts("chip/GROUND", 100.0, 6.0),
         ),
     )
-    conductors = conductors or {
-        1: ("chip/PAD",),
-        2: ("chip/PAD",),
-        3: ("chip/GROUND",),
-        4: ("chip/GROUND",),
-        5: ("chip/PAD",),
-        6: ("chip/GROUND", "chip/PAD"),
-        7: (),
-    }
-    facts_by_index = {
-        index: fact._replace(conductors=conductors[index])
-        for index, fact in FACTS.items()
-    }
     es = result()
     regions = es.regions
     run_facts = SurfaceFacts(
-        units=facts_by_index,
+        units=FACTS,
         conductors_um={"chip/PAD": (0.1,), "chip/GROUND": (0.1,)},
         sealed=sealed,
     )

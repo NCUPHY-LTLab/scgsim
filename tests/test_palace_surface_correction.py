@@ -388,7 +388,8 @@ def test_the_conductor_is_checked_against_the_section():
 def test_units_on_a_conductor_of_another_thickness_stay_raw_and_the_rest_are_corrected():
     """Two conductor thicknesses: the pad's units (0.2 µm) stay raw with the flag, the ground's (0.1 µm) are corrected.
 
-    Nothing is refused: the correction stays global, and only what does not fit the record's section is flagged.
+    The SA gap, whose bands are measured from the pad's edges too, stays raw with the same flag.  Nothing is
+    refused: the correction stays global, and only what does not fit the record's section is flagged.
     """
     ground_bottom = surface(
         14, "MS::chip/GROUND__bottom", "MS", kinds=("bottom",), entities=GND
@@ -421,7 +422,7 @@ def test_units_on_a_conductor_of_another_thickness_stay_raw_and_the_rest_are_cor
             7.0,
         ),
     )
-    facts = {**FACTS, 14: FACTS[5]}
+    facts = {**FACTS, 14: FACTS[5]._replace(conductors=GND)}
     es = result(
         record(),
         regions=regions,
@@ -430,15 +431,18 @@ def test_units_on_a_conductor_of_another_thickness_stay_raw_and_the_rest_are_cor
     )
     applied = es.surface_correction
     flag = "conductor chip/PAD is 0.2 µm thick, the record's factors are for 0.1 µm"
-    for name in ("MA::chip/PAD__top", "MA::chip/PAD__sidewall", "MS::chip/PAD__bottom"):
+    for name in (
+        "MA::chip/PAD__top",
+        "MA::chip/PAD__sidewall",
+        "MS::chip/PAD__bottom",
+        "SA::gap",
+    ):
         unit = applied.unit(named(es, name))
         assert (unit.status, unit.reason) == ("kept_raw", flag), name
     assert applied.unit(ground_bottom).status == "corrected"
-    assert applied.unit(named(es, "SA::gap")).status == "corrected"
     assert applied.conductor_check == (
         "differs: the conductors {'chip/PAD': (0.2,)} (µm) are not 0.1 µm thick, as the record's section, and "
-        "their units are kept raw; matches for ['chip/GROUND']; SA units are corrected: an SA face lies on no "
-        "conductor, and only the units on one of another thickness are kept raw"
+        "their units are kept raw; matches for ['chip/GROUND']"
     )
     ev = es.energies(DIFFERENTIAL)
     pad = ev.surface_correction.units[named(es, "MS::chip/PAD__bottom")]
@@ -456,6 +460,33 @@ def test_units_on_a_conductor_of_another_thickness_stay_raw_and_the_rest_are_cor
     assert {row["unit"]: row["reason"] for row in rows if row["row"] == "unit"}[
         "MS::chip/PAD__bottom"
     ] == flag
+
+
+def test_an_sa_unit_is_checked_against_the_conductors_its_bands_are_measured_from():
+    """The SA gap is kept raw, flagged, when a conductor whose gap edges its bands are measured from has another
+    thickness than the record's section; measured from the ground alone, of the record's thickness, it is corrected.
+
+    The pad is 0.2 µm and the ground 0.1 µm, as the record's section; F_SA is 2.  Corrected, the gap's 30 becomes
+    12 + 2 × 6 = 24 (× 1e-5); kept raw, it stays 30.
+    """
+    factors = {"MA": 2.5, "MS": 2.0, "SA": 2.0}
+    thicknesses = {"chip/PAD": (0.2,), "chip/GROUND": (0.1,)}
+    both = result(record(factors), thicknesses=thicknesses)
+    gap = both.surface_correction.unit(named(both, "SA::gap"))
+    assert (gap.status, gap.reason, gap.factor) == (
+        "kept_raw",
+        "conductor chip/PAD is 0.2 µm thick, the record's factors are for 0.1 µm",
+        None,
+    )
+    kept = both.energies(DIFFERENTIAL).surface_correction.units[gap.region]
+    close(kept.after, 30 * UNIT)
+    ground_only = {**FACTS, 6: FACTS[6]._replace(conductors=GND)}
+    es = result(record(factors), facts=ground_only, thicknesses=thicknesses)
+    gap = es.surface_correction.unit(named(es, "SA::gap"))
+    assert (gap.status, gap.reason, gap.factor) == ("corrected", None, 2.0)
+    corrected = es.energies(DIFFERENTIAL).surface_correction.units[gap.region]
+    close(corrected.before, 30 * UNIT)
+    close(corrected.after, 24 * UNIT)
 
 
 def test_when_no_unit_can_be_corrected_the_check_says_so():
