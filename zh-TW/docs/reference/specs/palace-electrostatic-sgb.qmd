@@ -455,7 +455,7 @@ $$
 
 每個鍵都必須有，其他鍵一律不讀。紀錄以它標準 JSON 的 SHA-256 在結果中標明（`record_sha256`）。
 
-**拒絕。** plan 有 band 的某種類型，若紀錄中該類型的薄膜與 plan 的 Surface-EPR 薄膜不同，或紀錄的 margin 不在 plan 的 inset margin 之中，`prepare()` 會拒絕這份紀錄：計算無法用它讀取。讀取時只標記的情況，這裡一律不拒絕。`electrostatic_result()` 會拒絕：
+**拒絕。** 紀錄中某種類型的薄膜與計算的 Surface-EPR 薄膜不同，或紀錄的 margin 不是計算中有 band 的面所切的 margin 時，`ElectrostaticSim` 的 `write_config()` 會拒絕這份紀錄：這是讀取時的檢查，提前在 handoff 之前做，所以計算永遠不會帶著讀不了的紀錄。`prepare()` 不拒絕任何紀錄，因為要等面切好 band 才看得出是否相符；讀取時只標記的情況也一律不拒絕。`electrostatic_result()` 會拒絕：
 
 - 給了 `surface_correction=...` 時，沒有 Cp 的計算，並附上 `cp_status` 的原因。帶著紀錄但沒有 Cp 的計算，讀取時不修正，並在 `provenance["surface_correction"]` 說明原因；
 - 計算資料夾裡 handoff 沒有封存的紀錄檔、封存了卻不見的紀錄檔，以及封存後被改過的紀錄檔；

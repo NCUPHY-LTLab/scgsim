@@ -737,10 +737,13 @@ The values in angle brackets are the producer's; no factor is given here.
 Every key is required, and no other is read. The record's SHA-256, of its
 canonical JSON, names it in a result (`record_sha256`).
 
-**Refusals.** `prepare()` refuses a record whose film of a type the plan bands
-differs from the plan's Surface-EPR film, or whose margins are not among the
-plan's inset margins: the run could not be read with it. It refuses nothing
-the reading only flags. `electrostatic_result()` refuses:
+**Refusals.** `write_config()` of an `ElectrostaticSim` refuses a record
+whose film of a type differs from the run's Surface-EPR film, or whose margins
+are not those a banded face of the run is cut at: the check the reading makes,
+made before the run is handed off, so a run never carries a record it cannot
+be read with. `prepare()` refuses no record, since whether one fits shows only
+once the faces are banded, and nothing the reading only flags is refused.
+`electrostatic_result()` refuses:
 
 - with `surface_correction=...`, a run without Cp, with the reason of its
   `cp_status`. A run without Cp that carries a record is read without the

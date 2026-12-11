@@ -106,7 +106,7 @@ Palace 0.18.1 根據設定類型及相鄰求解元素建立原生表面被積函
 
 ### 封存的修正紀錄 {#sealed-correction-record}
 
-plan 封存了 Surface-EPR 修正紀錄時，Electrostatic config 把它寫到 `metadata/surface_epr_correction.json`（`SURFACE_EPR_CORRECTION`，schema 為 `scgsim.sealed-surface-epr-correction.v1`）：內容是紀錄的 payload，以及每個導體一筆，含 `entity`、`narrowest_width_um`、`narrowest_gap_um` 與 `junctions`。沒有紀錄的 config 會刪掉先前的檔案。這個檔案在 `SEALED_WHEN_PRESENT` 裡，所以 `prepare_handoff()` 在四個封存輸入之後也對它雜湊，收據也像約束它們一樣約束它。`sealed_correction`（`scgsim.palace.results.sealed_correction`）只依 handoff 封存的樣子讀它：handoff 沒有封存的檔案、封存了卻不見的檔案、封存後被改過的檔案，都會被拒絕，和收斂計畫一樣。
+plan 封存了 Surface-EPR 修正紀錄時，Electrostatic config 把它寫到 `metadata/surface_epr_correction.json`（`SURFACE_EPR_CORRECTION`，schema 為 `scgsim.sealed-surface-epr-correction.v1`）：內容是紀錄的 payload，以及每個導體一筆，含 `entity`、`narrowest_width_um`、`narrowest_gap_um` 與 `junctions`。寫出之前，config 先以讀取時的相符檢查比對它寫出的索引對照表，不相符的紀錄在這裡就被拒絕。沒有紀錄的 config 會刪掉先前的檔案。這個檔案在 `SEALED_WHEN_PRESENT` 裡，所以 `prepare_handoff()` 在四個封存輸入之後也對它雜湊，收據也像約束它們一樣約束它。`sealed_correction`（`scgsim.palace.results.sealed_correction`）只依 handoff 封存的樣子讀它：handoff 沒有封存的檔案、封存了卻不見的檔案、封存後被改過的檔案，都會被拒絕，和收斂計畫一樣。
 
 計算資料夾的版本都不變。這個檔案是選用的：沒有它就準備好的計算資料夾，不論是這一版還是更早的 SCGSim 準備的，都沒有它的雜湊項目，讀起來就是沒有封存紀錄，也確實如此。較早的 SCGSim 讀到帶有它的計算資料夾時，不認得這個檔案，照舊不修正地讀取計算，永遠不會讀錯。
 

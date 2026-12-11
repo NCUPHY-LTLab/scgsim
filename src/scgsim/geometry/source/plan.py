@@ -234,9 +234,9 @@ class GeometryPlan:
 
         The record (``scgsim.semantics.SurfaceEprCorrection``, as ``read_surface_epr_correction`` reads it) is a
         fact of the model, like its Surface-EPR specs.  ``prepare()`` seals it with each conductor's narrowest width
-        and gap and the junctions on it, and refuses a record whose film or margins differ from the specs'; a
-        Palace ``ElectrostaticSim`` writes the sealed record into its run folder, and
-        ``electrostatic_result()`` of that run applies it.  Without a call, the snapshot carries none.
+        and gap and the junctions on it; a Palace ``ElectrostaticSim`` checks it against the run's films and
+        margins and writes it into its run folder, and ``electrostatic_result()`` of that run applies it.
+        Without a call, the snapshot carries none.
 
         Raises:
             TypeError: ``record`` is neither a ``SurfaceEprCorrection`` nor None.
@@ -699,10 +699,7 @@ class GeometryPlan:
             None
             if self._surface_epr_correction is None
             else sealed_surface_correction(
-                self._surface_epr_correction,
-                build_input,
-                surface_epr_specs,
-                lumped_elements,
+                self._surface_epr_correction, build_input, lumped_elements
             )
         )
         stack = {

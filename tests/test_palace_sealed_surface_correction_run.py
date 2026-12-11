@@ -14,11 +14,13 @@ import json
 import sys
 
 import pytest
+from palace_convergence_support import electrostatic
 from palace_sgb_support import effective_input
 from palace_stop_support import prepared_run, run_script
 from test_palace_surface_correction_run import run_record, write_cp
 
 from scgsim.contracts.palace_run_folder import (
+    CONFIG,
     HANDOFF_METADATA,
     INDEX_MAP,
     SURFACE_EPR_CORRECTION,
@@ -27,7 +29,12 @@ from scgsim.contracts.palace_run_folder import (
 from scgsim.geometry.source.conductor_spacing import conductor_spacing
 from scgsim.palace import PalaceElectrostaticResult, resolve_palace_result
 from scgsim.palace.results.tables import count_index_entries
-from scgsim.semantics import ConductorFacts, EdgeFactor, SealedSurfaceCorrection
+from scgsim.semantics import (
+    ConductorFacts,
+    EdgeFactor,
+    SealedSurfaceCorrection,
+    SectionFilm,
+)
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the run script is a POSIX shell script"
@@ -169,3 +176,43 @@ def test_a_correction_file_the_handoff_did_not_seal_is_refused(tmp_path, sealed)
     )
     with pytest.raises(ValueError, match="is not among the inputs .* sealed"):
         result.electrostatic_result()
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        (
+            {"films": {"MA": SectionFilm(3e-9, 4.0), "MS": SectionFilm(2e-9, 4.0)}},
+            "MA::ground_0000__sidewall: film found (2e-09, 4.0), expected (3e-09, 4.0)",
+        ),
+        (
+            {
+                "factors": (
+                    EdgeFactor("MA", 1.0, 2.0, 2.5),
+                    EdgeFactor("MS", 0.5, 1.0, 2.0),
+                )
+            },
+            "MA::ground_0000__top: margins found [0.5, 1.0], expected [1.0, 2.0] µm",
+        ),
+    ],
+    ids=["film", "margins"],
+)
+def test_the_config_refuses_a_record_the_reading_would_refuse(
+    tmp_path, sealed, changes, message
+):
+    """The film and the margins of the banded faces are checked by the reading's rule before anything is written.
+
+    The run's films are 2 nm thick with a relative permittivity of 4, and its MA and MS faces are banded at 0.5 and
+    1 µm: a record for another film or other margins is refused, naming where it is changed.
+    """
+    misfit = SealedSurfaceCorrection(run_record(**changes), sealed.conductors)
+    sim = electrostatic(tmp_path, correction=misfit)
+    with pytest.raises(ValueError) as raised:
+        sim.write_config()
+    assert message in str(raised.value)
+    assert str(raised.value).endswith(
+        "Change it in the record given to GeometryPlan.set_surface_epr_correction, or the plan's Surface-EPR "
+        "specs (GeometryPlan.set_surface_epr): use a record computed for the plan's films and margins."
+    )
+    assert not (sim.output_dir / SURFACE_EPR_CORRECTION).exists()
+    assert not (sim.output_dir / CONFIG).exists()

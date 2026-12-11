@@ -38,6 +38,7 @@ from ..config.numerical import (
     ProblemDefault,
     ProblemDefaults,
 )
+from ..results.surface_correction import require_record_fits_index_map
 from ..source.lumped_elements import (
     electrostatic_realization,
     electrostatic_report,
@@ -45,6 +46,11 @@ from ..source.lumped_elements import (
 )
 from ..source.transforms import validate_nonempty_string
 from .core import PalaceSimulation, index_map
+
+_WHERE_PLAN_RECORD = (
+    "the record given to GeometryPlan.set_surface_epr_correction, or the plan's Surface-EPR specs "
+    "(GeometryPlan.set_surface_epr): use a record computed for the plan's films and margins"
+)
 
 
 @dataclass
@@ -203,14 +209,16 @@ class ElectrostaticSim(PalaceSimulation):
 
         A plan with a Surface-EPR correction record (``GeometryPlan.set_surface_epr_correction``) has it written
         beside them, sealed with its conductors' facts; the handoff seals that file with the config, and
-        ``electrostatic_result()`` of the run applies the record.
+        ``electrostatic_result()`` of the run applies the record.  A record whose film of a type is not the run's,
+        or whose margins are not those a banded face is cut at, is refused here, as the reading would refuse it.
 
         Returns:
             The path of the written ``config.json``.
 
         Raises:
             ValueError: ``mesh()`` has not built the current mesh, AMR is left open, the config refuses
-                the bindings, or ``save_fields`` saves the fields of some terminals and not the others'.
+                the bindings, ``save_fields`` saves the fields of some terminals and not the others', or the plan's
+                correction record does not fit the run's films or margins.
             FileNotFoundError: a file of the current mesh is gone from the run folder.
         """
         common = self._start_config()
@@ -220,15 +228,20 @@ class ElectrostaticSim(PalaceSimulation):
             ground_net_ids=self.ground_net_ids,
             electrostatic=self._electrostatic_settings(),
         )
+        metadata = self._metadata(result)
         correction = self._require("write_config", self._plan).surface_epr_correction
+        if correction is not None:
+            # The check the reading of the run makes, made now, so no run is handed off with a record it refuses.
+            require_record_fits_index_map(
+                metadata[0].payload, correction.record, _WHERE_PLAN_RECORD
+            )
+            metadata = (
+                *metadata,
+                MetadataFile(SURFACE_EPR_CORRECTION, correction.to_payload()),
+            )
         return self._finish_config(
             result.config,
-            self._metadata(result)
-            if correction is None
-            else (
-                *self._metadata(result),
-                MetadataFile(SURFACE_EPR_CORRECTION, correction.to_payload()),
-            ),
+            metadata,
             result.index_entries,
             removed=(SURFACE_EPR_CORRECTION,) if correction is None else (),
         )

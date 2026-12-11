@@ -39,7 +39,11 @@ from types import MappingProxyType
 from typing import Any
 
 from scgsim.geometry.source.surface_epr_specs import margins_of
-from scgsim.palace.results.energy_regions import EnergyRegion, SurfaceSelection
+from scgsim.palace.results.energy_regions import (
+    EnergyRegion,
+    SurfaceSelection,
+    energy_regions,
+)
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.surface_contract import entry_rows, surface_epr_entries
 from scgsim.palace.results.surface_correction_flags import unit_flags
@@ -91,10 +95,15 @@ def bind_surface_correction(
         ValueError: the record's film of a type is not the run's, or a banded unit is cut at other margins than
             the record's; or the sidecar the run's mesh manifest seals is missing or altered.
     """
+    index_map = run.provenance.index_map
     sidecar = run_sidecar(run)
     thicknesses = conductor_thicknesses_um(sidecar)
+    conductors = unit_conductors(index_map, sidecar, set(thicknesses))
     facts = SurfaceFacts(
-        units=unit_facts(run.provenance.index_map, sidecar, set(thicknesses)),
+        units={
+            index: fact._replace(conductors=conductors[index])
+            for index, fact in unit_facts(index_map).items()
+        },
         conductors_um=thicknesses,
         sealed=sealed,
     )
@@ -133,31 +142,64 @@ def apply_surface_correction(
     )
 
 
-def unit_facts(
-    index_map: Mapping[str, Any], sidecar: Mapping[str, Any], conductors: set[str]
-) -> dict[int, UnitFacts]:
-    """The facts of each whole-surface unit of the index map, by its surface Index.
+def require_record_fits_index_map(
+    index_map: Mapping[str, Any], record: SurfaceEprCorrection, where: str
+) -> None:
+    """Refuse ``record`` for the run of ``index_map`` as its reading would (``require_record_fits``).
 
-    ``conductors`` are the run's conductor Entities; a unit's are those it lies on, or for SA those whose gap
-    edges its bands are measured from (``gap_edge_conductors``).
+    A Palace Electrostatic config calls it before the run is handed off, so a run is never prepared with a
+    record its reading refuses; ``where`` says where the record is changed.
+
+    Raises:
+        ValueError: the record's film of a type is not the run's, or a banded unit is cut at other margins.
     """
+    require_record_fits(energy_regions(index_map), unit_facts(index_map), record, where)
+
+
+def unit_facts(index_map: Mapping[str, Any]) -> dict[int, UnitFacts]:
+    """The facts the index map gives of each whole-surface unit, by its surface Index; ``unit_conductors`` adds
+    the conductors."""
     facts: dict[int, UnitFacts] = {}
     for entry in surface_epr_entries(index_map):
         if entry["baseline_index"] != entry["index"]:
             continue
         rows = entry_rows(entry)
         spec = entry["epr_spec"]
-        entities = {entity for row in rows for entity in row["entities"]}
         facts[entry["index"]] = UnitFacts(
             banded=any(row["band"] is not None for row in rows),
-            margins_um=tuple(float(margin) for margin in margins_of(spec, entities)),
+            margins_um=tuple(
+                float(margin)
+                for margin in margins_of(
+                    spec, {entity for row in rows for entity in row["entities"]}
+                )
+            ),
             film_thickness_m=float(spec["film_thickness_m"]),
             relative_permittivity=float(spec["permittivity"]),
-            conductors=gap_edge_conductors(sidecar, rows, conductors)
-            if rows[0]["interface_type"] == "SA"
-            else tuple(sorted(entities & conductors)),
         )
     return facts
+
+
+def unit_conductors(
+    index_map: Mapping[str, Any], sidecar: Mapping[str, Any], conductors: set[str]
+) -> dict[int, tuple[str, ...]]:
+    """The conductors of each whole-surface unit of the index map, by its surface Index.
+
+    ``conductors`` are the run's conductor Entities.  A unit's are those it lies on, or for SA those whose gap
+    edges its bands are measured from (``gap_edge_conductors``).
+    """
+    found: dict[int, tuple[str, ...]] = {}
+    for entry in surface_epr_entries(index_map):
+        if entry["baseline_index"] != entry["index"]:
+            continue
+        rows = entry_rows(entry)
+        found[entry["index"]] = (
+            gap_edge_conductors(sidecar, rows, conductors)
+            if rows[0]["interface_type"] == "SA"
+            else tuple(
+                sorted({e for row in rows for e in row["entities"]} & conductors)
+            )
+        )
+    return found
 
 
 def gap_edge_conductors(
@@ -189,6 +231,7 @@ def require_record_fits(
     regions: Sequence[EnergyRegion],
     facts: Mapping[int, UnitFacts],
     record: SurfaceEprCorrection,
+    where: str = _WHERE_RECORD,
 ) -> None:
     """Refuse a record whose film or margins differ from the run's for a type it has a factor for.
 
@@ -218,7 +261,7 @@ def require_record_fits(
             )
     if problems:
         raise ValueError(
-            Declared("Surface-EPR correction record", _WHERE_RECORD).refusal(
+            Declared("Surface-EPR correction record", where).refusal(
                 "does not fit the run: " + "; ".join(problems)
             )
         )

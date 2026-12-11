@@ -138,38 +138,30 @@ def test_a_record_that_is_not_one_is_refused_where_it_is_set(monkeypatch):
     )
 
 
-@pytest.mark.parametrize(
-    ("correction", "margins", "message"),
-    [
-        (
-            record(film=(3e-9, 4.0)),
-            (0.5, 1.0),
-            "MA film found (2e-09, 4.0), expected (3e-09, 4.0) (thickness m, relative permittivity)",
-        ),
-        (
-            record(margins=(1.0, 2.0)),
-            (0.5, 1.0),
-            "MA inset_margins_um found [0.5, 1.0], expected [1.0, 2.0] µm",
-        ),
-    ],
-    ids=["film", "margins"],
-)
-def test_prepare_refuses_a_record_its_run_could_not_be_read_with(
-    monkeypatch, correction, margins, message
-):
-    """A record whose film or margins are not the plan's would be refused when the run is read: it is refused now."""
-    plan = plan_of(monkeypatch, margins=margins)
-    plan.set_surface_epr_correction(correction)
-    with pytest.raises(ValueError) as raised:
-        plan.prepare()
-    assert f"Surface-EPR correction record: does not fit the plan: {message}." in str(
-        raised.value
-    )
+def test_prepare_refuses_nothing_the_run_decides(monkeypatch):
+    """What only the banded run can decide is checked when the Electrostatic config is written, not here.
 
-
-def test_what_the_reading_only_flags_is_not_refused(monkeypatch):
-    """A record for a type the plan does not band, or for another conductor thickness, is sealed as it is."""
-    plan = plan_of(monkeypatch)
+    A spec that states its film in native units, whose metres need the run's length scale; per-conductor margins
+    that match the record while the unused default does not; a type the plan does not band; another conductor
+    thickness: each record is sealed as it is.
+    """
+    native = {
+        "MA": {"thickness": 0.002, "permittivity": 4, "inset_margins_um": [0.5, 1.0]}
+    }
+    customised = {
+        "MA": {
+            **FILM,
+            "inset_margins_um": [2.0, 4.0],
+            "inset_margins_by_entity_um": {
+                "chip/pad_0000": [0.5, 1.0],
+                "chip/electrode_0000": [0.5, 1.0],
+            },
+        }
+    }
+    for specs in (native, customised):
+        plan = plan_of(monkeypatch)
+        plan.set_surface_epr(specs)
+        assert _prepared(plan, record()).record == record()
     thick = SurfaceEprCorrection(
         factors=(EdgeFactor("MA", 0.5, 1.0, 2.5), EdgeFactor("SA", 0.5, 1.0, 3.0)),
         films={"MA": SectionFilm(2e-9, 4.0), "SA": SectionFilm(2e-9, 6.0)},
@@ -177,7 +169,7 @@ def test_what_the_reading_only_flags_is_not_refused(monkeypatch):
         cross_sections=({"name": "synthetic"},),
         producer={"name": "synthetic test"},
     )
-    assert _prepared(plan, thick).record == thick
+    assert _prepared(plan_of(monkeypatch), thick).record == thick
 
 
 def _prepared(

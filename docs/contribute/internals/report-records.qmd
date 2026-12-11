@@ -284,8 +284,10 @@ An Electrostatic config whose plan seals a Surface-EPR correction record writes
 it to `metadata/surface_epr_correction.json`
 (`SURFACE_EPR_CORRECTION`, schema `scgsim.sealed-surface-epr-correction.v1`):
 the record's payload and one entry per conductor with `entity`,
-`narrowest_width_um`, `narrowest_gap_um` and `junctions`. A config without one
-removes an earlier file. The file is in `SEALED_WHEN_PRESENT`, so
+`narrowest_width_um`, `narrowest_gap_um` and `junctions`. Before writing it,
+the config applies the reading's fit check to the index map it writes, and a
+record that does not fit is refused there. A config without one removes an
+earlier file. The file is in `SEALED_WHEN_PRESENT`, so
 `prepare_handoff()` hashes it after the four sealed inputs, and the receipt
 binds it like any of them. `sealed_correction`
 (`scgsim.palace.results.sealed_correction`) reads it only as the handoff sealed
