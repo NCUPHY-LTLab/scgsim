@@ -96,6 +96,38 @@ of its own inside the box.
 On the outer faces of the vacuum, Palace leaves its natural boundary (PMC),
 and HFSS assigns the same condition, Perfect H, to its Region.
 
+### Which ports the plan reads {#component-ports}
+
+The plan reads a component only through its `component_semantics`. Of the
+component's ports it reads only those the record names: the sheets of lumped
+elements in `ports` ([below](#lumped-elements)) and a conductor's
+`selector_port`. Any other port, whatever its type, layer or width, is never
+read. A PDK can therefore draw ports for display, such as one on each conductor
+that KLayout's Show Ports labels with the conductor's name, without changing
+the model.
+
+A conductor record picks its polygons on its layer with a selector point,
+`geometry.selector_point_um`, in the component's coordinates; a record without
+one takes every polygon of its layer. The record can name one of the
+component's ports instead, as `geometry.selector_port`: the port's center is
+then the point, and nothing else of the port is read. Give at most one of the
+two.
+
+```python
+"conductor_regions": [
+    {
+        "semantic_id": "Q1_PAD",
+        "level": "D0_TOP_M1",
+        "gds_layer": (1, 0),
+        "geometry": {"selector_port": "Q1_PAD"},
+    },
+],
+```
+
+The port's center must lie inside the metal, not on its edge. GDSFactory places
+a routing port on the edge of its polygon, so such a port cannot select it;
+draw the selecting port inside the conductor.
+
 ### Ground metal from a child component {#ground-plane-contributions-user}
 
 A child component can add metal to a ground plane of the root, such as the arm

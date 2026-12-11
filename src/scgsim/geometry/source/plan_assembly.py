@@ -173,7 +173,12 @@ def _port_unit_direction(angle_degrees: float) -> tuple[float, float]:
 
 
 def component_semantics(component: Any, path: str) -> Mapping[str, Any]:
-    """Read and validate one component's supported local semantics record."""
+    """Read and validate one component's supported local semantics record.
+
+    The record is all the plan reads of a component: of its ports, only those the record names, as a
+    lumped element's sheet in ``ports`` or a conductor's ``selector_port``.  Any other port, whatever its
+    type or layer, is never read, so a PDK may add ports for display without changing the model.
+    """
     try:
         raw = component.info["component_semantics"]
     except (AttributeError, KeyError) as exc:
@@ -294,7 +299,7 @@ class GeometryPlanStackAssembler:
         for path, (cell, _, transform) in self.instances.items():
             semantics = component_semantics(cell, path)
             declarations.extend(
-                _entity_declaration(path, raw, transform, net_owners)
+                _entity_declaration(path, cell, raw, transform, net_owners)
                 for raw in semantics.get("conductor_regions", ())
             )
             for raw in semantics.get("ground_plane_contributions", ()):
@@ -416,6 +421,7 @@ class GeometryPlanStackAssembler:
 
 def _entity_declaration(
     path: str,
+    cell: Any,
     raw: Any,
     transform: tuple[float, ...],
     net_owners: Mapping[str, str],
@@ -448,6 +454,10 @@ def _entity_declaration(
         )
     entity_id = f"{path}/{local_id}"
     geometry = dict(raw.get("geometry", {}))
+    if "selector_port" in geometry:
+        geometry["selector_point_um"] = _selector_port_center(
+            cell, geometry, _semantics(path, f"conductor_regions {local_id!r}")
+        )
     for key in ("selector_point_um",):
         if key in geometry:
             geometry[key] = transform_source_point(transform, geometry[key])
@@ -468,6 +478,39 @@ def _entity_declaration(
             "source_semantic_id": entity_id,
         },
     }
+
+
+def _selector_port_center(
+    cell: Any, geometry: dict[str, Any], owner: Declared
+) -> tuple[float, float]:
+    """The local center of the port a conductor names as ``selector_port``, which it gives instead of a point.
+
+    The port only places the point; its layer, width, type and orientation are the PDK's and are not read.
+    ``selector_port`` leaves ``geometry`` here, so a conductor selected by a port and one selected by the
+    same point are the same declaration.
+    """
+    if "selector_point_um" in geometry:
+        raise ValueError(
+            owner.refusal(
+                "it gives both selector_port and selector_point_um; give one of them"
+            )
+        )
+    name = source_path(geometry.pop("selector_port"), owner, "selector_port")
+    x, y = _component_port(cell, name, owner.part("selector_port")).center
+    return (float(x), float(y))
+
+
+def _component_port(cell: Any, name: str, owner: Declared) -> Any:
+    """The port ``name`` of the component ``cell``, which ``owner`` names."""
+    if name not in cell.ports:
+        raise ValueError(
+            owner.expected(
+                "the port name",
+                f"a port of the component, one of {sorted(port.name for port in cell.ports if port.name)}",
+                name,
+            )
+        )
+    return cell.ports[name]
 
 
 class _ComponentRecords(NamedTuple):
@@ -571,7 +614,7 @@ def _source_port(
                 "name", "one component-local segment", name
             )
         )
-    port = cell.ports[name]
+    port = _component_port(cell, name, _semantics(path, "ports"))
     layer = gds_layer(
         raw["layer"],
         Declared(f"port {path}/{name}", "the component's component_semantics ports"),
