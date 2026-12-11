@@ -24,7 +24,7 @@ prints.
 
 | Your code was written for | What changes most | Your checklist |
 |---|---|---|
-| 3.0.0rc5 or 3.0.0rc6 | Nothing in your code. Prepare your models again, run Palace Route A again, and save Palace EPR results again | [From 3.0.0rc5 or rc6](#from-3-0-0rc6) |
+| 3.0.0rc5 or 3.0.0rc6 | Nothing in your code. Prepare your models again, run Palace Route A again, and save Palace EPR and Electrostatic results again | [From 3.0.0rc5 or rc6](#from-3-0-0rc6) |
 | 3.0.0rc4 | Junctions, lumped RLCs and Driven ports are declared on the plan, not on the simulation | [From 3.0.0rc4](#from-3-0-0rc4) |
 | 3.0.0rc3 | Surface EPR and the vacuum region are set on the plan, not on the simulation | [From 3.0.0rc3](#from-3-0-0rc3) |
 | 3.0.0rc1 or 3.0.0rc2 | The layout check takes the plan, and AEDT builds every 3D model from the plan | [From 3.0.0rc1 or rc2](#from-rc1-or-rc2) |
@@ -37,7 +37,7 @@ then follows From 2.0.
 ## From 3.0.0rc5 or rc6 {#from-3-0-0rc6}
 
 Nothing in your code changes. From 3.0.0rc6 on, an install without the `aedt`
-extra imports `scgsim.aedt` and `scgsim.visualization`. Four changes affect
+extra imports `scgsim.aedt` and `scgsim.visualization`. Five changes affect
 what you prepared, ran or saved:
 
 - **Prepare it again.** An SGB model now says it is `scgsim.sgb.sidecar.v8`.
@@ -61,7 +61,7 @@ what you prepared, ran or saved:
   `MA::<conductor>__sidewall` holds only the side walls along a gap edge. With
   no vacuum beyond the die in x and y, nothing changes. A Palace run folder
   prepared before (index map `schema_version` 3) and a saved Electrostatic
-  result before `scgsim.palace.electrostatic-result.v4` are refused; prepare
+  result before `scgsim.palace.electrostatic-result.v5` are refused; prepare
   and run again ([Side walls](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction-units)).
 - **Save Palace EPR results again.** Each Eigenmode EPR row now has `q`,
   Palace's Q of the mode, and an `external` group, the coupling loss of each
@@ -70,6 +70,16 @@ what you prepared, ran or saved:
   saved earlier (`scgsim.palace.epr-result.v3` or before) lacks them, so
   `resolve_epr_result` refuses it; save `epr_result()` of the new run again
   ([What a result holds](../reference/specs/palace-eigenmode.qmd#results-and-offline-analysis)).
+- **The plan can carry the edge-correction record.** New, and optional:
+  `plan.set_surface_epr_correction(record)` keeps a Surface-EPR correction
+  record with the plan, a Palace Electrostatic run carries it, and
+  `electrostatic_result()` applies it without an argument. Each surface unit
+  now says whether its conductor is narrower, or its gap smaller, than 10 µm,
+  and whether a junction lands on it. A saved Electrostatic result before
+  `scgsim.palace.electrostatic-result.v5` is refused; save it again from the
+  run. A correction report is now `scgsim.palace.surface-correction-report.v3`,
+  with the width and the gap in columns of their own; write it again from the
+  run ([Surface-EPR edge correction](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction)).
 
 ## From 3.0.0rc4 {#from-3-0-0rc4}
 
