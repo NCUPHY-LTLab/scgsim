@@ -1,0 +1,300 @@
+---
+title: "Why SCGSim is built in-house"
+description: "What SCGSim does for our layouts and solvers that the layout-simulation tools we compared do not, and what owning it lets us decide, with a source for each claim."
+scgsim-kind: "project"
+scgsim-status: "CONVERGING"
+scgsim-id: "docs/start/why-scgsim"
+---
+
+SCGSim is built in-house so that the electromagnetic model of a
+superconducting chip is ours to define: which metal is which conductor, how a
+surface's share of a mode's energy is measured, and which solver solves the
+model. In the first two reasons, SCGSim does for our layouts and solvers what
+the tools compared below do not; in the last two, owning it keeps us free of
+decisions made elsewhere:
+
+1. [Palace and AEDT solve one model](#one-model).
+2. [Surface participation is measured from the gap edges and corrected there](#surface-epr).
+3. [Conductors are declared, and a layout outside the rules is refused](#declared-and-refused).
+4. [We decide SCGSim's dependencies, versions and API](#own-releases).
+
+Each reason gives what we need, where existing tools stop or would constrain
+us, what SCGSim does, and the evidence. Links into SCGSim's code and tests
+point at one fixed revision, so the lines they show do not move. Other tools
+are cited from their official source or package page at the versions below,
+checked on 12 December 2026; a later release may differ.
+
+## The tools compared {#tools-compared}
+
+| Tool | What it is | Version checked |
+| --- | --- | --- |
+| GSim | GDSFactory's simulation package, `gsim` on PyPI, which SCGSim was first derived from | [0.11.0][gs-pypi] |
+| Qiskit Metal | A superconducting device design framework, now published as Quantum Metal | [0.10.2][qm-pypi] |
+| pyEPR | The energy-participation analysis of HFSS eigenmode results that Qiskit Metal's EPR analysis runs through | [1.0.2][pyepr-tag] |
+| KQCircuits | IQM's superconducting circuit design library on KLayout | [4.9.20][kq-tag] |
+| Palace | The open-source finite-element solver SCGSim prepares runs for | [0.20.0][palace-tag] |
+
+## Palace and AEDT solve one model {#one-model}
+
+**What we need.** We solve the same layout with the open-source Palace and
+with Ansys AEDT (HFSS and Q3D), to check one solver against the other and to
+use whichever a study needs. Such a comparison means something only when both
+solve the same geometry: the same conductor outlines, the same surfaces and
+the same Surface-EPR bands (strips of a surface, described in the
+[next reason](#surface-epr)). If each solver drew its own model, a difference
+in the results could come from the drawing rather than from the solver.
+
+**Where existing tools stop.**
+
+- GSim 0.11.0 has no AEDT backend: its solvers are GDSFactory FDTD, Palace,
+  Meep and femwell ([README][gs-readme-solvers]).
+- Qiskit Metal 0.10.2 renders a design into each tool separately: its Ansys
+  renderer draws every polygon in the Ansys modeler ([source][qm-ansys-draw]),
+  and its Gmsh renderer builds and extrudes its own geometry
+  ([source][qm-gmsh-extrude]).
+- KQCircuits 4.9.20 exports one GDS file with a table of layer heights, and
+  each backend builds the 3D model from them: an Ansys script imports the GDS
+  layers and thickens them ([source][kq-ansys-import]), and for Elmer a Gmsh
+  script reads the GDS and extrudes it ([source][kq-gmsh-extrude]).
+
+The last two share the drawing, but the 3D model is built twice, by two
+different pieces of code.
+
+**What SCGSim does.** SCGSim's geometry builder, SGB, builds the 3D model
+once from the `GeometryPlan`, the object that holds the layout, its layer
+stack and the conductors you name. Palace meshes that model. For AEDT, SCGSim
+exports the same build as a STEP file. Inside AEDT it imports the file, checks
+that the imported solids are exactly the ones it exported, and makes every
+assignment from the model's *sidecar*, a record written beside the model that
+says which face and volume came from which conductor, Net and band. AEDT draws
+no geometry of its own. AEDT's `thin_film` and `solid` choices are two builds
+of the same builder, matching Palace's sheet-metal and finite-thickness
+models.
+
+Shared geometry does not make the numbers interchangeable: each solver keeps
+its own boundaries, units and ordering of conductors, ports and modes.
+
+**Evidence.**
+
+- SCGSim documentation: [every 3D calculation solves the same
+  model](../reference/supported-calculations.qmd#source-and-result-differences)
+  and [AEDT's `solid` and
+  `thin_film`](../reference/specs/aedt-runtime.qmd#aedt-solid-thin-film).
+- SCGSim source: the [AEDT preparation exports the build Palace
+  meshes][sg-aedt-model], and the [AEDT import checks the file and assigns
+  from the sidecar][sg-aedt-import].
+- SCGSim tests: [`solid` and `thin_film` are the two builds of the
+  builder][sg-test-aedt-routes], and [HFSS reads each surface and its margin
+  bands from the same model][sg-test-hfss-bands].
+
+## Surface participation from the gap edges {#surface-epr}
+
+**What we need.** Thin films on the chip's surfaces, between metal and air
+(MA), metal and substrate (MS) and substrate and air (SA), often limit a
+qubit's Q. A film's *participation*, its share of a mode's electric energy,
+times its loss tangent gives its share of the mode's loss. Most of that
+participation sits in the strip of a surface right at a *gap edge*, the edge
+of a conductor that faces bare substrate. That strip is also where a 3D mesh
+is least sure of the field: in a recorded run, the 0.5 µm strip along a
+200 µm pad's edges was 1 % of the area under the pad but held 29 % of its MS
+participation ([the numbers](../concepts/surface-epr.qmd#surface-distance-band-correction)).
+We need to read a surface without that strip, replace the strip with a value
+from a finer 2D cross-section of the edge, and keep both numbers, so that the
+size of the correction enters the error budget.
+
+**Where existing tools stop.**
+
+- Palace 0.20.0 computes the participation of MA, MS and SA films over the
+  boundary surfaces its configuration lists ([guide][palace-guide],
+  [source][palace-src]). Which surfaces those are, and whether the strip at a
+  gap edge is a surface of its own, is decided by whoever builds the mesh.
+- pyEPR 1.0.2, which Qiskit Metal 0.10.2's EPR analysis runs through
+  ([source][qm-epr]), integrates the field over each whole named surface in
+  HFSS ([source][pyepr-qsurface]).
+- GSim 0.11.0 writes no film-participation request into its Palace
+  configuration: the domain postprocessing it writes is energies and probes
+  ([source][gs-domains]).
+- KQCircuits 4.9.20 comes closest. It can limit a partition region to a
+  distance from the metal edges ([source][kq-partition]), and correct such
+  regions with 2D cross-sections along cut lines you place, solved by default
+  with Elmer ([source][kq-correction]). It does this for its own KLayout
+  layout model; we need it for GDSFactory layouts solved with Palace and
+  HFSS.
+
+**What SCGSim does.** You declare each film once on the plan, with its
+thickness, permittivity and loss tangent and the *inset margins*, distances
+from the gap edges in µm. SGB cuts each surface into *bands* at those
+distances, so the bands are faces of the one model, and Palace and HFSS
+Eigenmode read the same bands. Only gap edges count: the die edge, an edge
+where two conductors touch and an edge with only vacuum beside it do not.
+Each margin adds a row that reads the surface from that margin inward, beside
+the row of the whole surface.
+
+For a Palace Electrostatic run, SCGSim applies the edge correction of
+Wang et al. ([arXiv:1509.01854](https://arxiv.org/abs/1509.01854)): with
+margins of 0.5 and 1 µm, the strip from the edge to 1 µm is replaced by a
+factor F times the band from 0.5 to 1 µm, which the 3D run resolves. F, one
+for each film type, is how much the whole strip holds compared with that band
+in a 2D cross-section of the edge. F comes from a versioned record, such as the OrcaPen SC PDK publishes; SCGSim does not
+compute F itself yet. The run carries the record it was prepared with, and its
+report gives each surface's value before and after the correction side by
+side. A surface the correction does not fit, such as one on a conductor of
+another thickness than the record's cross-section, keeps its solved value and
+says why. A surface on a conductor narrower than 10 µm, closer than 10 µm to
+another, or carrying a junction is corrected and flagged, since the paper's
+pads and gaps were at least 10 µm wide.
+
+**Evidence.**
+
+- SCGSim documentation: [bands and margin
+  rows](../concepts/surface-epr.qmd#surface-distance-band-correction),
+  [the edge correction](../concepts/surface-epr.qmd#edge-correction), the
+  [correction record and its
+  report](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction)
+  and the [rules a layout follows for
+  bands](../reference/supported-scope.qmd#rules-margins).
+- SCGSim source: [how a correction record is applied to each
+  surface][sg-correction-src].
+- SCGSim tests: [the bands add up exactly to their
+  surface][sg-test-band-partition]; [their areas agree with KLayout's
+  independent erosion of the same shape][sg-test-band-oracle]; [each surface
+  is corrected, replaced or kept as solved, with its
+  reason][sg-test-correction-units]; [the report lists before and after for
+  each surface][sg-test-correction-report]; [a flag does not change the
+  correction][sg-test-flags].
+
+## Declared conductors, refused layouts {#declared-and-refused}
+
+**What we need.** A capacitance matrix has one row for each conductor we
+meant, so the model must take the conductors from the design, not from where
+shapes happen to touch. Two pads that touch by a drawing mistake must be
+reported as a short. A layout the model cannot represent faithfully, such as a
+slit of a few nanometres or a gap that closes when coordinates are rounded to
+the layout's grid, must stop with the rule it breaks and the place, rather
+than be changed quietly into something that solves.
+
+**Where existing tools stop.**
+
+- GSim 0.11.0 finds nets from the geometry: shapes on one layer that overlap
+  or share an edge, or that a via joins, are one net ([source][gs-nets]).
+- KQCircuits 4.9.20 joins metal shapes that touch into one part
+  ([source][kq-connect]); a port then makes a part a signal, and a part that
+  touches the simulation box becomes ground ([source][kq-ground]).
+
+In both, two pads that touch are one conductor by design.
+
+**What SCGSim does.** SCGSim reads conductors, ports and ground contributions
+only from the component's `component_semantics` record, never from the
+drawing. You declare each *Net*, a named piece of metal that acts as one
+conductor, with `plan.set_nets`. SCGSim never joins shapes because they touch:
+two conductors of different Nets that touch or overlap are a short, refused
+with its location. [Supported scope](../reference/supported-scope.qmd#layout-rules)
+states the rules a layout must follow; each broken rule is refused with an
+error that names the rule and the place, and the page says who fixes it.
+SCGSim never repairs a layout: it does not close nanometre gaps, remove short
+edges or resample curves, because it cannot tell a drawing defect from a
+feature you meant. For a layout within the rules, it builds exactly the
+declared geometry on the grid, with bands that match it.
+
+[Why OrcaPen is built in-house][op-why] shows how each simulated metal is
+traced back to the cell and the polygon it came from.
+
+**Evidence.**
+
+- SCGSim documentation: [what a layout must
+  guarantee](../reference/supported-scope.qmd#layout-rules),
+  [each error, its owner and the next
+  action](../reference/supported-scope.qmd#when-something-fails), and
+  [what SCGSim does not do](../reference/supported-scope.qmd#not-done).
+- SCGSim tests: [pads that touch model as one Net][sg-test-one-net]; [the
+  same pads in two Nets, or with no Nets, are refused at the point they
+  touch][sg-test-two-nets]; [shapes that come into contact when rounded to
+  the grid are refused at each place][sg-test-snap].
+
+## Our dependencies, versions and API {#own-releases}
+
+**What we need.** To change SCGSim's model and API when the physics calls for
+it, to release on our own schedule, and to keep each study reproducible on
+the version it was run with, whatever another project decides.
+
+**Where an upstream would constrain us.** SCGSim began as a downstream
+derivation of GSim. Depending on GSim 0.11.0 today would mean:
+
+- installing `gdsfactoryplus`, a dependency GSim requires
+  ([`pyproject.toml`][gs-pyproject]) and PyPI lists under a proprietary
+  licence ([PyPI][gdsfp-pypi]). `import gsim` loads it: the package imports
+  its cloud module, which imports `gdsfactoryplus`
+  ([`__init__.py`][gs-init], [`gcloud.py`][gs-gcloud]);
+- following a source that has moved: `github.com/gdsfactory/gsim` now
+  redirects to [`doplaydo/gsim-legacy`][gs-tag].
+
+**What SCGSim does.** SCGSim imports neither GSim nor `gdsfactoryplus`, and
+it promises no API compatibility with GSim; its origin is kept as a record
+only. SCGSim is licensed Apache-2.0 and requires only NumPy and Plotly; each
+solver's packages come as an extra, some pinned to an exact version, such as
+PyAEDT 1.3.0. Each version is a Git tag that a study project installs
+by name, so a study changes version only when its project changes the tag,
+and the upgrade guide gives the steps from each earlier version.
+
+**Evidence.**
+
+- SCGSim documentation: [scope and
+  origin](../contribute/goals-and-upstream.qmd), [pinning SCGSim and the
+  PDK](install.qmd#pair-with-the-pdk), and the [upgrade
+  guide](../guides/upgrade.qmd).
+- SCGSim source: its [dependencies, extras and licence][sg-pyproject].
+
+## Related pages {#related}
+
+- [Why OrcaPen is built in-house][op-why]: how OrcaPen's cells state what a
+  simulation needs, build multi-die flip-chip stacks and run the simulation's
+  own check while a cell is drawn.
+- [SCNSim](https://ncuphy-ltlab.github.io/scnsim/): the circuit-network
+  simulation package of the same group.
+
+[op-why]: https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/blob/develop/docs/home/why-orcapen.md
+
+[sg-aedt-model]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/src/scgsim/aedt/preparation/sgb_model.py#L1-L22
+[sg-aedt-import]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/src/scgsim/aedt/runtime/families/sgb_import.py#L1-L27
+[sg-test-aedt-routes]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_aedt_sgb_model.py#L68-L89
+[sg-test-hfss-bands]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_aedt_sgb_epr_source.py#L93-L119
+[sg-correction-src]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/src/scgsim/palace/results/surface_correction.py#L1-L33
+[sg-test-band-partition]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_sgb_inset.py#L141-L146
+[sg-test-band-oracle]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_sgb_inset.py#L204-L212
+[sg-test-correction-units]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_palace_surface_correction.py#L45-L72
+[sg-test-correction-report]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_palace_surface_correction.py#L534-L566
+[sg-test-flags]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_palace_surface_correction_flags.py#L158-L190
+[sg-test-one-net]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_simulation_drc.py#L761-L766
+[sg-test-two-nets]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_simulation_drc.py#L769-L782
+[sg-test-snap]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_located_refusals.py#L400-L427
+[sg-pyproject]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/pyproject.toml#L6-L44
+
+[gs-pypi]: https://pypi.org/project/gsim/0.11.0/
+[gs-tag]: https://github.com/doplaydo/gsim-legacy/tree/0.11.0
+[gs-readme-solvers]: https://github.com/doplaydo/gsim-legacy/blob/0.11.0/README.md?plain=1#L15-L22
+[gs-domains]: https://github.com/doplaydo/gsim-legacy/blob/0.11.0/src/gsim/palace/mesh/config_generator.py#L962-L965
+[gs-nets]: https://github.com/doplaydo/gsim-legacy/blob/0.11.0/src/gsim/palace/mesh/nets.py#L1-L11
+[gs-pyproject]: https://github.com/doplaydo/gsim-legacy/blob/0.11.0/pyproject.toml#L16
+[gs-init]: https://github.com/doplaydo/gsim-legacy/blob/0.11.0/src/gsim/__init__.py#L14-L15
+[gs-gcloud]: https://github.com/doplaydo/gsim-legacy/blob/0.11.0/src/gsim/gcloud.py#L1-L4
+[gdsfp-pypi]: https://pypi.org/project/gdsfactoryplus/2.4.588/
+
+[qm-pypi]: https://pypi.org/project/quantum-metal/0.10.2/
+[qm-ansys-draw]: https://github.com/qiskit-community/qiskit-metal/blob/v0.10.2/src/qiskit_metal/renderers/renderer_ansys/ansys_renderer.py#L1232-L1300
+[qm-gmsh-extrude]: https://github.com/qiskit-community/qiskit-metal/blob/v0.10.2/src/qiskit_metal/renderers/renderer_gmsh/gmsh_renderer.py#L662-L705
+[qm-epr]: https://github.com/qiskit-community/qiskit-metal/blob/v0.10.2/src/qiskit_metal/renderers/renderer_ansys/ansys_renderer.py#L1795-L1821
+
+[pyepr-tag]: https://github.com/zlatko-minev/pyEPR/tree/1.0.2
+[pyepr-qsurface]: https://github.com/zlatko-minev/pyEPR/blob/1.0.2/pyEPR/core_distributed_analysis.py#L976-L1007
+
+[kq-tag]: https://github.com/iqm-finland/KQCircuits/tree/v4.9.20
+[kq-ansys-import]: https://github.com/iqm-finland/KQCircuits/blob/v4.9.20/klayout_package/python/scripts/simulations/ansys/import_simulation_geometry.py#L121-L148
+[kq-gmsh-extrude]: https://github.com/iqm-finland/KQCircuits/blob/v4.9.20/klayout_package/python/scripts/simulations/elmer/gmsh_helpers.py#L66-L129
+[kq-partition]: https://github.com/iqm-finland/KQCircuits/blob/v4.9.20/klayout_package/python/kqcircuits/simulations/partition_region.py#L29-L58
+[kq-correction]: https://github.com/iqm-finland/KQCircuits/blob/v4.9.20/klayout_package/python/kqcircuits/simulations/export/cross_section/epr_correction_export.py#L33-L91
+[kq-connect]: https://github.com/iqm-finland/KQCircuits/blob/v4.9.20/klayout_package/python/kqcircuits/simulations/layered_simulation.py#L262-L271
+[kq-ground]: https://github.com/iqm-finland/KQCircuits/blob/v4.9.20/klayout_package/python/kqcircuits/simulations/layered_simulation.py#L315-L324
+
+[palace-tag]: https://github.com/awslabs/palace/releases/tag/v0.20.0
+[palace-guide]: https://github.com/awslabs/palace/blob/v0.20.0/docs/src/guide/postprocessing.md?plain=1#L124-L132
+[palace-src]: https://github.com/awslabs/palace/blob/v0.20.0/palace/models/surfacepostoperator.cpp#L154-L184
