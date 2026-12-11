@@ -14,9 +14,9 @@ from scgsim.semantics.epr import film_assumptions, inverse_quality_factor
 
 _WHERE_EPR_FILE = "the EPR result file passed to resolve_epr_result"
 
-EPR_RESULT_SCHEMA = "scgsim.palace.epr-result.v3"
-"""v3 adds each row's ``external`` group: a v2 row has none, and reading its silence as no coupling loss would
-misstate a run whose ports have a resistance, so a v2 result is refused."""
+EPR_RESULT_SCHEMA = "scgsim.palace.epr-result.v4"
+"""v4 adds each row's ``q``, Palace's Q of the mode; v3 added the ``external`` group.  A v3 row has no Q, so a
+v3 result is refused and saved again from its run, as a v2 result was for its missing coupling loss."""
 
 
 @dataclass(frozen=True)
@@ -129,8 +129,29 @@ class PalaceEprResult:
         return cls(tuple(payload["rows"]), payload["provenance"])
 
 
+def checked_mode_q(value: Any, where: str) -> float:
+    """Palace's Q of a mode: positive, or +inf for a mode the model loses no energy from.
+
+    Q is Re f / (2 Im f) of the solved mode, so it counts only the losses the model solves: lossy
+    materials, lumped-port resistance and absorbing boundaries.  Surface EPR films are post-processed;
+    their loss is each surface item's ``inverse_q``, not part of Q.
+    """
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or math.isnan(value)
+        or value <= 0
+    ):
+        raise ValueError(
+            Declared("mode q", where).refusal(
+                f"must be positive, or +inf for a mode that loses nothing; {found_text(value)}"
+            )
+        )
+    return float(value)
+
+
 def _validate_rows(rows: tuple[Mapping[str, Any], ...]) -> None:
-    """Each row is one mode, numbered once, with its normalisation and its surface, bulk, junction and external records."""
+    """Each row is one mode, numbered once, with its frequency, Q, normalisation and its surface, bulk, junction and external records."""
     identities: set[int] = set()
     group_sources: dict[str, tuple[Any, ...]] = {}
     for row in rows:
@@ -143,6 +164,7 @@ def _validate_rows(rows: tuple[Mapping[str, Any], ...]) -> None:
             )
         identities.add(mode)
         checked_number(row.get("frequency_hz"), "frequency_hz", positive=True)
+        checked_mode_q(row.get("q"), _WHERE_EPR_FILE)
         checked_number(
             row.get("normalization_energy_j"),
             "normalization_energy_j",
