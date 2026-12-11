@@ -471,7 +471,7 @@ $$
 
 `corrected_capacitance()` 拒絕被取代的側壁，因為它的值在它導體的 MA 單位裡；`surface_correction_report()` 拒絕讀取時沒有給紀錄的結果。
 
-**存下的結果。** `to_payload()` 寫出 `scgsim.palace.electrostatic-result.v5`：每個區域的 `selection` 帶有它的 `sidewall_edge`；已套用的修正則有紀錄、它的雜湊與 `origin`，修正所讀的計算資料夾事實（`facts`：每個整面的 band、margin、薄膜與導體，每個導體的厚度，以及計算帶著的紀錄和 plan 對它各導體的事實），以及作為可讀檢視的導體檢查與依區域 Palace 編號列出的每個單位。`from_payload()` 不從檢視取用單位：它用讀取計算時的同一條規則，把紀錄再套用到區域與事實上，所以有哪些單位、它們的狀態、margin 列、係數與標記，一律由紀錄、區域與事實推出。事實必須對每個整面恰好列一次，並給出每個 MA 或 MS 面所在導體、以及事實中每個單位所列導體的厚度；檢視必須就是重建的結果，每個單位恰好一次、順序相同；`origin` 為 `"sealed"` 時，必須就是事實帶著的那份紀錄。其他情況都會被拒絕並逐項說明差異，較舊的 payload 也會被拒絕：第 4 版把單位的 w 與 g 合成一個值，也沒有說紀錄從哪裡來。報告的 `to_payload()` 寫出 `scgsim.palace.surface-correction-report.v3`，w 與 g 分開，並有紀錄的 `origin`；第 2 版把它們合成一個值，第 1 版列出的是不在 gap 邊緣上的側壁面，而不是 `sidewall_no_gap`。
+**存下的結果。** `to_payload()` 寫出 `scgsim.palace.electrostatic-result.v5`：每個區域的 `selection` 帶有它的 `sidewall_edge`；已套用的修正則有紀錄、它的雜湊與 `origin`，修正所讀的計算資料夾事實（`facts`：每個整面的 band、margin、薄膜與導體，每個導體的厚度，以及計算帶著的紀錄和 plan 對它各導體的事實），以及作為可讀檢視的導體檢查與依區域 Palace 編號列出的每個單位。`from_payload()` 不從檢視取用單位：它用讀取計算時的同一條規則，把紀錄再套用到區域與事實上，所以有哪些單位、它們的狀態、margin 列、係數與標記，一律由紀錄、區域與事實推出。事實必須對每個整面恰好列一次，並給出每個 MA 或 MS 面所在導體、以及事實中每個單位所列導體的厚度；MA 或 MS 單位所列的導體，必須就是它的區域所在的導體；SA 單位的導體是 band 量起的那些導體，來自 sidecar，照寫入的內容採用；檢視必須就是重建的結果，每個單位恰好一次、順序相同；`origin` 為 `"sealed"` 時，必須就是事實帶著的那份紀錄。其他情況都會被拒絕並逐項說明差異，較舊的 payload 也會被拒絕：第 4 版把單位的 w 與 g 合成一個值，也沒有說紀錄從哪裡來。報告的 `to_payload()` 寫出 `scgsim.palace.surface-correction-report.v3`，w 與 g 分開，並有紀錄的 `origin`；第 2 版把它們合成一個值，第 1 版列出的是不在 gap 邊緣上的側壁面，而不是 `sidewall_no_gap`。
 
 ### 端子電壓的場 {#electrostatic-fields}
 

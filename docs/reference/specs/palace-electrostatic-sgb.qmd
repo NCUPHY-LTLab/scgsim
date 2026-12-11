@@ -792,9 +792,11 @@ to the regions and the facts again, by the rule a run is read with, so which
 units there are, their status, margin rows, factor and flags always follow
 from the record, the regions and the facts. The facts must name each whole
 surface exactly once and give the thickness of every conductor an MA or MS
-surface lies on and of every conductor a unit's facts name; the view must be
-what the rebuild gives, every unit once, in order; an `origin` of `"sealed"`
-must name the record the facts carry.
+surface lies on and of every conductor a unit's facts name. An MA or MS unit's
+conductors must be those its region lies on; an SA unit's, the conductors its
+bands are measured from, come from the sidecar and are taken as written. The
+view must be what the rebuild gives, every unit once, in order; an `origin` of
+`"sealed"` must name the record the facts carry.
 Anything else is refused, naming each difference, and so is an older payload:
 version 4 gave a unit's w and g as one value and did not say where its record
 came from. The report's `to_payload()` writes

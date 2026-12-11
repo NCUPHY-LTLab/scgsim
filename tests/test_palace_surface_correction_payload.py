@@ -5,12 +5,15 @@ The result is the synthetic one of ``palace_surface_correction_support``: every 
 """
 
 import json
+import re
 
 import pytest
 from palace_surface_correction_support import (
     DIFFERENTIAL,
+    FACTS,
     UNIT,
     close,
+    named,
     record,
     result,
 )
@@ -183,3 +186,29 @@ def test_a_payload_whose_facts_change_the_units_is_refused_unless_its_view_follo
         PalaceElectrostaticResult.from_payload(
             {**payload, "surface_correction": changed}
         )
+
+
+@pytest.mark.parametrize("written", [(), ("chip/GROUND",)])
+def test_an_ma_unit_whose_facts_misname_its_conductors_is_refused(written):
+    """The pad's MA top with no conductor, or the ground, in its facts, and the pad 0.2 µm against a 0.1 µm section.
+
+    The thickness rule reads a unit's conductors, so such facts correct the pad's top, and a view written from them
+    agrees.  Reading it back refuses the facts: an MA or MS unit's conductors are those its region lies on.
+    """
+    misnamed = {**FACTS, 2: FACTS[2]._replace(conductors=written)}
+    es = result(
+        record(),
+        facts=misnamed,
+        thicknesses={"chip/PAD": (0.2,), "chip/GROUND": (0.1,)},
+    )
+    assert (
+        es.surface_correction.unit(named(es, "MA::chip/PAD__top")).status == "corrected"
+    )
+    payload = json.loads(json.dumps(es.to_payload()))
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            f"MA::chip/PAD__top: conductors found {list(written)}, expected ['chip/PAD']"
+        ),
+    ):
+        PalaceElectrostaticResult.from_payload(payload)

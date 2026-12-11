@@ -5,9 +5,9 @@ correction read (``SurfaceFacts``), and, as a readable view, the units and the c
 ``surface_correction_from_payload`` reads it back in steps:
 
 1. the record, whose SHA-256 must be the one written;
-2. the facts, which must name each whole surface of the result exactly once and give a thickness for every
-   conductor an MA or MS surface lies on and every conductor a unit's facts name, with the record sealed in the
-   run folder, if any;
+2. the facts, which must name each whole surface of the result exactly once, give a thickness for every
+   conductor an MA or MS surface lies on and every conductor a unit's facts name, and give an MA or MS unit
+   exactly the conductors its region lies on, with the record sealed in the run folder, if any;
 3. the units, their flags and the conductor check, derived again from the record and the facts by
    ``apply_surface_correction``, the rule a run is read with, so which units exist, their status, margin rows,
    factor and flags never come from the payload;
@@ -15,8 +15,10 @@ correction read (``SurfaceFacts``), and, as a readable view, the units and the c
    out, repeats one, or changes one is refused, naming each difference.
 
 Only the facts cannot be derived: they come from the run folder's index map, geometry sidecar and sealed record,
-which a saved result does not hold.  Whether an MA side wall lies on a gap edge is on its region, which the result
-holds.
+which a saved result does not hold.  An MA or MS unit's conductors are the exception: they are the conductors its
+region's entities name, so they are checked against the region.  An SA unit's conductors, those its bands are
+measured from, come from the sidecar and are taken as written.  Whether an MA side wall lies on a gap edge is on
+its region, which the result holds.
 """
 
 from __future__ import annotations
@@ -177,6 +179,7 @@ def _facts(
                 f"unit's facts name; missing {missing}"
             )
         )
+    _require_lying_conductors(wholes, units, set(conductors), declared.part("units"))
     return SurfaceFacts(
         units=units,
         conductors_um={
@@ -190,6 +193,37 @@ def _facts(
         if part["sealed"] is None
         else SealedSurfaceCorrection.from_payload(part["sealed"]),
     )
+
+
+def _require_lying_conductors(
+    wholes: Sequence[EnergyRegion],
+    units: Mapping[int, UnitFacts],
+    conductors: set[str],
+    declared: Declared,
+) -> None:
+    """Refuse an MA or MS unit whose conductors are not those its region lies on, as ``unit_conductors`` gives them.
+
+    The thickness rule reads a unit's conductors, so a list that left one out would correct a unit on a conductor
+    of another thickness.
+    """
+    problems: list[str] = []
+    for region in wholes:
+        selection = region.selection
+        if not isinstance(
+            selection, SurfaceSelection
+        ) or selection.interface_type not in {"MA", "MS"}:
+            continue
+        found = list(units[region.index].conductors)
+        expected = sorted(set(selection.entities) & conductors)
+        if found != expected:
+            problems.append(f"{region.name}: conductors {found_text(found, expected)}")
+    if problems:
+        raise ValueError(
+            declared.refusal(
+                "must give an MA or MS unit the conductors its region lies on: "
+                + "; ".join(problems)
+            )
+        )
 
 
 def _exactly_once(
