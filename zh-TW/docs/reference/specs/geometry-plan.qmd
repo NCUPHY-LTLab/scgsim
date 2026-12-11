@@ -1,6 +1,6 @@
 ---
 title: "GeometryPlan 與 SGB"
-description: "如何建立 GeometryPlan：依序的呼叫與各自的檢查、格點、重疊、真空區域、集總元件、規劃接受的曲線、路徑，以及二維截面。"
+description: "如何建立 GeometryPlan：依序的呼叫與各自的檢查、格點、重疊、真空區域、flux-trap 孔、集總元件、規劃接受的曲線、路徑，以及二維截面。"
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/geometry-sgb"
@@ -9,7 +9,7 @@ aliases:
   - ../../geometry-sgb.html
 ---
 
-`GeometryPlan` 保存版圖中所有求解器共用的內容：畫好的元件、它的層堆疊與材料、你宣告的 Net、真空區域、Surface-EPR 薄膜，以及集總元件。`plan.prepare()` 把它凍結成 *快照*，每個模擬再以 `set_plan` 取得這份快照。接著 SCGSim 的幾何建構器 SGB 由它建立三維模型，Palace 與 AEDT 用的是同一個模型。本頁依序列出呼叫、各呼叫檢查什麼、如何宣告集總元件、規劃接受哪些曲線，以及如何切出二維截面。實際的規劃見[準備版圖](../../guides/prepare-a-layout.qmd)；規劃的內部做法見 [GeometryPlan 內部實作](../../contribute/internals/geometry-plan.qmd)。
+`GeometryPlan` 保存版圖中所有求解器共用的內容：畫好的元件、它的層堆疊與材料、你宣告的 Net、真空區域、是否挖出 flux-trap 孔、Surface-EPR 薄膜，以及集總元件。`plan.prepare()` 把它凍結成 *快照*，每個模擬再以 `set_plan` 取得這份快照。接著 SCGSim 的幾何建構器 SGB 由它建立三維模型，Palace 與 AEDT 用的是同一個模型。本頁依序列出呼叫、各呼叫檢查什麼、如何宣告集總元件、規劃接受哪些曲線，以及如何切出二維截面。實際的規劃見[準備版圖](../../guides/prepare-a-layout.qmd)；規劃的內部做法見 [GeometryPlan 內部實作](../../contribute/internals/geometry-plan.qmd)。
 
 ## 建立規劃 {#component-to-backend-geometry-contract}
 
@@ -35,6 +35,7 @@ sim.set_plan(plan.prepare())
 | `plan.entities` | 規劃中的 Entity，各帶完整的 `.semantic_id`。 |
 | `set_nets({net_id: (entity_id, ...)})` | 宣告每個 Net 由哪些 Entity 組成。Net 是一塊具名、作為同一個導體的金屬；SCGSim 從不由彼此接觸的形狀推論 Net。一個 Entity 最多屬於一個 Net；不在任何 Net 中的 Entity 保持未指派。含有未知 Entity，或把一個 Entity 放進兩個 Net 的更新，整筆被拒絕。 |
 | `set_vacuum_region(padding=...)` | 模型周圍的真空區域，單位 µm：一個數、一組 (x, y, z)，或每個面一個值。 |
+| `set_flux_trap_holes(enabled)` | 接地平面上畫的 flux-trap 孔要從平面挖掉（`True`），或保留為金屬（`False`，預設）；見[下方](#flux-trap-holes)。 |
 | `set_surface_epr(specs)` | 依介面類型給出 Surface-EPR 薄膜及其邊距；見 [Eigenmode 參考](palace-eigenmode.qmd#surface-epr-margins)。 |
 | `set_surface_epr_correction(record)` | Palace Electrostatic 計算帶著、並用來讀取的 Surface-EPR 邊緣修正紀錄，或 `None`；薄膜或邊距與計算不同的紀錄，Electrostatic config 會拒絕。見 [Electrostatic 參考](palace-electrostatic-sgb.qmd#electrostatic-surface-correction)。 |
 | `set_lumped_elements(elements)` | 元件的集總元件，每個都放在版圖所畫的一張集總埠片上：接面或 R、L、C 元件，或激發埠；見[下方](#lumped-elements)。 |
@@ -63,6 +64,16 @@ sim.set_plan(plan.prepare())
 真空區域屬於規劃。在 `prepare()` 之前以 `plan.set_vacuum_region(padding=...)` 設定，或使用堆疊本身的 `VACUUM_REGION`；SCGSim 從不假設任何邊距。Palace 與 AEDT 得到同一個真空區域，模擬本身沒有真空設定。真空區域在平面方向沒有加寬時，模型止於版圖的平面範圍，這會影響碰到該邊緣的導體；見[只在一點碰到邊界的導體](../known-geometry-problems.qmd#boundary-point-pinch)。兩片晶粒之間宣告的間隙體積 `D0_TO_D1_GAP`，在真空區域內仍是獨立的真空 Entity。
 
 在真空區域的外表面，Palace 保留它的自然邊界條件（PMC），HFSS 則在它的 Region 指定相同的條件 Perfect H。
+
+### Flux-trap 孔 {#flux-trap-holes}
+
+接地平面上可以有 flux-trap 孔：畫在獨立圖層上、用來釘住磁通渦旋的小開口。對每個「表面減去接地遮罩」的晶粒表面，PDK 會指名這個圖層。規劃預設把孔保留為金屬，所以模型就是版圖沒有孔時的樣子。要挖掉它們，在 `prepare()` 之前設定：
+
+```python
+plan.set_flux_trap_holes(True)
+```
+
+孔會像接地遮罩一樣被挖掉，接地在遮罩內保留的金屬仍然保留。Palace 與 AEDT 得到同一個接地。挖掉的孔和接地的其他開口一樣，要符合[版圖規則](../supported-scope.qmd#layout-rules)，例如第 4、5 條：比一個格點寬，也不能有細微結構。被拒絕的孔會以它的圖層指名。PDK 沒有為規劃中任何一個接地指名孔的圖層時，打開孔就挖不到任何東西，所以 `prepare()` 會拒絕。快照的堆疊把這個選擇記在 metadata 的 `flux_trap_holes`，Palace 執行資料夾會把這份堆疊和 GDS 放在一起；沒有這個欄位的堆疊，表示沒有挖孔。AEDT 交接資料夾把它和模型記在一起，即 `aedt_spec.json` 中的 `model.flux_trap_holes`。
 
 ### 子元件加到接地平面的金屬 {#ground-plane-contributions-user}
 

@@ -35,6 +35,8 @@ SCGSim 3.0 的每個預發行版都改了一些呼叫，而且沒有相容層：
 - **重新儲存 Palace EPR 結果。** 每個 Eigenmode EPR 列現在多了 `q`（Palace 算出的該模態 Q），以及 `external` 群組，列出每個帶電阻的埠所造成的耦合損耗；所有埠都是電阻的 Eigenmode 執行（例如 50 Ω 的饋線埠）現在會被讀取，不再被拒絕。較早儲存的獨立 EPR 結果（`scgsim.palace.epr-result.v3` 或更早）缺少這些欄位，所以 `resolve_epr_result` 會拒絕它；請重新儲存新執行的 `epr_result()`（[結果包含什麼](../reference/specs/palace-eigenmode.qmd#results-and-offline-analysis)）。
 - **plan 可以帶著邊緣修正紀錄。** 這是新的、可選用的功能：`plan.set_surface_epr_correction(record)` 把 Surface-EPR 修正紀錄和 plan 放在一起，Palace Electrostatic 執行會帶著它，`electrostatic_result()` 不用傳參數就會套用。每個表面單位現在會標出它的導體是否窄於 10 µm、間隙是否小於 10 µm，以及是否有 junction 落在上面。`scgsim.palace.electrostatic-result.v5` 之前存下的 Electrostatic 結果會被拒絕；請從執行重新儲存。修正報告現在是 `scgsim.palace.surface-correction-report.v3`，寬度與間隙各有自己的欄位；請從執行重新寫出（[Surface-EPR 邊緣修正](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction)）。
 
+另有一個新的、可選用的設定：`plan.set_flux_trap_holes(True)` 會挖掉接地平面上、畫在 PDK 為它指名之圖層上的 flux-trap 孔。不呼叫時，孔保留為金屬，你的模型不變（[Flux-trap 孔](../reference/specs/geometry-plan.qmd#flux-trap-holes)）。
+
 ## 從 3.0.0rc4 升級 {#from-3-0-0rc4}
 
 []{#lumped-elements-on-the-plan}集總元件（接面、電阻、電容，或量測所驅動的埠）是元件本身的事實，對每個求解器都相同，所以現在它只在 `GeometryPlan` 上宣告一次，以它所在集總埠片的名稱指名。Palace 與 AEDT 都從快照讀取它；任何模擬都不再自己宣告。不論用舊方式或新方式宣告，研究都建出同一個模型，逐位元組相同（網格、Palace 設定與 AEDT 模型檔，已在 roster 的 Eigenmode 版圖與 HFSS EPR 驗收案例上確認）。另有四項改變，列在本節最後：[用 3.0.0rc4 準備的東西](#models-from-rc4)。

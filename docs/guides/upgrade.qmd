@@ -81,6 +81,11 @@ what you prepared, ran or saved:
   with the width and the gap in columns of their own; write it again from the
   run ([Surface-EPR edge correction](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction)).
 
+One setting is new, and optional: `plan.set_flux_trap_holes(True)` cuts the
+flux-trap holes a ground plane draws on the layer its PDK names for them.
+Without the call they stay metal and your model does not change
+([Flux-trap holes](../reference/specs/geometry-plan.qmd#flux-trap-holes)).
+
 ## From 3.0.0rc4 {#from-3-0-0rc4}
 
 []{#lumped-elements-on-the-plan}A lumped element (a junction, a resistor, a
