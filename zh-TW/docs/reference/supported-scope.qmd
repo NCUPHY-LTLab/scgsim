@@ -34,6 +34,7 @@ aliases:
     ![一條 2.004 µm 寬的孤立引線：引線本身、橫跨其寬度的視窗，以及其中央 20 nm 的視窗。0.5 µm 條帶邊界是細深色線；1.0 µm 邊界（紅色）留下 4 nm 寬的核心。](../assets/supported-geometry/unsupported-lead-core.svg){fig-alt="一條直的引線與其條帶邊界；放大後，最內側兩條邊界在引線中央相距 4 nm。"}
 
 13. **讓晶粒邊緣在直邊處切過導體，**且切點的最大邊距範圍內，晶粒外框不得有缺口或彎曲（[哪些會被拒絕](supported-geometry.qmd#unsupported)）。
+14. **每條外框都不要自我交叉。**領結形，或繞回自己內部的外框，會把某些面積圍兩次或圍成反向，因此說不出哪塊面積是金屬。這種形狀請拆成幾個多邊形來畫。
 
 完整規則及各自引發的錯誤見[下方](#rules-in-full)。
 
@@ -128,6 +129,7 @@ SCGSim 不修補版圖：它不閉合奈米級間隙、不移除短邊、不磨�
 | 不同 Net 的導體互不重疊。 | 同上：兩個 Net 重疊的金屬沒有單一歸屬。 | 建構時 `OverlapError`，附位置 | [檢查版圖](../guides/check-a-layout.qmd) |
 | 同一 Net 中互相重疊的導體具有不同的優先序，由其中一個擁有重疊區。 | 同一 Net 的兩個 Entity 可以重疊，但重疊區必須恰好屬於其中一個。 | 建構時 `OverlapError`（「… overlap … with equal priority」） | [重疊](specs/geometry-plan.qmd#overlap-priority) |
 | 任何區域都不只沿一條垂直邊與自己接觸。例如同一 Net 的兩塊金屬只在一個角點相接；或導體只在一點碰到版圖的平面範圍。 | 同一體積的兩個區塊只共用一個頂點時，會形成無法產生網格的非流形實體。 | 建構時 `NonManifoldError`，附位置 | [只在一點碰到邊界的導體](known-geometry-problems.qmd#boundary-point-pinch) |
+| 畫出的外框不自我交叉，例如領結形。 | 自我交叉的外框會把某些面積圍兩次，或圍成反向，因此說不出哪塊面積是金屬；對稱的領結形面積甚至為零。 | 規劃時 `ValueError`（「drawn polygon outline crosses itself」），附交叉點位置 | 本頁 |
 | 每個 Entity 不是薄片（經物理解讀後厚度為零），就是 Z 範圍為正的實體。 | 有厚度的薄片或沒有厚度的實體，在堆疊中都沒有一致的位置。 | 建構時 `InputError`（「… is a sheet but its effective Z interval is …」、「… has a non-positive Z extent …」） | [物理表示](specs/physical-representation.qmd) |
 
 ### 埠 {#rules-ports}

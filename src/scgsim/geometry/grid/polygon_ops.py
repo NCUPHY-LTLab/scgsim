@@ -7,6 +7,7 @@ recipe and occurrence selectors.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from math import degrees, isfinite
@@ -27,6 +28,7 @@ from scgsim.geometry.grid.grid_regions import (
     topology_changes,
 )
 from scgsim.geometry.grid.scope import GridScope
+from scgsim.geometry.models.grid import format_extent, format_point
 from scgsim.geometry.models.input import LayoutPolygonSpec
 from scgsim.refusal import internal
 
@@ -369,6 +371,44 @@ def ring_from_gdstk_polygon(
     return points
 
 
+# GEOS's reason for an outline whose edges cross, with the crossing point; an outline that only
+# touches itself at a point is a "Ring Self-intersection", which the pinch checks report.
+_CROSSING = re.compile(r"Self-intersection\[(\S+) (\S+)\]")
+_FIX_CROSSING = (
+    "Fix the layout: draw the outline so it goes around once without crossing itself, "
+    "or draw its parts as separate polygons."
+)
+
+
+def _refuse_crossing(scope: GridScope, points: Sequence[Sequence[float]]) -> None:
+    """Refuse a drawn outline, in layout coordinates, whose edges cross each other (Issue #338).
+
+    A bowtie, or an outline that loops back over its own area, encloses some area twice or
+    turned the wrong way, so it does not say which area it means; a symmetric bowtie even has
+    zero area and would be dropped as empty.  The outline is checked as drawn, before it is
+    rounded to the grid and before an empty one is left out.
+    """
+    from shapely import Polygon, is_valid_reason  # noqa: PLC0415 -- optional geometry dependency, loaded when realizing a source recipe
+
+    if len(points) < 3:
+        return
+    crossing = _CROSSING.fullmatch(is_valid_reason(Polygon(points)))
+    if crossing is None:
+        return
+    grid_um = scope.grid_size_um
+    at = format_point(float(crossing[1]), float(crossing[2]), grid_um)
+    raise ValueError(
+        scope.refusal(
+            "drawn polygon outline crosses itself",
+            [
+                f"the outline within {format_extent(points, grid_um)} crosses itself at {at}"
+            ],
+            _FIX_CROSSING
+            + see_also("docs/reference/supported-scope", "rules-conductors"),
+        )
+    )
+
+
 def realized_on_lattice(scope: GridScope, polygons: Sequence[Any]) -> Sequence[Any]:
     """Round a source recipe's flattened polygons to the bound grid when realizing it.
 
@@ -388,6 +428,8 @@ def realized_on_lattice(scope: GridScope, polygons: Sequence[Any]) -> Sequence[A
     recipe keeps working in local coordinates; rounding the local point instead
     would land on a different assembly node whenever the frame rotates.
     """
+    for polygon in polygons:
+        _refuse_crossing(scope, [scope.to_layout(point) for point in polygon.points])
     if scope.reference:
         return polygons
     context = scope.bound_grid()
