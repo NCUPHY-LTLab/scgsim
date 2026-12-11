@@ -93,3 +93,18 @@ def test_a_saved_result_without_q_is_refused(returned):
 
     with pytest.raises(ValueError, match="epr-result.v3"):
         PalaceEprResult.from_payload(payload)
+
+
+def test_an_eig_table_without_q_is_refused(tmp_path):
+    """A returned ``eig.csv`` without its Q column is refused when the run is read, never read as lossless."""
+    run = prepared_run(tmp_path, problem="Eigenmode", declare=False)
+    final = tmp_path / "solve" / "pass6" / "eig.csv"
+    rows = [line.split(",") for line in final.read_text(encoding="utf-8").splitlines()]
+    final.write_text(
+        "".join(",".join(cells[:3] + cells[4:]) + "\n" for cells in rows),
+        encoding="utf-8",
+    )
+    assert run_script(run) == 0
+
+    with pytest.raises(ValueError, match="eig header: does not match"):
+        resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)

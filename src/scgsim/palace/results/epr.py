@@ -433,7 +433,7 @@ class _ModeExtraction:
                         mode_row["Re{f} (GHz)"], "frequency", positive=True
                     )
                     * 1e9,
-                    "q": checked_mode_q(mode_row["Q"], RETURNED_RUN_FOLDER),
+                    "q": checked_mode_q(mode_row.get("Q"), RETURNED_RUN_FOLDER),
                     "normalization_energy_j": normalization,
                     "surface": surface_items,
                     "bulk": self._bulk_items(domain_row),
