@@ -15,18 +15,21 @@ with each unit (``SurfaceUnit``, in ``surface_correction_records``):
   region's selection): the row on no gap edge, such as the conductor's edge on the die edge with vacuum beyond
   it, is kept raw, since the paper's F_MA covers side walls at a gap only.  The side walls of a conductor with no
   banded face are one row, kept raw.
-- Every other unit is kept raw, with the reason: the record has no factor for its type, its conductor is drawn
-  thicker or thinner than the record's 2D section, it has no bands (the substrate underside, a face with no gap
-  edge, a spec without margins), or it lacks a margin row because no part of it lies that far from a gap edge.
+- Every other unit is kept raw, with the reason: the record has no factor for its type, one of its conductors is
+  drawn thicker or thinner than the record's 2D section, it has no bands (the substrate underside, a face with no
+  gap edge, a spec without margins), or it lacks a margin row because no part of it lies that far from a gap edge.
+
+A unit's conductors are the conductors it lies on for MA and MS; for SA, those whose gap edges its bands are
+measured from, which the sidecar records for each band family (an origin primitive of the family's support rings
+names the source curves along it, and their Entities).  The record's F was computed in a 2D section with one
+conductor thickness, so it does not fit a unit one of whose conductors has another.
 
 Refused: a record whose film of a type differs from the run's Surface-EPR film of that type, a banded unit cut at
 other margins than the record's, and a run whose geometry sidecar is missing or altered, so its conductors cannot
-be checked.  A conductor of another thickness is not refused: the correction stays global, and only the units on
+be checked.  A conductor of another thickness is not refused: the correction stays global, and only the units of
 that conductor are kept raw and flagged (``conductor_check`` sums it up).  No unit is left out: a narrow structure
 or a junction lead is corrected like any other unit and flagged (``surface_correction_flags``), from the facts of
-its conductors that the plan sealed in the run folder.  A unit's conductors are the conductors it lies on for MA
-and MS; for SA, those whose gap edges its bands are measured from, which the sidecar records for each band family
-(an origin primitive of the family's support rings names the source curves along it, and their Entities).
+its conductors that the plan sealed in the run folder.
 """
 
 from __future__ import annotations
@@ -339,7 +342,8 @@ def conductor_check(
     """How the model's conductors compare with the record's 2D section, in words, after ``units`` were decided.
 
     ``"matches: ..."`` when every conductor drawn as a volume has the section's thickness, ``"differs: ..."``
-    when some do not (their units are kept raw, and it says when no unit is corrected at all), and
+    when some do not (their units, SA ones measured from them included, are kept raw, and it says when no unit
+    is corrected at all), and
     ``"not evaluated: ..."`` when every conductor is a sheet.  Sheets beside volumes are named as not evaluated.
     """
     expected_um = _section_thickness_um(record)
@@ -374,13 +378,7 @@ def conductor_check(
         parts.append(f"matches for {matching}")
     if sheets:
         parts.append(f"not evaluated for the sheets {sheets}")
-    corrected = [unit for unit in units if unit.status == CORRECTED]
-    if different and any(unit.interface_type == "SA" for unit in corrected):
-        parts.append(
-            "SA units are corrected: an SA face lies on no conductor, and only the units on one of another "
-            "thickness are kept raw"
-        )
-    if different and not corrected:
+    if different and not any(unit.status == CORRECTED for unit in units):
         parts.append("no unit is corrected")
     return "; ".join(parts)
 
@@ -394,7 +392,7 @@ def surface_units(
     """What the correction does with each whole-surface unit of ``regions``, and its flags, in region order.
 
     ``different`` are the conductors of another thickness than the record's section (``different_conductors``):
-    the units on them are kept raw.
+    a unit with one of them among its ``UnitFacts.conductors`` is kept raw.
     """
     facts = run_facts.units
     sealed = (
@@ -410,13 +408,13 @@ def surface_units(
         and region.selection.margin_um is not None
     ]
     faces = {
-        whole: _on_other_thickness(whole, different, record)
+        whole: _on_other_thickness(whole, facts[whole.index], different, record)
         or _face_unit(whole, facts[whole.index], margin_rows, record)
         for whole in wholes
         if not is_ma_sidewall(whole)
     }
     walls = {
-        whole: _on_other_thickness(whole, different, record)
+        whole: _on_other_thickness(whole, facts[whole.index], different, record)
         or _sidewall_unit(whole, faces, facts, record)
         for whole in wholes
         if is_ma_sidewall(whole)
@@ -449,16 +447,18 @@ def whole_surfaces(regions: Sequence[EnergyRegion]) -> list[EnergyRegion]:
 
 def _on_other_thickness(
     whole: EnergyRegion,
+    fact: UnitFacts,
     different: Mapping[str, tuple[float, ...]],
     record: SurfaceEprCorrection,
 ) -> SurfaceUnit | None:
-    """A unit on a conductor of another thickness than the record's section, kept raw with the flag; else None.
+    """A unit with a conductor of another thickness than the record's section, kept raw with the flag; else None.
 
+    The unit's conductors are ``fact.conductors``: those it lies on, or for SA those its bands are measured from.
     A unit of a type the record has no factor for stays raw for that reason instead.
     """
     if record.factor(surface_type(whole)) is None:
         return None
-    for entity_id in _entities(whole):
+    for entity_id in fact.conductors:
         if entity_id in different:
             thickness = ", ".join(f"{value:g}" for value in different[entity_id])
             return _kept_raw(

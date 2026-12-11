@@ -232,8 +232,8 @@ replaced by F times band 1. An $F$ of 3.546, this run's own ratio
   its value, and the report gives it apart.
 - **What stays as solved.** A face with no gap edge, such as the substrate's
   underside; a side wall on no gap edge; a row without both margin rows; a
-  row on a conductor of another thickness than the 2D section. The report
-  says why for each.
+  row on a conductor of another thickness than the 2D section, and an SA row
+  whose bands are measured from one. The report says why for each.
 - **Flags, not exclusions.** The paper's pads and gaps were at least 10 µm,
   and it treats junction leads another way. Every banded row is corrected all
   the same, and flagged when its conductor is narrower than 10 µm or lies less

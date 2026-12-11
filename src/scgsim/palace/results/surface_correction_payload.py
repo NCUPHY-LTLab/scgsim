@@ -6,7 +6,8 @@ correction read (``SurfaceFacts``), and, as a readable view, the units and the c
 
 1. the record, whose SHA-256 must be the one written;
 2. the facts, which must name each whole surface of the result exactly once and give a thickness for every
-   conductor an MA or MS surface lies on, with the record sealed in the run folder, if any;
+   conductor an MA or MS surface lies on and every conductor a unit's facts name, with the record sealed in the
+   run folder, if any;
 3. the units, their flags and the conductor check, derived again from the record and the facts by
    ``apply_surface_correction``, the rule a run is read with, so which units exist, their status, margin rows,
    factor and flags never come from the payload;
@@ -154,13 +155,14 @@ def _facts(
             declared.part("units"),
         ).items()
     }
+    # The thickness rule reads each unit's conductors: one without a thickness would pass it unchecked.
     named = {
         entity
         for region in wholes
         if isinstance(region.selection, SurfaceSelection)
         and region.selection.interface_type in {"MA", "MS"}
         for entity in region.selection.entities
-    }
+    } | {entity for fact in units.values() for entity in fact.conductors}
     conductors = _exactly_once(
         part["conductors"],
         "entity",
@@ -171,7 +173,8 @@ def _facts(
     if missing := sorted(named - set(conductors)):
         raise ValueError(
             declared.part("conductors").refusal(
-                f"must give the thickness of every conductor an MA or MS surface lies on; missing {missing}"
+                "must give the thickness of every conductor an MA or MS surface lies on and every conductor a "
+                f"unit's facts name; missing {missing}"
             )
         )
     return SurfaceFacts(

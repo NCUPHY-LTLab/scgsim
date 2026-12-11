@@ -124,7 +124,9 @@ def test_a_payload_that_leaves_out_or_repeats_a_unit_is_refused():
 def test_facts_must_name_each_surface_once():
     """A fact left out, repeated or of an unknown surface is refused; so is a conductor without its thickness.
 
-    Facts in the version 3 form, with the side-wall faces on no gap edge, are refused by their keys.
+    That holds for a conductor only an SA unit's bands are measured from too: unchecked, it would leave the unit
+    corrected whatever its thickness.  Facts in the version 3 form, with the side-wall faces on no gap edge, are
+    refused by their keys.
     """
     payload = json.loads(json.dumps(result(record()).to_payload()))
     part = payload["surface_correction"]
@@ -151,6 +153,16 @@ def test_facts_must_name_each_surface_once():
         read(
             conductors=[
                 item for item in facts["conductors"] if item["entity"] != "chip/PAD"
+            ]
+        )
+    gap = next(item for item in facts["units"] if item["index"] == 6)
+    with pytest.raises(ValueError, match=r"missing \['chip/OTHER'\]"):
+        read(
+            units=[
+                {**gap, "conductors": [*gap["conductors"], "chip/OTHER"]}
+                if item is gap
+                else item
+                for item in facts["units"]
             ]
         )
 

@@ -592,7 +592,7 @@ an unbanded row.
 |---|---|---|
 | `corrected` | A banded unit with margin rows at $m_1$ and $m_2$, of a type the record has a factor for. | $Cp(\ge m_2) + F\,[Cp(\ge m_1) - Cp(\ge m_2)]$ |
 | `replaced` | An MA side wall on a gap edge whose conductor's banded MA units are all corrected. | Part of those units' value. |
-| `kept_raw` | Every other unit. `reason` says why: the record has no factor for its type; its conductor is drawn at another thickness than the record's section (`conductor <id> is <t> µm thick, the record's factors are for <t_rec> µm`, its side walls too); it has no bands (the substrate underside, a face with no gap edge, or a spec that asks for no margins); it lacks the margin row at $m_1$ or $m_2$, because no part of it lies that far from a gap edge; it is an MA side wall on no gap edge (`side wall on no gap edge`); or it is an MA side wall whose conductor has no banded MA face. | Its 3D value. |
+| `kept_raw` | Every other unit. `reason` says why: the record has no factor for its type; one of its conductors (for SA, a conductor its bands are measured from) is drawn at another thickness than the record's section (`conductor <id> is <t> µm thick, the record's factors are for <t_rec> µm`, its side walls too); it has no bands (the substrate underside, a face with no gap edge, or a spec that asks for no margins); it lacks the margin row at $m_1$ or $m_2$, because no part of it lies that far from a gap edge; it is an MA side wall on no gap edge (`side wall on no gap edge`); or it is an MA side wall whose conductor has no banded MA face. | Its 3D value. |
 
 **Side walls.** F_MA covers the film on the metal's side wall at a gap, so the
 3D MA side wall on a gap edge is replaced along with the 3D strip $[0, m_1)$.
@@ -760,18 +760,18 @@ once the faces are banded, and nothing the reading only flags is refused.
 **Conductor thickness.** F depends on the metal's thickness at the edge. Each
 conductor's thickness is read from the geometry sidecar and compared with the
 record's `conductor`; a conductor of another thickness is not refused, since
-the correction stays global. The units on it, and its side walls, are kept raw
-with the flag `conductor <id> is <t> µm thick, the record's factors are for
-<t_rec> µm`, and every unit on a conductor of the record's thickness is
-corrected. A model with a drawn junction layer, an airbridge or a flip-chip die
-of another thickness still has its pads corrected. `conductor_check` sums it
-up:
+the correction stays global. The units on it, its side walls, and the SA units
+whose bands are measured from its edges are kept raw with the flag
+`conductor <id> is <t> µm thick, the record's factors are for <t_rec> µm`:
+the record's F was computed for its own thickness, so it fits none of them.
+A unit whose conductors all have the record's thickness is corrected. A model
+with a drawn junction layer, an airbridge or a flip-chip die of another
+thickness still has its pads corrected. `conductor_check` sums it up:
 
 - `matches: ...` when every conductor drawn as a volume has the record's
   thickness;
 - `differs: ...` naming the conductors that do not, then those that do, and
-  `no unit is corrected` when nothing could be. An SA face lies on no
-  conductor, so SA units are still corrected, and it says so;
+  `no unit is corrected` when nothing could be;
 - `not evaluated: ...` when every conductor is a sheet (Route A), whose
   thickness a run's records do not hold; the record is applied. Sheets beside
   volumes are named as not evaluated.
@@ -792,8 +792,9 @@ to the regions and the facts again, by the rule a run is read with, so which
 units there are, their status, margin rows, factor and flags always follow
 from the record, the regions and the facts. The facts must name each whole
 surface exactly once and give the thickness of every conductor an MA or MS
-surface lies on; the view must be what the rebuild gives, every unit once, in
-order; an `origin` of `"sealed"` must name the record the facts carry.
+surface lies on and of every conductor a unit's facts name; the view must be
+what the rebuild gives, every unit once, in order; an `origin` of `"sealed"`
+must name the record the facts carry.
 Anything else is refused, naming each difference, and so is an older payload:
 version 4 gave a unit's w and g as one value and did not say where its record
 came from. The report's `to_payload()` writes
