@@ -545,7 +545,7 @@ class GeometryPlan:
         self, scope: GridScope, stack: dict[str, Any], source: _WrittenLayout
     ) -> tuple[SourceGridAudit, ...]:
         occurrence_targets: list[dict[str, Any]] = []
-        cut_holes = stack["metadata"][FLUX_TRAP_HOLES]
+        cut_holes = cuts_flux_trap_holes(stack["metadata"], stack["layers"], _HOLES_ON)
 
         def occurrence_jobs():
             for diagnostic_index, record in enumerate(stack["layers"]):

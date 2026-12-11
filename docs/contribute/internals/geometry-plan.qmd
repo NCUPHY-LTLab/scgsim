@@ -173,10 +173,27 @@ cuts them.
   solution region an occurrence Ground's plane is drawn on, which must be a
   `LogicalLayer`. Off is therefore exactly the Ground without a hole layer.
 
-The field is new and no stored field changes meaning, so no contract version
-moves: the stack's `component_semantics_schema_version` stays 2 and the SGB
-sidecar stays `scgsim.sgb.sidecar.v8`. The sidecar itself does not record the
-switch; a Palace run folder records it in `geometry/design.stack.json`.
+Where the switch is recorded:
+
+- **Palace.** A run folder keeps the snapshot's stack as
+  `geometry/design.stack.json`, which the route provenance names.
+- **AEDT.** `prepare_sgb_model` reads the switch from the stack it is given,
+  by the same rule, before it builds. `PreparedSgbModel.flux_trap_holes`
+  carries it into `aedt_spec.json` as `model.flux_trap_holes`. Every AEDT
+  handoff from a plan carries its model, and the receipt binds the model
+  through `sgb_model_sha256`.
+- **SGB sidecar.** It does not record the switch.
+
+No contract version moves, because no stored field changes meaning and no
+reader refuses or misreads the new one:
+
+- the stack's `component_semantics_schema_version` stays 2;
+- the SGB sidecar stays `scgsim.sgb.sidecar.v8`;
+- the AEDT model payload stays `scgsim.aedt.sgb-model.v1`.
+
+A model payload without the field reads as no hole cut, which is what built
+it. The field does enter every model's identity digest, so a handoff prepared
+before it was added is refused as changed when read again, never misread.
 
 ## Rectangular junction derivation {#rectangular-junction-derivation}
 

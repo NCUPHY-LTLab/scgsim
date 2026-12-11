@@ -53,8 +53,9 @@ from scgsim.geometry.sgb.topology.routes.policy import (
     ROUTE_C,
     RoutePolicy,
 )
+from scgsim.geometry.source.ground import cuts_flux_trap_holes
 from scgsim.geometry.surface_epr import build_banded_geometry
-from scgsim.refusal import internal
+from scgsim.refusal import Declared, internal
 
 SCHEMA = "scgsim.aedt.sgb-model.v1"
 VACUUM_REGION = "VACUUM_REGION"
@@ -68,6 +69,9 @@ BUILD_POLICY: dict[str, RoutePolicy] = {
 }
 BOUND_FILES = ("step", "geometry", "sidecar", "guard")
 DRIVEN_PORT_FOLLOW_UP = "NCUPHY-LTLab/scgsim#135"
+_PREPARED_STACK = Declared(
+    "the prepared stack metadata", "the prepared_stack passed to prepare_sgb_model"
+)
 
 
 @dataclass(frozen=True)
@@ -103,7 +107,9 @@ class PreparedSgbModel:
     stack's records of the materials the model's volumes name, which AEDT realizes on the imported objects.
     ``lumped_rlcs`` and ``lumped_ports`` each sit on the ``PORT::<port_sheet_id>`` group they name; a port
     sheet carries at most one of them or one junction.  ``sheet_thickness_um`` is the physical thickness of
-    each Route A conductor-sheet group (``SHEET``), which Q3D gives its thin conductor.
+    each Route A conductor-sheet group (``SHEET``), which Q3D gives its thin conductor.  ``flux_trap_holes``
+    says whether the plan cut its Grounds' flux-trap holes (``GeometryPlan.set_flux_trap_holes``), as the stack
+    the model was prepared with records it; a payload without it is of a model built before, with none cut.
     """
 
     modeling: Modeling
@@ -121,6 +127,7 @@ class PreparedSgbModel:
     surface_epr_specs: Mapping[str, Mapping[str, Any]] | None = None
     ground_net_ids: tuple[str, ...] | None = None
     sheet_thickness_um: Mapping[str, float] = field(default_factory=dict)
+    flux_trap_holes: bool = False
 
     def __post_init__(self) -> None:
         modeling_from_value(self.modeling)
@@ -134,6 +141,8 @@ class PreparedSgbModel:
             )
         if set(self.files) != set(BOUND_FILES):
             raise ValueError(f"a prepared SGB model binds exactly {BOUND_FILES}")
+        if not isinstance(self.flux_trap_holes, bool):
+            raise TypeError("flux_trap_holes must be True or False")
         object.__setattr__(self, "files", freeze(self.files))
         object.__setattr__(self, "model_identity", freeze(self.model_identity))
         object.__setattr__(self, "materials", freeze(self.materials))
@@ -201,6 +210,7 @@ class PreparedSgbModel:
             if self.ground_net_ids is None
             else list(self.ground_net_ids),
             "sheet_thickness_um": detached(self.sheet_thickness_um),
+            "flux_trap_holes": self.flux_trap_holes,
         }
 
     @classmethod
@@ -242,6 +252,7 @@ class PreparedSgbModel:
             if value["ground_net_ids"] is None
             else tuple(value["ground_net_ids"]),
             sheet_thickness_um=value["sheet_thickness_um"],
+            flux_trap_holes=value.get("flux_trap_holes", False),
         )
 
 
@@ -265,6 +276,7 @@ def prepare_sgb_model(  # noqa: PLR0913 -- the source, its stack and the AEDT mo
     them; every one must be a Net of the model.  A Q3D request gives each Net its Q3D type itself.
     ``lumped_rlcs`` and the ``LumpedTerminalPort`` entries of ``ports`` name the plan's port sheets; a wave
     ``TerminalPort`` or a ``ModalPort`` is refused before anything is built (:func:`lumped_ports_of`).
+    The model records whether ``prepared_stack`` cut its Grounds' flux-trap holes (its ``flux_trap_holes``).
     """
     modeling = modeling_from_value(modeling)
     if not isinstance(build_input, GeometryBuildInput):
@@ -278,6 +290,12 @@ def prepare_sgb_model(  # noqa: PLR0913 -- the source, its stack and the AEDT mo
     rlcs = tuple(lumped_rlcs)
     if any(not isinstance(item, LumpedRlc) for item in rlcs):
         raise TypeError("lumped_rlcs must contain LumpedRlc records")
+    # Read before the build, so a stack that cannot say whether holes were cut is refused first.
+    flux_trap_holes = cuts_flux_trap_holes(
+        prepared_stack.get("metadata", {}),
+        prepared_stack.get("layers", ()),
+        _PREPARED_STACK,
+    )
     effective_input, effective_stack, plan = interpret_geometry(
         build_input, prepared_stack, modeling
     )
@@ -328,6 +346,7 @@ def prepare_sgb_model(  # noqa: PLR0913 -- the source, its stack and the AEDT mo
         surface_epr_specs=surface_epr_specs,
         ground_net_ids=None if ground_net_ids is None else tuple(ground_net_ids),
         sheet_thickness_um=sheet_thicknesses_um(sidecar, plan.entities),
+        flux_trap_holes=flux_trap_holes,
     )
 
 

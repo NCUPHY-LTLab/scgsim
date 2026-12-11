@@ -48,7 +48,19 @@ Palace 與 AEDT 使用同一個選定解讀。不同明確近似設定保留不�
 - **檢查。** 孔和遮罩一起在格點上讀取（`realized_on_lattice`），所以自我交叉檢查、格點拓樸稽核，以及之後的每條建構與網格規則，都和任何接地開口一樣套用在孔上；孔輪廓被拒絕時，訊息指名孔圖層。納入的金屬在挖孔之後才聯集，與 PDK 推導讓 `M1_DRAW` 不被孔挖掉的做法一致。
 - **從不計算的運算式。** PDK 自己的 M1 `LayerLevel.layer` 是 GDSFactory 的 `DerivedLayer` `M1_DOMAIN − ((M1_ETCH ∪ FLUX_TRAP_HOLE) − M1_DRAW)`，一律扣掉孔。SCGSim 沒有任何路徑計算導體層級的 `layer`；規劃只讀取出現實例接地平面所在之求解區域的 `LayerLevel.layer`，而它必須是 `LogicalLayer`。因此關閉時，結果恰好就是沒有孔圖層的接地。
 
-這個欄位是新的，沒有任何已存欄位改變意義，所以沒有契約版本變動：堆疊的 `component_semantics_schema_version` 維持 2，SGB sidecar 維持 `scgsim.sgb.sidecar.v8`。sidecar 本身不記錄這個開關；Palace 執行資料夾把它記在 `geometry/design.stack.json`。
+這個開關記在以下地方：
+
+- **Palace。** 執行資料夾把快照的堆疊存成 `geometry/design.stack.json`，路徑 provenance 會指名這個檔案。
+- **AEDT。** `prepare_sgb_model` 在建構之前，依同一條規則從傳入的堆疊讀出開關。`PreparedSgbModel.flux_trap_holes` 把它帶進 `aedt_spec.json`，成為 `model.flux_trap_holes`。每個由規劃產生的 AEDT 交接資料夾都帶著它的模型，回執再以 `sgb_model_sha256` 綁定模型。
+- **SGB sidecar。** 不記錄這個開關。
+
+沒有任何已存欄位改變意義，也沒有讀取端會拒絕或誤讀新欄位，所以沒有契約版本變動：
+
+- 堆疊的 `component_semantics_schema_version` 維持 2；
+- SGB sidecar 維持 `scgsim.sgb.sidecar.v8`；
+- AEDT 模型 payload 維持 `scgsim.aedt.sgb-model.v1`。
+
+沒有這個欄位的模型 payload 讀成沒有挖孔，這正是建出它的版本的行為。這個欄位會進入每個模型的識別摘要，所以在加入它之前準備的交接資料夾再被讀取時，會因內容改變而被拒絕，不會被誤讀。
 
 ## 矩形接面的推導 {#rectangular-junction-derivation}
 

@@ -264,3 +264,46 @@ def test_the_switch_and_the_stack_field_take_only_booleans(monkeypatch, tmp_path
     saved.write_text(json.dumps(stack), encoding="utf-8")
     with pytest.raises(TypeError, match="flux_trap_holes must be True or False"):
         build_gds_stack_geometry_input(gds_file=gds, stack_file=saved)
+
+
+@pytest.mark.occt
+@pytest.mark.parametrize("enabled", (False, True))
+def test_an_aedt_handoff_records_the_choice_with_its_model(
+    monkeypatch, tmp_path, enabled
+):
+    """Acceptance 3 for AEDT: the handoff's spec carries the choice in its model, which the receipt binds.
+
+    Every AEDT handoff from a plan carries the SGB model prepared from the snapshot; Q3D stands for them here.
+    """
+    pytest.importorskip("OCP", reason="AEDT preparation exports the SGB STEP")
+    from scgsim.aedt import (  # noqa: PLC0415 -- AEDT preparation needs the optional OCP
+        MatrixRunControl,
+        prepare_q3d_from_geometry,
+    )
+    from scgsim.aedt.preparation.sgb_model import PreparedSgbModel  # noqa: PLC0415 -- as above
+    from scgsim.aedt.specs.parse import parse_aedt_spec  # noqa: PLC0415 -- as above
+
+    plan, _ = make_plan(monkeypatch, where="root")
+    plan.set_vacuum_region(padding=(0.0, 0.0, 10.0))
+    plan.set_flux_trap_holes(enabled)
+    handoff = prepare_q3d_from_geometry(
+        plan.prepare(),
+        aedt_version="2024.2",
+        modeling="solid",
+        output_dir=tmp_path / "run",
+        project_name="Holes",
+        design_name="Q3d",
+        net_types={"pad": "Signal", "ground": "Ground"},
+        physical_ground_nets=("ground",),
+        run_control=MatrixRunControl("Setup1", frequency_ghz=6.0, maximum_passes=2),
+    )
+    payload = json.loads(handoff.spec_path.read_text())
+    assert payload["model"]["flux_trap_holes"] is enabled
+    spec = parse_aedt_spec(payload, base_dir=handoff.run_dir)
+    assert spec.model.flux_trap_holes is enabled
+    receipt = json.loads(handoff.receipt_path.read_text())
+    assert receipt["source"]["sgb_model_sha256"] == spec.model.identity_sha256
+    # A model payload written before the field is a model with no hole cut.
+    older = dict(payload["model"])
+    del older["flux_trap_holes"]
+    assert PreparedSgbModel.from_payload(older).flux_trap_holes is False

@@ -120,7 +120,8 @@ layer. `prepare()` refuses the holes on when the PDK names no hole layer for
 any ground of the plan, because nothing would be cut. The snapshot's stack
 records the choice as `flux_trap_holes` in its metadata, and a Palace run
 folder keeps that stack beside its GDS; a stack without the field has no
-holes cut.
+holes cut. An AEDT handoff records it with its model, as
+`model.flux_trap_holes` in `aedt_spec.json`.
 
 ### Ground metal from a child component {#ground-plane-contributions-user}
 
