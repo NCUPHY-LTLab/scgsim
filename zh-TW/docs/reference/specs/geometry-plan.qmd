@@ -63,32 +63,13 @@ sim.set_plan(plan.prepare())
 
 在真空區域的外表面，Palace 保留它的自然邊界條件（PMC），HFSS 則在它的 Region 指定相同的條件 Perfect H。
 
-### 規劃讀取哪些埠 {#component-ports}
-
-規劃只透過元件的 `component_semantics` 讀取元件。元件的埠中，它只讀取這份紀錄指名的埠：`ports` 裡集總元件的埠片（見[下文](#lumped-elements)），以及導體的 `selector_port`。其他的埠不論型別、圖層或寬度，都不會被讀取。因此 PDK 可以為了顯示而畫埠，例如在每個導體上畫一個埠，讓 KLayout 的 Show Ports 標出導體名稱，模型不會因此改變。
-
-導體紀錄以選取點 `geometry.selector_point_um`（元件座標）在其圖層上挑出多邊形；沒有選取點的紀錄會取該圖層的所有多邊形。紀錄也可以改為指名元件的一個埠，寫成 `geometry.selector_port`：此時該埠的中心就是選取點，埠的其他資訊都不會被讀取。兩者最多只能給一個。
-
-```python
-"conductor_regions": [
-    {
-        "semantic_id": "Q1_PAD",
-        "level": "D0_TOP_M1",
-        "gds_layer": (1, 0),
-        "geometry": {"selector_port": "Q1_PAD"},
-    },
-],
-```
-
-埠的中心必須落在金屬內部，不能在邊上。GDSFactory 會把佈線用的埠放在多邊形的邊上，所以這種埠無法選取多邊形；用來選取的埠要畫在導體內部。
-
 ### 子元件加到接地平面的金屬 {#ground-plane-contributions-user}
 
 子元件可以把金屬加到根元件的接地平面，例如 Xmon 接地伸進淨空區的那段臂。它宣告 `component_semantics.ground_plane_contributions`：每筆記錄恰好包含 `local_id`、`plane_id`（它併入的根平面）、`level`（導體層，必須與該平面相同）、`layer` 與 `selector_point_um`。這塊金屬成為該平面的一部分；它不是獨立的 Entity，也沒有自己的 Net。記錄如何解析，見[內部實作](../../contribute/internals/geometry-plan.qmd#ground-plane-contributions)。
 
 ### 集總元件 {#lumped-elements}
 
-[]{#explicit-rectangular-junctions}集總元件是模型不畫成金屬的元件部分：以電感表示的約瑟夫森接面、電阻、電容，或量測所驅動的埠。每個集總元件都放在元件所畫、並在其 `component_semantics` 的 ports 中宣告的一張集總埠片上，連接該埠片落在其上的兩個導體。每個集總元件在規劃上以其埠片的完整名稱宣告一次；每種模擬都從快照讀取它們：
+[]{#explicit-rectangular-junctions}集總元件是模型不畫成金屬的元件部分：以電感表示的約瑟夫森接面、電阻、電容，或量測所驅動的埠。每個集總元件都放在元件所畫、並在其 `component_semantics` 的 ports 中宣告的一張集總埠片上，連接該埠片落在其上的兩個導體。元件的埠中，規劃只讀取 `ports` 指名的埠；其他的埠不論型別或圖層，都不會被讀取。因此 PDK 可以為了顯示而畫埠，例如給 KLayout 的 Show Ports 用的 Net 埠，模型不會因此改變。每個集總元件在規劃上以其埠片的完整名稱宣告一次；每種模擬都從快照讀取它們：
 
 ```python
 from scgsim.geometry import LumpedElement, LumpedPort
