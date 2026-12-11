@@ -437,8 +437,8 @@ def test_units_on_a_conductor_of_another_thickness_stay_raw_and_the_rest_are_cor
     assert applied.unit(named(es, "SA::gap")).status == "corrected"
     assert applied.conductor_check == (
         "differs: the conductors {'chip/PAD': (0.2,)} (µm) are not 0.1 µm thick, as the record's section, and "
-        "their units are kept raw; matches for ['chip/GROUND']; SA units are corrected: the run's records do not "
-        "say which conductors border an SA face"
+        "their units are kept raw; matches for ['chip/GROUND']; SA units are corrected: an SA face lies on no "
+        "conductor, and only the units on one of another thickness are kept raw"
     )
     ev = es.energies(DIFFERENTIAL)
     pad = ev.surface_correction.units[named(es, "MS::chip/PAD__bottom")]

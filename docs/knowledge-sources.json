@@ -323,8 +323,8 @@
         {
           "title": "Surface-EPR edge correction",
           "title_zh": "Surface-EPR 邊緣修正",
-          "gloss": "Apply a correction record's factor per interface type to each surface unit's Cp, and report each mode's Surface EPR before and after, Band0 and Sidewall apart.",
-          "gloss_zh": "把修正紀錄中每種介面類型的係數套用到每個表面單位的 Cp，並報告每個模態修正前後的 Surface EPR，Band0 與 Sidewall 分開列出。",
+          "gloss": "Apply a correction record's factor per interface type to each surface unit's Cp, flag each unit's narrowest width or gap and junction leads, and report each mode's Surface EPR before and after, Band0 and Sidewall apart.",
+          "gloss_zh": "把修正紀錄中每種介面類型的係數套用到每個表面單位的 Cp，標記每個單位最窄的寬度或間隙與 junction 導線，並報告每個模態修正前後的 Surface EPR，Band0 與 Sidewall 分開列出。",
           "page": "specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction",
           "names": [
             "AppliedSurfaceCorrection",
@@ -332,7 +332,8 @@
             "SurfaceCorrectionReport",
             "SurfaceUnit",
             "TypeCorrection",
-            "UnitCorrection"
+            "UnitCorrection",
+            "UnitFlags"
           ]
         },
         {
@@ -566,11 +567,13 @@
         {
           "title": "Edge correction record",
           "title_zh": "邊緣修正紀錄",
-          "gloss": "The record of a global Surface-EPR edge correction after Wang et al. 2015: one factor per interface type, the 2D section's film and conductor, and its JSON file.",
-          "gloss_zh": "依 Wang 等人 2015 的全域 Surface-EPR 邊緣修正紀錄：每種介面類型一個係數、2D 截面的薄膜與導體，以及它的 JSON 檔。",
+          "gloss": "The record of a global Surface-EPR edge correction after Wang et al. 2015: one factor per interface type, the 2D section's film and conductor, and its JSON file; and the record sealed with a plan's conductor facts.",
+          "gloss_zh": "依 Wang 等人 2015 的全域 Surface-EPR 邊緣修正紀錄：每種介面類型一個係數、2D 截面的薄膜與導體，以及它的 JSON 檔；還有與 plan 的導體事實一起封存的紀錄。",
           "page": "specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction-record",
           "names": [
+            "ConductorFacts",
             "EdgeFactor",
+            "SealedSurfaceCorrection",
             "SectionConductor",
             "SectionFilm",
             "SurfaceEprCorrection",

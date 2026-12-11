@@ -200,6 +200,32 @@ SCGSim 也為這個入口以下的一個 API 提供文件，你可以用自行�
 
 直接呼叫失敗，或回傳的結果不如預期時，回報之前請先用 `GeometryPlan` 與模擬類別建構同一份版圖。本頁的規則與負責人適用於那一次建構。
 
+## 封存的 Surface-EPR 修正 {#sealed-surface-correction}
+
+`GeometryPlan.set_surface_epr_correction(record)` 保存一份 `SurfaceEprCorrection`；`prepare()` 把它封存（`scgsim.geometry.source.surface_correction_seal`）成快照的 `surface_epr_correction`，也就是 `scgsim.semantics.surface_correction_seal` 的 `SealedSurfaceCorrection`。分三步：
+
+1. **相符。** plan 有條帶的某種類型，若紀錄中該類型的薄膜不是 plan spec 的薄膜，或 spec 切的某一組邊距（`inset_margins_um` 與每一組 `inset_margins_by_entity_um`）缺少紀錄的邊距，就拒絕。規則是紀錄自己的（`SectionFilm.matches`、`EdgeFactor.cut_at`），讀取計算時也用同樣的規則比對索引對照表的薄膜與邊距。讀取時只標記的情況一律不拒絕：導體厚度不同、窄導體、junction 導線。
+2. **寬度與間隙。** `conductor_spacing`（`scgsim.geometry.source.conductor_spacing`）量出每個導體 Entity 最窄的寬度 w 與最窄的間隙 g。
+3. **Junction。** 每個有電感的 `LumpedElement` 都是 junction；它解析後的紀錄指出它的集總埠片落在哪兩個導體上（`start`、`end`），這兩個導體各自記下 junction 的名稱。
+
+結果是每個導體一份 `ConductorFacts(entity, narrowest_width_um, narrowest_gap_um, junctions)`，依 Entity 排序，與紀錄放在一起。`ElectrostaticSim.write_config()` 把它寫成 `metadata/surface_epr_correction.json`；計算資料夾這一側見 [Palace 計算紀錄](report-records.qmd#sealed-correction-record)。
+
+### 怎麼量 w 與 g {#conductor-spacing}
+
+以下都在準備好的 `GeometryBuildInput` 上、以整數格點步數進行（每個導體的多邊形由 `conductor_loops` 取得，再經 `lattice_ring`）：
+
+- **層。** 導體依金屬起始的精確高度（`geometry["z_um"]`）分組；g 只在同一層內量。
+- **輪廓。** 每個環都定向成金屬在左側：外環逆時針，孔順時針。重複的點會去掉。
+- **間隙邊。** 一條邊若有某一段被同層另一個導體的邊沿同一直線反向蓋過（共線、方向相反、有重疊），這一段就去掉：兩個導體在那裡相接。切點都是兩條邊的端點，所以每一段仍是整數座標。w 用整個輪廓；g 只用間隙邊。
+- **正對的邊。** 兩條邊 e、f 隔著一個區域正對，是指它們沒有共用頂點、方向的內積為負（彼此相對、夾角小於 90°），而且其中一條有一段長度大於零的部分，垂足落在另一條邊上。隔著金屬（w）時，區域在左側，兩條邊屬於同一個導體；隔著基板（g）時，區域在右側，兩條邊屬於兩個導體。
+- **距離。** 對每個方向，f 在 e 正對面的部分是一段子線段；它在 e 所在直線上方的高度沿著它線性變化，所以最小值在端點。兩條邊的平方距離取兩個方向中較小的，是一個 `Fraction`。高度為 0，即 f 有一點落在 e 上，代表兩個導體相接，這一對不算。
+- **搜尋。** 每個導體的邊各有一個 `STRtree`，另有一個以整個導體為單位的 `STRtree`，用來找出量 g 時彼此相近的導體。半徑從 10 µm 開始、每次加倍；一個導體最近的正對邊落在半徑內，就算確定了，因為一對邊的距離永遠不小於兩條邊之間的距離，而索引正是依後者提出候選。浮點數只用來排序候選；在最小值的捨入誤差內，每個浮點數值取一對，以它的精確距離決定。
+- **長度。** 精確有理平方數的平方根也是精確的（`_length_um`），所以在 1 nm 格點上 10000 步的間隙剛好是 `10.0`，讀取時與 10 µm 的比較，對所有沿座標軸的邊之間的寬度或間隙都是精確的。
+
+以測試用的接地面中焊墊為例（100 µm 晶粒，中央挖空 40 µm，焊墊 20 µm 放在挖空處）：焊墊左右兩邊相距 20 000 格點步，所以 w = 20 µm；焊墊右邊與挖空處右邊隔著 10 000 步的基板正對，所以兩者的 g 都是 10 µm；接地面最窄的金屬在挖空處與晶粒邊緣之間，30 µm。焊墊角落到挖空處角落的對角線 10√2 µm 不算一對：焊墊上邊與挖空處右邊互相垂直，而焊墊右邊與挖空處右邊在正對的地方已經相距 10 µm。
+
+被索引提出為相近的一對邊並不直接採信：`conductor_spacing` 只用浮點索引提出候選與排序，決定一對邊的每一項檢查（共用頂點、方向、側別、正對的部分、相接）都是精確的。
+
 ## 格點上的集總埠片 {#lumped-port-lattice}
 
 集總埠片如何變成矩形，使用者版本見[集總埠會切成矩形](../../reference/supported-geometry.qmd#lumped-port-rectangle)。以下是它背後的推導。

@@ -334,7 +334,8 @@ def conductor_check(
     corrected = [unit for unit in units if unit.status == CORRECTED]
     if different and any(unit.interface_type == "SA" for unit in corrected):
         parts.append(
-            "SA units are corrected: the run's records do not say which conductors border an SA face"
+            "SA units are corrected: an SA face lies on no conductor, and only the units on one of another "
+            "thickness are kept raw"
         )
     if different and not corrected:
         parts.append("no unit is corrected")

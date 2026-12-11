@@ -278,6 +278,59 @@ decided there once, from the index map entries the same config writes.
 a changed plan is refused. Without a declaration nothing of this is written and
 the config is what the AMR controls alone give.
 
+### The sealed correction record {#sealed-correction-record}
+
+An Electrostatic config whose plan seals a Surface-EPR correction record writes
+it to `metadata/surface_epr_correction.json`
+(`SURFACE_EPR_CORRECTION`, schema `scgsim.sealed-surface-epr-correction.v1`):
+the record's payload and one entry per conductor with `entity`,
+`narrowest_width_um`, `narrowest_gap_um` and `junctions`. A config without one
+removes an earlier file. The file is in `SEALED_WHEN_PRESENT`, so
+`prepare_handoff()` hashes it after the four sealed inputs, and the receipt
+binds it like any of them. `sealed_correction`
+(`scgsim.palace.results.sealed_correction`) reads it only as the handoff sealed
+it: a file the handoff did not seal, one it sealed that is gone, and one
+changed since are refused, as the convergence plan is.
+
+No run-folder version changes. The file is optional: a run folder prepared
+without it, by this SCGSim or an earlier one, has no hash entry for it and reads
+as having no sealed record, which is what it is. An earlier SCGSim reading a run
+folder that has it does not know the file and reads the run without the
+correction, as it always did; it never misreads it.
+
+`electrostatic_result()` applies the sealed record when the run has Cp
+(`origin` `"sealed"`); a record passed as `surface_correction` takes its place
+(`origin` `"argument"`), with the sealed record named by
+`sealed_record_sha256`. A run without Cp that has a sealed record is read
+without the correction, and `provenance["surface_correction"]` says why.
+
+**A unit's conductors.** `unit_facts` gives each whole-surface unit its
+`conductors`: for MA and MS, the conductors among the Entities of its rows; for
+SA, those whose gap edges its bands are measured from, traced through typed
+references of the sidecar, never through a name:
+
+```text
+index map row ── group ──> sidecar group ── band.family ──> band family
+support_ring (family) ── primitives ──> support_primitive (origin: true)
+support_primitive ── sources ──> source_curve ── entity ──> a conductor
+```
+
+An unbanded SA unit has no family and so no conductor. The flags
+(`scgsim.palace.results.surface_correction_flags`) take the least w and g of a
+unit's conductors from the sealed facts, compare them with
+`WANG_2015_SMALLEST_FEATURE_UM` (10 µm), and name the junctions on them.
+
+**Saved results.** The applied correction's payload adds `origin`, each unit
+fact's `conductors`, and the facts' `sealed` (the sealed file's payload, or
+`null`), and a unit gives `narrowest_w_um` and `narrowest_g_um` apart: the
+result payload is `scgsim.palace.electrostatic-result.v5` and the report
+`scgsim.palace.surface-correction-report.v3`. A version 4 result payload is
+refused rather than misread: its one `narrowest_w_or_g_um` cannot be split into
+w and g, and it does not say where its record came from. SCGSim only writes
+reports; their version changes so that a reader of version 2 is not misled.
+Reading a result payload back derives the flags again from the sealed facts, as
+it derives the units.
+
 ### The convergence runner {#convergence-runner}
 
 The run script starts the solver command through the convergence runner,
