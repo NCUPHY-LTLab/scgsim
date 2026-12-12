@@ -1,0 +1,158 @@
+---
+lang: zh-TW
+title: "為什麼自行開發 SCGSim"
+description: "對我們的版圖與求解器，SCGSim 做得到、我們比較過的版圖模擬工具做不到的事，以及自行開發讓我們能自己決定的事，每項說法都附來源。"
+scgsim-kind: "project"
+scgsim-status: "CONVERGING"
+scgsim-id: "docs/start/why-scgsim"
+---
+
+我們自行開發 SCGSim，是為了讓超導晶片的電磁模型由我們自己定義：哪塊金屬是哪個導體、表面在模態能量中的占比怎麼量，以及由哪個求解器來解。以下四個理由中，前兩個是 SCGSim 對我們的版圖與求解器做到、而下表比較的工具做不到的地方；後兩個是自行開發讓我們不必受制於別人決定的地方：
+
+1. [Palace 與 AEDT 求解同一個模型](#one-model)。
+2. [表面參與率從間隙邊量起，並在那裡修正](#surface-epr)。
+3. [導體由使用者宣告，超出規則的版圖會被拒絕](#declared-and-refused)。
+4. [SCGSim 的相依套件、版本與 API 由我們決定](#own-releases)。
+
+每個理由都依序說明：我們需要什麼、現有工具在哪裡做不到或會限制我們、SCGSim 怎麼做，以及證據。連到 SCGSim 程式與測試的連結都指向同一個固定版本，所以連結顯示的程式行不會移動。其他工具引用的是下表版本的官方原始碼或套件頁面，查證日期為 2026 年 12 月 12 日；之後的版本可能不同。
+
+## 比較的工具 {#tools-compared}
+
+| 工具 | 是什麼 | 查證版本 |
+| --- | --- | --- |
+| GSim | GDSFactory 的模擬套件，PyPI 上的 `gsim`，也是 SCGSim 最初衍生的來源 | [0.11.0][gs-pypi] |
+| Qiskit Metal | 超導元件設計框架，現以 Quantum Metal 之名發布 | [0.10.2][qm-pypi] |
+| pyEPR | 分析 HFSS 本徵模態結果的能量參與率套件，Qiskit Metal 的 EPR 分析透過它進行 | [1.0.2][pyepr-tag] |
+| KQCircuits | IQM 以 KLayout 為基礎的超導電路設計函式庫 | [4.9.20][kq-tag] |
+| Palace | SCGSim 為它準備執行的開源有限元素求解器 | [0.20.0][palace-tag] |
+
+## Palace 與 AEDT 求解同一個模型 {#one-model}
+
+**我們需要什麼。** 我們會用開源的 Palace 與 Ansys AEDT（HFSS 與 Q3D）求解同一個版圖，用其中一個檢查另一個，也依研究需要選用其中一個。這種比較只有在兩者求解同一個幾何時才有意義：同樣的導體輪廓、同樣的表面，以及同樣的 Surface EPR 條帶（表面上的一圈一圈區域，[下一個理由](#surface-epr)會說明）。如果每個求解器各自畫自己的模型，結果的差異可能來自畫法，而不是求解器。
+
+**現有工具在哪裡做不到。**
+
+- GSim 0.11.0 沒有 AEDT 後端：它的求解器是 GDSFactory FDTD、Palace、Meep 與 femwell（[README][gs-readme-solvers]）。
+- Qiskit Metal 0.10.2 把設計分別畫進每個工具：它的 Ansys renderer 在 Ansys 建模器裡逐一畫出多邊形（[原始碼][qm-ansys-draw]），它的 Gmsh renderer 則自己建立並拉伸幾何（[原始碼][qm-gmsh-extrude]）。
+- KQCircuits 4.9.20 匯出一個 GDS 檔與一份各層高度的表，再由每個後端各自建出 3D 模型：Ansys 端的腳本匯入 GDS 圖層並加厚（[原始碼][kq-ansys-import]）；給 Elmer 用時，Gmsh 端的腳本讀入 GDS 再拉伸（[原始碼][kq-gmsh-extrude]）。
+
+後兩者共用同一份圖，但 3D 模型建了兩次，由兩段不同的程式建出。
+
+**SCGSim 怎麼做。** SCGSim 的幾何建構器 SGB 從 `GeometryPlan`（保存版圖、層疊結構與你命名的導體的物件）只建一次 3D 模型，Palace 對這個模型產生網格。給 AEDT 時，SCGSim 把同一次建構匯出成 STEP 檔。在 AEDT 裡，它匯入這個檔案，檢查匯入的實體正好是它匯出的那些，再依模型的 **sidecar** 做每一項指定。sidecar 是寫在模型旁的紀錄，說明每個面與體來自哪個導體、Net 與條帶。AEDT 不自己畫任何幾何。AEDT 的 `thin_film` 與 `solid` 兩種選擇，是同一個建構器的兩種建構，分別對應 Palace 的薄片金屬與有厚度金屬模型。
+
+共用幾何不代表數字可以互換：每個求解器仍保有自己的邊界、單位，以及導體、埠與模態的順序。
+
+**證據。**
+
+- SCGSim 文件：[每個 3D 計算求解同一個模型](../reference/supported-calculations.qmd#source-and-result-differences)，以及 [AEDT 的 `solid` 與 `thin_film`](../reference/specs/aedt-runtime.qmd#aedt-solid-thin-film)。
+- SCGSim 原始碼：[AEDT 的準備步驟匯出 Palace 產生網格的那次建構][sg-aedt-model]，以及 [AEDT 匯入時檢查檔案並依 sidecar 指定][sg-aedt-import]。
+- SCGSim 測試：[`solid` 與 `thin_film` 是建構器的兩種建構][sg-test-aedt-routes]；[HFSS 從同一個模型讀取每個表面與它的邊距條帶][sg-test-hfss-bands]。
+
+## 表面參與率從間隙邊量起 {#surface-epr}
+
+**我們需要什麼。** 晶片表面的薄膜，也就是金屬與空氣之間（MA）、金屬與基板之間（MS）、基板與空氣之間（SA）的薄膜，常常限制量子位元的 Q。一層薄膜的**參與率**，也就是它在模態電能中的占比，乘上它的損耗正切，就是它在模態損耗中的占比。這個參與率大多集中在緊貼**間隙邊**的那一圈表面上；間隙邊是導體面向裸露基板的邊。這一圈也是 3D 網格最拿不準場的地方：在一次執行紀錄中，200 µm 焊墊邊緣 0.5 µm 寬的那一圈，只占焊墊下方面積的 1 %，卻占了它 MS 參與率的 29 %（[數字](../concepts/surface-epr.qmd#surface-distance-band-correction)）。我們需要不含這一圈地讀取表面，用更精細的邊緣 2D 截面算出的值取代這一圈，並保留兩個數字，讓修正的大小能列入誤差預算。
+
+**現有工具在哪裡做不到。**
+
+- Palace 0.20.0 在設定檔列出的邊界表面上計算 MA、MS、SA 薄膜的參與率（[指南][palace-guide]、[原始碼][palace-src]）。這些表面是哪些，以及間隙邊旁的那一圈是否自成一個表面，由建立網格的人決定。
+- Qiskit Metal 0.10.2 的 EPR 分析透過 pyEPR 1.0.2 進行（[原始碼][qm-epr]），而 pyEPR 在 HFSS 裡對每個具名表面的整面積分場（[原始碼][pyepr-qsurface]）。
+- GSim 0.11.0 不會在 Palace 設定裡寫出薄膜參與率的設定：它寫出的區域後處理只有能量與探針（[原始碼][gs-domains]）。
+- KQCircuits 4.9.20 最接近。它可以把分區限制在離金屬邊一定距離內（[原始碼][kq-partition]），並沿使用者放置的切線，用 2D 截面修正這些分區，預設由 Elmer 求解（[原始碼][kq-correction]）。它是為自己的 KLayout 版圖模型這樣做；我們需要的是用 Palace 與 HFSS 求解的 GDSFactory 版圖。
+
+**SCGSim 怎麼做。** 你在 plan 上為每種薄膜宣告一次厚度、介電常數、損耗正切，以及**邊距**，也就是離間隙邊的距離（µm）。SGB 依這些距離把每個表面切成**條帶**，所以條帶就是同一個模型的面，Palace 與 HFSS 本徵模態讀到的是同一組條帶。只有間隙邊算數：晶粒邊緣、兩個導體相接的邊，以及旁邊只有真空的邊都不算。每個邊距會在整面那一列旁多一列，讀取從該邊距往內的表面。
+
+對 Palace 靜電模擬，SCGSim 套用 Wang 等人的邊緣修正（[arXiv:1509.01854](https://arxiv.org/abs/1509.01854)）：邊距為 0.5 與 1 µm 時，從邊緣到 1 µm 的那一圈，換成係數 F 乘以 0.5 到 1 µm 的條帶，而這個條帶是 3D 計算解析得到的。F 是在邊緣的 2D 截面中，整圈相對於這個條帶所占的比值，每種薄膜類型一個。F 來自一份有版本的紀錄，例如 OrcaPen SC PDK 發布的紀錄；SCGSim 目前不自己計算 F。執行會帶著準備時用的那份紀錄，報告則把每個表面修正前後的值並排列出。修正不適用的表面，例如位在厚度與紀錄截面不同的導體上，會保留求解值並說明原因。位在窄於 10 µm 的導體上、離另一個導體不到 10 µm，或導體上有 junction 的表面，照樣修正並加上標記，因為論文的焊墊與間隙都至少 10 µm 寬。
+
+**證據。**
+
+- SCGSim 文件：[條帶與邊距列](../concepts/surface-epr.qmd#surface-distance-band-correction)、[邊緣修正](../concepts/surface-epr.qmd#edge-correction)、[修正紀錄與它的報告](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction)，以及[版圖為了條帶要遵守的規則](../reference/supported-scope.qmd#rules-margins)。
+- SCGSim 原始碼：[修正紀錄如何套用到每個表面][sg-correction-src]。
+- SCGSim 測試：[條帶面積加總正好等於所在表面][sg-test-band-partition]；[條帶面積與 KLayout 對同一形狀的獨立內縮結果一致][sg-test-band-oracle]；[每個表面被修正、被取代或保留求解值，並附原因][sg-test-correction-units]；[報告列出每個表面修正前後的值][sg-test-correction-report]；[標記不會改變修正][sg-test-flags]。
+
+## 宣告導體，拒絕超出規則的版圖 {#declared-and-refused}
+
+**我們需要什麼。** 電容矩陣的每一列對應一個我們想要的導體，所以模型必須從設計取得導體，而不是看圖形剛好碰在一起。兩個焊墊因為畫錯而相碰時，必須回報為短路。模型無法忠實表示的版圖，例如幾奈米寬的細縫，或座標對齊到版圖格點後就閉合的間隙，必須停下來並指出違反的規則與位置，而不是被悄悄改成能求解的樣子。
+
+**現有工具在哪裡做不到。**
+
+- GSim 0.11.0 從幾何找出 net：同一層上重疊或共用邊的圖形，或由通孔連起來的圖形，就算同一個 net（[原始碼][gs-nets]）。
+- KQCircuits 4.9.20 把相碰的金屬圖形合併成一個部分（[原始碼][kq-connect]）；接著由埠決定哪個部分是訊號，碰到模擬邊界框的部分則成為接地（[原始碼][kq-ground]）。
+
+在這兩者中，兩個相碰的焊墊在設計上就是同一個導體。
+
+**SCGSim 怎麼做。** SCGSim 只從元件的 `component_semantics` 紀錄讀取導體、埠與接地貢獻，從不從圖形推測。你用 `plan.set_nets` 宣告每個 **Net**，也就是一塊具名、作為同一個導體的金屬。SCGSim 從不因為圖形相碰就把它們合併：不同 Net 的兩個導體相碰或重疊就是短路，會連同位置一起被拒絕。[支援範圍](../reference/supported-scope.qmd#layout-rules)列出版圖必須遵守的規則；違反任何一條，錯誤訊息都會指出是哪條規則、在哪裡，而該頁也說明由誰修正。SCGSim 從不修補版圖：它不會閉合奈米級的間隙、刪除短邊或重新取樣曲線，因為它分辨不出這是畫圖的瑕疵，還是你刻意的設計。對符合規則的版圖，它在格點上建出的幾何正好是你宣告的那樣，條帶也與它吻合。
+
+[為什麼自行開發 OrcaPen][op-why] 說明了每塊模擬金屬如何追回它來自的 cell 與多邊形。
+
+**證據。**
+
+- SCGSim 文件：[版圖必須保證什麼](../reference/supported-scope.qmd#layout-rules)、[每種錯誤、負責的一方與下一步](../reference/supported-scope.qmd#when-something-fails)，以及 [SCGSim 不做什麼](../reference/supported-scope.qmd#not-done)。
+- SCGSim 測試：[相碰的焊墊在同一個 Net 時視為一個導體][sg-test-one-net]；[同樣的焊墊分屬兩個 Net 或沒有宣告 Net 時，會在相碰處被拒絕][sg-test-two-nets]；[對齊格點後才相碰的圖形，會在每個相碰處被拒絕][sg-test-snap]。
+
+## 相依套件、版本與 API 由我們決定 {#own-releases}
+
+**我們需要什麼。** 在物理需要時改變 SCGSim 的模型與 API，依我們自己的時程發布，並讓每個研究在它執行時的版本上都能重現，不論其他專案做了什麼決定。
+
+**上游會怎麼限制我們。** SCGSim 起初是從 GSim 衍生的下游版本。如果現在依賴 GSim 0.11.0，就表示：
+
+- 必須安裝 `gdsfactoryplus`：GSim 把它列為必要相依套件（[`pyproject.toml`][gs-pyproject]），而 PyPI 標示它為專有授權（[PyPI][gdsfp-pypi]）。`import gsim` 就會載入它，因為套件會匯入它的雲端模組，而雲端模組匯入 `gdsfactoryplus`（[`__init__.py`][gs-init]、[`gcloud.py`][gs-gcloud]）；
+- 必須跟著一個已經搬家的原始碼：`github.com/gdsfactory/gsim` 現在會轉址到 [`doplaydo/gsim-legacy`][gs-tag]。
+
+**SCGSim 怎麼做。** SCGSim 既不匯入 GSim，也不匯入 `gdsfactoryplus`，並且不承諾與 GSim 的 API 相容；它的來源只留作紀錄。SCGSim 採用 Apache-2.0 授權，必要相依套件只有 NumPy 與 Plotly；各求解器需要的套件以 extra 提供，其中一些固定到確切版本，例如 PyAEDT 1.3.0。每個版本都是一個 Git 標籤，研究專案以名稱安裝，所以只有專案改了標籤，研究才會換版本；升級指南列出從每個舊版本升級的步驟。
+
+**證據。**
+
+- SCGSim 文件：[範圍與來源](../contribute/goals-and-upstream.qmd)、[固定 SCGSim 與 PDK 的版本](install.qmd#pair-with-the-pdk)，以及[升級指南](../guides/upgrade.qmd)。
+- SCGSim 原始碼：它的[相依套件、extra 與授權][sg-pyproject]。
+
+## 相關頁面 {#related}
+
+- [為什麼自行開發 OrcaPen][op-why]：OrcaPen 的 cell 如何寫明模擬需要的資訊、建出多晶粒覆晶堆疊，以及在畫 cell 的同時執行模擬本身的檢查。
+- [SCNSim](https://ncuphy-ltlab.github.io/scnsim/)：同一個團隊的電路網路模擬套件。
+
+[op-why]: https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/blob/develop/docs/zh-TW/home/why-orcapen.md
+
+[sg-aedt-model]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/src/scgsim/aedt/preparation/sgb_model.py#L1-L22
+[sg-aedt-import]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/src/scgsim/aedt/runtime/families/sgb_import.py#L1-L27
+[sg-test-aedt-routes]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_aedt_sgb_model.py#L68-L89
+[sg-test-hfss-bands]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_aedt_sgb_epr_source.py#L93-L119
+[sg-correction-src]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/src/scgsim/palace/results/surface_correction.py#L1-L33
+[sg-test-band-partition]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_sgb_inset.py#L141-L146
+[sg-test-band-oracle]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_sgb_inset.py#L204-L212
+[sg-test-correction-units]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_palace_surface_correction.py#L45-L72
+[sg-test-correction-report]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_palace_surface_correction.py#L534-L566
+[sg-test-flags]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_palace_surface_correction_flags.py#L158-L190
+[sg-test-one-net]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_simulation_drc.py#L761-L766
+[sg-test-two-nets]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_simulation_drc.py#L769-L782
+[sg-test-snap]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/tests/test_located_refusals.py#L400-L427
+[sg-pyproject]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/pyproject.toml#L6-L44
+
+[gs-pypi]: https://pypi.org/project/gsim/0.11.0/
+[gs-tag]: https://github.com/doplaydo/gsim-legacy/tree/0.11.0
+[gs-readme-solvers]: https://github.com/doplaydo/gsim-legacy/blob/0.11.0/README.md?plain=1#L15-L22
+[gs-domains]: https://github.com/doplaydo/gsim-legacy/blob/0.11.0/src/gsim/palace/mesh/config_generator.py#L962-L965
+[gs-nets]: https://github.com/doplaydo/gsim-legacy/blob/0.11.0/src/gsim/palace/mesh/nets.py#L1-L11
+[gs-pyproject]: https://github.com/doplaydo/gsim-legacy/blob/0.11.0/pyproject.toml#L16
+[gs-init]: https://github.com/doplaydo/gsim-legacy/blob/0.11.0/src/gsim/__init__.py#L14-L15
+[gs-gcloud]: https://github.com/doplaydo/gsim-legacy/blob/0.11.0/src/gsim/gcloud.py#L1-L4
+[gdsfp-pypi]: https://pypi.org/project/gdsfactoryplus/2.4.588/
+
+[qm-pypi]: https://pypi.org/project/quantum-metal/0.10.2/
+[qm-ansys-draw]: https://github.com/qiskit-community/qiskit-metal/blob/v0.10.2/src/qiskit_metal/renderers/renderer_ansys/ansys_renderer.py#L1232-L1300
+[qm-gmsh-extrude]: https://github.com/qiskit-community/qiskit-metal/blob/v0.10.2/src/qiskit_metal/renderers/renderer_gmsh/gmsh_renderer.py#L662-L705
+[qm-epr]: https://github.com/qiskit-community/qiskit-metal/blob/v0.10.2/src/qiskit_metal/renderers/renderer_ansys/ansys_renderer.py#L1795-L1821
+
+[pyepr-tag]: https://github.com/zlatko-minev/pyEPR/tree/1.0.2
+[pyepr-qsurface]: https://github.com/zlatko-minev/pyEPR/blob/1.0.2/pyEPR/core_distributed_analysis.py#L976-L1007
+
+[kq-tag]: https://github.com/iqm-finland/KQCircuits/tree/v4.9.20
+[kq-ansys-import]: https://github.com/iqm-finland/KQCircuits/blob/v4.9.20/klayout_package/python/scripts/simulations/ansys/import_simulation_geometry.py#L121-L148
+[kq-gmsh-extrude]: https://github.com/iqm-finland/KQCircuits/blob/v4.9.20/klayout_package/python/scripts/simulations/elmer/gmsh_helpers.py#L66-L129
+[kq-partition]: https://github.com/iqm-finland/KQCircuits/blob/v4.9.20/klayout_package/python/kqcircuits/simulations/partition_region.py#L29-L58
+[kq-correction]: https://github.com/iqm-finland/KQCircuits/blob/v4.9.20/klayout_package/python/kqcircuits/simulations/export/cross_section/epr_correction_export.py#L33-L91
+[kq-connect]: https://github.com/iqm-finland/KQCircuits/blob/v4.9.20/klayout_package/python/kqcircuits/simulations/layered_simulation.py#L262-L271
+[kq-ground]: https://github.com/iqm-finland/KQCircuits/blob/v4.9.20/klayout_package/python/kqcircuits/simulations/layered_simulation.py#L315-L324
+
+[palace-tag]: https://github.com/awslabs/palace/releases/tag/v0.20.0
+[palace-guide]: https://github.com/awslabs/palace/blob/v0.20.0/docs/src/guide/postprocessing.md?plain=1#L124-L132
+[palace-src]: https://github.com/awslabs/palace/blob/v0.20.0/palace/models/surfacepostoperator.cpp#L154-L184

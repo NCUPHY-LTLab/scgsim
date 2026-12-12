@@ -83,6 +83,7 @@ website:
     contents:
     - text: 首頁
       href: index.qmd
+    - docs/start/why-scgsim.qmd
     - docs/start/install.qmd
     - docs/start/first-simulation.qmd
     - docs/start/choose-a-simulation.qmd
