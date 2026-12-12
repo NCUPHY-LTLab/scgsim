@@ -12,7 +12,13 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from palace_sgb_support import MATERIALS, effective_input, sidecar_of, surface_epr_specs
+from palace_sgb_support import (
+    MATERIALS,
+    effective_input,
+    regions_of,
+    sidecar_of,
+    surface_epr_specs,
+)
 
 from scgsim.contracts.palace_run_folder import MESH, MESH_MANIFEST, route_provenance
 from scgsim.geometry.source.surface_epr_specs import normalize_surface_epr_specs
@@ -80,7 +86,13 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
         mesh_name=MESH,
         route="B",
         route_a_thin_film=None,
-        meshing=MESHING,
+        meshing={
+            **MESHING,
+            "statistics": {
+                **MESHING["statistics"],
+                "physical_regions": regions_of(groups),
+            },
+        },
     )
     (run / MESH_MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
     (run / route_provenance("B")).write_text('{"route": "B"}\n', encoding="utf-8")

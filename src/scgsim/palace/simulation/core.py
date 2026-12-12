@@ -39,6 +39,7 @@ from ..config.convergence import ConvergenceDeclaration, Criterion, CriterionGro
 from ..config.convergence_plan import PlanContext, convergence_plan
 from ..config.files import MetadataFile, persist_problem_files
 from ..config.index import IndexEntry
+from ..config.mesh_attributes import require_attributes_in_mesh
 from ..config.numerical import (
     PROBLEM_DEFAULT,
     NumericalControls,
@@ -561,9 +562,17 @@ class PalaceSimulation(ABC):
         the config cannot satisfy leaves the run folder as it was.  Without a declaration an earlier plan is
         removed, and so is each of ``removed``, a file an earlier config of the problem wrote and this one does
         not.  The simulation then reaches ``CONFIG_WRITTEN``.
+
+        Raises:
+            ValueError: the config names an attribute that is not a physical group of the mesh in the
+                dimension its section needs.
         """
         mesh = self._require("write_config", self._mesh_result)
         config_path = mesh.output_dir / CONFIG
+        # Before anything is written: the one point every problem's config goes through.
+        require_attributes_in_mesh(
+            config, json.loads(mesh.mesh_manifest_path.read_text(encoding="utf-8"))
+        )
         plan = (
             None
             if self.convergence is None

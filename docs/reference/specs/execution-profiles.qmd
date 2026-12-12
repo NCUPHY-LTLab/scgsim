@@ -144,6 +144,24 @@ node.
 The ID is your check that the folder you read is the one you prepared: take it
 from your own notes, never from files that came back with the folder.
 
+### What SCGSim checks before the folder leaves {#handoff-checks}
+
+SCGSim makes two checks itself, so you do not repeat them on the mesh or the
+archive:
+
+- **The config names only groups the mesh has.** `write_config()` refuses a
+  config in which an `Attributes` entry is not a physical group of
+  `palace.msh`, or is one of the wrong dimension: a domain row (`Domains`) must
+  name 3D groups and a boundary row (`Boundaries`) 2D groups. It reads the
+  groups from the mesh manifest, which records what Gmsh read back from the
+  written `palace.msh`. A refusal writes no `config.json`.
+- **The archive holds the sealed files.** `prepare_handoff()` reads the `.tar.gz`
+  back after writing it and requires `palace.msh`, every sealed input and every
+  member the archive manifest lists to be in it with the recorded SHA-256. A
+  mismatch is refused and the archive removed. The result is in the resource
+  record, under `archive.readback`: `status` (`matched`), `files_checked` and
+  the `path` and `sha256` of `mesh`.
+
 ### AEDT {#aedt-prepared-native-epr-stages}
 
 These profiles are Palace's. An AEDT handoff is run with
