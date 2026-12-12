@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import tarfile
+from collections.abc import Mapping
 from pathlib import Path
+from typing import IO
 
-from scgsim.refusal import Declared
+from scgsim.refusal import Declared, found_text, internal
 
 RETURNED_RUN_FOLDER = (
     "the run folder Palace returned: fetch it again, or run the handoff again"
@@ -69,3 +73,44 @@ def resolve_run_archive_path(root: Path, relative: str) -> Path:
             )
         )
     return candidate
+
+
+def read_back_archive(archive: Path, folder: str, recorded: Mapping[str, str]) -> int:
+    """Read ``archive`` back and require each recorded file to be in it with its recorded SHA-256.
+
+    ``recorded`` maps a run-folder path to the SHA-256 recorded for it; ``folder`` is the run folder's name,
+    the prefix of every member.  Returns how many files were checked.
+
+    Raises:
+        ValueError: a recorded file is missing from the archive or has other bytes in it.
+    """
+    in_archive: dict[str, str] = {}
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar:
+            logical = logical_tar_member_name(member.name, folder)
+            handle = tar.extractfile(member) if member.isfile() else None
+            if logical is not None and handle is not None:
+                in_archive[logical] = _sha256_of(handle)
+    for path, sha256 in recorded.items():
+        if path not in in_archive:
+            raise ValueError(
+                internal(
+                    f"handoff archive {archive.name} does not hold {path}, which the handoff records"
+                )
+            )
+        if in_archive[path] != sha256:
+            raise ValueError(
+                internal(
+                    f"handoff archive {archive.name} holds {path} with other bytes than the handoff recorded: "
+                    + found_text(in_archive[path], sha256)
+                )
+            )
+    return len(recorded)
+
+
+def _sha256_of(handle: IO[bytes]) -> str:
+    """The SHA-256 of the bytes ``handle`` yields, read in blocks."""
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: handle.read(1 << 20), b""):
+        digest.update(chunk)
+    return digest.hexdigest()

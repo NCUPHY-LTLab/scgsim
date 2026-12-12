@@ -92,6 +92,13 @@ python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" 
 
 這個 ID 用來確認你讀取的資料夾就是你準備的那一個：請從你自己的記錄取得它，絕不要從隨資料夾帶回的檔案取得。
 
+### 資料夾離開前 SCGSim 檢查什麼 {#handoff-checks}
+
+SCGSim 自己做兩項檢查，所以你不必再對網格或壓縮檔重複檢查：
+
+- **config 只提到網格裡有的 group。** `write_config()` 會拒絕這樣的 config：其中某個 `Attributes` 不是 `palace.msh` 的 physical group，或維度不對。區域列（`Domains`）必須是 3D group，邊界列（`Boundaries`）必須是 2D group。group 取自網格 manifest，它記錄 Gmsh 從寫出的 `palace.msh` 讀回的內容。被拒絕時不會寫出 `config.json`。
+- **壓縮檔含有封存的檔案。** `prepare_handoff()` 在寫完 `.tar.gz` 後把它讀回，要求 `palace.msh`、每個封存的輸入、以及壓縮檔 manifest 列出的每個成員都在裡面，且 SHA-256 與記錄相同。不符就拒絕並刪除該壓縮檔。結果記在 resource record 的 `archive.readback`：`status`（`matched`）、`files_checked`，以及 `mesh` 的 `path` 與 `sha256`。
+
 ### AEDT {#aedt-prepared-native-epr-stages}
 
 這些設定檔屬於 Palace。AEDT 交接以 `python -m scgsim.aedt.run ... --execute` 在裝有 AEDT 的主機上執行，並以 `resolve_results(run_dir)` 讀取；HFSS EPR 也可以交給 AEDT 的批次求解器在另一台主機求解。兩者都在 [AEDT：執行什麼、回傳什麼](aedt-runtime.qmd#prepared-native-hfss-epr-batch)。
