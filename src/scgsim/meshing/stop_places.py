@@ -4,7 +4,8 @@ Owns the answer to "who must act, and where" when the repair loop stops without 
 bad element is placed where the loop refined it, with the reach of that refinement: the fine core of the local
 size that holds it, or the size it would ask for of its own (:func:`~scgsim.meshing.repair.refinement_reach`).
 Elements held by one local size, or whose own reaches overlap (directly or through a chain), are one place,
-and its centre and radius are a sphere that covers every element's reach.  The meshing-stage findings
+and its centre and radius are a sphere that covers every element's reach; the place names its worst element
+with its own position, volume and groups.  The meshing-stage findings
 (``fine_structure``) whose box lies within that reach of an element are the fine structure at that place, each
 with its owner; a place with none is the mesher's to answer for.
 """
@@ -39,6 +40,9 @@ class StopPlace:
             "radius_um": self.radius_um,
             "bad_elements": len(self.elements),
             "worst_quality": min(e.quality for e in self.elements),
+            "worst_element": min(
+                self.elements, key=lambda e: (e.quality, e.element)
+            ).report_record(),
             "elements": sorted(e.element for e in self.elements),
             "fine_structure": [
                 {
