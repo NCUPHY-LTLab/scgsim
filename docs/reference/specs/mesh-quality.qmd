@@ -36,13 +36,13 @@ it are best, and the move is kept only when fewer of them are below the
 threshold; the geometry does not change. This removes the flat tetrahedra Gmsh
 can leave above a thin metal wall: one whose base is a triangle of a 0.1 µm
 side wall, about two micrometres long, and whose fourth corner sits one to two
-micrometres above the wall, almost in its plane. Elements still below the threshold are refined in
-the next repair round, within the
+micrometres above the wall, almost in its plane. Elements still below the
+threshold are refined in the next repair round, within the
 [budgets](palace-electrostatic-sgb.qmd#palace-mesh-controls), and a mesh that
 cannot be brought up to the threshold stops `mesh()`: no `palace.msh` is
-delivered. `set_mesh(recipe=GmshDefaultRecipe())` meshes once without repair or node
-moves and delivers the mesh whatever its quality; the report still records the
-minSICN and the tetrahedra below the threshold, and its `stop` is
+delivered. `set_mesh(recipe=GmshDefaultRecipe())` meshes once without repair or
+node moves and delivers the mesh whatever its quality; the report still records
+the minSICN and the tetrahedra below the threshold, and its `stop` is
 `report_only` when there are any. The check is made on the linear mesh,
 before any raising to the geometry order.
 

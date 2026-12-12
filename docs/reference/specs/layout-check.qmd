@@ -116,9 +116,9 @@ findings can matter even at a place that has none of its own. The JSON quality
 report lists every finding under `meshing_stage`. Then come the µm locations of
 the remaining bad elements (`stop_places`), each with its worst element (where
 it is, the volume group it is in and the groups of the faces it touches), and
-the findings at those places, with their owner and fix. A place is the reach of the refinement the loop
-applied there. A place with no finding is SCGSim's to answer for; when the
-model has findings elsewhere, act on those as well.
+the findings at those places, with their owner and fix. A place is the reach of
+the refinement the loop applied there. A place with no finding is SCGSim's to
+answer for; when the model has findings elsewhere, act on those as well.
 [Tetrahedral mesh quality](mesh-quality.qmd) describes the quality report.
 
 ## What the check uses {#what-the-check-uses}
