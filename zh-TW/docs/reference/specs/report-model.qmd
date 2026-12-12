@@ -52,6 +52,42 @@ aliases:
 
 只回傳一部分的計算，`inspect_run_trustworthiness()` 對資料夾中有的回合顯示同一張表，判定會計算讀到的回合，例如「3 passes read (passes 1, 4 and 5)」。
 
+## 每個回合的成本 {#pass-cost}
+
+Electrostatic 或 Eigenmode 計算的 `show_simulation_benchmark()` 每個回合顯示一列：自由度、網格元素數、這個回合的耗時，以及到目前為止單一節點的峰值記憶體。它的 `data["pass_cost_records"]` 以程式可讀的形式保存同樣的回合，每筆紀錄的 `phases` 說明這個回合的時間與記憶體花在哪裡。以兩條金屬條、細化五次的 Electrostatic 計算的最後一個回合為例：
+
+```python
+records = result.show_simulation_benchmark().data["pass_cost_records"]
+estimation = records[-1]["phases"]["error_estimation"]
+estimation["seconds"]                     # 46.48
+estimation["peak_node_memory_growth_mb"]  # 8286.87
+estimation["palace_phases"]               # ("Estimation", "Construction", "Solve")
+```
+
+`phases` 為 Palace 的每一組階段各有一項，順序固定如下：
+
+| 組 | Palace 的階段 |
+|---|---|
+| `initialization` | Initialization、Mesh Preprocessing |
+| `operator_construction` | Operator Construction 及其波埠階段 |
+| `linear_solve` | Linear Solve 及其 Setup、Preconditioner 與 Coarse Solve |
+| `eigenvalue_solve` | Eigenvalue Solve、Div.-Free Projection |
+| `error_estimation` | Estimation 及其 Construction 與 Solve |
+| `mesh_adaptation` | Adaptation 及其 Rebalancing：產生這個回合網格的那次細化 |
+| `postprocessing` | Postprocessing、Far Fields、Disk IO |
+| `field_output` | ParaView 與 grid function 場檔案 |
+| `other` | Palace 計時的其他所有階段，例如 Time Stepping |
+
+每一項有三個值：
+
+- `seconds`：這個回合花在這組階段的時間。Palace 從計算開始累計時間，所以這是與前一個回合的差，和這個回合本身的耗時算法相同。各階段不重疊，所以各組加起來就是這個回合的耗時，只差兩個階段之間的片刻。
+- `peak_node_memory_growth_mb`：從計算開始到這個回合結束，這組階段讓單一節點的峰值記憶體上升了多少，單位是 2^20 位元組的 MB。峰值是到目前為止的最高值，所以和這個回合本身的峰值記憶體一樣，不按回合拆開。
+- `palace_phases`：這組加總的階段，用 Palace 在 `palace.json` 中的名稱。
+
+沒有執行的組是 `None`，不是 0。這個回合沒有執行它的任何階段時，`seconds` 是 `None`（Electrostatic 計算沒有本徵值求解，initialization 只在第 1 回合執行）；在它的任一階段執行之前，記憶體也是 `None`。無法得知一個回合的耗時時，`elapsed_pass_reason` 說明原因，各組都沒有 `seconds`。`palace.json` 沒有記錄每個階段的時間與記憶體時，該回合的 `phases` 是 `None`。
+
+這些值是 Palace 寫在每個回合 `palace.json` 中的數字：時間取 MPI rank 0，記憶體取上升最多的那個節點。Palace 的 log 印出同一組計時器的各 rank 平均，與 rank 0 每組只差幾毫秒。
+
 ## Driven 計算 {#driven-run}
 
 已解析的 Palace Driven 計算（S 參數，來自 `DrivenSim`）使用相同的呼叫。它的可信度與物理量視圖是 `DrivenTrustReport` 與 `DrivenPhysicsReport`；效能視圖與其他問題共用。
