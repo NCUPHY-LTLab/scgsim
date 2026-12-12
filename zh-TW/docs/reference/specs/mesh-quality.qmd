@@ -15,7 +15,7 @@ aliases:
 
 量測是每個四面體的最小帶號反條件數 **minSICN**。正四面體為 1，元素越扁越趨近 0，反轉的元素為負。每個四面體都必須達到 `quality_threshold`，除非你以 `set_mesh` 另設，否則為 0.01。作為參考：下方的真實報告最低 minSICN 為 0.04212；在[條帶邊界量測](palace-electrostatic-sgb.qmd#palace-mesh-band-edges)中，交付的網格以倍數 2 達到 0.08 至 0.23，焊墊以倍數 8 為 0.014 至 0.019，而停滯的網格留有 0.003 至 0.004 的元素。
 
-使用 `FeatureRecipe`、`GlobalSizeRecipe` 或 `UniformBoundaryRecipe` 時，低於門檻的元素會在下一輪修補中細化，不超過[預算](palace-electrostatic-sgb.qmd#palace-mesh-controls)；無法提升到門檻的網格會使 `mesh()` 停止，不交付 `palace.msh`。`set_mesh(recipe=GmshDefaultRecipe())` 只產生一次網格、不修補，不論品質都交付；報告仍記錄 minSICN 與低於門檻的四面體數，有這類四面體時，其 `stop` 為 `report_only`。檢查在線性網格上進行，早於任何提升到幾何階數的步驟。
+使用 `FeatureRecipe`、`GlobalSizeRecipe` 或 `UniformBoundaryRecipe` 時，每個網格會先在「移動一個節點就夠」的地方改善：位於真空或介電質內部、不在模型任何面上的節點，會移到讓周圍四面體最好的位置；只有周圍低於門檻的四面體因此變少，這次移動才會保留。幾何不會改變。這能清掉 Gmsh 在薄金屬側壁上方可能留下的扁四面體：底面是 0.1 µm 側壁上一個約 2 µm 長的三角形，第四個角在側壁上方 1 至 2 µm，幾乎就在側壁所在的平面上。仍低於門檻的元素會在下一輪修補中細化，不超過[預算](palace-electrostatic-sgb.qmd#palace-mesh-controls)；無法提升到門檻的網格會使 `mesh()` 停止，不交付 `palace.msh`。`set_mesh(recipe=GmshDefaultRecipe())` 只產生一次網格、不修補也不移動節點，不論品質都交付；報告仍記錄 minSICN 與低於門檻的四面體數，有這類四面體時，其 `stop` 為 `report_only`。檢查在線性網格上進行，早於任何提升到幾何階數的步驟。
 
 通過的網格是元素有效的網格，不是收斂的結果：收斂要從求解器的各回合（pass）讀出（[收斂宣告](palace-electrostatic-sgb.qmd#convergence-declaration)）。
 
@@ -38,9 +38,9 @@ scgsim.meshing scgsim.meshing.features/3: clean after 0 refinement rounds
 |---|---|
 | `quality_measure`、`threshold` | `minSICN` 與這次計算採用的門檻。 |
 | `stop`、`rounds`、`history` | 修補如何結束，以及每一輪改變了什麼。 |
-| `mesh` | 四面體與節點數、`min_quality`、低於門檻的 `bad_count`、`measured_on`（`linear mesh before elevation`）、交付的 `geometry_order` 與三維演算法。沒有任何一輪產生網格時為 `null`。 |
+| `mesh` | 四面體與節點數、`min_quality`、低於門檻的 `bad_count`、移動節點前低於門檻的 `bad_before_moves` 與移動的節點數 `moved_nodes`、`measured_on`（`linear mesh before elevation`）、交付的 `geometry_order` 與三維演算法。沒有任何一輪產生網格時為 `null`。 |
 | `meshing_stage` | 網格階段檢查的每項發現及其使用的限制，與 `simulation_drc` 的回報相同。交付網格時為 `null`。 |
-| `remaining_bad`、`stop_places` | 仍低於門檻的元素，含位置、群組與特徵種類，以及它們聚集的位置與該處的細邊或細面。正常結束時為空。 |
+| `remaining_bad`、`stop_places` | 仍低於門檻的元素，含位置、所在 volume 的群組、碰到的面的群組與特徵種類，以及它們聚集的位置；每個位置附上最差的元素與該處的細邊或細面。正常結束時為空。 |
 | `recipe`、`repair`、`mesher`、`budgets`、`time_budget` | 這次計算使用的設定。 |
 | `timing` | 總計、每輪、網格產生與檢查的秒數，集中在一個鍵下，所以同一輸入的兩次計算除此之外完全相同。 |
 :::

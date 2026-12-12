@@ -1,11 +1,12 @@
 """The quality report: a JSON document and a short text summary of one meshing run.
 
 Owns what a run says about itself: the recipe (name, version, parameters), the repair policy, the mesher
-options and the budgets, the time budget of the model, the threshold, how the loop stopped, the counts,
-and the bad elements that remain with their location, groups and feature kinds.  A run that stops without a
-clean mesh also says what the meshing-stage check finds in its model (``meshing_stage``: every fine edge and
-face, wherever it is) and where its bad elements are (``stop_places``): each place in micrometres, and the
-findings there with their owner and fix.  The counts and the
+options and the budgets, the time budget of the model, the threshold, how the loop stopped, the counts
+(with how many tetrahedra were below the threshold before the free-node moves, and how many nodes those
+moved), and the bad elements that remain with their place, volume, groups and feature kinds.  A run that
+stops without a clean mesh also says what the meshing-stage check finds in its model (``meshing_stage``:
+every fine edge and face, wherever it is) and where its bad elements are (``stop_places``): each place in
+micrometres with its worst element, and the findings there with their owner and fix.  The counts and the
 minimum quality are measured on the linear mesh, before any elevation to a higher order; the report says
 so.  All timings sit under one
 ``timing`` key, so two runs of the same input compare equal without it.
@@ -27,7 +28,7 @@ from .recipes import SizingRecipe
 from .repair import Budgets, RepairOutcome, RepairPolicy, TimeBudget
 from .stop_places import StopPlace
 
-REPORT_VERSION = "scgsim.meshing.report/5"
+REPORT_VERSION = "scgsim.meshing.report/6"
 MAX_LISTED_ELEMENTS = 200
 # How many elements, and how many places, the text summary names.
 _LISTED_IN_TEXT = 5
@@ -110,6 +111,8 @@ def build_report(
             "min_quality": audit.min_quality,
             "min_gamma": audit.min_gamma,
             "bad_count": audit.bad_count,
+            "bad_before_moves": audit.bad_before_moves,
+            "moved_nodes": audit.moved_nodes,
             "measured_on": MEASURED_ON,
             "geometry_order": outcome.geometry_order,
             "algorithm_3d": outcome.algorithm_3d,
@@ -156,15 +159,16 @@ def render_text(report: QualityReport) -> str:
             f"  {mesh['sized_curves']} sized curves, {mesh['local_sizes']} local sizes, smallest "
             f"{_size(mesh['smallest_local_size_um'])}"
         )
+        if mesh["bad_before_moves"]:
+            lines.append(
+                f"  {mesh['bad_before_moves']} below the threshold before the free-node moves, "
+                f"{mesh['moved_nodes']} node(s) moved"
+            )
     remaining = report["remaining_bad"]
     for location, count in remaining["by_location"].items():
         lines.append(f"  remaining bad, {location}: {count}")
     for element in remaining["listed"][:_LISTED_IN_TEXT]:
-        lines.append(
-            f"    element {element['element']} quality {element['quality']:.3g} "
-            f"{element['location']} groups {', '.join(element['groups']) or '-'} "
-            f"features {', '.join(element['feature_kinds']) or '-'}"
-        )
+        lines.append(f"    {_element_text(element)}")
     lines.extend(meshing_stage_lines(report))
     lines.extend(place_lines(report))
     budget = report["time_budget"]
@@ -219,6 +223,7 @@ def place_lines(report: QualityReport) -> list[str]:
             f"  where: {place['bad_elements']} bad element(s) within {place['radius_um']:.4g} um of "
             f"({x:.4f}, {y:.4f}, {z:.4f}) um"
         )
+        lines.append(f"    worst {_element_text(place['worst_element'])}")
         if not place["fine_structure"]:
             lines.append(
                 "    no fine edge or face below the meshing-stage limits there: the mesher's to answer "
@@ -250,25 +255,18 @@ def _remaining_bad(bad: tuple[BadElement, ...], bad_count: int) -> dict[str, Any
     return {
         "count": bad_count,
         "by_location": dict(sorted(by_location.items())),
-        "listed": [_listed(element) for element in worst],
+        "listed": [element.report_record() for element in worst],
     }
 
 
-def _listed(element: BadElement) -> dict[str, Any]:
-    return {
-        "element": element.element,
-        "quality": element.quality,
-        "centroid": list(element.centroid),
-        "shortest_edge_midpoint": list(element.shortest_edge_midpoint),
-        "edge_min": element.edge_min,
-        "edge_max": element.edge_max,
-        "location": element.location,
-        "curves": list(element.curves),
-        "points": list(element.points),
-        "sgb_ids": list(element.sgb_ids),
-        "groups": list(element.groups),
-        "feature_kinds": list(element.feature_kinds),
-    }
+def _element_text(element: dict[str, Any]) -> str:
+    """One listed bad element: its quality, where it is and in which volume, and what it touches."""
+    x, y, z = element["centroid"]
+    return (
+        f"element {element['element']} quality {element['quality']:.3g} at ({x:.4f}, {y:.4f}, {z:.4f}) um "
+        f"in {', '.join(element['volume_groups']) or '-'}, {element['location']} groups "
+        f"{', '.join(element['groups']) or '-'} features {', '.join(element['feature_kinds']) or '-'}"
+    )
 
 
 def _headline(report: QualityReport) -> str:

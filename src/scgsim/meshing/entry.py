@@ -82,19 +82,21 @@ def mesh_sgb(  # noqa: PLR0913 -- the three paths, the required threshold and th
 
     The pipeline is the same for every recipe: ``recipe`` chooses the initial sizes, ``repair`` how the
     loop refines around bad elements, ``budgets`` when it gives up (``Budgets(max_rounds=0)`` meshes once
-    without repair; the threshold still applies), and ``mesher`` the Gmsh algorithms and the order of the
-    delivered mesh.  The time budget is measured from the start of this call and scales with the model's
-    footprint (its x by y extent, vacuum included): see :class:`~scgsim.meshing.repair.Budgets`.  Reading
-    that extent must finish within the unscaled limit, since the scaled one is not known before.  The
-    threshold and the report's counts refer to the linear mesh: with ``mesher.geometry_order`` above 1
-    the accepted mesh is raised to that order afterwards, in the worker that still has the CAD, and the
-    file at ``<xao stem>.msh`` is the elevated one.
+    without a refinement round; the threshold still applies), and ``mesher`` the Gmsh algorithms and the
+    order of the delivered mesh.  Every mesh first has its tetrahedra below the threshold raised, where moving
+    a node inside a volume can raise them (``free_nodes``), before it is audited.  The time budget is
+    measured from the start of this call and scales with the model's footprint (its x by y extent, vacuum
+    included): see :class:`~scgsim.meshing.repair.Budgets`.  Reading that extent must finish within the
+    unscaled limit, since the scaled one is not known before.  The threshold and the report's counts refer to
+    the linear mesh: with ``mesher.geometry_order`` above 1 the accepted mesh is raised to that order
+    afterwards, in the worker that still has the CAD, and the file at ``<xao stem>.msh`` is the elevated one.
 
     ``GmshDefaultRecipe`` is the one report-only recipe, and never the default: no size of SCGSim's own,
-    one mesh without repair whatever ``budgets.max_rounds`` says, and the mesh is delivered whatever its
-    quality.  The report still records the minSICN and the tetrahedra below ``threshold``, with
-    ``stop="report_only"`` when there are any; the threshold refuses nothing, so the mesh has no quality
-    guarantee.  The tetrahedron and time budgets and the order elevation apply as for every recipe.
+    one mesh without repair (no refinement round and no node moves) whatever ``budgets.max_rounds`` says,
+    and the mesh is delivered whatever its quality.  The report still records the minSICN and the tetrahedra
+    below ``threshold``, with ``stop="report_only"`` when there are any; the threshold refuses nothing, so the
+    mesh has no quality guarantee.  The tetrahedron and time budgets and the order elevation apply as for
+    every recipe.
 
     Two things are the caller's to keep, and are not checked:
 
@@ -110,7 +112,8 @@ def mesh_sgb(  # noqa: PLR0913 -- the three paths, the required threshold and th
     mesher crash).  The report is written then too, and the last mesh is kept as ``<stem>.rejected.msh``
     when a round made one.  The report and the error message then say what the meshing-stage check
     (:func:`check_fine_structure`) finds anywhere in the model, by class with its smallest finding, and where
-    the remaining bad elements are, in micrometres, with the findings at those places, their owner and fix.
+    the remaining bad elements are, in micrometres, each place with its worst element (its position, the
+    volume group it is in and the groups of the faces it touches) and the findings there, their owner and fix.
     The report lists every finding (``meshing_stage``).
     """
     if not math.isfinite(threshold):

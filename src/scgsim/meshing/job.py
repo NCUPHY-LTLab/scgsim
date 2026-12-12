@@ -33,6 +33,8 @@ class MeshJob:
     mesh that the loop would accept (no tetrahedron below the threshold, within the tetrahedron budget) is
     then raised to ``mesher.geometry_order`` in the same session and written to ``elevation.msh``.
     ``attribute=False`` counts the bad elements without attributing them, for meshes nobody repairs.
+    ``move_nodes`` raises the tetrahedra below the threshold by moving their free nodes before the audit
+    (``free_nodes``); it is ``False`` for the report-only recipe, whose mesh is Gmsh's own.
     """
 
     xao: Path
@@ -43,6 +45,7 @@ class MeshJob:
     mesher: MesherOptions = MesherOptions()
     attribute: bool = True
     elevation: Elevation | None = None
+    move_nodes: bool = True
 
     def to_json(self) -> dict[str, Any]:
         """The JSON form of the job; curve sizes are keyed by tag in ascending order."""
@@ -70,6 +73,7 @@ class MeshJob:
             "threshold": self.threshold,
             "mesher": asdict(self.mesher),
             "attribute": self.attribute,
+            "move_nodes": self.move_nodes,
             "elevation": None
             if self.elevation is None
             else {
@@ -113,6 +117,7 @@ class MeshJob:
             threshold=float(raw["threshold"]),
             mesher=MesherOptions(**raw["mesher"]),
             attribute=bool(raw["attribute"]),
+            move_nodes=bool(raw["move_nodes"]),
             elevation=None
             if raw["elevation"] is None
             else Elevation(

@@ -310,6 +310,7 @@ def bad_element(  # noqa: PLR0913 - a test builder with independent switches
         volumes=(),
         sgb_ids=(),
         groups=("MA::pad__sidewall",),
+        volume_groups=("vacuum",),
         feature_kinds=("film_sidewall",),
         candidates=tuple(
             CurveCandidate(t, edge, length) for t, edge, length in candidates
@@ -328,6 +329,8 @@ def audit_of(
         min_gamma=0.2,
         bad_count=len(bad),
         bad=bad,
+        bad_before_moves=len(bad),
+        moved_nodes=0,
         mesh_seconds=0.5,
         audit_seconds=0.1,
     )

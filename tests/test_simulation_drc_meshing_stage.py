@@ -540,6 +540,7 @@ def bad_at(element, point, *, edge_min, edge_max, quality=0.0005):
         volumes=(),
         sgb_ids=(),
         groups=(),
+        volume_groups=("VACUUM_REGION",),
         feature_kinds=(),
         candidates=(),
     )
@@ -584,6 +585,11 @@ def test_a_meshing_stop_names_where_and_who_must_act(monkeypatch, tmp_path):
     message = str(raised.value)
     assert "layout must act: A wall column gap" in message
     assert "the mesher's to answer for" in message
+    # Each place names its worst element where it is, in its volume, so no one has to open the rejected mesh.
+    assert (
+        "    worst element 2 quality 0.005 at (45.0000, 12.0000, 6.0000) um in VACUUM_REGION, point groups - "
+        "features -"
+    ) in message.splitlines()
 
 
 def test_a_mesh_stop_gives_the_meshing_stage_warnings_before_its_places(
