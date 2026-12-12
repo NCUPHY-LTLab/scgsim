@@ -85,7 +85,17 @@ def mesh_without_gmsh(monkeypatch: Any) -> None:
                 mesh_name=paths.mesh_path.name,
                 route=built.route,
                 route_a_thin_film=built.route_a_thin_film,
-                meshing={"statistics": {"physical_regions": regions_of(groups)}},
+                meshing={
+                    "statistics": {
+                        "physical_regions": regions_of(groups),
+                        "tetrahedral_topology": {
+                            "vertices": 100,
+                            "edges": 600,
+                            "faces": 900,
+                            "tetrahedra": 400,
+                        },
+                    }
+                },
             ),
         )
         thin_film = built.route_a_thin_film
