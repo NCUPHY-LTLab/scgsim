@@ -104,6 +104,63 @@ For a run that came back in part, `inspect_run_trustworthiness()` shows the
 same table for the passes the folder holds, and the verdict counts the passes
 read, for example "3 passes read (passes 1, 4 and 5)".
 
+## The cost of each pass {#pass-cost}
+
+`show_simulation_benchmark()` of an Electrostatic or Eigenmode run shows one
+row per pass: its degrees of freedom, its mesh elements, the time of that pass
+and the peak memory of a node so far. Its `data["pass_cost_records"]` holds
+the same passes for a program, and each record's `phases` says where the time
+and memory of its pass went. For the last pass of a two-strip Electrostatic
+run refined five times:
+
+```python
+records = result.show_simulation_benchmark().data["pass_cost_records"]
+estimation = records[-1]["phases"]["error_estimation"]
+estimation["seconds"]                     # 46.48
+estimation["peak_node_memory_growth_mb"]  # 8286.87
+estimation["palace_phases"]               # ("Estimation", "Construction", "Solve")
+```
+
+`phases` has one entry per group of Palace's phases, always in this order:
+
+| Group | Palace's phases |
+|---|---|
+| `initialization` | Initialization, Mesh Preprocessing |
+| `operator_construction` | Operator Construction, with its wave-port phases |
+| `linear_solve` | Linear Solve, with its Setup, Preconditioner and Coarse Solve |
+| `eigenvalue_solve` | Eigenvalue Solve, Div.-Free Projection |
+| `error_estimation` | Estimation, with its Construction and Solve |
+| `mesh_adaptation` | Adaptation, with its Rebalancing: the refinement that made this pass's mesh |
+| `postprocessing` | Postprocessing, Far Fields, Disk IO |
+| `field_output` | ParaView and grid-function field files |
+| `other` | Every other phase Palace times, such as Time Stepping |
+
+Each entry has three values:
+
+- `seconds`: the time this pass spent in the group's phases. Palace counts
+  time from the start of the run, so this is the difference from the pass
+  before, as for the time of the pass itself. The phases do not overlap, so
+  the groups add up to the time of the pass, less the moments between two
+  phases.
+- `peak_node_memory_growth_mb`: how much the group's phases raised the peak
+  memory of a node, from the start of the run to the end of this pass, in
+  megabytes of 2^20 bytes. A peak is the highest value so far, so it is not
+  split by pass, like the pass's own peak memory.
+- `palace_phases`: the phases the group adds up, by their names in Palace's
+  `palace.json`.
+
+A group that did not run is `None`, not 0. Its `seconds` are `None` when none
+of its phases ran in this pass (an Electrostatic run has no eigenvalue solve,
+and initialization runs in pass 1 only), and its memory is `None` until one of
+them has run. When the time of a pass cannot be told, `elapsed_pass_reason`
+says why and no group has `seconds`. `phases` is `None` for a pass whose
+`palace.json` does not record the time and memory of each phase.
+
+The values are those Palace writes in each pass's `palace.json`: the time on
+MPI rank 0 and, for memory, the node where it rose most. Palace's log prints
+the same timers with the mean over the ranks, which differs from rank 0 by a
+few milliseconds per group.
+
 ## A Driven run {#driven-run}
 
 A resolved Palace Driven run (S-parameters, from `DrivenSim`) has the same

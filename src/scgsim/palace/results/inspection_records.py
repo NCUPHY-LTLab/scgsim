@@ -96,11 +96,28 @@ class SurfaceMarginEprSeriesSnapshot:
 
 
 @dataclass(frozen=True)
+class PhaseTimers:
+    """Palace's timers of every phase at the end of one pass, as its ``palace.json`` records them.
+
+    Each is keyed by Palace's phase name as ``palace.json`` writes it (``LinearSolve``, ``Preconditioner``,
+    ...) and counts from the start of the run: ``seconds`` is ``ElapsedTime.Durations`` (the time on MPI rank
+    0), ``counts`` is ``ElapsedTime.Counts`` (how many times rank 0 ran the phase) and
+    ``peak_node_memory_growth_mb`` is ``PeakNodeMemoryGrowthMegabytes.Max`` (how much the peak memory of a
+    node rose while the phase ran, on the node where it rose most).  ``Total`` is not a phase and is left out.
+    """
+
+    seconds: dict[str, float]
+    counts: dict[str, int]
+    peak_node_memory_growth_mb: dict[str, float]
+
+
+@dataclass(frozen=True)
 class AmrPassSnapshot:
     """One solver snapshot from an AMR pass or the final output folder ``results/palace``.
 
     ``pass_index`` counts the refinements before the pass (0 for the solve on the input mesh);
     ``pass_number`` is the pass as Palace counts its solves, from 1, as the folder records it.
+    ``phase_timers`` are the per-phase timers of the pass's ``palace.json``, None when it records none.
     """
 
     pass_index: int
@@ -119,6 +136,7 @@ class AmrPassSnapshot:
     peak_node_memory_mb: float | None
     surface_margin_epr: tuple[SurfaceMarginEprSeriesSnapshot, ...] | None = None
     native_iteration: int | None = None
+    phase_timers: PhaseTimers | None = None
 
     @property
     def pass_number(self) -> int:
@@ -127,8 +145,42 @@ class AmrPassSnapshot:
 
 
 @dataclass(frozen=True)
+class PhaseCost:
+    """One group of Palace phases in one AMR pass: the time the pass spent in them and the peak memory they raised.
+
+    ``seconds`` is the time this pass spent in the group's phases, on MPI rank 0 as Palace records it.  It is
+    None when no phase of the group ran in this pass, and when the time of the pass cannot be told
+    (``PassCostRecord.elapsed_pass_reason`` says why).
+
+    ``peak_node_memory_growth_mb`` is how much the group's phases raised the peak memory of a node, from the
+    start of the run to the end of this pass, on the node where it rose most.  A peak is the highest value so
+    far, so like ``PassCostRecord.peak_node_memory_mb`` it is not split by pass.  It is None when no phase of
+    the group has run yet.
+
+    ``palace_phases`` are the Palace phases the group adds up, by their ``palace.json`` names.
+    """
+
+    seconds: float | None
+    peak_node_memory_growth_mb: float | None
+    palace_phases: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class PassCostRecord:
-    """One AMR pass worth of solver cost, for this run and later accumulation."""
+    """One AMR pass worth of solver cost, for this run and later accumulation.
+
+    ``elapsed_cumulative_s`` is Palace's elapsed time from the start of the run to the end of this pass and
+    ``elapsed_pass_s`` the time of this pass alone, the difference from the pass before; it is None when that
+    difference cannot be told, and ``elapsed_pass_reason`` says why.  ``peak_node_memory_mb`` is the highest
+    memory of a node so far.
+
+    ``phases`` says where the time and memory of the pass went, one ``PhaseCost`` per group of Palace phases,
+    in this order: ``initialization``, ``operator_construction``, ``linear_solve``, ``eigenvalue_solve``,
+    ``error_estimation``, ``mesh_adaptation`` (the refinement that made this pass's mesh), ``postprocessing``,
+    ``field_output`` (ParaView and grid-function files) and ``other`` (every phase no group names).  It is None
+    when the pass's ``palace.json`` records no time and memory per phase.  Times are in seconds, memory in
+    ``palace.json``'s megabytes (2**20 bytes).
+    """
 
     pass_index: int
     source: str
@@ -138,6 +190,7 @@ class PassCostRecord:
     elapsed_pass_s: float | None
     seconds_per_million_dof: float | None
     peak_node_memory_mb: float | None
+    phases: dict[str, PhaseCost] | None
     native_iteration: int | None = None
     elapsed_pass_reason: str | None = None
 

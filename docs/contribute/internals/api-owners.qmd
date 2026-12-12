@@ -188,8 +188,9 @@ making them public.
 | `scgsim.palace.reports.driven` | The trust and physics views of a Driven run | `DrivenTrustReport`, `DrivenPhysicsReport` |
 
 `scgsim.palace.results.inspection_records` also defines `AmrPassSnapshot`,
-`SurfaceEprRecord` and `SurfaceEprSeriesSnapshot`, which the package does not
-export.
+`PhaseCost`, `PhaseTimers`, `SurfaceEprRecord` and `SurfaceEprSeriesSnapshot`,
+which the package does not export; `PhaseCost` is the value type of
+`PassCostRecord.phases`.
 
 ## Palace submodules {#palace-direct-submodule-exports}
 

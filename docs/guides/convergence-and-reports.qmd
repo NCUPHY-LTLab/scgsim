@@ -210,8 +210,13 @@ per pass shows where the time went:
 
 Pass 4 alone took two thirds of the time, and each further pass would cost
 more: this is why Palace is stopped at convergence. The benchmark says nothing
-about whether the physics is right, and Palace's own timers overlap, so they
-are not added up.
+about whether the physics is right.
+
+To see where the time and memory of each pass went, read the benchmark's data:
+each record in `data["pass_cost_records"]` splits its pass into groups of
+Palace's phases, such as the linear solve and the error estimation, with the
+seconds the pass spent in each and how much each raised the peak memory
+([the cost of each pass](../reference/specs/report-model.qmd#pass-cost)).
 
 The layout of each view, card by card, is in the
 [report model](../reference/specs/report-model.qmd#declared-convergence).

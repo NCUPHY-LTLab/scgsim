@@ -75,8 +75,10 @@ from scgsim.palace.results.inspection_records import (
     PalaceFailureDiagnosis,
     PalaceResultSelection,
     PassCostRecord,
+    PhaseTimers,
     pass_number,
 )
+from scgsim.palace.results.phase_cost import RUN_START, pass_phase_costs
 from scgsim.palace.results.snapshots import (
     surface_margin_snapshots,
     surface_snapshots,
@@ -523,6 +525,7 @@ class PalaceTrustReport:
         records: list[PassCostRecord] = []
         previous_iteration: int | None = None
         previous_elapsed: float | None = None
+        previous_timers: PhaseTimers | None = None
         for pass_ in self.passes:
             iteration = pass_.native_iteration
             elapsed_pass, elapsed_reason = elapsed_pass_cost(
@@ -531,12 +534,22 @@ class PalaceTrustReport:
                 previous_iteration,
                 previous_elapsed,
             )
+            # A pass's phases start where its total time starts: at the start of the run for pass 1, at
+            # the end of the pass before otherwise, and nowhere known when its total time cannot be told.
+            if elapsed_pass is None:
+                phase_start = None
+            elif previous_iteration is None:
+                phase_start = RUN_START
+            else:
+                phase_start = previous_timers
             if iteration is None:
                 previous_iteration = None
                 previous_elapsed = None
+                previous_timers = None
             else:
                 previous_iteration = iteration
                 previous_elapsed = pass_.elapsed_total_s
+                previous_timers = pass_.phase_timers
             seconds_per_million = None
             if (
                 elapsed_pass is not None
@@ -555,6 +568,7 @@ class PalaceTrustReport:
                     elapsed_pass_s=elapsed_pass,
                     seconds_per_million_dof=seconds_per_million,
                     peak_node_memory_mb=pass_.peak_node_memory_mb,
+                    phases=pass_phase_costs(pass_.phase_timers, phase_start),
                     elapsed_pass_reason=elapsed_reason,
                 )
             )
