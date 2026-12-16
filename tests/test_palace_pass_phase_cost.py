@@ -14,14 +14,14 @@ same timers.  ``palace.json`` records rank 0's times, which agree with the mean 
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
 
 from scgsim.contracts.palace_convergence import ConvergenceCheck
 from scgsim.palace import PalaceResultSelection, PalaceTrustReport, PassCostRecord
-from scgsim.palace.results.inspection_records import AmrPassSnapshot
+from scgsim.palace.results.inspection_records import AmrPassSnapshot, pass_number
 from scgsim.palace.results.phase_cost import (
     OTHER,
     PHASE_GROUPS,
@@ -320,3 +320,98 @@ def test_without_the_start_of_the_pass_no_group_has_seconds():
     assert phases is not None
     assert phases["linear_solve"].seconds is None
     assert phases["linear_solve"].peak_node_memory_growth_mb == 10.0
+
+
+# The benchmark's figure of each pass's time by phase: one stacked piece per group with seconds.
+PHASE_FIGURE = "Time by phase per AMR pass"
+GROUP_LABELS = {
+    "initialization": "Initialization",
+    "operator_construction": "Operator construction",
+    "linear_solve": "Linear solve",
+    "eigenvalue_solve": "Eigenvalue solve",
+    "error_estimation": "Error estimation",
+    "mesh_adaptation": "Mesh adaptation",
+    "postprocessing": "Postprocessing",
+    "field_output": "Field output",
+    "other": "Other",
+}
+
+
+def _phase_figure(report: PalaceTrustReport):
+    """The benchmark's time-by-phase figure, or None when the benchmark draws none."""
+    figures = [
+        figure
+        for figure in report.benchmark_pass_figures()
+        if figure.layout.title.text == PHASE_FIGURE
+    ]
+    assert len(figures) <= 1
+    return figures[0] if figures else None
+
+
+def test_the_benchmark_stacks_each_pass_s_recorded_seconds_by_phase():
+    """Each piece is one group's seconds in one pass, in the record's order; a group without seconds draws none."""
+    report = _trust_report(_fixture_passes())
+    figure = _phase_figure(report)
+    assert figure is not None
+    assert figure.layout.barmode == "stack"
+    expected: dict[str, dict[int, float]] = {}
+    for group in GROUPS:
+        pieces = {
+            pass_number(record.pass_index): record.phases[group].seconds
+            for record in report.pass_cost_records()
+            if record.phases is not None and record.phases[group].seconds is not None
+        }
+        if pieces:
+            expected[GROUP_LABELS[group]] = pieces
+    drawn = {
+        trace.name: dict(zip(trace.x, trace.y, strict=True)) for trace in figure.data
+    }
+    assert drawn == expected
+    # The real Electrostatic run solves no eigenvalue problem, writes no ParaView files and runs no other phase.
+    assert list(drawn) == [
+        "Initialization",
+        "Operator construction",
+        "Linear solve",
+        "Error estimation",
+        "Mesh adaptation",
+        "Postprocessing",
+    ]
+    # Initialization ran in pass 1 only and no refinement made pass 1's mesh: no piece, not a piece of 0.
+    assert list(drawn["Initialization"]) == [1]
+    assert 1 not in drawn["Mesh adaptation"]
+    assert not figure.layout.annotations
+
+
+def test_a_pass_without_a_split_draws_no_piece_and_says_why():
+    """Pass 2 records no split, so neither it nor pass 3 (its difference from pass 2) has pieces; both say why."""
+    passes = list(_fixture_passes())
+    passes[1] = replace(passes[1], phase_timers=None)
+    figure = _phase_figure(_trust_report(tuple(passes)))
+    assert figure is not None
+    for trace in figure.data:
+        assert 2 not in trace.x and 3 not in trace.x, trace.name
+        assert 4 in trace.x or trace.name == "Initialization"
+    marks = {
+        annotation.x: (annotation.text, annotation.hovertext)
+        for annotation in figure.layout.annotations
+    }
+    assert marks == {
+        2: ("not split", "Palace recorded no time by phase for this pass."),
+        3: (
+            "not split",
+            "The time of this pass by phase cannot be told: the pass before it recorded none.",
+        ),
+    }
+    assert list(figure.layout.xaxis.tickvals) == [1, 2, 3, 4, 5, 6]
+
+
+def test_a_run_without_a_split_draws_no_figure_of_it():
+    """When no pass records time by phase there is nothing to stack, and the benchmark leaves the figure out."""
+    passes = tuple(
+        replace(snapshot, phase_timers=None) for snapshot in _fixture_passes()
+    )
+    report = _trust_report(passes)
+    assert _phase_figure(report) is None
+    assert [figure.layout.title.text for figure in report.benchmark_pass_figures()] == [
+        "This-pass wall time vs DOFs"
+    ]

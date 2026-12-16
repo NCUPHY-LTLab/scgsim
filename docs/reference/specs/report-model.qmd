@@ -154,12 +154,23 @@ of its phases ran in this pass (an Electrostatic run has no eigenvalue solve,
 and initialization runs in pass 1 only), and its memory is `None` until one of
 them has run. When the time of a pass cannot be told, `elapsed_pass_reason`
 says why and no group has `seconds`. `phases` is `None` for a pass whose
-`palace.json` does not record the time and memory of each phase.
+`palace.json` does not record the time and memory of each phase, and then no
+group has `seconds` in the pass after it either, because the seconds are the
+difference from the pass before.
 
 The values are those Palace writes in each pass's `palace.json`: the time on
 MPI rank 0 and, for memory, the node where it rose most. Palace's log prints
 the same timers with the mean over the ranks, which differs from rank 0 by a
 few milliseconds per group.
+
+Below the table, the figure *Time by phase per AMR pass* draws these seconds:
+one bar per pass, one piece per group that has `seconds`, stacked from the
+bottom in the order above. A group whose `seconds` are `None` draws no piece.
+A pass where no group has `seconds` draws no bar and is marked *not split*;
+its hover says why: Palace recorded no time by phase for it, the time of the
+pass cannot be told, or the pass before it recorded none. Memory is not drawn:
+each value is the highest so far, so a stacked bar would read as what one pass
+used.
 
 ## A Driven run {#driven-run}
 

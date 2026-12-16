@@ -55,6 +55,7 @@ from scgsim.palace.reports.plotting import (
     fmt_mb,
     fmt_seconds,
     html_cell,
+    phase_time_figure,
     show_figure,
     yaxis_type,
 )
@@ -511,8 +512,8 @@ class PalaceTrustReport:
         return (
             "<section><h3>Simulation Benchmark</h3>"
             "<p style='opacity:0.75;margin-top:0'>Cost and timing. This does not "
-            "decide whether the physics is correct. Palace timers can overlap; they "
-            "are not a partition of wall time.</p>"
+            "decide whether the physics is correct. Palace's phases do not overlap: "
+            "in each pass they add up to the time of the pass.</p>"
             f"<div style='display:flex;flex-wrap:wrap'>{items}</div></section>"
         )
 
@@ -627,26 +628,27 @@ class PalaceTrustReport:
         )
 
     def benchmark_pass_figures(self) -> list[Any]:
-        """Plot the available per-pass solver sizes, timing and memory records."""
+        """Plot each pass's time against its solver size, then where each pass's time went by phase."""
         records = self.pass_cost_records()
+        figures = (
+            self._dof_cost_figure(records),
+            phase_time_figure(records, self.theme),
+        )
+        return [figure for figure in figures if figure is not None]
+
+    def _dof_cost_figure(self, records: tuple[PassCostRecord, ...]) -> Any | None:
+        """Each pass's time against its degrees of freedom; None for fewer than two passes."""
         if len(records) < 2:
-            return []
-        figures: list[Any] = []
-        this_pass = [record.elapsed_pass_s for record in records]
-        dofs = [record.degrees_of_freedom for record in records]
-        labels = [record.source for record in records]
-        dof_cost = LinePlot(
+            return None
+        return LinePlot(
             title="This-pass wall time vs DOFs",
             xlabel="DOFs",
             ylabel="seconds this pass",
-            xs=dofs,
-            traces=[Trace("this pass", this_pass)],
-            point_labels=labels,
+            xs=[record.degrees_of_freedom for record in records],
+            traces=[Trace("this pass", [record.elapsed_pass_s for record in records])],
+            point_labels=[record.source for record in records],
             theme=self.theme,
         ).figure()
-        if dof_cost is not None:
-            figures.append(dof_cost)
-        return figures
 
     def _eigenmode_convergence_items(self, xs: tuple[int, ...]) -> list[Any]:
         """The native modal columns across the passes in header order, the declared change after the frequency."""

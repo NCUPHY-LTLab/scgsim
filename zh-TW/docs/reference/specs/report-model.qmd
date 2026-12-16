@@ -84,9 +84,11 @@ estimation["palace_phases"]               # ("Estimation", "Construction", "Solv
 - `peak_node_memory_growth_mb`：從計算開始到這個回合結束，這組階段讓單一節點的峰值記憶體上升了多少，單位是 2^20 位元組的 MB。峰值是到目前為止的最高值，所以和這個回合本身的峰值記憶體一樣，不按回合拆開。
 - `palace_phases`：這組加總的階段，用 Palace 在 `palace.json` 中的名稱。
 
-沒有執行的組是 `None`，不是 0。這個回合沒有執行它的任何階段時，`seconds` 是 `None`（Electrostatic 計算沒有本徵值求解，initialization 只在第 1 回合執行）；在它的任一階段執行之前，記憶體也是 `None`。無法得知一個回合的耗時時，`elapsed_pass_reason` 說明原因，各組都沒有 `seconds`。`palace.json` 沒有記錄每個階段的時間與記憶體時，該回合的 `phases` 是 `None`。
+沒有執行的組是 `None`，不是 0。這個回合沒有執行它的任何階段時，`seconds` 是 `None`（Electrostatic 計算沒有本徵值求解，initialization 只在第 1 回合執行）；在它的任一階段執行之前，記憶體也是 `None`。無法得知一個回合的耗時時，`elapsed_pass_reason` 說明原因，各組都沒有 `seconds`。`palace.json` 沒有記錄每個階段的時間與記憶體時，該回合的 `phases` 是 `None`；因為秒數是與前一個回合的差，它的下一個回合各組也都沒有 `seconds`。
 
 這些值是 Palace 寫在每個回合 `palace.json` 中的數字：時間取 MPI rank 0，記憶體取上升最多的那個節點。Palace 的 log 印出同一組計時器的各 rank 平均，與 rank 0 每組只差幾毫秒。
+
+表格下方的圖「Time by phase per AMR pass」畫出這些秒數：每個回合一根長條，每個有 `seconds` 的組一段，依上表的順序由下往上堆疊。`seconds` 是 `None` 的組不畫。沒有任何一組有 `seconds` 的回合不畫長條，標示為 *not split*，游標移上去會說明原因：Palace 沒有記錄這個回合各階段的時間、無法得知這個回合的耗時，或前一個回合沒有記錄。記憶體不畫：每個值都是到目前為止的最高值，畫成堆疊長條會被誤讀成單一回合用了多少。
 
 ## Driven 計算 {#driven-run}
 

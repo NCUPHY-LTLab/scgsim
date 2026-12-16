@@ -149,8 +149,9 @@ class PhaseCost:
     """One group of Palace phases in one AMR pass: the time the pass spent in them and the peak memory they raised.
 
     ``seconds`` is the time this pass spent in the group's phases, on MPI rank 0 as Palace records it.  It is
-    None when no phase of the group ran in this pass, and when the time of the pass cannot be told
-    (``PassCostRecord.elapsed_pass_reason`` says why).
+    None when no phase of the group ran in this pass, when the time of the pass cannot be told
+    (``PassCostRecord.elapsed_pass_reason`` says why), and when the pass before it recorded no time by phase,
+    since the seconds are the difference from that pass.
 
     ``peak_node_memory_growth_mb`` is how much the group's phases raised the peak memory of a node, from the
     start of the run to the end of this pass, on the node where it rose most.  A peak is the highest value so
