@@ -84,6 +84,19 @@ def test_a_q_that_is_not_positive_is_refused(returned, q):
         PalaceEprResult.from_payload(payload)
 
 
+def test_a_saved_result_of_the_old_band_rule_is_refused(returned):
+    """A v4 result measured the SA bands beside a junction from the metal edges alone (#359): it is refused."""
+    payload = {
+        **returned.epr_result().to_payload(),
+        "schema_version": "scgsim.palace.epr-result.v4",
+    }
+
+    with pytest.raises(
+        ValueError, match="epr-result.v4.*only 'scgsim.palace.epr-result.v5' is read"
+    ):
+        PalaceEprResult.from_payload(payload)
+
+
 def test_a_saved_result_without_q_is_refused(returned):
     """A v3 result has no Q per mode, so it is refused and saved again from its run."""
     payload = {

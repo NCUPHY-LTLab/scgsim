@@ -164,6 +164,14 @@ class LumpedElementRecord:
         return isinstance(self.declaration, LumpedPort)
 
     @property
+    def is_junction(self) -> bool:
+        """Whether the element is a junction: a ``LumpedElement`` with an inductance."""
+        return (
+            isinstance(self.declaration, LumpedElement)
+            and self.declaration.inductance_h is not None
+        )
+
+    @property
     def reference(self) -> JunctionTerminalBinding:
         """A port's reference conductor, the one in its ``reference_net``."""
         port = self._port()

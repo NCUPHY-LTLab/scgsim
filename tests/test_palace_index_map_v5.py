@@ -1,4 +1,4 @@
-"""Index map v4 and mesh manifest v2: producer round trip through the readers, and rejection of older schemas.
+"""Index map v5 and mesh manifest v2: producer round trip through the readers, and rejection of older schemas.
 
 Everything here is file-only: the sidecars are SGB's, the group dict, manifest, config and index map are the
 producers' own, and the readers see them as JSON files.
@@ -213,8 +213,8 @@ def _surface_q(run: Run, path: Path, rows: int = 1) -> None:
 
 
 def test_a_producer_made_index_map_round_trips_through_the_readers(run, tmp_path):
-    """Index map v4 and manifest v2 as the producers write them pass every reader contract."""
-    assert run.index["schema_version"] == INDEX_MAP_SCHEMA_VERSION == 4
+    """Index map v5 and manifest v2 as the producers write them pass every reader contract."""
+    assert run.index["schema_version"] == INDEX_MAP_SCHEMA_VERSION == 5
     assert run.manifest["schema_version"] == 2
     run.consistency().validate()
     validate_config_index_correspondence(
@@ -287,7 +287,7 @@ def test_surface_readers_keep_the_requested_modes_of_a_longer_table(run, tmp_pat
 
 
 def test_the_electrostatic_index_map_keeps_the_ground_evidence(tmp_path):
-    """Physical and exterior Ground evidence is part of index map v4, and is checked against the config."""
+    """Physical and exterior Ground evidence is part of index map v5, and is checked against the config."""
     run = Run("B", "Electrostatic", tmp_path)
     ground = run.index["ground_boundary"]
     assert ground["physical_net_ids"] == ["G"] and ground["conductor_component_ids"]
@@ -301,12 +301,13 @@ def test_the_electrostatic_index_map_keeps_the_ground_evidence(tmp_path):
         )
 
 
-@pytest.mark.parametrize("recorded", [1, 2, 3, None, "4"])
+@pytest.mark.parametrize("recorded", [1, 2, 3, 4, None, "5"])
 def test_old_index_maps_are_rejected_naming_the_recorded_schema(tmp_path, recorded):
-    """Index maps of schema 1 to 3 (and anything else) are not read, and the message says which.
+    """Index maps of schema 1 to 4 (and anything else) are not read, and the message says which.
 
-    Schema 3 kept each conductor's metal-air side walls in one row; read as 4, that row would be taken for the side
-    walls on a gap edge alone (#336).
+    Schema 4 measured the SA bands beside a junction from the metal edges alone; read as 5, its band rows would be
+    taken for bands measured from the junction sheet's edges too (#359).  Schema 3 kept each conductor's metal-air
+    side walls in one row; read as 4, that row would be taken for the side walls on a gap edge alone (#336).
     """
     run = Run("B", "Electrostatic", tmp_path)
     old = {**run.index, "schema_version": recorded}
@@ -337,9 +338,9 @@ def test_a_run_folder_of_older_schemas_is_not_inspected(tmp_path):
     handoff = {"problem": "Eigenmode", "route": "B", "profile": "direct-local"}
     (run.root / "metadata/palace_handoff_metadata.json").write_text(json.dumps(handoff))
     (run.root / "metadata/palace_index_map.json").write_text(
-        json.dumps({**run.index, "schema_version": 3})
+        json.dumps({**run.index, "schema_version": 4})
     )
-    with pytest.raises(ValueError, match="palace index map schema_version 3"):
+    with pytest.raises(ValueError, match="palace index map schema_version 4"):
         inspect_run_trustworthiness(run.root)
     (run.root / "metadata/palace_index_map.json").write_text(json.dumps(run.index))
     (run.root / "metadata/mesh_manifest.json").write_text(
@@ -359,8 +360,8 @@ def test_a_run_folder_of_older_schemas_is_not_inspected(tmp_path):
         ),
         (
             "metadata/palace_index_map.json",
-            {"schema_version": 3},
-            "palace index map schema_version 3",
+            {"schema_version": 4},
+            "palace index map schema_version 4",
         ),
     ],
 )
@@ -542,7 +543,7 @@ def test_eigenmode_epr_reads_every_row_of_the_index_map(eigenmode_run):
         (
             "metadata/palace_index_map.json",
             "index",
-            "palace index map schema_version 3",
+            "palace index map schema_version 4",
         ),
     ],
 )
@@ -557,7 +558,7 @@ def test_the_geometry_preview_does_not_read_older_schemas(tmp_path, file, key, m
     run = Run("B", "Eigenmode", tmp_path)
     (run.root / "palace.msh").write_text("", encoding="utf-8")
     payload = run.manifest if key == "manifest" else run.index
-    old = {**payload, "schema_version": 1 if key == "manifest" else 3}
+    old = {**payload, "schema_version": 1 if key == "manifest" else 4}
     (run.root / file).write_text(json.dumps(old), encoding="utf-8")
     with pytest.raises(ValueError, match=message):
         inspect_palace_geometry(run.root)

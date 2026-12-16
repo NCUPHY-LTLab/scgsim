@@ -57,7 +57,7 @@ Palace 與 AEDT 使用同一個選定解讀。不同明確近似設定保留不�
 沒有任何已存欄位改變意義，也沒有讀取端會拒絕或誤讀新欄位，所以沒有契約版本變動：
 
 - 堆疊的 `component_semantics_schema_version` 維持 2；
-- SGB sidecar 維持 `scgsim.sgb.sidecar.v8`；
+- SGB sidecar 的版本不因它變動；
 - AEDT 模型 payload 維持 `scgsim.aedt.sgb-model.v1`。
 
 沒有這個欄位的模型 payload 讀成沒有挖孔，這正是建出它的版本的行為。這個欄位會進入每個模型的識別摘要，所以在加入它之前準備的交接資料夾再被讀取時，會因內容改變而被拒絕，不會被誤讀。

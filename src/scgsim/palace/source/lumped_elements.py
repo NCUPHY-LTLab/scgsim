@@ -6,7 +6,8 @@ excitation port as its impedance, a resistance: a load, so the Eigenmode Q is th
 same rows, and excites each port by itself, numbered as the port is, so port *i* is row and column *i* of the
 S-matrix; a plan with no port has nothing to drive and is refused.  An authored sheet that carries no element
 is not modeled.  Electrostatic realizes none: its capacitance matrix is the conductors', with every lumped
-element open, and the sheets stay as authored.  What each problem does with an element is one line of
+element open.  Its sheets stay as authored, except a junction's, which is cut to the open rectangle Eigenmode
+models so that both build the same metal (#358).  What each problem does with an element is one line of
 ``simulation_drc``'s report and one entry of ``input_summary()``.
 """
 

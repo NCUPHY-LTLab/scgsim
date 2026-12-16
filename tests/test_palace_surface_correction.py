@@ -560,7 +560,7 @@ def test_the_report_lists_mode_by_unit_and_by_type():
         close(top[column], getattr(item, column))
     assert top["sidewalls"] == ["MA::chip/PAD__sidewall"]
     payload = json.loads(json.dumps(report.to_payload()))
-    assert payload["schema_version"] == "scgsim.palace.surface-correction-report.v3"
+    assert payload["schema_version"] == "scgsim.palace.surface-correction-report.v4"
     assert payload["correction"]["record_sha256"] == es.surface_correction.record_sha256
     assert [mode["mode"] for mode in payload["modes"]] == ["mode_1", "mode_2"]
     assert payload["rows"] == json.loads(json.dumps(rows))

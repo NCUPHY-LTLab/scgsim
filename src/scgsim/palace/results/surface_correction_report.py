@@ -28,8 +28,9 @@ from scgsim.palace.results.surface_correction_records import (
     UnitCorrection,
 )
 
-SURFACE_CORRECTION_REPORT_SCHEMA = "scgsim.palace.surface-correction-report.v3"
-"""The schema of a report's JSON payload.  v3: a unit row gives its narrowest width and gap apart
+SURFACE_CORRECTION_REPORT_SCHEMA = "scgsim.palace.surface-correction-report.v4"
+"""The schema of a report's JSON payload.  v4: an SA unit's bands are measured from the edges of its junction
+sheets too, so its Band0 and Band1 cover other areas than v3's, with no change of field (#359).  v3: a unit row gives its narrowest width and gap apart
 (``narrowest_w_um``, ``narrowest_g_um``) in place of v2's one ``narrowest_w_or_g_um``, and the correction block
 its ``origin`` and ``sealed_record_sha256`` (#330).  v2: a type row's ``sidewall_no_gap`` replaces the side-wall
 faces on no gap edge that v1 listed on unit and type rows (#336)."""

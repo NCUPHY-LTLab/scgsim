@@ -62,6 +62,9 @@ keeps its own boundaries, units and conductor, port or mode order.
   | HFSS Driven Terminal | refused, by name: not available in an HFSS Driven design yet | one of the two lumped Terminal ports, in the plan's order |
   | Palace Electrostatic, Q3D | left open: the capacitance is the conductors' alone | left open |
 
+  Palace Electrostatic still cuts a junction's sheet to the rectangle Eigenmode
+  models, so both build the same metal
+  ([Junctions](specs/palace-electrostatic-sgb.qmd#electrostatic-junctions)).
   `simulation_drc` and `input_summary()` say what the simulation makes of each
   element. A port sheet the plan declares nothing on is not part of a Palace
   or HFSS model.

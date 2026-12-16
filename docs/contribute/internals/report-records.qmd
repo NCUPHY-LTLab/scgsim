@@ -325,10 +325,12 @@ unit's conductors from the sealed facts, compare them with
 **Saved results.** The applied correction's payload adds `origin`, each unit
 fact's `conductors`, and the facts' `sealed` (the sealed file's payload, or
 `null`), and a unit gives `narrowest_w_um` and `narrowest_g_um` apart: the
-result payload is `scgsim.palace.electrostatic-result.v5` and the report
-`scgsim.palace.surface-correction-report.v3`. A version 4 result payload is
-refused rather than misread: its one `narrowest_w_or_g_um` cannot be split into
-w and g, and it does not say where its record came from. SCGSim only writes
+result payload is `scgsim.palace.electrostatic-result.v6` and the report
+`scgsim.palace.surface-correction-report.v4`. A version 5 result payload is
+refused rather than misread: its SA bands beside a junction were measured from
+the metal edges alone (#359). A version 4 payload is refused too: its one
+`narrowest_w_or_g_um` cannot be split into w and g, and it does not say where
+its record came from. SCGSim only writes
 reports; their version changes so that a reader of version 2 is not misled.
 Reading a result payload back derives the flags again from the sealed facts, as
 it derives the units.

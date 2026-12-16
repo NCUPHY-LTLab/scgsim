@@ -24,15 +24,15 @@ from scgsim.palace import (
 
 
 def test_the_result_payload_carries_the_applied_correction():
-    """Version 5 holds the record, its hash and origin, the run's facts and the units; it reads back equal; a changed
+    """Version 6 holds the record, its hash and origin, the run's facts and the units; it reads back equal; a changed
     record is refused.
 
-    A version 4 payload is refused: it says neither where its record came from nor each unit's conductors, and it
-    gives a unit's narrowest width and gap as one value.
+    A version 5 payload is refused: its SA bands beside a junction were measured from the metal edges alone (#359).
+    A version 4 payload says neither where its record came from nor each unit's conductors.
     """
     es = result(record())
     payload = json.loads(json.dumps(es.to_payload()))
-    assert payload["schema_version"] == "scgsim.palace.electrostatic-result.v5"
+    assert payload["schema_version"] == "scgsim.palace.electrostatic-result.v6"
     part = payload["surface_correction"]
     assert part["record_sha256"] == record().sha256
     copy = PalaceElectrostaticResult.from_payload(payload)
@@ -48,12 +48,16 @@ def test_the_result_payload_carries_the_applied_correction():
         PalaceElectrostaticResult.from_payload(
             {**payload, "surface_correction": unknown}
         )
-    with pytest.raises(
-        ValueError, match="only 'scgsim.palace.electrostatic-result.v5' is read"
-    ):
-        PalaceElectrostaticResult.from_payload(
-            {**payload, "schema_version": "scgsim.palace.electrostatic-result.v4"}
-        )
+    for old in ("v5", "v4"):
+        with pytest.raises(
+            ValueError, match="only 'scgsim.palace.electrostatic-result.v6' is read"
+        ):
+            PalaceElectrostaticResult.from_payload(
+                {
+                    **payload,
+                    "schema_version": f"scgsim.palace.electrostatic-result.{old}",
+                }
+            )
 
 
 def _with_unit(payload, name, **changes):

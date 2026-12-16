@@ -280,7 +280,7 @@ class ElectrostaticSim(PalaceSimulation):
         return PlanContext(problem=self.problem, entries=entries)
 
     def _lumped_ports(self, plan: GeometryPlanSnapshot) -> None:  # noqa: ARG002 -- the core asks every problem
-        """None: an Electrostatic model cuts no lumped ports, and the plan's sheets stay as authored."""
+        """None: an Electrostatic model cuts no lumped ports; only a junction's sheet is cut to its open rectangle."""
         return None
 
     def _lumped_element_report(self, plan: GeometryPlanSnapshot) -> tuple[str, ...]:

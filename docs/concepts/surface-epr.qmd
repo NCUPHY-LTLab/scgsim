@@ -170,6 +170,17 @@ touch and an edge with only vacuum beside it are not gap edges. A face with no
 gap edge, such as the underside of the substrate, gets no bands and only its
 whole-surface row. Sidewalls are never banded.
 
+A junction's sheet counts too, for the bare substrate beside it. A junction is
+a lumped element with an inductance on the plan. In Eigenmode, the lumped
+element on its sheet concentrates the field along the sheet's two long edges,
+as a metal edge does, and that field grows as the mesh is refined. So on the
+substrate-air surface, distance is also measured from those two edges: the
+strip within 0.5 µm of them is in band 0, like the strip beside a metal edge,
+and the [edge correction](#edge-correction) treats it the same way.
+The sheet itself is in no band, and the metal's bands do not move.
+Electrostatic and Eigenmode cut the junction's sheet to the same rectangle,
+so both measure from the same edges and their bands match band for band.
+
 The same rule on a smaller example: the left metal of
 [How a layout becomes a model](geometry.qmd), with its hole, banded at 0.125
 and 0.25 µm. The hole exposes the substrate, so its edges are gap edges too and
@@ -230,6 +241,10 @@ replaced by F times band 1. An $F$ of 3.546, this run's own ratio
   what is replaced. The row of side walls on no gap edge, such as the
   ground's outer edge with vacuum beyond the die, is not at a gap: it keeps
   its value, and the report gives it apart.
+- **Beside a junction, the same factor.** On the SA surface, band 0 beside a
+  junction's sheet is replaced too, with the same $F$ as at a metal edge. The
+  2D section has no such edge; using its $F$ there is the choice SCGSim makes
+  for now.
 - **What stays as solved.** A face with no gap edge, such as the substrate's
   underside; a side wall on no gap edge; a row without both margin rows; a
   row on a conductor of another thickness than the 2D section, and an SA row

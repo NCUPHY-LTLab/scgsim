@@ -19,7 +19,7 @@ from collections.abc import Sequence
 
 from scgsim.geometry.models.input import GeometryBuildInput
 from scgsim.geometry.source.conductor_spacing import conductor_spacing
-from scgsim.geometry.source.lumped_elements import LumpedElement, LumpedElementRecord
+from scgsim.geometry.source.lumped_elements import LumpedElementRecord
 from scgsim.semantics.surface_correction import SurfaceEprCorrection
 from scgsim.semantics.surface_correction_seal import (
     ConductorFacts,
@@ -58,11 +58,7 @@ def junctions_by_conductor(
     """
     junctions: dict[str, list[str]] = defaultdict(list)
     for element in lumped_elements:
-        declaration = element.declaration
-        if (
-            isinstance(declaration, LumpedElement)
-            and declaration.inductance_h is not None
-        ):
+        if element.is_junction:
             for end in (element.start, element.end):
                 junctions[end.source_entity_id].append(element.name)
     return dict(junctions)
