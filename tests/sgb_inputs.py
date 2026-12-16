@@ -46,8 +46,9 @@ from scgsim.geometry import (
 from scgsim.geometry.models.grid import GeometryGridContext
 from scgsim.geometry.models.input import VacuumRegionSpec
 from scgsim.geometry.models.representation import RepresentationContext
+from scgsim.geometry.source.lumped_elements import with_lumped_sheets
 from scgsim.geometry.source.vacuum import apply_vacuum_region_to_stack
-from scgsim.palace.source.ports import with_junction_sheets, with_rectangular_ports
+from scgsim.palace.source.ports import with_rectangular_ports
 
 GRID_UM = 0.001
 
@@ -100,7 +101,7 @@ def gds_pad_in_ground(  # noqa: PLR0913 - a test builder with independent switch
     attachment: tuple[str | None, str | None] = ("lower", "lower"),
     die_um: float = 100.0,
     vacuum_padding: float | Mapping[str, float] | None = None,
-    junction: bool = False,
+    lumped_sheet: bool = False,
 ) -> EffectiveInput:
     """A ``die_um`` (default 100 um) die with a ground plane, a 20 um pad in a 40 um cutout and a lumped port.
 
@@ -115,8 +116,8 @@ def gds_pad_in_ground(  # noqa: PLR0913 - a test builder with independent switch
     the port lies on the substrate surface.  ``attachment`` is the declaration of (ground, pad):
     ``"lower"`` or ``"upper"`` for a film attached at that face, ``"finite_volume"`` for a body
     declaration without an attachment face, ``None`` for no physical declaration at all.
-    With ``junction`` the port is a junction's sheet as a Palace simulation prepares it: cut to its central
-    rectangle (here the 10 x 4 um rectangle in the gap) and marked as a junction sheet.
+    With ``lumped_sheet`` the port is the sheet of a lumped element as a Palace simulation prepares it: cut to its
+    central rectangle (here the 10 x 4 um rectangle in the gap) and marked as a lumped sheet.
     """
     library = gdstk.Library(unit=1e-6, precision=1e-9)
     cell = library.new_cell("TOP")
@@ -214,9 +215,9 @@ def gds_pad_in_ground(  # noqa: PLR0913 - a test builder with independent switch
     stack_file = tmp_path / "pad_in_ground.json"
     stack_file.write_text(json.dumps(stack, default=list), encoding="utf-8")
     source = build_gds_stack_geometry_input(gds_file=gds, stack_file=stack_file)
-    if junction:
+    if lumped_sheet:
         sheets = {region.port_sheet_id for region in source.port_sheet_regions}
-        source = with_junction_sheets(with_rectangular_ports(source), sheets)
+        source = with_lumped_sheets(with_rectangular_ports(source), sheets)
     effective, _, plan = interpret_physical_geometry(
         source,
         json.loads(stack_file.read_text()),

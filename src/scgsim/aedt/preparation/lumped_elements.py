@@ -1,9 +1,11 @@
-"""What HFSS does with the plan's lumped elements: the AEDT records each one becomes, read from the snapshot.
+"""What HFSS and Q3D do with the plan's lumped elements: the AEDT records each one becomes, read from the snapshot.
 
 The plan declares each element once (``GeometryPlan.set_lumped_elements``); the snapshot carries its records.
 HFSS models only the sheets that carry an element, each cut to its central rectangle with the conductors' end
 pieces as Palace cuts its ports (the partition id is the sheet's ``port_sheet_id``, terminal A the conductor at
-the start of the authored direction), so both solvers model the same sheet.  Then, by calculation:
+the start of the authored direction), so both solvers model the same sheet.  Each such sheet is marked as a
+lumped sheet (``with_lumped_sheets``), so the bands beside it are measured from its edges as in Palace (#361).
+Then, by calculation:
 
 - **HFSS Eigenmode** (:func:`hfss_eigenmode_inputs`): an element with an inductance and no resistance is an EPR
   junction (a ``PlanarJunction`` named by its sheet, a Lumped RLC of its L and C); any other element is a
@@ -13,7 +15,9 @@ the start of the authored direction), so both solvers model the same sheet.  The
   number the port index, its Terminal on the signal conductor; an element is refused, by name, since the
   import assigns Lumped RLCs outside a Driven design only and none was checked in AEDT.
 
-Q3D reads no lumped element: ``prepare_q3d_from_geometry`` builds the plan's sheets as authored.  Each result
+Q3D realizes no lumped element: its capacitance matrix is the conductors', with every element open.  As Palace
+Electrostatic does, it still cuts the sheet of each element to the same open rectangle and marks it, and keeps
+the other authored sheets as drawn (:func:`q3d_input`), so it builds the metal HFSS builds.  Each HFSS result
 says, for every element and every authored sheet it leaves out, what HFSS makes of it.
 """
 
@@ -35,6 +39,7 @@ from scgsim.geometry import (
 )
 from scgsim.geometry.models.junctions import junction_occurrence_path
 from scgsim.geometry.sgb.output.sidecar.aedt import sanitise_aedt_name
+from scgsim.geometry.source.lumped_elements import with_lumped_sheets
 from scgsim.refusal import Declared
 
 _SET_LUMPED_ELEMENTS = "the call to GeometryPlan.set_lumped_elements"
@@ -173,19 +178,43 @@ def hfss_driven_inputs(snapshot: GeometryPlanSnapshot) -> HfssLumpedInputs:
 
 
 def modeled_input(snapshot: GeometryPlanSnapshot) -> GeometryBuildInput:
-    """The snapshot's input with only the sheets that carry a lumped element, each bound for its partition."""
+    """The snapshot's input with only the sheets that carry a lumped element, each marked and bound for its partition."""
     records = {record.port_sheet_id: record for record in snapshot.lumped_elements}
     build_input = snapshot.geometry_input
+    kept = replace(
+        build_input,
+        port_sheet_regions=tuple(
+            region
+            for region in build_input.port_sheet_regions
+            if region.port_sheet_id in records
+        ),
+    )
+    return _cut_lumped_sheets(kept, snapshot)
+
+
+def q3d_input(snapshot: GeometryPlanSnapshot) -> GeometryBuildInput:
+    """The snapshot's input as Q3D builds it: each lumped sheet marked and bound for its partition, others as drawn.
+
+    Q3D leaves every lumped element open, as Palace Electrostatic does, and cuts its sheet as HFSS cuts it, so both
+    build the same metal.  A sheet HFSS cannot cut is refused the same way here.
+    """
+    return _cut_lumped_sheets(snapshot.geometry_input, snapshot)
+
+
+def _cut_lumped_sheets(
+    build_input: GeometryBuildInput, snapshot: GeometryPlanSnapshot
+) -> GeometryBuildInput:
+    """``build_input`` with the sheet of each of the plan's lumped elements marked and bound for its partition."""
+    records = {record.port_sheet_id: record for record in snapshot.lumped_elements}
     sheets = tuple(
         region
         for region in build_input.port_sheet_regions
         if region.port_sheet_id in records
     )
-    kept = replace(build_input, port_sheet_regions=sheets)
     if not sheets:
-        return kept
+        return build_input
     return with_rectangular_junctions(
-        kept,
+        with_lumped_sheets(build_input, records),
         tuple(
             RectangularJunctionSpec(
                 junction_id=region.port_sheet_id,
@@ -248,4 +277,5 @@ __all__ = [
     "hfss_driven_inputs",
     "hfss_eigenmode_inputs",
     "modeled_input",
+    "q3d_input",
 ]

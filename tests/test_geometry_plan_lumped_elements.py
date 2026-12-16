@@ -257,8 +257,8 @@ def test_each_palace_check_says_what_it_does_with_the_lumped_elements(monkeypatc
         "P1 chip/P1: LumpedPort, L 1e-08 H",
     )
     assert ElectrostaticSim.simulation_drc(plan).lumped_elements == (
-        "lumped element 'chip/P1' (L 1e-08 H): not realized: the capacitance matrix is the conductors', with "
-        "every lumped element open",
+        "lumped element 'chip/P1' (L 1e-08 H): not realized: its sheet is cut to the open rectangle Eigenmode "
+        "models, and the capacitance matrix is the conductors', with every lumped element open",
     )
     empty = plan_of(component)
     report = EigenmodeSim.simulation_drc(empty)
@@ -276,8 +276,8 @@ STEPPED_PAD = ((0, 0), (20, 0), (20, 20), (5, 20), (5, 19.999), (0, 19.999))
 REFUSED_ELEMENT_LINES = {
     EigenmodeSim: ("P1 chip/P1: LumpedPort, L 1e-08 H",),
     ElectrostaticSim: (
-        "lumped element 'chip/P1' (L 1e-08 H): not realized: the capacitance matrix is the conductors', with "
-        "every lumped element open",
+        "lumped element 'chip/P1' (L 1e-08 H): not realized: its sheet is cut to the open rectangle Eigenmode "
+        "models, and the capacitance matrix is the conductors', with every lumped element open",
     ),
 }
 
@@ -316,7 +316,8 @@ def test_the_input_summary_shows_each_element_as_the_simulation_realizes_it(
         (EigenmodeSim, "LumpedPort, L 1e-08 H"),
         (
             ElectrostaticSim,
-            "not realized: the capacitance matrix is the conductors', with every lumped element open",
+            "not realized: its sheet is cut to the open rectangle Eigenmode models, and the capacitance matrix "
+            "is the conductors', with every lumped element open",
         ),
     ):
         sim = simulation()

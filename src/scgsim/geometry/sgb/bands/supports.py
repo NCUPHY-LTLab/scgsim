@@ -1,10 +1,10 @@
 """Support regions of inset requests: the physical face before any partition (design brief section 5).
 
 Owns turning a support selection into a :class:`SupportRegion`.  The face is found in a *physical
-pre-pass*: the level arrangement of the catalogue's prisms and junction sheets -- no other port, no cut
+pre-pass*: the level arrangement of the catalogue's prisms and lumped sheets -- no other port, no cut
 family -- labelled as usual.  The cells whose label matches the selection are the support face; the edges
 that separate them from other cells are its boundary rings.  Because the pre-pass contains only physical
-prisms and junction sheets, the other ports, contact caps and other bands cannot move a band, by
+prisms and lumped sheets, the other ports, contact caps and other bands cannot move a band, by
 construction (a port lying on the substrate surface counts as the exposed surface it covers); the seams of
 the bands are clipped against the ports afterwards (``bands.inset``), so they stop at a port's boundary.
 
@@ -16,11 +16,12 @@ outer edge, an edge shared with another conductor, an edge facing only vacuum --
 not an origin.  A solution interface is measured from the gap edges on its own boundary.  A support with no gap
 edge fails closed.
 
-Junction sheets.  A junction's sheet (``PortIdentity.junction``) is the one other origin (``bands.requests`` says
-why), of the exposed face beside it, which has the sheet as a hole: the sheet's edges with exposed dielectric
-across (the long edges of its rectangle) are boundary primitives of that face, origins like a gap edge.  For a
-conductor the sheet counts as the exposed surface it lies on, so the end of a lead beside it stays a gap edge
-and the metal bands do not move (the long edges meet the lead only at the rectangle's corners).
+Lumped sheets.  A lumped sheet (``PortIdentity.lumped_sheet``), the sheet of a port or an R, L and C the plan
+declares, is the one other origin (``bands.requests`` says why), of the exposed face beside it, which has the
+sheet as a hole: the sheet's edges with exposed dielectric across (the long edges of its rectangle) are boundary
+primitives of that face, origins like a gap edge.  For a conductor the sheet counts as the exposed surface it
+lies on, so the end of a lead beside it stays a gap edge and the metal bands do not move (the long edges meet
+the lead only at the rectangle's corners).
 
 A conductor face is measured from the gap edges of its footprint on the plane the conductor is attached to: its
 sheet plane, or the face of a finite body that lies on a dielectric (its metal-substrate face).  That is the
@@ -369,9 +370,9 @@ def _is_ccw(edge_ccw: bool, half_edge: int) -> bool:
 
 
 def _is_origin_cell(label: LevelLabel | None) -> bool:
-    """Whether an exposed face's edge with this cell is a distance origin: a conductor or a junction sheet lies there.
+    """Whether an exposed face's edge with this cell is a distance origin: a conductor or a lumped sheet lies there.
 
-    The pre-pass keeps no port sheet but a junction's.
+    The pre-pass keeps no port sheet but a lumped sheet.
     """
     is_port = (
         label is not None and label.sheet is not None and label.sheet.kind == "port"
@@ -397,7 +398,7 @@ def _is_conductor_cell(label: LevelLabel | None) -> bool:
 def _is_exposed_dielectric(label: LevelLabel | None) -> bool:
     """Whether a level cell is an interface of two solution regions, at least one a dielectric (SA or SS).
 
-    A junction sheet counts as the surface it lies on: the end of a lead beside it faces a gap all the same.
+    A lumped sheet counts as the surface it lies on: the end of a lead beside it faces a gap all the same.
     """
     if label is None or (label.sheet is not None and label.sheet.kind == "conductor"):
         return False

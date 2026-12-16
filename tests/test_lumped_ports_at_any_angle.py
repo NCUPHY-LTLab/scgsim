@@ -21,7 +21,7 @@ from test_simulation_drc import MATERIALS, NO_VACUUM_STACK, layout_plan
 
 from scgsim.geometry import GeometryPlan, LumpedElement
 from scgsim.geometry.junctions.lattice import lattice_rectangle
-from scgsim.palace import EigenmodeSim
+from scgsim.palace import EigenmodeSim, ElectrostaticSim
 
 GRID_UM = 0.001
 NM_PER_UM = 1000
@@ -550,6 +550,63 @@ def test_a_sheet_no_lattice_rectangle_fits_is_refused_with_its_corners(
     ]
     assert sorted(corners) == [pytest.approx(p, abs=1e-12) for p in sorted(drawn)]
     assert "Fix the layout: draw the sheet with its four corners on the grid" in message
+
+
+def test_every_solver_refuses_a_lumped_sheet_no_lattice_rectangle_fits_alike(
+    monkeypatch, tmp_path
+):
+    """A resistor's sheet through a 10 degree instance has no rectangle on the grid: every solver refuses it, in one message.
+
+    Palace Electrostatic and Q3D leave the element open, yet cut its sheet as Palace Eigenmode and HFSS cut it, so
+    they refuse the sheets those refuse, with the same message (#361).  Before, they kept a resistor's sheet as
+    drawn and built a model the others refuse.
+    """
+    pytest.importorskip("OCP", reason="the AEDT preparation exports a STEP")
+    from scgsim.aedt import (  # noqa: PLC0415 -- the optional AEDT adapter, loaded only for its own check
+        EigenmodeSim as HfssEigenmodeSim,
+    )
+    from scgsim.aedt import (  # noqa: PLC0415 -- the optional AEDT adapter, loaded only for its own check
+        prepare_q3d_from_geometry,
+    )
+
+    device = lattice_device(monkeypatch, ALONG_X, offset_um=ALONG_X_OFFSET_UM)
+    chip, reference = placed(device, 10)
+    plan = GeometryPlan(
+        chip,
+        root_id="chip",
+        layer_stack=NO_VACUUM_STACK,
+        material_records=MATERIALS,
+        coupon_padding_um=0.0,
+    )
+    plan.register_instance("chip/device", reference)
+    plan.set_nets(NETS)
+    plan.set_vacuum_region(VACUUM_PADDING_UM)
+    plan.set_lumped_elements([LumpedElement(PORT, resistance_ohm=50.0)])
+    checks = {
+        "Palace Eigenmode": lambda: EigenmodeSim.simulation_drc(plan),
+        "Palace Electrostatic": lambda: ElectrostaticSim.simulation_drc(plan),
+        "HFSS Eigenmode": lambda: HfssEigenmodeSim.simulation_drc(
+            plan, modeling="solid"
+        ),
+        "Q3D": lambda: prepare_q3d_from_geometry(
+            plan.prepare(),
+            aedt_version="2024.2",
+            modeling="solid",
+            output_dir=tmp_path / "q3d",
+            project_name="Refused",
+            design_name="Capacitance",
+            net_types={"pad": "Signal", "electrode": "Signal"},
+            physical_ground_nets=(),
+        ),
+    }
+    refusals = {}
+    for solver, check in checks.items():
+        with pytest.raises(
+            ValueError, match="has no rectangle with its corners on the grid"
+        ) as refused:
+            check()
+        refusals[solver] = str(refused.value)
+    assert len(set(refusals.values())) == 1
 
 
 def test_a_gap_shorter_than_the_cut_spacing_is_refused_where_it_lies(monkeypatch):

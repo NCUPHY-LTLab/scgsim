@@ -107,7 +107,7 @@ Driven Modal 與 wave port 不可用；見[不支援](#current-exclusions)。
 
 ### HFSS Eigenmode 與 EPR {#eigenmode-saved-fields-and-surface-epr-direction}
 
-`EigenmodeSim(modeling=..., aedt_version=...)` 以 `set_plan` 取得規劃，以 `set_eigenmode` 設定求解，並可用 `set_epr_request`；接面與集總 RLC 是規劃上的集總元件。Surface EPR 屬於規劃（在 `prepare()` 之前呼叫 `plan.set_surface_epr(specs)`）：它的邊距會切進模型成為條帶。所宣告類型的每一個 Surface-EPR 列都在它所有的面上積分，包含側壁，除非規格的 `face_kinds` 把側壁排除。[以 HFSS 計算模態](../../guides/modes-hfss.qmd)依序執行這些呼叫。
+`EigenmodeSim(modeling=..., aedt_version=...)` 以 `set_plan` 取得規劃，以 `set_eigenmode` 設定求解，並可用 `set_epr_request`；接面與集總 RLC 是規劃上的集總元件。Surface EPR 屬於規劃（在 `prepare()` 之前呼叫 `plan.set_surface_epr(specs)`）：它的邊距會切進模型成為條帶，量法和 Palace 相同，從間隙邊與每個集總元件 sheet 的長邊量起（[Surface-EPR 邊距](palace-eigenmode.qmd#surface-epr-margins)），所以同一份規劃在 HFSS 與 Palace 中的條帶相同。所宣告類型的每一個 Surface-EPR 列都在它所有的面上積分，包含側壁，除非規格的 `face_kinds` 把側壁排除。[以 HFSS 計算模態](../../guides/modes-hfss.qmd)依序執行這些呼叫。
 
 `EprAnalysisRequest` 選擇要回報什麼：`surface_epr_groups`（`None` 表示全部）、`junction_ids` 與 `bulk_domain_ids`。不論回報哪些，所有區域與接面都留在正規化之中。
 
@@ -155,7 +155,7 @@ AEDT 把接面的電感放在一個矩形上，其他集總元件也放在同樣
 
 ### Q3D {#q3d-sgb-model}
 
-[]{#q3d-extraction-and-region-ground-candidate}`prepare_q3d_from_geometry(snapshot, ...)` 接受快照、`modeling`、每個 Net 的 Q3D 類型（`net_types`，以 Net ID 為鍵：`"Signal"` 或 `"Ground"`），以及實體上接地的 Net（`physical_ground_nets`）；呼叫方式見 [Q3D 指南](../../guides/capacitance-q3d.qmd)。規劃需要真空區域：Q3D 的 Region 就是規劃的真空區域。Q3D 只萃取 C 與 G。
+[]{#q3d-extraction-and-region-ground-candidate}`prepare_q3d_from_geometry(snapshot, ...)` 接受快照、`modeling`、每個 Net 的 Q3D 類型（`net_types`，以 Net ID 為鍵：`"Signal"` 或 `"Ground"`），以及實體上接地的 Net（`physical_ground_nets`）；呼叫方式見 [Q3D 指南](../../guides/capacitance-q3d.qmd)。規劃需要真空區域：Q3D 的 Region 就是規劃的真空區域。Q3D 只萃取 C 與 G。它和 Palace Electrostatic 一樣，讓規劃上的每個集總元件保持開路，並把元件的 sheet 切成 HFSS 所切的矩形，所以兩者建出相同的金屬；無法切成矩形的 sheet 會被拒絕，和 HFSS 拒絕的一樣。規劃沒有宣告任何元件的 sheet 維持畫出來的樣子。
 
 `Q3dSpec.grounded_region_net` 決定外邊界；它是你自行建立並交給 `prepare_handoff` 的 `Q3dSpec` 欄位，`prepare_q3d_from_geometry` 一律讓它為 `None`。`None` 讓 Region 保持開放。給一個名稱時，SCGSim 以理想導體薄片蓋住 Region 的六個面，並把它們指派給以該名稱新建的接地 Net；這個名稱不可與模型中任何 Net 相同。
 

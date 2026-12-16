@@ -1,5 +1,5 @@
 """The sidecar contract ``scgsim.contracts.sgb_sidecar`` (#170): one definition gives the schema file, the pinned
-digest beside the version, and the shared reader, and they describe ``scgsim.sgb.sidecar.v9`` as SGB writes it."""
+digest beside the version, and the shared reader, and they describe ``scgsim.sgb.sidecar.v10`` as SGB writes it."""
 
 from __future__ import annotations
 
@@ -122,16 +122,17 @@ def test_read_sidecar_returns_the_written_file_as_decoded(tmp_path, sidecars):
 def test_another_version_is_refused_by_name(sidecars):
     """A sidecar of another version is named as such, before its structure is looked at, with what to do.
 
-    v8 is the version before a junction sheet's edges were distance origins of the SA bands beside it (#359): read
-    as v9, its SA bands would be taken for bands measured from the junction's edges too.  v7 is the version before
-    each conductor's metal-air side walls were split by edge (#336).
+    v9 is the version before the edges of every lumped sheet, a port's or an R, L and C's, were distance origins
+    of the SA bands beside it (#361): read as v10, its SA bands beside a port would be taken for bands measured from
+    the port's edges too.  v8 is the version before a junction's sheet was such an origin (#359), and v7 the version
+    before each conductor's metal-air side walls were split by edge (#336).
     """
-    v8 = {**sidecars["pad_a"], "schema": "scgsim.sgb.sidecar.v8"}
+    v9 = {**sidecars["pad_a"], "schema": "scgsim.sgb.sidecar.v9"}
     with pytest.raises(SidecarError) as refused:
-        check_sidecar(v8)
+        check_sidecar(v9)
     message = str(refused.value)
-    assert "'scgsim.sgb.sidecar.v8' is not supported" in message
-    assert "reads only 'scgsim.sgb.sidecar.v9'" in message
+    assert "'scgsim.sgb.sidecar.v9' is not supported" in message
+    assert "reads only 'scgsim.sgb.sidecar.v10'" in message
     assert "Rebuild the geometry with this SCGSim" in message
     with pytest.raises(
         SidecarError, match=r"'scgsim\.sgb\.sidecar\.v2' is not supported"

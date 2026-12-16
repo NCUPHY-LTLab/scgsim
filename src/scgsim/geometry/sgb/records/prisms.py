@@ -172,11 +172,11 @@ class PortIdentity:
     # the port.  False for a region bound to a rectangular junction partition, which is already the
     # junction's central rectangle and keeps its full footprint.
     lands_on_hosts: bool = True
-    # Whether the sheet carries a junction (a lumped element with an inductance).  Palace's lumped element
-    # holds the field on the sheet uniform, so the field beside its edges concentrates as beside a metal
-    # edge: its edges toward exposed dielectric are distance origins of the SA and SS bands (#359).  A
-    # junction sheet is always its partition's central rectangle (``lands_on_hosts`` False).
-    junction: bool = False
+    # Whether the sheet is a lumped sheet: it carries a lumped element of the plan, a port or an R, L and C.
+    # The solver holds the field on the sheet uniform, so the field beside its edges concentrates as beside a
+    # metal edge: its edges toward exposed dielectric are distance origins of the SA and SS bands (#359, #361).
+    # A lumped sheet is always its partition's central rectangle (``lands_on_hosts`` False).
+    lumped_sheet: bool = False
 
 
 @dataclass(frozen=True)

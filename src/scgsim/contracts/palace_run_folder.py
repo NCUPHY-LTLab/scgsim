@@ -138,9 +138,11 @@ def iteration_number(directory_name: str) -> int | None:
 CONFIG_SCHEMA = "1-7-0"
 """The Palace config schema ``config.json`` is written for, recorded as ``palace_identity.config_schema``."""
 MANIFEST_SCHEMA_VERSION = 2
-INDEX_MAP_SCHEMA_VERSION = 5
-"""The ``schema_version`` of ``palace_index_map.json``.  5: the SA bands beside a junction are measured from the
-edges of its sheet too, so a band row covers other faces than in 4, with no change of field (#359).  4: each
+INDEX_MAP_SCHEMA_VERSION = 6
+"""The ``schema_version`` of ``palace_index_map.json``.  6: the SA bands beside every lumped sheet, a port's or an
+R, L and C's, are measured from the sheet's edges too, so a band row beside a port covers other faces than in 5,
+with no change of field (#361).  5: the SA bands beside a junction are measured from the edges of its sheet too,
+so a band row covers other faces than in 4, with no change of field (#359).  4: each
 Surface-EPR row records ``sidewall_edge``, and a conductor's metal-air side walls are a row on a gap edge and a
 row on none (#336)."""
 RUN_RECORD_SCHEMA_VERSION = 1

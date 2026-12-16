@@ -179,7 +179,10 @@ Driven Modal and wave ports are not available; see [Not supported](#current-excl
 the setup with `set_eigenmode`, and optionally `set_epr_request`; the
 junctions and lumped RLCs are the plan's lumped elements. Surface EPR is the plan's
 (`plan.set_surface_epr(specs)` before `prepare()`): its inset margins are cut
-into the model as bands. Every Surface-EPR row of the declared types is
+into the model as bands, measured as Palace measures them, from the gap edges
+and from the long edges of each lumped element's sheet
+([Surface-EPR margins](palace-eigenmode.qmd#surface-epr-margins)), so one plan
+has the same bands in HFSS and in Palace. Every Surface-EPR row of the declared types is
 integrated over all its faces, side walls included, unless the spec's
 `face_kinds` leaves them out. The [HFSS modes guide](../../guides/modes-hfss.qmd) runs
 the calls in order.
@@ -259,7 +262,11 @@ takes the snapshot, `modeling`, the Q3D type of every Net (`net_types`, keyed
 by Net ID: `"Signal"` or `"Ground"`) and the Nets that are physically ground
 (`physical_ground_nets`); the [Q3D guide](../../guides/capacitance-q3d.qmd)
 shows the call. The plan needs a vacuum region: Q3D's Region is the plan's
-vacuum box. Q3D extracts C and G only.
+vacuum box. Q3D extracts C and G only. It leaves every lumped element of the
+plan open, as Palace Electrostatic does, and cuts the element's sheet to the
+rectangle HFSS cuts, so the two build the same metal; a sheet that cannot be
+cut is refused as HFSS refuses it. A sheet the plan declares nothing on stays
+as drawn.
 
 `Q3dSpec.grounded_region_net` chooses the outer boundary; it is a field of a
 `Q3dSpec` you build and pass to `prepare_handoff`, and

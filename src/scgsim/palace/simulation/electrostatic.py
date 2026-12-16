@@ -3,9 +3,10 @@
 Everything else (the plan with its vacuum, Surface EPR and lumped elements, route, mesh controls, ``mesh()``,
 ``simulation_drc``, the summaries and the handoff) is ``PalaceSimulation`` in ``core``; this file shows only what
 the Electrostatic problem adds.  It realizes none of the plan's lumped elements: the capacitance matrix is the
-conductors', with every lumped element open, and says so (``scgsim.palace.source.lumped_elements``).  It writes the
-plan's sealed Surface-EPR correction record beside its config (``SURFACE_EPR_CORRECTION``), which the handoff
-seals and ``electrostatic_result()`` of the run applies.
+conductors', with every lumped element open, and says so (``scgsim.palace.source.lumped_elements``).  Each
+element's sheet is still cut to the open rectangle Eigenmode models, so both build the same metal and bands.  It
+writes the plan's sealed Surface-EPR correction record beside its config (``SURFACE_EPR_CORRECTION``), which the
+handoff seals and ``electrostatic_result()`` of the run applies.
 """
 
 from __future__ import annotations
@@ -280,11 +281,11 @@ class ElectrostaticSim(PalaceSimulation):
         return PlanContext(problem=self.problem, entries=entries)
 
     def _lumped_ports(self, plan: GeometryPlanSnapshot) -> None:  # noqa: ARG002 -- the core asks every problem
-        """None: an Electrostatic model cuts no lumped ports; only a junction's sheet is cut to its open rectangle."""
+        """None: an Electrostatic model cuts no lumped ports; each lumped element's sheet is cut to its open rectangle."""
         return None
 
     def _lumped_element_report(self, plan: GeometryPlanSnapshot) -> tuple[str, ...]:
-        """Each lumped element of ``plan``, realized by none: the capacitance has every element open."""
+        """Each lumped element of ``plan``, realized by none: its sheet is cut, and the capacitance has it open."""
         return electrostatic_report(plan)
 
     def _problem_summary(self, plan: GeometryPlanSnapshot) -> dict[str, Any]:

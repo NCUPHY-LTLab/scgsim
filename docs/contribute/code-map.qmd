@@ -133,7 +133,7 @@ Four statements are stricter than an order, and CI checks them too:
   libraries).
 
 SGB's list is the order of dependency, not of time. In time the arrangement
-runs twice: on the physical prisms and junction sheets, where `bands` finds
+runs twice: on the physical prisms and lumped sheets, where `bands` finds
 its support faces, then with the cut families `bands` produces. The step list of
 `geometry/sgb/model.py` is the order in time.
 

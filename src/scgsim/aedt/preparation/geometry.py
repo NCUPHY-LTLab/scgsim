@@ -20,7 +20,7 @@ from scgsim.aedt.preparation.handoff import (
     prepare_handoff,
 )
 from scgsim.aedt.preparation.handoff_files import handoff_member, utc_now, write_script
-from scgsim.aedt.preparation.lumped_elements import hfss_driven_inputs
+from scgsim.aedt.preparation.lumped_elements import hfss_driven_inputs, q3d_input
 from scgsim.aedt.preparation.sgb_handoff import attach_sgb_model, sgb_model_source
 from scgsim.aedt.preparation.sgb_model import (
     PreparedSgbModel,
@@ -72,7 +72,9 @@ def prepare_q3d_from_geometry(  # noqa: PLR0913 -- preserve the supported explic
     """Prepare the capacitance-only Q3D handoff of the plan's SGB model, without AEDT.
 
     The plan is built as the SGB model AEDT imports (:func:`prepare_sgb_model`, issue #67); its Region is the
-    plan's ``VACUUM_REGION`` (decision 5).  ``net_types`` gives every Net of the model its Q3D type, keyed
+    plan's ``VACUUM_REGION`` (decision 5).  Every lumped element of the plan is left open, its sheet cut to the
+    rectangle HFSS cuts (:func:`~scgsim.aedt.preparation.lumped_elements.q3d_input`); a sheet that carries none
+    stays as drawn.  ``net_types`` gives every Net of the model its Q3D type, keyed
     by Net id; ``physical_ground_nets`` records which Nets are physically ground, independently of their Q3D
     type.  Omitted ``run_control`` declares model-only preparation without solve setup.  The import's own
     first step (:func:`plan_import`) runs on the model before the handoff is written, so a model the Q3D
@@ -84,7 +86,7 @@ def prepare_q3d_from_geometry(  # noqa: PLR0913 -- preserve the supported explic
         raise TypeError("snapshot must be GeometryPlanSnapshot")
     with TemporaryDirectory(prefix="scgsim-q3d-model-") as temporary:
         model = prepare_sgb_model(
-            snapshot.geometry_input,
+            q3d_input(snapshot),
             prepared_stack=snapshot.stack,
             modeling=modeling,
             output_dir=Path(temporary),

@@ -8,10 +8,11 @@ from typing import Any
 
 from scgsim.geometry.models.common import Coordinate, PolygonRing
 
-JUNCTION_SHEET_KEY = "junction_sheet"
-"""``PortSheetRegionRecord.metadata`` key, set True on a sheet that carries a junction: a lumped element with an
-inductance on the plan.  SGB measures the SA and SS bands from the edges of such a sheet too (#359); a Palace
-simulation sets it on the sheets it cuts to their central rectangle."""
+LUMPED_SHEET_KEY = "lumped_sheet"
+"""``PortSheetRegionRecord.metadata`` key, set True on a *lumped sheet*: the sheet of a lumped element the plan
+declares, a ``LumpedPort`` or a ``LumpedElement`` of any R, L and C.  SGB measures the SA and SS bands from the
+edges of such a sheet too (#359, #361); every Palace and AEDT simulation sets it on the plan's lumped sheets, which
+it cuts to their central rectangle."""
 
 
 @dataclass(frozen=True)

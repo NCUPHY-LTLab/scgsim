@@ -174,7 +174,7 @@ The product jobs run on a non-Draft pull request, on pushes to `develop` and
 | `fast-tests` | The public offline suite except the `slow`, `pdk` and `private_golden` tests. |
 | `quality` | `scripts/check_quality.py`: Ruff formatting and lint, the readable-style check, Pyright (standard mode, with the strict files listed in `pyproject.toml`) and the import-layer contracts of `.importlinter`. |
 | `docs-smoke` | The current source examples, through file-only preparation, with the pinned public PDK (`scripts/check_docs_examples.py`); it installs OCP at the version of the `aedt` extra, because the AEDT examples export a STEP. |
-| `pdk-tests` | The `pdk`-marked tests against the public OrcaPen SC PDK at the commit `README.md` installs, from that PDK's frozen lock with the current SCGSim wheel. |
+| `pdk-tests` | The `pdk`-marked tests against the public OrcaPen SC PDK at the commit `README.md` installs, from that PDK's frozen lock with the current SCGSim wheel; it installs OCP at the version of the `aedt` extra, because its HFSS and Q3D preparation tests export a STEP. |
 
 `fast-tests` and `quality` install the `dev` group, which includes `occt`, so
 Pyright resolves OCP and the `occt`-marked checks run. The test jobs pass
