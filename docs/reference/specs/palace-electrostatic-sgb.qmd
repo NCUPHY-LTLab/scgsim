@@ -211,6 +211,11 @@ Electrostatic reads the same Surface-EPR specs as Eigenmode, set on the plan
 with `plan.set_surface_epr(specs)` before `prepare()`; the
 [Eigenmode reference](palace-eigenmode.qmd#surface-epr-margins) gives their
 keys and rows. A plan without specs gets no bands and no Surface-EPR rows.
+Beside the sheet of a lumped element, the SA bands are measured from the
+long edges of the sheet too, as in Eigenmode, though the element is open here:
+both problems cut the sheet to the same rectangle
+([Lumped elements](#electrostatic-lumped-elements)), so their bands match band
+for band.
 
 ## Convergence declaration {#convergence-declaration}
 
@@ -362,6 +367,19 @@ conductor must be a terminal or a ground: there the pad is the terminal, and
 the ground Net is held at 0 V by `add_ground`. `add_ground(net_id=...)`
 grounds a real conductor; `exterior_boundary_policy="ground"` grounds the outer
 faces of the model instead, and the two are recorded apart.
+
+[]{#electrostatic-lumped-elements}**Lumped elements.** Electrostatic realizes
+no lumped element: each is open, and the capacitance matrix is the
+conductors'. The sheet of every element, a port, a junction, a resistor or a
+capacitor, is still cut as Eigenmode cuts it. Palace's lumped element must be
+a rectangle, so Eigenmode keeps the sheet's central rectangle and gives its
+two end pieces to the conductors it lands on; Electrostatic does the same.
+Both problems then build the same metal and the same bands, and a comparison
+of their participations compares the two methods, not two shapes of metal
+near the element. The central rectangle stays open, and the two conductors it
+joins stay apart, each a terminal or a ground of its own. A sheet that cannot
+be cut to a rectangle is refused, as Eigenmode refuses it. A sheet that
+carries no element stays as drawn.
 
 []{#source-and-geometry-authority}The simulation's geometry comes only from the
 plan it is given; [GeometryPlan and SGB](geometry-plan.qmd) is its reference.
@@ -564,7 +582,9 @@ $$
 
 - $p(\ge m)$ is the participation of the part of a surface at least $m$ from
   the nearest gap edge, from the 3D run, and $p[x_0/2, x_0)$ the strip
-  between the two margins.
+  between the two margins. On SA, distance is also measured from the long
+  edges of the sheet of each lumped element, and the strip beside them is
+  corrected with the same $F_\text{SA}$.
 - $f(x, z)$ is the shape of the field across the edge in a 2D electrostatic
   section that draws the films and the metal's thickness; $F_\tau \ge 1$.
 - F_MA's numerator also holds the film on the metal's side wall (Eq. S4).
@@ -781,7 +801,7 @@ conductor's MA units, and `surface_correction_report()` refuses a result read
 without a record.
 
 **Saved results.** `to_payload()` writes
-`scgsim.palace.electrostatic-result.v5`: each region's `selection` holds its
+`scgsim.palace.electrostatic-result.v7`: each region's `selection` holds its
 `sidewall_edge`, and the applied correction holds the record, its hash and
 `origin`, the run folder's facts the correction read (`facts`: each whole
 surface's bands, margins, film and conductors, each conductor's thickness, and
@@ -798,11 +818,15 @@ bands are measured from, come from the sidecar and are taken as written. The
 view must be what the rebuild gives, every unit once, in order; an `origin` of
 `"sealed"` must name the record the facts carry.
 Anything else is refused, naming each difference, and so is an older payload:
-version 4 gave a unit's w and g as one value and did not say where its record
-came from. The report's `to_payload()` writes
-`scgsim.palace.surface-correction-report.v3`, with w and g apart and the
-record's `origin`; version 2 gave them as one value, and version 1 listed
-side-wall faces on no gap edge instead of `sidewall_no_gap`.
+version 6 measured the SA bands beside a port, a resistor or a capacitor from
+the metal edges alone, version 5 those beside a junction too, and version 4
+gave a unit's w and g as one value and did not say where its record came
+from. The report's `to_payload()` writes
+`scgsim.palace.surface-correction-report.v5`, with w and g apart and the
+record's `origin`; version 4 measured the SA bands beside a port, a resistor or
+a capacitor from the metal edges alone, version 3 those beside a junction too,
+version 2 gave w and g as one value, and version 1 listed side-wall faces on
+no gap edge instead of `sidewall_no_gap`.
 
 ### The field of terminal voltages {#electrostatic-fields}
 

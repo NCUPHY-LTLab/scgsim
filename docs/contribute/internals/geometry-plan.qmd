@@ -188,7 +188,7 @@ No contract version moves, because no stored field changes meaning and no
 reader refuses or misreads the new one:
 
 - the stack's `component_semantics_schema_version` stays 2;
-- the SGB sidecar stays `scgsim.sgb.sidecar.v8`;
+- the SGB sidecar's version does not move for it;
 - the AEDT model payload stays `scgsim.aedt.sgb-model.v1`.
 
 A model payload without the field reads as no hole cut, which is what built

@@ -1,10 +1,12 @@
 """Support regions of inset requests: the physical face before any partition (design brief section 5).
 
 Owns turning a support selection into a :class:`SupportRegion`.  The face is found in a *physical
-pre-pass*: the level arrangement of the catalogue's prisms alone -- no ports, no cut families -- labelled
-as usual.  The cells whose label matches the selection are the support face; the edges that separate them
-from other cells are its boundary rings.  Because the pre-pass contains only physical prisms, ports, contact caps and other bands cannot
-move a band, by construction (a port lying on the substrate surface counts as the exposed surface it covers).
+pre-pass*: the level arrangement of the catalogue's prisms and lumped sheets -- no other port, no cut
+family -- labelled as usual.  The cells whose label matches the selection are the support face; the edges
+that separate them from other cells are its boundary rings.  Because the pre-pass contains only physical
+prisms and lumped sheets, the other ports, contact caps and other bands cannot move a band, by
+construction (a port lying on the substrate surface counts as the exposed surface it covers); the seams of
+the bands are clipped against the ports afterwards (``bands.inset``), so they stop at a port's boundary.
 
 Distance origins.  Bands are measured only from *gap edges*: the parts of a conductor footprint's boundary
 whose coplanar neighbour, across the edge, is an exposed interface between two non-conductor solution regions
@@ -13,6 +15,13 @@ metal-gap-metal cross-section, so an edge with no gap before it -- a conductor e
 outer edge, an edge shared with another conductor, an edge facing only vacuum -- has no meaningful band and is
 not an origin.  A solution interface is measured from the gap edges on its own boundary.  A support with no gap
 edge fails closed.
+
+Lumped sheets.  A lumped sheet (``PortIdentity.lumped_sheet``), the sheet of a port or an R, L and C the plan
+declares, is the one other origin (``bands.requests`` says why), of the exposed face beside it, which has the
+sheet as a hole: the sheet's edges with exposed dielectric across (the long edges of its rectangle) are boundary
+primitives of that face, origins like a gap edge.  For a conductor the sheet counts as the exposed surface it
+lies on, so the end of a lead beside it stays a gap edge and the metal bands do not move (the long edges meet
+the lead only at the rectangle's corners).
 
 A conductor face is measured from the gap edges of its footprint on the plane the conductor is attached to: its
 sheet plane, or the face of a finite body that lies on a dielectric (its metal-substrate face).  That is the
@@ -39,9 +48,6 @@ way on.
 Arc edges of the boundary are expressed on the exact circle of their source arc (centre and radius of the
 carrier) through the snapped end points, so offsets stay concentric with the source circle.
 
-The pre-pass leaves the ports out so they never move a band; the seams of the bands are clipped against the
-ports afterwards (``bands.inset``), so they stop at a port's boundary.
-
 A type-level request (:class:`InterfaceSurfaces`) is turned into concrete faces here too, because the same labels that find
 a face find the faces of a type: :func:`faces_of_type` lists, in the pre-pass, every conductor face with a
 Surface-EPR row of the type and every solution interface of it, each as a :class:`FaceId`.  Whether such a face
@@ -61,7 +67,7 @@ from scgsim.geometry.exact.carriers import (
     RingPrimitive,
 )
 from scgsim.geometry.exact.errors import InputError
-from scgsim.geometry.exact.grid import Grid, exact_z
+from scgsim.geometry.exact.grid import exact_z
 from scgsim.geometry.models.band_faces import (
     BANDED_FACE_KINDS,
     BandedFaceKind,
@@ -87,6 +93,7 @@ from scgsim.geometry.sgb.bands.requests import (
     InsetRequest,
     InterfaceSurfaces,
     SolutionInterface,
+    lattice_margins,
 )
 from scgsim.geometry.sgb.errors import NoGapEdgeError
 from scgsim.geometry.sgb.records.interfaces import (
@@ -249,7 +256,7 @@ def _origin_pieces(
         return lambda h: whole(
             h,
             origin=_is_exposed_dielectric(layer.labels[arr.he_face[h]])
-            and _is_conductor_cell(layer.labels[arr.he_face[h ^ 1]]),
+            and _is_origin_cell(layer.labels[arr.he_face[h ^ 1]]),
         )
     if plane is not layer:
         gaps = _conductor_edges_by_source(
@@ -362,6 +369,17 @@ def _is_ccw(edge_ccw: bool, half_edge: int) -> bool:
     return edge_ccw if half_edge % 2 == 0 else not edge_ccw
 
 
+def _is_origin_cell(label: LevelLabel | None) -> bool:
+    """Whether an exposed face's edge with this cell is a distance origin: a conductor or a lumped sheet lies there.
+
+    The pre-pass keeps no port sheet but a lumped sheet.
+    """
+    is_port = (
+        label is not None and label.sheet is not None and label.sheet.kind == "port"
+    )
+    return is_port or _is_conductor_cell(label)
+
+
 def _is_conductor_cell(label: LevelLabel | None) -> bool:
     """Whether a level cell (``None``: outside the model) lies under a conductor footprint.
 
@@ -378,36 +396,16 @@ def _is_conductor_cell(label: LevelLabel | None) -> bool:
 
 
 def _is_exposed_dielectric(label: LevelLabel | None) -> bool:
-    """Whether a level cell is an interface of two solution regions, at least one a dielectric (SA or SS)."""
-    if label is None or label.sheet is not None:
+    """Whether a level cell is an interface of two solution regions, at least one a dielectric (SA or SS).
+
+    A lumped sheet counts as the surface it lies on: the end of a lead beside it faces a gap all the same.
+    """
+    if label is None or (label.sheet is not None and label.sheet.kind == "conductor"):
         return False
     if label.below is None or label.above is None:
         return False
     kinds = {label.below.kind, label.above.kind}
     return "conductor" not in kinds and "dielectric" in kinds
-
-
-def lattice_margins(request: InsetRequest, grid: Grid) -> tuple[int, ...]:
-    """The margins of a request as positive, strictly increasing multiples of the model grid (grid units)."""
-    if not request.margins_um:
-        raise InputError(
-            f"inset request {request.request_id!r} needs at least one margin; give it margins_um"
-        )
-    margins: list[int] = []
-    for value in request.margins_um:
-        units = grid.lattice_units(value)
-        if units is None or units <= 0:
-            raise InputError(
-                f"inset request {request.request_id!r}: margin {value} um is not a positive multiple of "
-                f"the {grid.size_um} um model grid"
-            )
-        margins.append(units)
-    if any(b <= a for a, b in zip(margins, margins[1:], strict=False)):
-        raise InputError(
-            f"inset request {request.request_id!r}: margins must be strictly increasing, "
-            f"not {list(request.margins_um)} um; list them from the innermost out"
-        )
-    return tuple(margins)
 
 
 # --------------------------------------------------------------------------- selecting the cells

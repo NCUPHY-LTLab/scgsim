@@ -14,9 +14,14 @@ from scgsim.semantics.epr import film_assumptions, inverse_quality_factor
 
 _WHERE_EPR_FILE = "the EPR result file passed to resolve_epr_result"
 
-EPR_RESULT_SCHEMA = "scgsim.palace.epr-result.v4"
-"""v4 adds each row's ``q``, Palace's Q of the mode; v3 added the ``external`` group.  A v3 row has no Q, so a
-v3 result is refused and saved again from its run, as a v2 result was for its missing coupling loss."""
+EPR_RESULT_SCHEMA = "scgsim.palace.epr-result.v6"
+"""v6: the SA bands beside every lumped sheet, a port's or an R, L and C's, are measured from the sheet's edges
+too, so a band row beside a port covers other areas than in v5, with no change of field (#361); a v5 result is
+refused and saved again from a run prepared again.  v5: the SA bands beside a junction are measured from the
+edges of its sheet too, so a band row covers other areas than in v4, with no change of field (#359); a v4 result
+is refused and saved again from a run prepared again.  v4 added each row's ``q``, Palace's Q of the mode; v3
+added the ``external`` group.  A v3 row has no Q, so a v3 result is refused and saved again from its run, as a v2
+result was for its missing coupling loss."""
 
 
 @dataclass(frozen=True)

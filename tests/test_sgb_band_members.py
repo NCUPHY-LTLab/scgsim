@@ -264,7 +264,7 @@ def test_a_short_band_edge_leads_to_its_source_edge_through_recorded_fields():
 
 
 def test_the_sidecar_leads_a_short_band_edge_to_the_source_edge_it_offsets(tmp_path):
-    """The #138 (c) chain read from ``scgsim.sgb.sidecar.v8`` alone, by following typed ids and reading fields.
+    """The #138 (c) chain read from ``scgsim.sgb.sidecar.v10`` alone, by following typed ids and reading fields.
 
     Edge ``e:9509e27bdf7e2d28`` of ``junction_fan`` -> its carrier, a band member of role ``edge`` at margin 1000
     grid steps -> the support primitive it offsets, place 13 on its ring, a 0.1954 um line -> the source curve it
@@ -329,17 +329,16 @@ def test_every_band_member_of_the_sidecar_names_its_place_as_the_model_does(
 
 # --------------------------------------------------------------------------- the file is pinned
 
-# SHA-256 of each model's ``scgsim.sgb.sidecar.v8`` file.  Re-pinned when v7 became v8 (#336: a conductor's
-# metal-air side walls on no gap edge are a group of their own): each file differs from its v7 pin in its ``schema``
-# and in the ``sidewall_edge`` of each surface group, ``gap`` on the side walls of the conductors with a banded face
-# and null elsewhere; none of these models has a side wall on no gap edge, so no group is added.  A change meant to
-# change the file re-pins the digests it changes and says why.
+# SHA-256 of each model's ``scgsim.sgb.sidecar.v10`` file.  Re-pinned when v9 became v10 (#361: every lumped
+# sheet's edges are distance origins of the SA bands beside it): no model here marks a lumped sheet, so each file
+# differs from its v9 pin in its ``schema`` alone.  A change meant to change the file re-pins the digests it changes and
+# says why.
 SIDECAR_SHA256 = {
-    "pad_a_bands": "da42d520d62815c54c5677e4382f1580242e1370273691b1465533fd0702f246",
-    "pad_b_bands": "94ac81aabde06bdb9593bd8095f30f4021da14751f22e31bc7a24840c93f9d7f",
-    "junction_fan": "eb365a35f68b4955e18e264a7cfbb6a5eed214a86b975e043464ef4cdcc9f815",
-    "cell13_circular_bend": "f2baf00f4f804e0aaa6151a90d0a848899de922b3ab044e9737af2510073271c",
-    "strip_into_pad": "d535b97b42e3279e254b4361900abad9b9c344e096d79b7b9ff8bfedd77fe404",
+    "pad_a_bands": "0835829694e00f0c4b2f570dd4dd919a797bba7287e9d7f2b39ecfd7ba89e37e",
+    "pad_b_bands": "0d13664f17552a44e428efb09bf82bb977ff76251caaf329b08a581cb2d275de",
+    "junction_fan": "db9f27dcb7d02b4cb5d1f9cb55ba84791f5137c26ddb90668002701e1caf0b96",
+    "cell13_circular_bend": "10c2125ed6fee46f5f34ba0bda7108c287cc7940a1097464a4c214662ade187f",
+    "strip_into_pad": "c7467400a3b9ae6c9f00d94c245c37b24dd647877c33f95122563a9d6d5549af",
 }
 
 

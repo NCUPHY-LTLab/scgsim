@@ -179,7 +179,7 @@ production 的 extreme-case catalogue 有 23 個 fixture，在 Route A、B、C �
 | | |
 |---|---|
 | 輸入 | topology、route |
-| 輸出 | `semantic_geometry_route_<a\|b\|c>.brep`、`.xao`、`.sidecar.json`（`scgsim.sgb.sidecar.v8`）、`.slivers.json`、`.validation.json`；Gmsh 只用來做 meshing（與作為測試 oracle） |
+| 輸出 | `semantic_geometry_route_<a\|b\|c>.brep`、`.xao`、`.sidecar.json`（`scgsim.sgb.sidecar.v10`）、`.slivers.json`、`.validation.json`；Gmsh 只用來做 meshing（與作為測試 oracle） |
 | Record | 直接 writer 的計畫（`BrepPlan`：vertex、edge、wire、face、shell、solid 與 pcurve）；`SgbArtifacts`（五個路徑、route、counts、timings） |
 | 工作單位 | writer 以 chunk 依檔案順序算繪，輸出對任何 chunk 大小逐位元相同 |
 | 失敗 | 直接 writer 明確寫出每個 orientation；writer 拒絕不能精確寫出的曲面（不是平面、不是單一圓的圓柱、帶洞的曲面 wall 等）時 `SgbError`；對寫出的檔案執行 `check_file(strict=True)` 時，OCCT finding 為 `OcctCheckError`，缺 OCP 為 `OcctUnavailable`；寫出的檔案不依賴 Gmsh 的 healing，需要 fix 就是規劃缺陷 |
@@ -198,7 +198,7 @@ production 的 extreme-case catalogue 有 23 個 fixture，在 Route A、B、C �
 | `Footprint` | `outer`（CCW ring）、`holes`（CW ring）、`arc_runs` | 整數 grid 座標；arc 以 chord run 加 `arc_runs` 表示 |
 | `PrismRecord` | `entity_id`、`footprint`、`z0`、`z1`（精確分數）、`material`、`material_kind`（`conductor`、`dielectric`、`vacuum`、`port`）、`net_id`、`priority`、`polygon`、`arcs`、`port`（`PortIdentity`）、`feature_kind`、`occurrence`、`layer` | `z0 == z1` 是 sheet（`is_sheet`）；conductor 必須有 `net_id`；port prism 一定是 sheet 且帶 `PortIdentity`；`feature_kind`（`stack_film`、`local_film`、`finite_volume`）供 Route A 的規則使用，`occurrence` 與 `layer` 供 priority 錯誤訊息指出來源 |
 | `CurveFamilyRecord` | `family_id`、`role`、`carriers`、`target_levels`、`arcs`、`support` | inset band 的 `support` 是 `SupportRegion`；carrier id 形如 `band_pad_top/ring0/edge8@m100.0`（primitive、margin、片段），reflex arc 是 `…/corner<k>@m<margin>` |
-| `SupportRegion` | `rings`（精確 primitive，內部在左側）、`margins`（grid unit，遞增）、`origin_mask`（每個 primitive 是否為 gap edge）、`sources`（每個 primitive 所在的 source edge 或 arc 的 carrier id，同一條邊上有幾個 Entity 的外框就有幾個） | inset family 的 support；`origins` 是 distance origin（gap edge，見 [Inset band 怎麼量](inset-imprint.qmd#band-measure)），其餘邊界是 `free_boundary` |
+| `SupportRegion` | `rings`（精確 primitive，內部在左側）、`margins`（grid unit，遞增）、`origin_mask`（每個 primitive 是否為 distance origin：gap edge，或裸露介電面旁集總 sheet 的邊）、`sources`（每個 primitive 所在的 source edge 或 arc 的 carrier id，同一條邊上有幾個 Entity 的外框就有幾個） | inset family 的 support；`origins` 是 distance origin（gap edge 與集總 sheet 的邊，見 [Inset band 怎麼量](inset-imprint.qmd#band-measure)），其餘邊界是 `free_boundary` |
 | `PrismCatalogue` | `grid`、`prisms`、`families`、`name` | arrangement 階段的輸入；route 是 build 函式的引數，不在 catalogue 內 |
 | `LevelStructure` | `levels`、`slab_active`、`level_sheets`、`level_families` | level 是排序後相異的 Z 值；slab $i$ 是 $(z_i, z_{i+1})$ |
 | `Domain` | `kind`、`material`、`net`、`owner` | 佔據 slab cell 的東西；`name` 是擁有它的 Entity（D5） |
@@ -255,7 +255,7 @@ primary group 命名為 `<kind>::<qualified entity id>__<face kind>[::band=k]`�
 | 檔案 | 內容 |
 |---|---|
 | `….brep`、`….xao` | 直接 writer 輸出的幾何（XAO 帶 physical group）；BREP 為 OCCT `CASCADE Topology V1` 文字，並寫出 pcurve（容差 $10^{-7}$ µm） |
-| `….sidecar.json`（`scgsim.sgb.sidecar.v8`） | `schema`；`model`（名稱、identity digest、`route`、`route_policy`、`grid_um`、`tolerance_um`、檔名）；`binding`（tag = 1 + 在 `ids_by_tag[dim]` 的位置，依 `TopExp::MapShapes` 前序）；`summary`（寫出的數量、sliver 摘要、圓弧 edge 數）；以及以 id 為鍵、以 id 互相指向的三層表：來源 `entity`、`source_curve`、`inset_request`、`port`，推導 `cut_family`、`band_family`、`support_ring`、`support_primitive`、`carrier`，寫出 `vertex`、`edge`、`face`、`volume`、`group`、`surface_epr_row`、`mesh_feature`。group 成員、依 native tag 的預期值與 embedding 配對由 `scgsim.contracts.sgb_sidecar.views` 算出 |
+| `….sidecar.json`（`scgsim.sgb.sidecar.v10`） | `schema`；`model`（名稱、identity digest、`route`、`route_policy`、`grid_um`、`tolerance_um`、檔名）；`binding`（tag = 1 + 在 `ids_by_tag[dim]` 的位置，依 `TopExp::MapShapes` 前序）；`summary`（寫出的數量、sliver 摘要、圓弧 edge 數）；以及以 id 為鍵、以 id 互相指向的三層表：來源 `entity`、`source_curve`、`inset_request`、`port`，推導 `cut_family`、`band_family`、`support_ring`、`support_primitive`、`carrier`，寫出 `vertex`、`edge`、`face`、`volume`、`group`、`surface_epr_row`、`mesh_feature`。group 成員、依 native tag 的預期值與 embedding 配對由 `scgsim.contracts.sgb_sidecar.views` 算出 |
 | `….slivers.json` | 最短 edge、最窄 face、最小角度、薄 slab、snap drift、arc edge 偏差，各自帶位置、plane 與 lineage；最窄 face 的 `value_um` 是 feature size，`width_2a_over_p_um` 是 chord polygon 的 $2A/P$ |
 | `….validation.json` | `passed`、檢查清單（不含時間）與 `counts` |
 :::

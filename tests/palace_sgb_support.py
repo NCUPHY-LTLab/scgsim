@@ -134,3 +134,24 @@ def mesh_run(  # noqa: PLR0913 -- a test builder with independent switches
     )
     geometry = build_route_geometry(request, output_dir=directory / "run")
     return mesh_route_geometry(geometry, MeshControls().updated(**controls))
+
+
+def regions_of(
+    groups: Mapping[str, Mapping[str, Mapping[str, Any]]],
+) -> list[dict[str, int]]:
+    """The physical groups ``palace.msh`` has for ``groups``: each volume attribute in 3D, each surface attribute in 2D.
+
+    A test that stands in for ``mesh()`` records them in the mesh manifest as the Gmsh read-back would.
+    """
+    volumes = [
+        {"dimension": 3, "attribute": attribute}
+        for record in groups["volumes"].values()
+        for attribute in record["attributes"]
+    ]
+    surfaces = [
+        {"dimension": 2, "attribute": part["attribute"]}
+        for section in ("boundary_surfaces", "port_surfaces")
+        for record in groups[section].values()
+        for part in record["parts"]
+    ]
+    return volumes + surfaces

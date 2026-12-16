@@ -132,13 +132,15 @@ def test_records_without_their_current_members_are_refused():
         EprAnalysisRequest.from_payload(request)
 
 
-def test_an_earlier_epr_result_is_refused_with_how_to_read_it(tmp_path):
-    """A v1 EPR result file is not loaded."""
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_an_earlier_epr_result_is_refused_with_how_to_read_it(tmp_path, version):
+    """A v1 or v2 EPR result file is not loaded: v2 measured the SA bands beside a lumped sheet from the metal
+    edges alone (#361)."""
     path = tmp_path / "epr-result.json"
     write_json(
         path,
         {
-            "schema_version": "scgsim.aedt.epr-result.v1",
+            "schema_version": f"scgsim.aedt.epr-result.{version}",
             "result_kind": "saved_field",
             "setup_name": "Setup",
             "rows": [],
@@ -148,7 +150,7 @@ def test_an_earlier_epr_result_is_refused_with_how_to_read_it(tmp_path):
     with pytest.raises(
         RuntimeError,
         match=(
-            r"EPR result scgsim\.aedt\.epr-result\.v1 was written by an earlier "
+            rf"EPR result scgsim\.aedt\.epr-result\.{version} was written by an earlier "
             "SCGSim.*read this result with the SCGSim commit that wrote it"
         ),
     ):

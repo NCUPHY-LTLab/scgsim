@@ -19,9 +19,9 @@ aliases:
 
 ### 距離從哪裡量起
 
-band 把一個 **support face**（要被分段的面）依「離 **distance origin** 多遠」切開。distance origin 只有一種：**gap edge**。
+band 把一個 **support face**（要被分段的面）依「離 **distance origin** 多遠」切開。distance origin 是 **gap edge**；裸露介電面（`SA`、`SS`）的 support 另外也從**集總 sheet 的邊**量起（見[集總 sheet 的邊](#lumped-sheet-origin)）。
 
-**gap edge** 是導體 footprint 的一段邊，並且在導體的 support plane 上，這段邊的另一側是**裸露的 substrate 表面**：兩個 solution region 的介面，其中至少一個是 dielectric，也就是 `SA` 或 `SS` 介面。導體的 support plane 是它附著的那個平面：Route A 的 sheet 所在的平面，或 Route B、C 有限厚度金屬貼著 dielectric 的那個面（MS face）所在的平面。正放的 die 上那是金屬的底面；翻轉的 die（flip chip 的上層 die D1，或貼在 substrate 下方的 film，例如 TSV 背面的 landing）上，金屬掛在 substrate 下方，那是金屬的頂面。兩個面都貼著 dielectric 或都沒有時，仍取底面。top face 與 bottom face 的 footprint 相同，所以另一個面也從同一組 gap edge 量起。判斷時 lumped port 一律當作不存在：port 蓋在 gap 上，並不會讓兩側的金屬邊不再面向 gap。
+**gap edge** 是導體 footprint 的一段邊，並且在導體的 support plane 上，這段邊的另一側是**裸露的 substrate 表面**：兩個 solution region 的介面，其中至少一個是 dielectric，也就是 `SA` 或 `SS` 介面。導體的 support plane 是它附著的那個平面：Route A 的 sheet 所在的平面，或 Route B、C 有限厚度金屬貼著 dielectric 的那個面（MS face）所在的平面。正放的 die 上那是金屬的底面；翻轉的 die（flip chip 的上層 die D1，或貼在 substrate 下方的 film，例如 TSV 背面的 landing）上，金屬掛在 substrate 下方，那是金屬的頂面。兩個面都貼著 dielectric 或都沒有時，仍取底面。top face 與 bottom face 的 footprint 相同，所以另一個面也從同一組 gap edge 量起。判斷 gap edge 時 lumped port 一律當作不存在：port 蓋在 gap 上，並不會讓兩側的金屬邊不再面向 gap；集總 sheet 也一樣，它對導體而言就是它蓋住的那塊裸露表面。
 
 下列的邊**不是** origin：
 
@@ -29,15 +29,28 @@ band 把一個 **support face**（要被分段的面）依「離 **distance orig
 - **兩個導體相接的邊**（conductor–conductor contact）。
 - **另一側只有 vacuum 的邊。** 例如懸空的導體，其 footprint 的邊旁邊沒有 substrate。
 
-同一條規則適用於每一種 support：導體的 MA 與 MS face、Route A 的 sheet，以及 SA 與 SS 介面。導體的 face 從它自己 footprint 的 gap edge 量起；SA 或 SS 介面從它自己邊界上與導體相接的部分量起。
+同一條規則適用於每一種 support：導體的 MA 與 MS face、Route A 的 sheet，以及 SA 與 SS 介面。導體的 face 從它自己 footprint 的 gap edge 量起；SA 或 SS 介面從它自己邊界上與導體或集總 sheet 相接的部分量起。
 
-### 為什麼只有 gap edge 是 origin
+### 集總 sheet 的邊 {#lumped-sheet-origin}
 
-Surface EPR 的 **2D correction factor** 是由 gap 的剖面算出來的：兩片金屬夾著一道裸露的 substrate（metal–gap–metal）。一個 band 的修正因此只有在距離從面向 gap 的邊量起時才有意義。die edge 旁邊的金屬沒有這樣的剖面，那裡的區域無法修正，所以 die edge 不是 origin；它旁邊的區域屬於最後一個 band，而不是自成一個以 die edge 為起點的 band。
+**集總 sheet** 是 plan 以 `set_lumped_elements` 宣告的集總元件所在的 sheet：激發 port（`LumpedPort`），或帶任何 R、L、C 的 `LumpedElement`，接面也在其中。它是 partition 切出的中間矩形：兩端併進它落在的兩個導體，只留下兩個導體之間、不在 host 上的那個矩形。這個矩形的邊中，另一側是裸露 substrate 的那兩條（長邊），是旁邊 SA 或 SS support 的 distance origin。plan 沒有宣告元件的 sheet 不是 origin。
+
+- **為什麼。** 求解器的集總邊界讓 sheet 上的場保持均勻，電位沿 sheet 線性變化，所以長邊旁的裸露表面也出現像金屬邊緣一樣的場集中，而且每輪 AMR 都變大。這正是 band 0 要收的場；只從金屬邊量起時，它落在 band 1、band 2（#359）。Palace 的 port 與電感性元件用的是同一種集總邊界，所以 port 與任何 R、L、C 元件都照同一條規則（Human 在 #361 的決定）。
+- **修正因子。** 2D correction factor 來自 metal–gap–metal 剖面，集總 sheet 的邊不是這種剖面。Human 在 #359 決定這些 band 併進原本的 SA 單位，用和金屬邊相同的 $F$：band 0 捨棄，band 1 乘上 $F$，原始的 band 0、1、2 照常輸出（#359）；#361 把同一個做法用到每一張集總 sheet。
+- **sheet 本身。** sheet 不屬於任何介面，也不分 band：在 physical pre-pass 中，集總 sheet 是唯一留下的 port，SA 介面的 cell 不含它，所以 SA support 把它當成一個洞，長邊就是 support 邊界上的 primitive。
+- **金屬的 band 不變。** 對導體而言，sheet 算作它蓋住的裸露表面：引線末端朝向 sheet 的那條邊本來就是 gap edge，現在仍是。矩形的長邊與引線只在矩形的角相接，所以金屬上每一點到最近 origin 的距離都不變，MA 與 MS 的 band 也不變。
+- **每個求解器同一個矩形。** Palace 的 Eigenmode、Driven 與 HFSS 把每個集總元件的 sheet 切成矩形；Palace Electrostatic 與 Q3D 不實現元件，也把它的 sheet 切成同一個矩形，矩形保持開路。所以同一個 plan 在每個求解器的金屬與矩形都相同，有切 band 的求解器（Palace 的三種問題與 HFSS Eigenmode）band 也相同，可以 band 對 band 比較（#358、#361）。Q3D 與 HFSS Driven Terminal 不讀 Surface-EPR 規格，所以沒有 band。
+- **沒有元件的 sheet 不變。** plan 沒有宣告元件的 sheet 不是 origin，照下面「Support plane 與 port」的規則，不移動任何 band。
+
+標記由每個求解器的準備步驟寫在 port sheet region 的 metadata（`LUMPED_SHEET_KEY`，由 `with_lumped_sheets` 寫入），SGB 讀成 `PortIdentity.lumped_sheet`；被標成集總 sheet、卻沒有綁定 partition 的 sheet，SGB 以內部錯誤拒絕，因為它的 origin 不會是 solver 所模擬的矩形。測試：`tests/test_sgb_ports.py` 的 `test_a_lumped_sheet_is_a_distance_origin_of_the_sa_bands_beside_it`（pad-in-ground 的 10 × 4 µm 矩形：band 0 多 9 µm²、band 1 多 7 µm²、band 2 少 16 µm²，金屬的 band 不變），以及 `tests/test_lumped_sheet_band_origins.py`（OrcaPen SC PDK 的圓形與方形 pad，以及同時帶 port 與接面的 launcher 在 Palace、HFSS 與 Q3D 的準備結果）。
+
+### 為什麼 origin 是 gap edge
+
+Surface EPR 的 **2D correction factor** 是由 gap 的剖面算出來的：兩片金屬夾著一道裸露的 substrate（metal–gap–metal）。一個 band 的修正因此只有在距離從面向 gap 的邊量起時才有意義；集總 sheet 的邊是唯一的例外，理由見上一節。die edge 旁邊的金屬沒有這樣的剖面，那裡的區域無法修正，所以 die edge 不是 origin；它旁邊的區域屬於最後一個 band，而不是自成一個以 die edge 為起點的 band。
 
 ### Band 的編號
 
-margin 是嚴格遞增的長度 $m_1 < m_2 < \dots < m_K$。設 $d$ 是一點到最近 gap edge 的距離：
+margin 是嚴格遞增的長度 $m_1 < m_2 < \dots < m_K$。設 $d$ 是一點到最近 distance origin 的距離：
 
 ::: {.askr-table-compact}
 | band | 範圍 | 以 margin $(0.5, 1.0)$ µm 為例 |
@@ -85,7 +98,7 @@ lumped port 與金屬都在同一個 support plane 上：PDK 宣告金屬是附�
 
 ![pad-in-ground 在 $y = 50$ µm 與 $y = 44$ µm 的剖面（z 軸拉長，金屬只有 0.2 µm 厚）。灰色是金屬，淺棕色是 substrate，點線是 support plane $z = 0$。黑色的短直線是 gap edge；金屬 top face（MA）與 bottom face（MS）上的藍色是 band，上圖（$y = 50$ µm）的剖面穿過 port：紅線在 $z = 0$ 上，蓋住整個 gap，所以那裡的 SA band 被拿掉；下圖（$y = 44$ µm）在 port 旁邊，gap 中可以看到 SA 的橘色 band。](figures/inset-origin-section.svg){#fig-origin-section fig-alt="兩張 x–z 剖面：金屬在 substrate 表面上，gap 的兩側有 gap edge；一張的 z = 0 上有紅色的 port，另一張的 z = 0 上有橘色的 SA band。"}
 
-port 只拿走它蓋住的面積：port 的 footprint 不再屬於 SA，所以 SA band 的 face 不含 port 蓋住的部分。band 的 seam 在 port 的邊界停下，不會穿進 port 的 sheet，所以 port 是**一個 face**（矩形的 port 就是一個矩形 face），group `PORT::<id>` 就是這個 face。port 不會移動任何 band，因為 gap edge 的判斷把 port 當作不存在：pad-in-ground 的 port 蓋住 40 µm² 的 SA，SA 的三個 band 面積加上這 40 µm² 等於沒有 port 時的面積，每個 band 都只少不多（測試 `test_a_port_removes_its_footprint_from_the_sa_bands_without_moving_a_band`）。
+port 只拿走它蓋住的面積：port 的 footprint 不再屬於 SA，所以 SA band 的 face 不含 port 蓋住的部分。band 的 seam 在 port 的邊界停下，不會穿進 port 的 sheet，所以 port 是**一個 face**（矩形的 port 就是一個矩形 face），group `PORT::<id>` 就是這個 face。不是集總 sheet 的 port 不會移動任何 band，因為 gap edge 的判斷把 port 當作不存在：pad-in-ground 的 port 蓋住 40 µm² 的 SA，SA 的三個 band 面積加上這 40 µm² 等於沒有 port 時的面積，每個 band 都只少不多（測試 `test_a_port_that_is_no_lumped_sheet_removes_its_footprint_from_the_sa_bands_without_moving_a_band`）。集總 sheet 則是 SA band 的 origin，見[集總 sheet 的邊](#lumped-sheet-origin)。
 
 ### 什麼會失敗
 
@@ -330,7 +343,7 @@ Sidecar 的 `surface_epr_row` 把 sheet 的 Surface EPR row `MA::pad__sheet::ban
 
 ## Port 不移動 band
 
-port 在 host 的 support plane 上，佔去 SA 的一塊面積，但不移動任何 band（規則見 [Inset band 怎麼量](#band-measure)）。這個結果由 production 驗證（測試 `test_adding_the_port_changes_no_band_but_keeps_the_seams_out_of_it`；`inset.py` 對 running example 做同樣的比較）：把 lumped port 從範例中移除，每個 family 的 support 完全相同，pad 的 band 面積完全相同，沒有任何 gap band 的面積增加，gap band 合計只少掉 port 蓋住的 300 µm²。在有 port 的 Route A 模型中，port 仍是一個 face、一個 group `PORT::p1`（band 的 seam 在它的邊界停下，見上面「Support plane 與 port」），因為 port 不屬於 Surface EPR 的 surface。
+port 在 host 的 support plane 上，佔去 SA 的一塊面積，但不移動任何 band（規則見 [Inset band 怎麼量](#band-measure)；集總 sheet 例外，見[集總 sheet 的邊](#lumped-sheet-origin)）。這個結果由 production 驗證（測試 `test_adding_the_port_changes_no_band_but_keeps_the_seams_out_of_it`；`inset.py` 對 running example 做同樣的比較）：把 lumped port 從範例中移除，每個 family 的 support 完全相同，pad 的 band 面積完全相同，沒有任何 gap band 的面積增加，gap band 合計只少掉 port 蓋住的 300 µm²。在有 port 的 Route A 模型中，port 仍是一個 face、一個 group `PORT::p1`（band 的 seam 在它的邊界停下，見上面「Support plane 與 port」），因為 port 不屬於 Surface EPR 的 surface。
 
 band 曲線在 surface 被分成 group 之前，就由 support region 的 gap edge 產生，所以 port 或 contact cap 不可能成為 distance origin。這也是在 CAD 中解決 inset 的好處之一：距離的定義在幾何中寫死，不依賴 solver 如何解讀 patch 的周長。
 

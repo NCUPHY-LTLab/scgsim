@@ -7,7 +7,7 @@ rectangle Palace's lumped element needs (``with_rectangular_ports``).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 from scgsim.geometry import (
@@ -62,10 +62,13 @@ class LayoutPortBinding:
     reverses_direction: bool = False
 
 
-def with_rectangular_ports(build_input: GeometryBuildInput) -> GeometryBuildInput:
-    """Request the shared rectangular partition for every lumped-port sheet of ``build_input``.
+def with_rectangular_ports(
+    build_input: GeometryBuildInput, port_sheet_ids: Collection[str] | None = None
+) -> GeometryBuildInput:
+    """Request the shared rectangular partition for the lumped-port sheets of ``build_input``.
 
-    Palace's uniform lumped element (Lumped Port or Lumped RLC) must be a rectangle: it
+    Every sheet, or only those ``port_sheet_ids`` names.  Palace's uniform lumped element (Lumped
+    Port or Lumped RLC) must be a rectangle: it
     compares the port's bounding-box length with its length projected on the port direction.
     A sheet that lands on a round conductor ends on that conductor's arc, so SCGSim keeps only
     the central rectangle of the drawn sheet as the port and gives the two end pieces to the
@@ -88,6 +91,7 @@ def with_rectangular_ports(build_input: GeometryBuildInput) -> GeometryBuildInpu
         _port_request(region, entities, grid_um)
         for region in build_input.port_sheet_regions
         if region.port_sheet_id not in requested
+        and (port_sheet_ids is None or region.port_sheet_id in port_sheet_ids)
     )
     if not added and len(kept) == len(existing):
         return build_input

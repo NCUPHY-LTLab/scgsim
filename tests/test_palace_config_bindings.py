@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,6 +10,7 @@ import pytest
 from palace_sgb_support import (
     MATERIALS,
     effective_input,
+    regions_of,
     sidecar_of,
     surface_epr_spec_records,
     surface_epr_specs,
@@ -313,7 +315,11 @@ def test_eigenmode_epr_request_is_checked_against_the_rows_of_the_index(case, tm
     (tmp_path / "metadata").mkdir()
     (tmp_path / "palace.msh").write_text("$MeshFormat\n")
     manifest = tmp_path / "metadata" / "mesh_manifest.json"
-    manifest.write_text("{}")
+    manifest.write_text(
+        json.dumps(
+            {"meshing": {"statistics": {"physical_regions": regions_of(groups)}}}
+        )
+    )
     sim = EigenmodeSim()
     sim._materials = MATERIALS  # noqa: SLF001 -- stands for set_plan()
     sim._resolved_ports = [PORTS[route]]  # noqa: SLF001 -- stands for mesh()

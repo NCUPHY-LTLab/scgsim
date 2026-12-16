@@ -19,21 +19,21 @@
 | --- | --- | --- | --- | --- |
 | `geometry/sgb` | 語意幾何建構器（SGB）核心：以稜柱為基礎、不使用布林運算的流程。 | 這一區本身的資料夾：docstring 描述整個區。 |  |  |
 | `geometry/sgb/records` | SGB 各階段互相交接的紀錄，以及只由一筆紀錄推導出的內容。 | 精確核心（`scgsim.geometry.exact`）；這個資料夾不匯入 SGB 的其他部分。 | 稜柱、輪廓與目錄紀錄、切割族、帶區域與支撐區域、排列單元的標籤及其賦予面的介面類型，以及內容定址的 id。 | SGB 的每個階段都匯入它。 |
-| `geometry/sgb/prisms` | S2：把有效輸入表示成稜柱（沿 Z 區間擠出的平面輪廓）、層級與厚片。 | 有效的 `GeometryBuildInput` 與 `RepresentationContext`；輪廓與綁定後的邊界紀錄來自精確核心（`geometry.exact`）。 | `PrismCatalogue`（以稜柱表示的來源、埠與宣告的格點）與 `LevelStructure`（層級、厚片與作用集合）。 | `arrangement` 推導目錄的排列（先只用物理稜柱，供 `bands` 使用）。 |
-| `geometry/sgb/arrangement` | S4 與 S5：曲線在格點上的平面排列，其單元已標記並合併。 | 一個 `PrismCatalogue`（`LevelStructure` 由它建立）：預先處理時只用物理稜柱，之後是帶有 `bands` 切割族的完整目錄。 | `LabelledArrangements`：每個厚片與層級的排列，已合併、已標記且內容定址。 | `bands` 在預先處理的結果上找出內縮支撐面；`topology` 把最終的排列堆疊成頂點、邊、面與體積。 |
+| `geometry/sgb/prisms` | S2：把有效輸入表示成稜柱（沿 Z 區間擠出的平面輪廓）、層級與厚片。 | 有效的 `GeometryBuildInput` 與 `RepresentationContext`；輪廓與綁定後的邊界紀錄來自精確核心（`geometry.exact`）。 | `PrismCatalogue`（以稜柱表示的來源、埠與宣告的格點）與 `LevelStructure`（層級、厚片與作用集合）。 | `arrangement` 推導目錄的排列（先只用物理稜柱與集總 sheet，供 `bands` 使用）。 |
+| `geometry/sgb/arrangement` | S4 與 S5：曲線在格點上的平面排列，其單元已標記並合併。 | 一個 `PrismCatalogue`（`LevelStructure` 由它建立）：預先處理時只用物理稜柱與集總 sheet，之後是帶有 `bands` 切割族的完整目錄。 | `LabelledArrangements`：每個厚片與層級的排列，已合併、已標記且內容定址。 | `bands` 在預先處理的結果上找出內縮支撐面；`topology` 把最終的排列堆疊成頂點、邊、面與體積。 |
 | `geometry/sgb/arrangement/noding` | S4：把曲線以捨入對齊到整數格點。 | 屬於 `geometry/sgb/arrangement`，請與那一列一起閱讀。 |  |  |
 | `geometry/sgb/arrangement/labelling` | S5：單元標籤、合併、成員關係，以及厚片排列與層級排列之間的連結。 | 屬於 `geometry/sgb/arrangement`，請與那一列一起閱讀。 |  |  |
 | `geometry/sgb/arrangement/derivation` | S4 與 S5 對每個厚片與層級執行：標記好的排列作為一個內容定址的結果。 | 屬於 `geometry/sgb/arrangement`，請與那一列一起閱讀。 |  |  |
-| `geometry/sgb/bands` | S3：呼叫者請求的內縮帶，以切割族表示。 | `PrismCatalogue`、有型別的 `InsetRequest` 值，以及物理預先處理的結果（物理稜柱的 `LabelledArrangements`，來自 `arrangement`）。 | 每個帶族帶有一筆 `CurveFamilyRecord` 的目錄，以及說明哪些面已加上內縮帶的 `InsetPlan`。 | `arrangement` 再推導一次排列，把這些族與來源曲線一起切點。 |
+| `geometry/sgb/bands` | S3：呼叫者請求的內縮帶，以切割族表示。 | `PrismCatalogue`、有型別的 `InsetRequest` 值，以及物理預先處理的結果（物理稜柱與集總 sheet 的 `LabelledArrangements`，來自 `arrangement`）。 | 每個帶族帶有一筆 `CurveFamilyRecord` 的目錄，以及說明哪些面已加上內縮帶的 `InsetPlan`。 | `arrangement` 再推導一次排列，把這些族與來源曲線一起切點。 |
 | `geometry/sgb/topology` | S6 到 S8：共用的邊界表示，以及每條路線如何使用它。 | `LabelledArrangements`。 | `Topology`（帶有內容定址 id 的頂點、邊、面、牆與體積）與 `RoutedModel`（輸出的體積與面、決策 D5 的名稱，以及一條路線的主要群組）。 | `checks` 驗證它，`output` 寫出它。 |
 | `geometry/sgb/topology/assembly` | S6：從標記好的排列建立頂點、邊、水平面、牆、垂直邊、體積與殼。 | 屬於 `geometry/sgb/topology`，請與那一列一起閱讀。 |  |  |
 | `geometry/sgb/topology/routes` | S7 與 S8：以標記策略表示的 Route A、B、C，決策 D5 的名稱，以及主要物理群組。 | 屬於 `geometry/sgb/topology`，請與那一列一起閱讀。 |  |  |
 | `geometry/sgb/checks` | S9：寫出任何檔案之前對模型的檢查。 | 模型（`LabelledArrangements`、`Topology`、`RoutedModel`）。 | `ValidationReport`（不變量失敗時會丟出例外，因此不會回傳失敗的模型）與細長面報告。 | `model` 回傳通過檢查的模型；`output` 寫出它的檔案，並把細長面報告放在旁邊。 |
 | `geometry/sgb/checks/validation` | S9：排列、拓樸與 id 的結構不變量；失敗時丟出例外。 | 屬於 `geometry/sgb/checks`，請與那一列一起閱讀。 |  |  |
 | `geometry/sgb/checks/slivers` | S9：細長面報告，即各面在其精確載體上的局部特徵尺寸；只做量測。 | 屬於 `geometry/sgb/checks`，請與那一列一起閱讀。 |  |  |
-| `geometry/sgb/output` | S10：已驗證模型的檔案：BREP 與 XAO、sidecar，以及 AEDT 用的 STEP 匯出。 | 已驗證的 `ConformalModel`。 | 位元組確定的 BREP 與 XAO、把每個規劃 id 綁定到原生標記的 `scgsim.sgb.sidecar.v8` JSON、寫出檔案在載入端與 OCCT 檢查中的不一致，以及輸出實體的 STEP 與其防護紀錄。 | 網格器與求解器轉接層讀取這些檔案。 |
+| `geometry/sgb/output` | S10：已驗證模型的檔案：BREP 與 XAO、sidecar，以及 AEDT 用的 STEP 匯出。 | 已驗證的 `ConformalModel`。 | 位元組確定的 BREP 與 XAO、把每個規劃 id 綁定到原生標記的 `scgsim.sgb.sidecar.v10` JSON、寫出檔案在載入端與 OCCT 檢查中的不一致，以及輸出實體的 STEP 與其防護紀錄。 | 網格器與求解器轉接層讀取這些檔案。 |
 | `geometry/sgb/output/emission` | S10 階段：直接寫出 BREP／XAO 的寫入器（設計簡報決策 D8）。 | 屬於 `geometry/sgb/output`，請與那一列一起閱讀。 |  |  |
-| `geometry/sgb/output/sidecar` | 正式的 sidecar `scgsim.sgb.sidecar.v8`（設計簡報第 7 與 12 節，決策 D8）。 | 屬於 `geometry/sgb/output`，請與那一列一起閱讀。 |  |  |
+| `geometry/sgb/output/sidecar` | 正式的 sidecar `scgsim.sgb.sidecar.v10`（設計簡報第 7 與 12 節，決策 D8）。 | 屬於 `geometry/sgb/output`，請與那一列一起閱讀。 |  |  |
 | `geometry/sgb/output/verification` | 寫出之幾何的檢查：Gmsh 載入檢查，以及 OCCT 檢查額外涵蓋的部分。 | 屬於 `geometry/sgb/output`，請與那一列一起閱讀。 |  |  |
 | `geometry/sgb/output/exchange` | 輸出實體與其他工具的交換：AEDT 用的 STEP 匯出與其匯入防護（設計簡報決策 D4，實驗 E4）。 | 屬於 `geometry/sgb/output`，請與那一列一起閱讀。 |  |  |
 | `geometry/sgb/section` | SGB 的 2D 模型：已驗證 3D 模型沿一條切線的平面截面。 | 已驗證的 `ConformalModel`（來自 `model`）與一條 `CutLine`。 | `SectionModel`：截面的頂點、邊與面，加上切線穿過的 3D 群組、Surface-EPR 列與帶族，並已在 2D 驗證；不寫出任何檔案。 | 呼叫者在記憶體中讀取它；套件中沒有階段讀取它。 |
@@ -42,7 +42,7 @@
 
 | 資料夾 | 它是什麼 | In | Out | Next |
 | --- | --- | --- | --- | --- |
-| `meshing` | SGB 幾何的獨立網格產生：依配方決定尺寸、品質稽核與修補迴圈。 | 一次 SGB 建構的 XAO 與 `scgsim.sgb.sidecar.v8` sidecar，加上品質門檻、尺寸配方與網格器選項（來自 `palace/mesh`；`palace/simulation` 呼叫細微結構檢查）。 | 帶有 XAO 物理群組的 Gmsh 網格與它的品質報告（`MeshResult`）：沒有任何四面體低於門檻，例外是只回報的 `GmshDefaultRecipe`，它的網格只回報品質、不強制門檻；為 `simulation_drc` 則產生低於限制的細微邊與面（`FineStructureReport`）。 | `palace/mesh` 把網格轉成 `palace.msh`，並在網格清單中記錄報告。 |
+| `meshing` | SGB 幾何的獨立網格產生：依配方決定尺寸、品質稽核與修補迴圈。 | 一次 SGB 建構的 XAO 與 `scgsim.sgb.sidecar.v10` sidecar，加上品質門檻、尺寸配方與網格器選項（來自 `palace/mesh`；`palace/simulation` 呼叫細微結構檢查）。 | 帶有 XAO 物理群組的 Gmsh 網格與它的品質報告（`MeshResult`）：沒有任何四面體低於門檻，例外是只回報的 `GmshDefaultRecipe`，它的網格只回報品質、不強制門檻；為 `simulation_drc` 則產生低於限制的細微邊與面（`FineStructureReport`）。 | `palace/mesh` 把網格轉成 `palace.msh`，並在網格清單中記錄報告。 |
 | `meshing/recipes` | 尺寸配方：每個配方只決定模型的初始元素尺寸，不做其他事。 | 屬於 `meshing`，請與那一列一起閱讀。 |  |  |
 
 ### `palace`

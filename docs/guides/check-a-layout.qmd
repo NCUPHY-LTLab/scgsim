@@ -177,9 +177,12 @@ metal's thickness, and `"A"` makes each film a sheet of zero thickness; pass
 one, `"thin_film"` or `"solid"`, with no default. A pass on one route or
 modeling says nothing about another, and Palace and AEDT never stand for each
 other. Palace Eigenmode and Electrostatic, on the same plan and route, build
-the same model only when the plan has no port sheet; with port sheets they
-differ, because Eigenmode cuts each sheet to a lumped port. Driven cuts the
-sheets as Eigenmode does, and needs at least one `LumpedPort`.
+the same model when every port sheet of the plan carries a lumped element, or
+when it has none: Electrostatic cuts each element's sheet to the rectangle
+Eigenmode cuts, and leaves the element open. A port sheet that carries no
+element makes them differ, because Eigenmode leaves it out while
+Electrostatic keeps it as drawn. Driven cuts the sheets as Eigenmode does, and
+needs at least one `LumpedPort`.
 
 For a cell meant for several simulations, check the one plan with each:
 

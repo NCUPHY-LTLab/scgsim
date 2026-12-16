@@ -3,7 +3,9 @@
 Owns the deterministic decisions between rounds, whatever recipe chose the initial sizes.  Every round is
 a fresh worker process, so the loop's only state is the list of local sizes and the history; the same
 sidecar, XAO, initial sizes, policy and threshold give the same sequence of meshes.  The recipe's sizes
-stay as they are.  Each bad element gets a local size, a ball around it (see :func:`refine_locally`),
+stay as they are.  Within a round, the worker first raises what it can by moving free nodes (``free_nodes``):
+a sliver whose fourth corner is inside a volume needs no refinement, and refining would only remesh it
+elsewhere.  Each bad element left gets a local size, a ball around it (see :func:`refine_locally`),
 wherever it is: at a point, on a curve, in a face or in the interior.
 
 The loop stops when the mesh is clean, or when a budget ends it: the rounds, the tetrahedra, the time
@@ -162,6 +164,9 @@ class RoundRecord:
     tetrahedra: int | None
     min_quality: float | None
     bad_count: int | None
+    # Tetrahedra below the threshold before the worker's free-node moves, and the nodes those moves moved.
+    bad_before_moves: int | None
+    moved_nodes: int | None
     elevation_error: str | None
     timed_out: bool
 
@@ -445,6 +450,8 @@ def _job(inputs: RepairInputs, local: tuple[LocalSize, ...], index: int) -> Mesh
         threshold=inputs.threshold,
         mesher=inputs.mesher,
         elevation=_elevation(inputs, msh),
+        # A report-only strategy delivers Gmsh's own mesh, so its nodes stay where Gmsh put them.
+        move_nodes=inputs.enforce_threshold,
     )
 
 
@@ -504,6 +511,8 @@ def _record(
         tetrahedra=audit.tetrahedra if audit else None,
         min_quality=audit.min_quality if audit else None,
         bad_count=audit.bad_count if audit else None,
+        bad_before_moves=audit.bad_before_moves if audit else None,
+        moved_nodes=audit.moved_nodes if audit else None,
         elevation_error=outcome.elevation_error,
         timed_out=outcome.timed_out,
     )

@@ -122,7 +122,7 @@ support_primitive ── sources ──> source_curve ── entity ──> a co
 
 沒有條帶的 SA 單位沒有 family，因此也沒有導體。標記（`scgsim.palace.results.surface_correction_flags`）從封存的事實取單位各導體中最小的 w 與 g，與 `WANG_2015_SMALLEST_FEATURE_UM`（10 µm）比較，並列出落在它們上面的 junction。
 
-**存下的結果。** 已套用修正的 payload 加入 `origin`、每個單位事實的 `conductors`，以及事實的 `sealed`（封存檔的 payload，或 `null`）；單位分開給出 `narrowest_w_um` 與 `narrowest_g_um`：結果 payload 是 `scgsim.palace.electrostatic-result.v5`，報告是 `scgsim.palace.surface-correction-report.v3`。第 4 版的結果 payload 會被拒絕而不會被讀錯：它的 `narrowest_w_or_g_um` 只有一個值，無法拆成 w 與 g，也沒有說紀錄從哪裡來。SCGSim 只寫報告、不讀報告；報告改版，是為了不讓第 2 版的讀者誤解。讀回結果 payload 時，標記和單位一樣，由封存的事實重新推出。
+**存下的結果。** 已套用修正的 payload 加入 `origin`、每個單位事實的 `conductors`，以及事實的 `sealed`（封存檔的 payload，或 `null`）；單位分開給出 `narrowest_w_um` 與 `narrowest_g_um`：結果 payload 是 `scgsim.palace.electrostatic-result.v7`，報告是 `scgsim.palace.surface-correction-report.v5`。第 6 版的結果 payload 會被拒絕而不會被讀錯：它埠、電阻或電容旁的 SA 條帶只從金屬邊緣量起（#361）；第 5 版接面旁的也是（#359）。第 4 版也會被拒絕：它的 `narrowest_w_or_g_um` 只有一個值，無法拆成 w 與 g，也沒有說紀錄從哪裡來。SCGSim 只寫報告、不讀報告；報告改版，是為了不讓第 2 版的讀者誤解。讀回結果 payload 時，標記和單位一樣，由封存的事實重新推出。
 
 ### 收斂執行器 {#convergence-runner}
 

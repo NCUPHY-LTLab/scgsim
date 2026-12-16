@@ -48,6 +48,7 @@ from ..mesh.build import MeshBuildResult
 from ..mesh.manifest import SGB_RUNTIME_AUTHORITY
 from . import convergence_runner, returned_receipt
 from .archive import (
+    read_back_archive,
     run_archive_arcname,
     sibling_run_archive_path,
     sibling_run_archive_relative,
@@ -404,6 +405,7 @@ def _create_archive(
                 arcname=run_archive_arcname(run_dir, path),
                 recursive=False,
             )
+    readback = _read_back(artifacts, members, paths)
     write_json(
         paths.resource_record,
         {
@@ -423,9 +425,41 @@ def _create_archive(
             "archive": {
                 "path": archive_relative,
                 "sha256": sha256(paths.archive),
+                "readback": readback,
             },
         },
     )
+
+
+def _read_back(
+    artifacts: _PreparedArtifacts,
+    members: Sequence[Mapping[str, str | int]],
+    paths: _HandoffPaths,
+) -> dict[str, Any]:
+    """Read the archive back and require every recorded file, ``palace.msh`` among them, to be in it as recorded.
+
+    The recorded files are the archive manifest's members and the sealed inputs; a sealed input's hash is
+    the one taken before the archive was written.  An archive that does not match is removed, so no handoff
+    is left holding it.  Returns the ``readback`` field of the resource record's ``archive``.
+    """
+    recorded = {
+        str(member["path"]): str(member["sha256"])
+        for member in members
+        if member["type"] == "file"
+    }
+    recorded[paths.relative(paths.archive_manifest)] = sha256(paths.archive_manifest)
+    recorded.update({str(row["path"]): str(row["sha256"]) for row in artifacts.hashes})
+    try:
+        checked = read_back_archive(paths.archive, paths.run_dir.name, recorded)
+    except ValueError:
+        paths.archive.unlink(missing_ok=True)
+        raise
+    mesh = paths.relative(paths.mesh)
+    return {
+        "status": "matched",
+        "files_checked": checked,
+        "mesh": {"path": mesh, "sha256": recorded[mesh]},
+    }
 
 
 def _validate_resources(

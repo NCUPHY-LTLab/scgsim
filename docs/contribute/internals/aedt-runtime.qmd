@@ -118,7 +118,7 @@ the GDS-import route, and a source record without `sgb_model_sha256` and
 | Runtime source | `scgsim.aedt.runtime-source.v30` ([rule](#runtime-source)) |
 | HFSS EPR request | `scgsim.aedt.hfss-eigenmode-epr.v2`; `.v3` with one expression-cache convergence control, `.v4` with a collection |
 | Saved-field analysis request | `scgsim.aedt.hfss-eigenmode-epr-analysis.v2`; `.v3` with surface field selectors |
-| EPR result and mode-energy row | `scgsim.aedt.epr-result.v2` and `scgsim.aedt.epr-mode-energy.v2` |
+| EPR result and mode-energy row | `scgsim.aedt.epr-result.v3` and `scgsim.aedt.epr-mode-energy.v2` |
 | Saved-solution manifest and receipt | `scgsim.aedt.saved-solution-manifest.v2` and `scgsim.aedt.saved-solution-receipt.v2` |
 
 Every HFSS 3D and Q3D request carries explicit `modeling` and the SGB model it

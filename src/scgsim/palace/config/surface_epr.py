@@ -32,7 +32,7 @@ def build_surface_epr_postprocessing(
     *,
     model_l0_m: float = 1e-6,
 ) -> IndexedRows[SurfaceEprEntry]:
-    """Emit Palace ``Dielectric`` rows and their index entries (index map schema 4) from the Surface-EPR rows of ``groups``.
+    """Emit Palace ``Dielectric`` rows and their index entries (index map schema 6) from the Surface-EPR rows of ``groups``.
 
     For each spec (interface type) and each surface unit of that type -- an unbanded row, or all bands of
     one band family -- one baseline row covers every attribute of the unit.  For each inset margin of the
