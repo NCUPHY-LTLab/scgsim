@@ -19,9 +19,22 @@ cells share is in each of them, and is given to none (``LocatedPoints``): the fi
 so no one side's value, and no average, is the field there.
 
 The values themselves are Palace's Float32 numbers, so the integral and the value are exact for them and no
-more exact than they.  A cell that is not a tetrahedron, or whose nodes are not at their lattice points of a
-straight cell to within the rounding of Float32 coordinates (a curved cell of a higher-order geometry), is
-refused: neither rule is exact on it.
+more exact than they.
+
+Every cell lists its nodes in one order, read from the grid's best-shaped cell: there rounding each node's
+reference coordinates times L finds its lattice point, because J⁻¹ magnifies the Float32 rounding of the
+coordinates least.  On a flat cell AMR made it magnifies that rounding most, and rounding there can land on
+the wrong lattice point, so no other cell's order is read from its own coordinates.  Each cell's nodes are
+checked against the points that one order names on the straight cell its corners span.  A cell that is not
+a tetrahedron, or whose nodes are not at those points to within the rounding of Float32 coordinates (a curved
+cell of a higher-order geometry, or one listing its nodes in another order), is refused: neither rule is exact
+on it.  A straight cell passes however flat.
+
+Only a cell so flat that two of its lattice points are closer than that rounding cannot show its node order:
+its nodes are within the rounding of their points in either order.  Its volume is then nearly zero for its
+size, at most L/6 times the rounding times its longest edge squared, and a wrong order would put each value at
+a point no farther from where it was taken than the rounding every node is allowed, so the cell's share of an
+integral moves by no more than that rounding already allows.
 """
 
 from __future__ import annotations
@@ -43,6 +56,12 @@ _ROUNDING = 32 * float(np.finfo(np.float32).eps)
 
 _ON_FACE = 4 * float(np.finfo(np.float32).eps)
 """How far outside a face a point may be and still be in the cell, per unit of the cell's largest coordinate."""
+
+_CORNER_PAIRS = ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))
+"""The six edges of a tetrahedron, by the corners they join."""
+
+_CELLS_NAMED = 5
+"""How many refused cells a refusal names, each with its deviation and tolerance."""
 
 _POINTS_PER_SEARCH = 64
 """Points located together: each batch is tested against the cells whose boxes meet the batch's box."""
@@ -171,8 +190,10 @@ def tetra_cells(  # noqa: PLR0913 -- the grid's arrays, its unit and who reads i
     ``where`` names the grid for the refusals.
 
     Raises:
-        ValueError: a cell is not a tetrahedron, the cells have different numbers of nodes or node orders, or
-            a cell is degenerate or not straight.
+        ValueError: a cell is not a tetrahedron, the cells have different numbers of nodes, a cell is
+            degenerate, the best-shaped cell's nodes are not a lattice of order L, or a cell's nodes are not at
+            the lattice points of a straight cell in the grid's node order (a curved cell, or one listing its
+            nodes in another order).
     """
     counts = np.diff(np.concatenate([[0], offsets]))
     if not len(counts) or len(set(counts.tolist())) != 1:
@@ -197,10 +218,10 @@ def tetra_cells(  # noqa: PLR0913 -- the grid's arrays, its unit and who reads i
     if np.any(determinant == 0.0):
         raise ValueError(_refusal(where, "has a degenerate cell of zero volume"))
     inverse = np.linalg.inv(jacobian)
-    local = np.einsum("cij,cnj->cni", inverse, nodes - corners[:, :1])
-    lattice = np.rint(local * order).astype(np.int64)
-    _check_lattice(nodes, corners, jacobian, lattice, order, where)
-    exponents, coefficients = _lagrange_basis(lattice[0], order)
+    best_cell = _best_shaped_cell(corners, determinant)
+    lattice = _grid_lattice(best_cell, nodes, inverse, order, where)
+    _check_straight(nodes, jacobian, lattice / order, best_cell, where)
+    exponents, coefficients = _lagrange_basis(lattice, order)
     gradients = np.concatenate([-inverse.sum(axis=1)[:, None, :], inverse], axis=1)
     tolerance = _ON_FACE * np.abs(corners).max(axis=(1, 2))
     return TetraCells(
@@ -230,54 +251,86 @@ def _lattice_order(nodes: int) -> int | None:
     )
 
 
-def _check_lattice(  # noqa: PLR0913 -- the cells' nodes and the lattice they are checked against
-    nodes: np.ndarray,
-    corners: np.ndarray,
-    jacobian: np.ndarray,
-    lattice: np.ndarray,
-    order: int,
-    where: str,
-) -> None:
-    """Refuse cells whose nodes are not their lattice points, or whose node orders differ.
+def _best_shaped_cell(corners: np.ndarray, determinant: np.ndarray) -> int:
+    """The cell of largest |det J| / (longest edge)³, where J⁻¹ magnifies rounding least for the cell's size.
 
-    Each node must lie at the point of a straight cell its lattice index names, to within the Float32 rounding
-    of the cell's coordinates, and every cell must list its lattice points in the first cell's order.
+    The measure is 0 for a flat cell and largest for a regular one, whatever the cell's size.
     """
-    straight = corners[:, :1] + np.einsum("cij,cnj->cni", jacobian, lattice / order)
-    deviation = np.abs(nodes - straight).max(axis=(1, 2))
-    scale = np.abs(nodes).max(axis=(1, 2)) + np.abs(jacobian).max(axis=(1, 2))
-    curved = np.flatnonzero(deviation > _ROUNDING * scale)
-    if len(curved):
-        raise ValueError(
-            _refusal(
-                where,
-                f"has {len(curved)} cells whose nodes are not at the lattice points of a straight cell, the "
-                f"first cell {int(curved[0])} by {float(deviation[curved[0]]):.3g} model units: a curved "
-                "cell is not integrated exactly",
-            )
-        )
-    first = lattice[0]
+    longest = np.max(
+        [
+            np.linalg.norm(corners[:, b] - corners[:, a], axis=1)
+            for a, b in _CORNER_PAIRS
+        ],
+        axis=0,
+    )
+    return int(np.argmax(np.abs(determinant) / longest**3))
+
+
+def _grid_lattice(
+    best_cell: int, nodes: np.ndarray, inverse: np.ndarray, order: int, where: str
+) -> np.ndarray:
+    """The lattice point (i, j, k) of each node in the grid's node order, read from cell ``best_cell``.
+
+    A node at reference coordinates ξ is at lattice point rint(L ξ); the points must be the whole lattice of
+    order L, each once.
+    """
+    local = (nodes[best_cell] - nodes[best_cell, 0]) @ inverse[best_cell].T
+    lattice = np.rint(local * order).astype(np.int64)
     full = {
         (i, j, k)
         for i, j, k in product(range(order + 1), repeat=3)
         if i + j + k <= order
     }
-    if {tuple(row) for row in first.tolist()} != full or len(full) != len(first):
+    if {tuple(row) for row in lattice.tolist()} != full:
         raise ValueError(
             _refusal(
                 where,
-                f"has a first cell whose nodes are not a lattice of order {order}",
+                f"has its best-shaped cell {best_cell}, whose node order every cell is read in, with nodes "
+                f"that are not a lattice of order {order}",
             )
         )
-    different = np.flatnonzero(np.any(lattice != first, axis=(1, 2)))
-    if len(different):
-        raise ValueError(
-            _refusal(
-                where,
-                f"has {len(different)} cells whose nodes are in another order than the first cell's; "
-                f"first {int(different[0])}",
-            )
+    return lattice
+
+
+def _check_straight(
+    nodes: np.ndarray,
+    jacobian: np.ndarray,
+    lattice_points: np.ndarray,
+    best_cell: int,
+    where: str,
+) -> None:
+    """Refuse cells whose nodes are not at the lattice points of a straight cell in the grid's node order.
+
+    Node n of cell c must lie at corner 0 + J ``lattice_points[n]``, the reference coordinates of its lattice
+    point, to within the Float32 rounding of the cell's coordinates.  A curved cell's nodes are off those
+    points, and so are those of a cell listing its nodes in another order, by the distance between the
+    lattice points it swaps.
+    """
+    straight = nodes[:, :1] + np.einsum("cij,nj->cni", jacobian, lattice_points)
+    deviation = np.abs(nodes - straight).max(axis=(1, 2))
+    tolerance = _ROUNDING * (
+        np.abs(nodes).max(axis=(1, 2)) + np.abs(jacobian).max(axis=(1, 2))
+    )
+    refused = np.flatnonzero(deviation > tolerance)
+    if not len(refused):
+        return
+    named = ", ".join(
+        f"cell {int(cell)} by {float(deviation[cell]):.3g} (tolerance {float(tolerance[cell]):.3g})"
+        for cell in refused[:_CELLS_NAMED]
+    )
+    more = (
+        f" and {len(refused) - _CELLS_NAMED} more"
+        if len(refused) > _CELLS_NAMED
+        else ""
+    )
+    raise ValueError(
+        _refusal(
+            where,
+            f"has {len(refused)} cells whose nodes are not at the lattice points of a straight cell in the "
+            f"node order of its best-shaped cell {best_cell}: {named}{more}, in model units; a curved cell, "
+            "or one listing its nodes in another order, is not integrated exactly",
         )
+    )
 
 
 def _lagrange_basis(lattice: np.ndarray, order: int) -> tuple[np.ndarray, np.ndarray]:
