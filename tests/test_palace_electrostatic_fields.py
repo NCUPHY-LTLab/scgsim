@@ -8,6 +8,9 @@ they start is the stand-in of ``palace_stand_in_solver``.  Every ParaView file h
 about physics.  Each terminal's synthetic field per volt is linear in x, so every energy below has a closed
 form, and the two terminals are excited at different voltages (Palace excites all at one), so a field divided by
 the wrong terminal's voltage shows.
+
+The tests of the cells a field is integrated on (``tetra_cells``) build their grids in memory, a flat cell's
+nodes rounded to Float32 as Palace stores them.
 """
 
 from __future__ import annotations
@@ -387,21 +390,76 @@ def test_the_field_map_writes_a_vtu_outside_the_run_folder(returned, tmp_path):
     assert list(written.cell_data["attribute"]) == list(complex_map.grid.attributes)
 
 
+# ---- The cells a field is integrated on -----------------------------------------------------------------------
+
+_FLOAT32_STEP_UM = 2.0**-14
+"""The spacing of Float32 numbers from 512 to 1024: the flat cell's coordinates, in µm, lie there."""
+
+
+def _order_two_cells(points, connectivity, where):
+    """``tetra_cells`` of order-2 Lagrange cells, 10 nodes each, with ``points`` in µm."""
+    count = len(connectivity) // 10
+    return tetra_cells(
+        points,
+        connectivity,
+        np.arange(1, count + 1) * 10,
+        np.full(count, 71, dtype=np.uint8),
+        1e-6,
+        where,
+    )
+
+
 def test_a_curved_cell_is_not_integrated():
-    """A node off its straight lattice point is refused: the rule is exact only on straight cells."""
+    """A node off its straight lattice point is refused, with how far off it is: the rule is exact only on straight cells."""
     points = cell_nodes(CELLS[0][0])
     points[4] += (0.0, 0.0, 0.25)
     with pytest.raises(
-        ValueError, match="not at the lattice points of a straight cell"
+        ValueError,
+        match=r"has 1 cells whose nodes are not at the lattice points of a straight cell .*: cell 0 by 0\.25 ",
     ):
-        tetra_cells(
-            points,
-            np.arange(10),
-            np.array([10]),
-            np.array([71], dtype=np.uint8),
-            1e-6,
-            "a curved cell",
-        )
+        _order_two_cells(points, np.arange(10), "a curved cell")
+
+
+@pytest.mark.parametrize("position", [0, 1])
+def test_a_flat_straight_cell_is_integrated_exactly(position):
+    """A straight cell as flat as AMR makes them, first in the grid or among others, is integrated exactly.
+
+    The flat cell is 100 nm long with a shortest edge of 0.36 nm, at 10³ µm, its corners Float32 numbers.  Its
+    fourth corner is one Float32 step, 0.06 nm, above the face of the other three, so a node between it and
+    another corner is half a step off a Float32 number and Palace stores it rounded: by a whole lattice step
+    in the cell's own reference coordinates, so the cell's own rounding would read it in another node order.
+    """
+    steps = np.array([(0, 0, 0), (1638, 0, 0), (819, 1311, 0), (822, 1316, 1)])
+    corners = [1000.0 + np.array(cell) / 16 for cell in (CELLS[0][0], CELLS[1][0])]
+    corners.insert(position, 1000.0 + steps * _FLOAT32_STEP_UM)
+    exact = np.vstack([cell_nodes(cell) for cell in corners])
+    stored = exact.astype(np.float32).astype(float)
+    flat_nodes = slice(10 * position, 10 * position + 10)
+    assert np.abs(stored[flat_nodes] - exact[flat_nodes]).max() == _FLOAT32_STEP_UM / 2
+    cells = _order_two_cells(stored, np.arange(30), "a flat cell")
+    values = field(1, exact)
+    expected = [
+        linear_product(cell, lambda p: field(1, p), lambda p: field(1, p)) * 1e-18
+        for cell in corners
+    ]
+    assert cells.cell_products(values, values) == pytest.approx(expected, rel=1e-9)
+
+
+def test_a_cell_listing_its_nodes_in_another_order_is_not_integrated():
+    """A cell listing two of its edge middles the other way round is refused, named with how far they are off.
+
+    The first cell is the better shaped, so its node order is the grid's; the second's middles of edges 0-1
+    and 2-0, at (2, 0, 0) and (0, 1, 0), are each 2 model units off the other's place.
+    """
+    points = np.vstack([cell_nodes(CELLS[1][0]), cell_nodes(CELLS[0][0])])
+    connectivity = np.arange(20)
+    connectivity[[14, 16]] = connectivity[[16, 14]]
+    with pytest.raises(
+        ValueError,
+        match=r"has 1 cells .* in the node order of its best-shaped cell 0: cell 1 by 2 \(tolerance [0-9.e+-]+\), "
+        "in model units",
+    ):
+        _order_two_cells(points, connectivity, "two cells")
 
 
 def test_only_an_electrostatic_run_has_a_field_basis():
