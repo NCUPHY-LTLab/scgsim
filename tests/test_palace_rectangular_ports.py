@@ -21,7 +21,7 @@ from scgsim.geometry import (
     LumpedPort,
     RectangularJunctionSpec,
 )
-from scgsim.geometry.models.regions import JUNCTION_SHEET_KEY
+from scgsim.geometry.models.regions import LUMPED_SHEET_KEY
 from scgsim.palace import EigenmodeSim, ElectrostaticSim
 
 # (x, y, z) padding in um for the vacuum a model needs; the tests read ports, not the air around them.
@@ -368,12 +368,12 @@ def test_a_port_between_straight_edges_keeps_its_face_and_conductors(
     partitioned = built_sidecar(monkeypatch, component)
     monkeypatch.undo()
     # Preparation as it was before every port was partitioned: the sheet whole, its landings cut by SGB.  A
-    # whole sheet is no junction sheet, whose bands need its rectangle; this model has no bands anyway.
+    # whole sheet is no lumped sheet, whose bands need its rectangle; this model has no bands anyway.
     monkeypatch.setattr(
         workflow, "with_rectangular_ports", lambda build_input: build_input
     )
     monkeypatch.setattr(
-        workflow, "with_junction_sheets", lambda build_input, _sheet_ids: build_input
+        workflow, "with_lumped_sheets", lambda build_input, _sheet_ids: build_input
     )
     component = pad_and_electrode(monkeypatch, round_pad=False, round_back=round_back)
     whole = built_sidecar(monkeypatch, component)
@@ -607,24 +607,27 @@ def test_a_plan_request_for_a_port_the_simulation_did_not_select_is_dropped(
 
 
 @pytest.mark.parametrize(
-    ("element", "junction"),
+    "element",
     [
-        (LumpedElement("chip/P1", inductance_h=1e-9), True),
-        (LumpedElement("chip/P1", resistance_ohm=50.0), False),
-        (LumpedPort("chip/P1", reference_net="electrode", impedance_ohm=50.0), False),
+        LumpedElement("chip/P1", inductance_h=1e-9),
+        LumpedElement("chip/P1", resistance_ohm=50.0),
+        LumpedElement("chip/P1", capacitance_f=1e-15),
+        LumpedPort("chip/P1", reference_net="electrode", impedance_ohm=50.0),
     ],
-    ids=["junction", "resistor", "excitation-port"],
+    ids=["junction", "resistor", "capacitor", "excitation-port"],
 )
-def test_electrostatic_cuts_a_junction_sheet_as_eigenmode_does_and_no_other(
-    monkeypatch, element, junction
+def test_electrostatic_cuts_and_marks_every_lumped_sheet_as_eigenmode_does(
+    monkeypatch, element
 ):
-    """An Electrostatic model cuts a junction's sheet to the rectangle Eigenmode cuts, so both build the same metal.
+    """An Electrostatic model cuts the sheet of every lumped element to the rectangle Eigenmode cuts, so both build
+    the same metal.
 
-    The end piece on the round pad is pad metal in both, and the junction's sheet is marked in both, so the SA bands
-    beside it are measured from its edges (#358, #359).  The sheet of any other element stays as authored in an
-    Electrostatic model and is not marked; Eigenmode cuts it as ever, unmarked.
+    The sheet is drawn 1 um into the pad, so the cut moves its end to the pad's edge in both, and the sheet is marked
+    as a lumped sheet in both, so the SA bands beside it are measured from its edges, whatever the element: a
+    junction, an R or a C alone, or an excitation port (#358, #359, #361).  The rectangle stays open in
+    Electrostatic.
     """
-    component = pad_and_electrode(monkeypatch, round_pad=True, exact_arc=True)
+    component = pad_and_electrode(monkeypatch, round_pad=False)
     plan = GeometryPlan(
         component,
         root_id="chip",
@@ -644,12 +647,31 @@ def test_electrostatic_cuts_a_junction_sheet_as_eigenmode_does_and_no_other(
     electrostatic, eigenmode = prepared[ElectrostaticSim], prepared[EigenmodeSim]
     (es_sheet,) = electrostatic.port_sheet_regions
     (em_sheet,) = eigenmode.port_sheet_regions
-    assert em_sheet.metadata.get(JUNCTION_SHEET_KEY, False) is junction
-    assert es_sheet.metadata.get(JUNCTION_SHEET_KEY, False) is junction
-    if junction:
-        assert es_sheet.exterior == em_sheet.exterior
-        assert electrostatic.polygons == eigenmode.polygons
-    else:
-        (authored,) = snapshot.geometry_input.port_sheet_regions
-        assert es_sheet.exterior == authored.exterior != em_sheet.exterior
-        assert "rectangular_junction_partition" not in es_sheet.metadata
+    (authored,) = snapshot.geometry_input.port_sheet_regions
+    assert em_sheet.metadata[LUMPED_SHEET_KEY] is True
+    assert es_sheet.metadata[LUMPED_SHEET_KEY] is True
+    assert es_sheet.exterior == em_sheet.exterior != authored.exterior
+    assert electrostatic.polygons == eigenmode.polygons
+
+
+def test_electrostatic_keeps_a_sheet_that_carries_no_element_as_drawn(monkeypatch):
+    """A sheet the plan declares no element on is no lumped sheet: Electrostatic keeps it as drawn, unmarked and uncut."""
+    component = pad_and_electrode(monkeypatch, round_pad=False)
+    plan = GeometryPlan(
+        component,
+        root_id="chip",
+        layer_stack=NO_VACUUM_STACK,
+        material_records=MATERIALS,
+        coupon_padding_um=0.0,
+    )
+    plan.set_nets(NETS)
+    plan.set_vacuum_region(VACUUM_PADDING_UM)
+    snapshot = plan.prepare()
+    sim = ElectrostaticSim()
+    sim.set_plan(snapshot)
+    prepared = sim._geometry_request(snapshot).source.geometry_input  # noqa: SLF001 -- the preparation mesh() runs
+    (sheet,) = prepared.port_sheet_regions
+    (authored,) = snapshot.geometry_input.port_sheet_regions
+    assert sheet.exterior == authored.exterior
+    assert LUMPED_SHEET_KEY not in sheet.metadata
+    assert "rectangular_junction_partition" not in sheet.metadata

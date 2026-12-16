@@ -44,8 +44,8 @@ die would be a short arc, the margin times the angle's deviation from a right an
 run that ends on the die edge in an arc never reaches this module: the support is refused when it is resolved.
 Contact caps and other bands are never origins -- they are not inputs of this module.  A port footprint on
 the support's level is no origin and moves no band, but it keeps the band seams out of itself (below); only a
-junction's sheet is an origin, and then as an edge of the support itself (``bands.supports``).  Topology changes (a neck that splits, a
-band that vanishes) are ordinary outcomes: the bands that survive are the ones the regions hold.
+lumped sheet is an origin, and then as an edge of the support itself (``bands.supports``).  Topology changes (a
+neck that splits, a band that vanishes) are ordinary outcomes: the bands that survive are the ones the regions hold.
 
 Ports.  A lumped-port sheet lies on the support's level and must stay one face, so no band seam may enter its
 interior.  The footprints of the ports on the level (the authored region whole) join the arrangement as clip
@@ -54,7 +54,7 @@ seam may end on the port boundary like on the free boundary.  The part of a port
 is the host's surface, not the port (labelling), so a seam inside the landing stays: a port's *active* interior
 is its footprint minus the footprints of its hosts (:class:`PortClip`).  A seam never crosses a host boundary:
 it lies in the support region, which is either wholly the host's surface or wholly outside it.  The distance
-origins never saw a port that is not a junction's, so every band keeps its geometry outside such a port.
+origins never saw a port that is not a lumped sheet, so every band keeps its geometry outside such a port.
 
 The offset of an oblique edge is not representable on the grid (its normal is irrational): curve end points
 are snapped to the lattice like every other vertex, so the carriers are exact up to the snap bound.  Every

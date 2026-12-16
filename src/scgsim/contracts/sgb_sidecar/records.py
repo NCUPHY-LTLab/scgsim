@@ -1,4 +1,4 @@
-"""The definition of the SGB sidecar ``scgsim.sgb.sidecar.v9``: every table and record, as a ``TypedDict``.
+"""The definition of the SGB sidecar ``scgsim.sgb.sidecar.v10``: every table and record, as a ``TypedDict``.
 
 Owns the shape of the file: its tables, the fields of each record, their types, enums and bounds, the table
 each id names, and which records accept more keys.  The value types and the ids of each table are in :mod:`.values`, and the
@@ -458,8 +458,9 @@ class SupportPrimitive(TypedDict):
         bool,
         Doc(
             "Whether bands are measured from the primitive: a gap edge (a conductor edge with exposed dielectric"
-            " across it), or, on an exposed-dielectric face, an edge the face shares with a junction sheet (the"
-            " sheet of a lumped element with an inductance, whose edges are origins since v9)."
+            " across it), or, on an exposed-dielectric face, an edge the face shares with a lumped sheet (the"
+            " sheet of a lumped element the plan declares: a port, or an element of any R, L and C; since v10."
+            " In v9 only the sheet of an element with an inductance)."
         ),
     ]
     die_edge: bool

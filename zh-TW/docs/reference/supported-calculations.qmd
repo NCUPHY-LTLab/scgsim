@@ -43,7 +43,7 @@ aliases:
   | HFSS Driven Terminal | 依名稱拒絕：HFSS Driven 設計中尚未提供 | 兩個集總 Terminal 埠之一，依規劃的順序 |
   | Palace Electrostatic、Q3D | 保持開路：電容只是導體本身的 | 保持開路 |
 
-  Palace Electrostatic 仍會把接面的埠片切成 Eigenmode 所模擬的矩形，所以兩者建出相同的金屬（[接面](specs/palace-electrostatic-sgb.qmd#electrostatic-junctions)）。`simulation_drc` 與 `input_summary()` 會說明模擬把每個元件做成什麼。規劃沒有宣告任何元件的集總埠片，不屬於 Palace 或 HFSS 的模型。
+  Palace Electrostatic 與 Q3D 仍會把每個元件的埠片切成 Eigenmode 與 HFSS 所模擬的矩形，所以每種計算在元件周圍建出相同的金屬（[集總元件](specs/palace-electrostatic-sgb.qmd#electrostatic-lumped-elements)）。`simulation_drc` 與 `input_summary()` 會說明模擬把每個元件做成什麼。規劃沒有宣告任何元件的集總埠片，不屬於 Palace 或 HFSS 的模型。
 - **在另一台主機求解 HFSS EPR：**HFSS EPR 計算可以交給 AEDT 的批次求解器，在沒有 Desktop 的主機上求解（[方式](specs/aedt-runtime.qmd#prepared-native-hfss-epr-batch)）。
 
 ## 尚未提供 {#not-available}

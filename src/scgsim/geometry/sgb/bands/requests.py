@@ -55,22 +55,23 @@ a dielectric: the bottom on an upright die, the top on a flipped one), with lump
 Surface-EPR correction factor of a band comes from the metal-gap-metal cross-section, so an edge with no gap
 before it is no origin: a conductor edge on the die or substrate outer edge or the model boundary, an edge
 shared with another conductor, an edge facing only vacuum.  The die outer edge, other bands and seams therefore
-never move a band, and no port does but a junction's.  The die outer edge is a dicing line: a gap edge that runs
+never move a band, and no port does but a lumped sheet.  The die outer edge is a dicing line: a gap edge that runs
 straight onto it is measured as if its conductor continued past it, so its bands run straight to the die edge.
 
-A junction's sheet (a port sheet that carries a lumped element with an inductance) is the one other origin, of
-an exposed-dielectric face only (SA or SS, #359).  Palace's lumped element holds the field on the sheet uniform,
-so the field beside the sheet's edges concentrates, and grows as the mesh is refined, as beside a metal edge.
-The edges of the junction's rectangle whose other side is exposed dielectric (its two long edges) are origins of
-the face beside them, whose bands the edge correction then treats like those of the metal edges, with the same
-factor (the Human's choice on #359).  The sheet itself lies in no interface and in no band: the face has it as a
-hole.  A conductor face is not measured from it, so the metal bands do not move.
+A lumped sheet (a port sheet that carries a lumped element of the plan: a port or an R, L and C) is the one
+other origin, of an exposed-dielectric face only (SA or SS, #359, #361).  The solver's lumped element holds the
+field on the sheet uniform, so the field beside the sheet's edges concentrates, and grows as the mesh is refined,
+as beside a metal edge.  The edges of the sheet's rectangle whose other side is exposed dielectric (its two long
+edges) are origins of the face beside them, whose bands the edge correction then treats like those of the metal
+edges, with the same factor (the Human's choice on #359).  The sheet itself lies in no interface and in no band:
+the face has it as a hole.  A conductor face is not measured from it, so the metal bands do not move.  A port
+sheet that carries no element of the plan is no origin.
 
 Ports cut no band: a band seam stops at the boundary of a lumped port on the support's level, so the port is one
-face (a rectangular port stays one rectangle) and a band's geometry outside a port that is not a junction's is
+face (a rectangular port stays one rectangle) and a band's geometry outside a port that is not a lumped sheet is
 what it would be without it.  Only the cuts that must exist split a port: a material or entity boundary, a host
 overlap or a junction partition.  A conductor face is measured from the gap edges of its footprint (the top and
-bottom faces of a finite body have the same footprint); a solution interface from the gap edges and junction
+bottom faces of a finite body have the same footprint); a solution interface from the gap edges and lumped-sheet
 edges on its own boundary.  A support with no gap edge is an ``InputError``.
 """
 

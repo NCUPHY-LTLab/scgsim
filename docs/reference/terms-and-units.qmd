@@ -107,9 +107,9 @@ metal-substrate (MS) and substrate-air (SA).
 
 [Gap edge]{#term-gap-edge}: an edge of a conductor that faces exposed
 substrate. Bands are measured from gap edges. On the substrate-air (SA)
-surface they are also measured from the long edges of a junction's sheet,
-where the junction's lumped element concentrates the field as a metal edge
-does.
+surface they are also measured from the long edges of the sheet of each
+lumped element on the plan (a port, a junction, a resistor or a capacitor),
+where the element concentrates the field as a metal edge does.
 
 [Inset margin]{#term-inset-margin}: a distance from the gap edges, in µm. A
 margin row of Surface EPR counts only the part of a surface at least that far

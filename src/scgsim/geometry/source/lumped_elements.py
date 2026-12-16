@@ -9,14 +9,16 @@ the port sheets the source stage found (``resolved_lumped_elements``), refusing 
 sheet's layer and place, and the snapshot carries the ``LumpedElementRecord``s every simulation reads.
 
 The records are numbered once, here: the ports first, in the order given (port *i* is row and column *i* of
-the S-matrix), then the other elements, in the order given.
+the S-matrix), then the other elements, in the order given.  Every Palace and AEDT simulation marks the sheet of
+each element as a lumped sheet (``with_lumped_sheets``), so SGB measures the exposed-dielectric bands beside it
+from its edges too.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
 from scgsim.geometry.models.grid import format_box, geometry_grid_context
@@ -26,7 +28,11 @@ from scgsim.geometry.models.junctions import (
     junction_net_id,
     junction_occurrence_path,
 )
-from scgsim.geometry.models.regions import PortSheetRegionRecord, hosts_along_direction
+from scgsim.geometry.models.regions import (
+    LUMPED_SHEET_KEY,
+    PortSheetRegionRecord,
+    hosts_along_direction,
+)
 from scgsim.refusal import Declared, shown
 
 _SET_LUMPED_ELEMENTS = "the call to GeometryPlan.set_lumped_elements"
@@ -415,6 +421,29 @@ def _declared(record: str) -> Declared:
     return Declared(record, "the record given to GeometryPlan.set_lumped_elements")
 
 
+def with_lumped_sheets(
+    build_input: GeometryBuildInput, port_sheet_ids: Collection[str]
+) -> GeometryBuildInput:
+    """``build_input`` with the sheets ``port_sheet_ids`` names marked as lumped sheets (``LUMPED_SHEET_KEY``).
+
+    A lumped sheet carries a lumped element of the plan, a port or an R, L and C.  The solver holds the field on it
+    uniform, so the field beside its edges concentrates as beside a metal edge: SGB measures the SA and SS bands
+    beside it from its edges too (#359, #361).  The caller cuts each marked sheet to its central rectangle, which
+    SGB refuses to do without (``geometry.sgb.prisms.ports``).
+    """
+    if not port_sheet_ids:
+        return build_input
+    return replace(
+        build_input,
+        port_sheet_regions=tuple(
+            replace(region, metadata={**region.metadata, LUMPED_SHEET_KEY: True})
+            if region.port_sheet_id in port_sheet_ids
+            else region
+            for region in build_input.port_sheet_regions
+        ),
+    )
+
+
 __all__ = [
     "Declaration",
     "LumpedElement",
@@ -422,4 +451,5 @@ __all__ = [
     "LumpedPort",
     "checked_lumped_elements",
     "resolved_lumped_elements",
+    "with_lumped_sheets",
 ]

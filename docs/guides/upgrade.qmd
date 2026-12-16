@@ -40,7 +40,7 @@ Nothing in your code changes. From 3.0.0rc6 on, an install without the `aedt`
 extra imports `scgsim.aedt` and `scgsim.visualization`. Six changes affect
 what you prepared, ran or saved:
 
-- **Prepare it again.** An SGB model now says it is `scgsim.sgb.sidecar.v9`.
+- **Prepare it again.** An SGB model now says it is `scgsim.sgb.sidecar.v10`.
   A model, Palace run folder or AEDT handoff prepared with 3.0.0rc6 or earlier
   is refused wherever SCGSim reads its model, with an error that says to
   rebuild it. An older Route A model does not state the edges of its films,
@@ -70,24 +70,26 @@ what you prepared, ran or saved:
   saved earlier (`scgsim.palace.epr-result.v3` or before) lacks them, so
   `resolve_epr_result` refuses it; save `epr_result()` of the new run again
   ([What a result holds](../reference/specs/palace-eigenmode.qmd#results-and-offline-analysis)).
-- **Bands beside a junction are measured from its sheet too.** On the
-  substrate-air (SA) surface beside a junction, a lumped element with an
-  inductance, distance is now measured from the two long edges of the
-  junction's sheet as well as from the metal edges, so the SA within the inner
-  margin of those edges is band 0
+- **Bands beside a lumped element are measured from its sheet too.** On the
+  substrate-air (SA) surface beside the sheet of a lumped element on the plan,
+  a port, a junction, a resistor or a capacitor, distance is now measured from
+  the two long edges of the sheet as well as from the metal edges, so the SA
+  within the inner margin of those edges is band 0
   ([Surface-EPR margins](../reference/specs/palace-eigenmode.qmd#surface-epr-margins)).
-  SA band values from before are not comparable with the new ones: near a
-  junction, the same band number covers another area. The metal bands do not
-  move. The edge correction drops that band 0 and multiplies band 1 by the same
-  F as at a metal edge. Palace Electrostatic now also cuts a junction's sheet
-  to the rectangle Eigenmode models, so the two build the same metal; the
-  junction stays open
-  ([Junctions](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-junctions)).
-  A Palace run folder prepared before (index map `schema_version` 4), a
-  detached EPR result `scgsim.palace.epr-result.v4` and a saved Electrostatic
-  result `scgsim.palace.electrostatic-result.v5` are refused; prepare, run and
-  save again. A correction report is now
-  `scgsim.palace.surface-correction-report.v4`.
+  Every calculation that cuts bands measures so: Palace Electrostatic,
+  Eigenmode and Driven, and HFSS Eigenmode. SA band values from before are not
+  comparable with the new ones: near a lumped element, the same band number
+  covers another area. The metal bands do not move. The edge correction drops
+  that band 0 and multiplies band 1 by the same F as at a metal edge. Palace
+  Electrostatic and Q3D now also cut each element's sheet to the rectangle
+  Eigenmode and HFSS model, so every calculation builds the same metal; the
+  element stays open
+  ([Lumped elements](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-lumped-elements)).
+  A Palace run folder prepared before (index map `schema_version` 5 or
+  earlier), a detached EPR result `scgsim.palace.epr-result.v5`, a saved
+  Electrostatic result `scgsim.palace.electrostatic-result.v6` and an HFSS EPR
+  result `scgsim.aedt.epr-result.v2` are refused; prepare, run and save again.
+  A correction report is now `scgsim.palace.surface-correction-report.v5`.
 - **The plan can carry the edge-correction record.** New, and optional:
   `plan.set_surface_epr_correction(record)` keeps a Surface-EPR correction
   record with the plan, a Palace Electrostatic run carries it, and
@@ -182,7 +184,7 @@ what each calculation does with them.
 []{#models-from-rc4}Four other changes affect what you prepared or ran with
 3.0.0rc4:
 
-- **Prepare it again.** An SGB model now says it is `scgsim.sgb.sidecar.v9`.
+- **Prepare it again.** An SGB model now says it is `scgsim.sgb.sidecar.v10`.
   A model, Palace run folder or AEDT handoff prepared with 3.0.0rc6 or earlier
   is refused wherever SCGSim reads its model, with an error that says to
   rebuild it. The old model may list a port sheet's two conductors in the
@@ -353,7 +355,7 @@ Work through these steps in order, then continue with
 [From 3.0.0rc1 or rc2](#from-rc1-or-rc2) from its step 2.
 
 1. **Old run folders.** Palace now writes mesh manifest `schema_version` 2 and
-   index map `schema_version` 5 and reads only those; run folders written by
+   index map `schema_version` 6 and reads only those; run folders written by
    2.0 and detached EPR results of `scgsim.palace.epr-result.v1` are refused
    ([which ones](../reference/specs/report-model.qmd#palace-run-schemas)).
    AEDT results recorded before runtime-source schema
@@ -439,7 +441,7 @@ Work through these steps in order, then continue with
    |---|---|
    | `SurfaceMaskEprRecord`, `SurfaceMaskEprSeriesSnapshot` | `SurfaceMarginEprRecord`, `SurfaceMarginEprSeriesSnapshot` |
    | `PhysicsQuantitiesReport.masked_snapshots` | `PhysicsQuantitiesReport.margin_snapshots` |
-   | `scgsim.palace.epr-result.v1` | `scgsim.palace.epr-result.v5` |
+   | `scgsim.palace.epr-result.v1` | `scgsim.palace.epr-result.v6` |
    | `surface-mask-Q.csv` and `surface-mask-energy.csv` | Margin rows are read from `surface-Q.csv` |
    :::
 

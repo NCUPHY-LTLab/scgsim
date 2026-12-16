@@ -417,8 +417,9 @@ class PalaceSimulation(ABC):
         its defaults and refusals, and a refusal names this call.  Without them the check is Route B.
         ``EigenmodeSim`` and ``DrivenSim`` cut the sheet of every lumped element of the plan as its port and
         leave out an authored sheet that carries none, and ``DrivenSim`` refuses a plan that declares no
-        ``LumpedPort``; ``ElectrostaticSim`` adds no terminals, which are not needed before meshing, and cuts only
-        the sheet of each junction, to the rectangle Eigenmode cuts.  A plan it refuses raises the error ``mesh()`` raises, unchanged.
+        ``LumpedPort``; ``ElectrostaticSim`` adds no terminals, which are not needed before meshing, and cuts the
+        sheet of each lumped element to the rectangle Eigenmode cuts, left open.  A plan it refuses raises the error
+        ``mesh()`` raises, unchanged.
         The bands of the plan's Surface-EPR specs are cut as ``mesh()`` cuts them; a plan without specs gets
         no bands.  The report's ``lumped_elements`` says, one line each, what the simulation does with each
         lumped element of the plan, in the report returned and in the one a refusal carries.

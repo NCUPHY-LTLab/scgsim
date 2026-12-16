@@ -104,7 +104,7 @@ python scripts/generate_code_map.py --check
 | `fast-tests` | 公開的離線測試套件，但不含 `slow`、`pdk` 與 `private_golden` 測試。 |
 | `quality` | `scripts/check_quality.py`：Ruff 格式與程式檢查、可讀性檢查、Pyright（標準模式，加上 `pyproject.toml` 列出的嚴格檔案），以及 `.importlinter` 的匯入層契約。 |
 | `docs-smoke` | 以固定版本的公開 PDK，透過純檔案準備流程執行目前來源中的範例（`scripts/check_docs_examples.py`）；它安裝與 `aedt` extra 相同版本的 OCP，因為 AEDT 的範例會匯出 STEP。 |
-| `pdk-tests` | 以 `README.md` 安裝的公開 OrcaPen SC PDK 版本，依該 PDK 凍結的鎖定檔並搭配目前的 SCGSim wheel，執行標記為 `pdk` 的測試。 |
+| `pdk-tests` | 以 `README.md` 安裝的公開 OrcaPen SC PDK 版本，依該 PDK 凍結的鎖定檔並搭配目前的 SCGSim wheel，執行標記為 `pdk` 的測試；它另外安裝 `aedt` extra 所用版本的 OCP，因為其中 HFSS 與 Q3D 的準備測試會匯出 STEP。 |
 
 `fast-tests` 與 `quality` 安裝 `dev` 群組，其中包含 `occt`，所以 Pyright 能解析 OCP，標記為 `occt` 的檢查也會執行。測試工作都加上 `--fail-on-skip`：它們已安裝測試需要的全部相依套件，所以任何略過都會讓執行失敗，不會無聲通過。
 

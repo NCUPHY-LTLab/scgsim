@@ -24,10 +24,10 @@ carries the port identity:
   (``arrangement.labelling.prism_set.without_landings``), so the port keeps only its *active remainder*
   and shares the host's own edges.  A region bound to a rectangular junction partition is
   already the junction's central rectangle and keeps its full footprint, so it has no landing.
-* **Junction.**  A region marked as a junction sheet (``JUNCTION_SHEET_KEY``) carries an
-  inductive lumped element, whose edges are distance origins of the SA and SS bands
-  (``bands.supports``).  Its edges must be the rectangle Palace models, so such a region must be
-  bound to its partition; an unbound one is refused.
+* **Lumped sheet.**  A region marked as a lumped sheet (``LUMPED_SHEET_KEY``) carries a lumped
+  element of the plan, a port or an R, L and C, whose edges are distance origins of the SA and SS
+  bands (``bands.supports``).  Its edges must be the rectangle the solver models, so such a region
+  must be bound to its partition; an unbound one is refused.
 * **Identity.**  Port sheet id, source name, 1-based port index, normalised XY
   direction, host entity ids and source/target layers.  The hosts are in the order the
   direction meets them, start host then end host (``hosts_along_direction``), so a reader
@@ -50,7 +50,7 @@ from scgsim.geometry.models.physical import (
     PhysicalRepresentationPlan,
 )
 from scgsim.geometry.models.regions import (
-    JUNCTION_SHEET_KEY,
+    LUMPED_SHEET_KEY,
     PortSheetRegionRecord,
     hosts_along_direction,
 )
@@ -118,11 +118,11 @@ def _port_prism(
     if footprint.twice_area() <= 0:
         raise InputError(f"{what} has an empty footprint")
     partitioned = JUNCTION_PARTITION_KEY in region.metadata
-    junction = bool(region.metadata.get(JUNCTION_SHEET_KEY, False))
-    if junction and not partitioned:
+    lumped_sheet = bool(region.metadata.get(LUMPED_SHEET_KEY, False))
+    if lumped_sheet and not partitioned:
         raise InputError(
             internal(
-                f"{what} is marked as a junction sheet but is not bound to a rectangular junction partition; "
+                f"{what} is marked as a lumped sheet but is not bound to a rectangular junction partition; "
                 "its band origins would be the drawn sheet's edges, not the rectangle the solver models"
             )
         )
@@ -142,7 +142,7 @@ def _port_prism(
             target_layer=str(region.metadata.get("target_layer", "")),
             source_layer=region.source_layer,
             lands_on_hosts=not partitioned,
-            junction=junction,
+            lumped_sheet=lumped_sheet,
         ),
     )
 

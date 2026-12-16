@@ -6,9 +6,10 @@ excitation port as its impedance, a resistance: a load, so the Eigenmode Q is th
 same rows, and excites each port by itself, numbered as the port is, so port *i* is row and column *i* of the
 S-matrix; a plan with no port has nothing to drive and is refused.  An authored sheet that carries no element
 is not modeled.  Electrostatic realizes none: its capacitance matrix is the conductors', with every lumped
-element open.  Its sheets stay as authored, except a junction's, which is cut to the open rectangle Eigenmode
-models so that both build the same metal (#358).  What each problem does with an element is one line of
-``simulation_drc``'s report and one entry of ``input_summary()``.
+element open.  It still cuts the sheet of each element to the open rectangle Eigenmode models, so that both
+build the same metal and the same bands (#358, #361); a sheet that carries no element stays as authored.  What
+each problem does with an element is one line of ``simulation_drc``'s report and one entry of
+``input_summary()``.
 """
 
 from __future__ import annotations
@@ -116,8 +117,11 @@ def driven_realization(record: LumpedElementRecord) -> str:
 
 
 def electrostatic_realization(record: LumpedElementRecord) -> str:  # noqa: ARG001 -- every record is left open alike
-    """What Electrostatic makes of ``record``: nothing; the conductors' capacitance has the element open."""
-    return "not realized: the capacitance matrix is the conductors', with every lumped element open"
+    """What Electrostatic makes of ``record``: only its sheet's rectangle; the conductors' capacitance has it open."""
+    return (
+        "not realized: its sheet is cut to the open rectangle Eigenmode models, and the capacitance matrix is "
+        "the conductors', with every lumped element open"
+    )
 
 
 def summarized_elements(

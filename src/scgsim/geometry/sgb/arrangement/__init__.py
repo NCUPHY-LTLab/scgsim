@@ -1,6 +1,6 @@
 """S4 and S5: the planar arrangement of the curves on the grid, its cells labelled and dissolved.
 
-In: a ``PrismCatalogue`` (the ``LevelStructure`` is built from it): the physical prisms and junction sheets for the
+In: a ``PrismCatalogue`` (the ``LevelStructure`` is built from it): the physical prisms and lumped sheets for the
 pre-pass, then the whole catalogue with the cut families of ``bands``.
 Out: the ``LabelledArrangements``: every slab and level arrangement, dissolved, labelled and content-addressed.
 Next: ``bands`` finds the inset support faces on the pre-pass; ``topology`` stacks the final arrangements into

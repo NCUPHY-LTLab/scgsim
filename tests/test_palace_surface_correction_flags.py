@@ -233,17 +233,20 @@ def test_the_flags_and_the_origin_read_back_from_a_saved_result():
         PalaceElectrostaticResult.from_payload({**payload, "surface_correction": other})
 
 
-@pytest.mark.parametrize("junction", [False, True], ids=["port", "junction"])
+@pytest.mark.parametrize(
+    "lumped_sheet", [False, True], ids=["unmarked", "lumped-sheet"]
+)
 def test_an_sa_units_conductors_are_those_its_bands_are_measured_from(
-    tmp_path, junction
+    tmp_path, lumped_sheet
 ):
     """On the banded sidecar of the pad in ground, the SA bands are measured from the pad's and the ground's edges.
 
     The unbanded SA rows, and a row of another family, have no conductor; an MA band row has its own.  When the port
-    is a junction's sheet, its long edges are origins of the SA bands too (#359), but they are the sheet's edges, of
-    no conductor: the unit keeps the same conductors and is corrected with the same factor.
+    is a lumped sheet (a port's, a junction's or any R, L and C's), its long edges are origins of the SA bands too
+    (#359, #361), but they are the sheet's edges, of no conductor: the unit keeps the same conductors and is
+    corrected with the same factor, so band 0 beside the sheet is dropped and band 1 takes the same F.
     """
-    effective = gds_pad_in_ground(tmp_path, junction=junction)
+    effective = gds_pad_in_ground(tmp_path, lumped_sheet=lumped_sheet)
     unbanded = sidecar_of(effective, "B", tmp_path)
     specs = surface_epr_specs(MA=[0.5, 1.0], MS=[0.5, 1.0], SA=[0.5, 1.0])
     sidecar = sidecar_of(
@@ -259,7 +262,7 @@ def test_an_sa_units_conductors_are_those_its_bands_are_measured_from(
     assert bands
     (port,) = sidecar["port"]
     assert gap_edge_conductors(sidecar, bands, conductors | {port}) == tuple(
-        sorted({"ground_0000", "pad"} | ({port} if junction else set()))
+        sorted({"ground_0000", "pad"} | ({port} if lumped_sheet else set()))
     )
     assert gap_edge_conductors(sidecar, bands, conductors) == ("ground_0000", "pad")
     whole = [
