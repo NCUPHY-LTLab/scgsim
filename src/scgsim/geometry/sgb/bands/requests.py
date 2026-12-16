@@ -42,31 +42,44 @@ A face with no gap edge is skipped and recorded in the sidecar, never an error. 
 id ``<request id>::<entity>::<side>`` (``<request id>::<first>|<second>::z=<z>`` for an interface); a face that several
 requests land on is one family, so they must ask the same margins on the model grid (``bands.inset_plan``).
 
-``margins_um`` are strictly increasing positive lengths on the model grid.  ``interface`` optionally
+``margins_um`` are strictly increasing positive lengths on the model grid (``lattice_margins`` checks them and
+gives them in grid units).  ``interface`` optionally
 states the interface type the face is expected to have (``"MA"``, ``"MS"``, ``"SA"``, ``"SHEET"`` ...);
 the build fails if the selected face has no cell of that type.
 
-Distance origins.  A band is the set of points of the support face whose distance to the *gap edges* lies
-between two margins; farther than the last margin is the last band.  A gap edge is a part of a conductor
-footprint's boundary with an exposed dielectric surface (an SA or SS interface) on its other side, in the plane
-the conductor is attached to (its sheet plane, or the face of a finite body that lies on a dielectric: the bottom
-on an upright die, the top on a flipped one), with lumped ports ignored.  The
+Distance origins.  A band is the set of points of the support face whose distance to the *distance origins* lies
+between two margins; farther than the last margin is the last band.  The origins are the *gap edges*: a gap edge
+is a part of a conductor footprint's boundary with an exposed dielectric surface (an SA or SS interface) on its
+other side, in the plane the conductor is attached to (its sheet plane, or the face of a finite body that lies on
+a dielectric: the bottom on an upright die, the top on a flipped one), with lumped ports ignored.  The
 Surface-EPR correction factor of a band comes from the metal-gap-metal cross-section, so an edge with no gap
 before it is no origin: a conductor edge on the die or substrate outer edge or the model boundary, an edge
-shared with another conductor, an edge facing only vacuum.  The die outer edge, ports, other bands and seams
-therefore never move a band.  The die outer edge is a dicing line: a gap edge that runs straight onto it is
-measured as if its conductor continued past it, so its bands run straight to the die edge.  Ports also cut no band: a band seam stops at the boundary of a lumped port on the
-support's level, so the port is one face (a rectangular port stays one rectangle) and a band's geometry outside the
-port is what it would be without it.  Only the cuts that must exist split a port: a material or entity boundary, a
-host overlap or a junction partition.  A conductor face is measured from the gap edges of its footprint (the top and
-bottom faces of a finite body have the same footprint); a solution interface from the gap edges on its own
-boundary.  A support with no gap edge is an ``InputError``.
+shared with another conductor, an edge facing only vacuum.  The die outer edge, other bands and seams therefore
+never move a band, and no port does but a junction's.  The die outer edge is a dicing line: a gap edge that runs
+straight onto it is measured as if its conductor continued past it, so its bands run straight to the die edge.
+
+A junction's sheet (a port sheet that carries a lumped element with an inductance) is the one other origin, of
+an exposed-dielectric face only (SA or SS, #359).  Palace's lumped element holds the field on the sheet uniform,
+so the field beside the sheet's edges concentrates, and grows as the mesh is refined, as beside a metal edge.
+The edges of the junction's rectangle whose other side is exposed dielectric (its two long edges) are origins of
+the face beside them, whose bands the edge correction then treats like those of the metal edges, with the same
+factor (the Human's choice on #359).  The sheet itself lies in no interface and in no band: the face has it as a
+hole.  A conductor face is not measured from it, so the metal bands do not move.
+
+Ports cut no band: a band seam stops at the boundary of a lumped port on the support's level, so the port is one
+face (a rectangular port stays one rectangle) and a band's geometry outside a port that is not a junction's is
+what it would be without it.  Only the cuts that must exist split a port: a material or entity boundary, a host
+overlap or a junction partition.  A conductor face is measured from the gap edges of its footprint (the top and
+bottom faces of a finite body have the same footprint); a solution interface from the gap edges and junction
+edges on its own boundary.  A support with no gap edge is an ``InputError``.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from scgsim.geometry.exact.errors import InputError
+from scgsim.geometry.exact.grid import Grid
 from scgsim.geometry.models.band_faces import ConductorSide
 
 
@@ -114,3 +127,26 @@ class InsetRequest:
     interface: str | None = (
         None  # expected interface type of the face, checked against its labels (a concrete support only)
     )
+
+
+def lattice_margins(request: InsetRequest, grid: Grid) -> tuple[int, ...]:
+    """The margins of a request as positive, strictly increasing multiples of the model grid (grid units)."""
+    if not request.margins_um:
+        raise InputError(
+            f"inset request {request.request_id!r} needs at least one margin; give it margins_um"
+        )
+    margins: list[int] = []
+    for value in request.margins_um:
+        units = grid.lattice_units(value)
+        if units is None or units <= 0:
+            raise InputError(
+                f"inset request {request.request_id!r}: margin {value} um is not a positive multiple of "
+                f"the {grid.size_um} um model grid"
+            )
+        margins.append(units)
+    if any(b <= a for a, b in zip(margins, margins[1:], strict=False)):
+        raise InputError(
+            f"inset request {request.request_id!r}: margins must be strictly increasing, "
+            f"not {list(request.margins_um)} um; list them from the innermost out"
+        )
+    return tuple(margins)

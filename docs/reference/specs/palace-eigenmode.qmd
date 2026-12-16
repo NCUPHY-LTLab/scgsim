@@ -157,6 +157,15 @@ band boundary, so a stock Palace 0.18.1 integrates the rows; no special Palace
 build is needed. [Surface EPR](../../concepts/surface-epr.qmd) explains why the
 part near the gap edges is set apart.
 
+The sheet of a junction, a lumped element with an inductance, is the one
+exception. The lumped element holds the field on the sheet uniform, so the
+field beside the sheet's two long edges concentrates as beside a metal edge.
+On the substrate-air (`SA`) surface, distance is measured from those edges
+too, so the strip beside them is in band 0. The sheet is the rectangle the
+port is cut to, it is in no band, and the `MA` and `MS` bands do not move. An
+excitation port (`LumpedPort`) and an element without an inductance move no
+band.
+
 ::: {.callout-important title="Set Surface EPR on the plan"}
 Margins are geometry. Give the specs to `plan.set_surface_epr(specs)` before
 `plan.prepare()`; the simulation reads them from the snapshot `set_plan`

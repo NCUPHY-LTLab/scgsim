@@ -18,7 +18,7 @@
   },
   "tolerance_um": 1e-07
  },
- "schema": "scgsim.sgb.sidecar.v8",
+ "schema": "scgsim.sgb.sidecar.v9",
  "summary": {
   "arc_edges": 0,
   "counts": {

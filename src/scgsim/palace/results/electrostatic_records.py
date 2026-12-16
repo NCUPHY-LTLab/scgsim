@@ -49,8 +49,9 @@ from scgsim.palace.results.surface_correction_records import (
 from scgsim.palace.results.surface_correction_report import SurfaceCorrectionReport
 from scgsim.refusal import Declared, found_text
 
-ELECTROSTATIC_RESULT_SCHEMA = "scgsim.palace.electrostatic-result.v5"
-"""Version 5 records where the applied Surface-EPR correction record came from (``origin``), the record sealed in
+ELECTROSTATIC_RESULT_SCHEMA = "scgsim.palace.electrostatic-result.v6"
+"""Version 6 measures the SA bands beside a junction from the edges of its sheet too, so a band region covers other
+areas than in version 5, with no change of field (#359).  Version 5 records where the applied Surface-EPR correction record came from (``origin``), the record sealed in
 the run folder with the facts of its plan's conductors, each unit's conductors, and each unit's narrowest width and
 gap apart in place of version 4's one value (#330); version 4 records on each surface region whether its MA side
 walls lie on a gap edge (``sidewall_edge``) and keeps a conductor's side walls on no gap edge in a region of their

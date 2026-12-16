@@ -32,12 +32,12 @@ from scgsim.geometry.sgb.bands.requests import (
     InsetRequest,
     InterfaceSurfaces,
     SolutionInterface,
+    lattice_margins,
 )
 from scgsim.geometry.sgb.bands.supports import (
     FaceId,
     ResolvedSupport,
     faces_of_type,
-    lattice_margins,
     locate_face,
     resolve_support,
 )

@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://scgsim.invalid/schemas/scgsim.sgb.sidecar.v8.json",
-  "title": "scgsim.sgb.sidecar.v8",
+  "$id": "https://scgsim.invalid/schemas/scgsim.sgb.sidecar.v9.json",
+  "title": "scgsim.sgb.sidecar.v9",
   "description": "Sidecar of the SGB XAO/BREP: the model, the binding of planned ids to native tags, a summary, and the tables of sources, derived curves and emitted shapes, linked by typed ids.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "model", "binding", "summary", "entity", "source_curve", "inset_request", "port", "cut_family", "band_family", "support_ring", "support_primitive", "carrier", "vertex", "edge", "face", "volume", "group", "surface_epr_row", "mesh_feature"],
   "properties": {
-    "schema": {"const": "scgsim.sgb.sidecar.v8"},
+    "schema": {"const": "scgsim.sgb.sidecar.v9"},
     "model": {"$ref": "#/$defs/Model"},
     "binding": {"$ref": "#/$defs/Binding"},
     "summary": {"$ref": "#/$defs/Summary"},
@@ -829,7 +829,7 @@
           ]
         },
         "length_um": {"type": "number", "minimum": 0},
-        "origin": {"type": "boolean"},
+        "origin": {"description": "Whether bands are measured from the primitive: a gap edge (a conductor edge with exposed dielectric across it), or, on an exposed-dielectric face, an edge the face shares with a junction sheet (the sheet of a lumped element with an inductance, whose edges are origins since v9).", "type": "boolean"},
         "die_edge": {"type": "boolean"},
         "sources": {
           "description": "The source curves drawn along the primitive, one per Entity whose outline runs there (a ground edge on the die outline also carries the substrate and vacuum edges).",

@@ -8,6 +8,11 @@ from typing import Any
 
 from scgsim.geometry.models.common import Coordinate, PolygonRing
 
+JUNCTION_SHEET_KEY = "junction_sheet"
+"""``PortSheetRegionRecord.metadata`` key, set True on a sheet that carries a junction: a lumped element with an
+inductance on the plan.  SGB measures the SA and SS bands from the edges of such a sheet too (#359); a Palace
+simulation sets it on the sheets it cuts to their central rectangle."""
+
 
 @dataclass(frozen=True)
 class PortSheetOverlapRecord:

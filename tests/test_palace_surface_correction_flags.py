@@ -11,8 +11,9 @@ from __future__ import annotations
 import json
 
 import pytest
-from palace_sgb_support import effective_input, sidecar_of, surface_epr_specs
+from palace_sgb_support import sidecar_of, surface_epr_specs
 from palace_surface_correction_support import FACTS, record, result
+from sgb_inputs import gds_pad_in_ground
 
 from scgsim.geometry.surface_epr.insets import inset_requests
 from scgsim.palace import PalaceElectrostaticResult
@@ -232,12 +233,17 @@ def test_the_flags_and_the_origin_read_back_from_a_saved_result():
         PalaceElectrostaticResult.from_payload({**payload, "surface_correction": other})
 
 
-def test_an_sa_units_conductors_are_those_its_bands_are_measured_from(tmp_path):
+@pytest.mark.parametrize("junction", [False, True], ids=["port", "junction"])
+def test_an_sa_units_conductors_are_those_its_bands_are_measured_from(
+    tmp_path, junction
+):
     """On the banded sidecar of the pad in ground, the SA bands are measured from the pad's and the ground's edges.
 
-    The unbanded SA rows, and a row of another family, have no conductor; an MA band row has its own.
+    The unbanded SA rows, and a row of another family, have no conductor; an MA band row has its own.  When the port
+    is a junction's sheet, its long edges are origins of the SA bands too (#359), but they are the sheet's edges, of
+    no conductor: the unit keeps the same conductors and is corrected with the same factor.
     """
-    effective = effective_input("B", tmp_path)
+    effective = gds_pad_in_ground(tmp_path, junction=junction)
     unbanded = sidecar_of(effective, "B", tmp_path)
     specs = surface_epr_specs(MA=[0.5, 1.0], MS=[0.5, 1.0], SA=[0.5, 1.0])
     sidecar = sidecar_of(
@@ -251,6 +257,10 @@ def test_an_sa_units_conductors_are_those_its_bands_are_measured_from(tmp_path):
         if name.startswith("SA::") and row["band"] is not None
     ]
     assert bands
+    (port,) = sidecar["port"]
+    assert gap_edge_conductors(sidecar, bands, conductors | {port}) == tuple(
+        sorted({"ground_0000", "pad"} | ({port} if junction else set()))
+    )
     assert gap_edge_conductors(sidecar, bands, conductors) == ("ground_0000", "pad")
     whole = [
         {"group": row["group"]}
