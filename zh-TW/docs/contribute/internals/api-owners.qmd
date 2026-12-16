@@ -97,7 +97,7 @@ scgsim-id: "docs/contribute/internals/api-owners"
 | `scgsim.palace.reports.reports`、`scgsim.palace.reports.trust`、`scgsim.palace.reports.views` | 可信度、物理與成本檢視 | `inspect_run_trustworthiness`、`PalaceTrustReport`、`PhysicsQuantitiesReport`、`SimulationBenchmarkReport` |
 | `scgsim.palace.reports.driven` | Driven 計算的可信度與物理檢視 | `DrivenTrustReport`、`DrivenPhysicsReport` |
 
-`scgsim.palace.results.inspection_records` 也定義了 `AmrPassSnapshot`、`SurfaceEprRecord` 與 `SurfaceEprSeriesSnapshot`，但套件不匯出它們。
+`scgsim.palace.results.inspection_records` 也定義了 `AmrPassSnapshot`、`PhaseCost`、`PhaseTimers`、`SurfaceEprRecord` 與 `SurfaceEprSeriesSnapshot`，但套件不匯出它們；`PhaseCost` 是 `PassCostRecord.phases` 的值的型別。
 
 ## Palace 子模組 {#palace-direct-submodule-exports}
 

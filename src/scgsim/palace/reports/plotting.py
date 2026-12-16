@@ -1,4 +1,4 @@
-"""Shared Palace figure styling, themes, cards, tables and notebook display adapters."""
+"""Shared Palace figure styling, themes, cards, tables, the benchmark's time figures and notebook display adapters."""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple
 
 from scgsim.palace.mesh.summary import MeshSummary
+from scgsim.palace.results.inspection_records import PassCostRecord, pass_number
+from scgsim.palace.results.phase_cost import OTHER, PHASE_GROUPS
 from scgsim.presentation.notebook import Card
 from scgsim.refusal import ENVIRONMENT, Declared, found_text
 
@@ -446,6 +448,97 @@ def elapsed_time_figure(durations: Mapping[str, float], theme: ReportTheme) -> A
     fig.update_xaxes(title=axis_title("seconds", tokens), rangemode="tozero")
     fig.update_yaxes(categoryorder="total ascending")
     return fig
+
+
+# Each group of Palace phases keeps one color in every run.  COLORWAY has seven hues for the eight named groups,
+# so field output takes an eighth, olive, which stays apart from the yellow below it in the stack; ``other``
+# takes the theme's gray.
+_PHASE_COLORS = dict(zip(PHASE_GROUPS, (*COLORWAY, "#999933"), strict=True))
+
+
+def phase_time_figure(
+    records: Sequence[PassCostRecord], theme: ReportTheme
+) -> Any | None:
+    """Each AMR pass's seconds by group of Palace phases, stacked in the record's order; None if no pass splits.
+
+    A group draws a segment only where it has seconds: a group that did not run in a pass, and every group of
+    a pass whose time is not split, draw nothing, never a 0.  A pass without a split is marked on the axis,
+    with the reason on hover.
+    """
+    if not any(_split_seconds(record) for record in records):
+        return None
+    tokens = theme_tokens(theme)
+    go = plotly()
+    fig = go.Figure()
+    for group in (*PHASE_GROUPS, OTHER):
+        segments = [
+            (pass_number(record.pass_index), record.phases[group])
+            for record in records
+            if record.phases is not None and record.phases[group].seconds is not None
+        ]
+        if not segments:
+            continue
+        fig.add_trace(
+            go.Bar(
+                x=[number for number, _ in segments],
+                y=[cost.seconds for _, cost in segments],
+                name=group.replace("_", " ").capitalize(),
+                marker={
+                    "color": tokens.muted if group == OTHER else _PHASE_COLORS[group],
+                    # A thin line in the background's color keeps neighbouring segments apart.
+                    "line": {"color": tokens.plot_bgcolor, "width": 1},
+                },
+                customdata=[", ".join(cost.palace_phases) for _, cost in segments],
+                hovertemplate="%{y:.3g} s (%{customdata})<extra>%{fullData.name}</extra>",
+            )
+        )
+    for record in records:
+        if not _split_seconds(record):
+            fig.add_annotation(
+                x=pass_number(record.pass_index),
+                y=0,
+                yanchor="bottom",
+                text="not split",
+                hovertext=_no_split_reason(record),
+                showarrow=False,
+                font={"size": PLOT_TICK_FONT, "color": tokens.muted},
+            )
+    FigureStyle(
+        title="Time by phase per AMR pass",
+        margin={"l": 84, "r": 236, "t": 72, "b": 64},
+        theme=theme,
+    ).apply(fig)
+    # The legend lists the groups top down, as the stack shows them.
+    fig.update_layout(barmode="stack", bargap=0.35, legend={"traceorder": "reversed"})
+    numbers = [pass_number(record.pass_index) for record in records]
+    fig.update_xaxes(
+        title=axis_title("AMR pass", tokens),
+        tickvals=numbers,
+        range=[min(numbers) - 0.5, max(numbers) + 0.5],
+    )
+    fig.update_yaxes(title=axis_title("seconds", tokens), rangemode="tozero")
+    return fig
+
+
+def _split_seconds(record: PassCostRecord) -> bool:
+    """Whether some group of the pass has seconds, so the pass draws at least one segment."""
+    return record.phases is not None and any(
+        cost.seconds is not None for cost in record.phases.values()
+    )
+
+
+def _no_split_reason(record: PassCostRecord) -> str:
+    """Why a pass draws no segment, in words: Palace recorded no split, or the split of this pass cannot be told.
+
+    A pass's seconds by phase are the difference from the pass before, so they cannot be told when the time
+    of the pass cannot (``elapsed_pass_reason`` says why) or when the pass before recorded no split.
+    """
+    if record.phases is None:
+        return "Palace recorded no time by phase for this pass."
+    if record.elapsed_pass_reason is None:
+        return "The time of this pass by phase cannot be told: the pass before it recorded none."
+    reason = record.elapsed_pass_reason.replace("_", " ")
+    return f"The time of this pass cannot be told ({reason})."
 
 
 def checked_theme(theme: str) -> ReportTheme:

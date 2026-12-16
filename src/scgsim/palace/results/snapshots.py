@@ -31,6 +31,7 @@ from scgsim.palace.results.inspection_records import (
     SurfaceEprSeriesSnapshot,
     SurfaceMarginEprSeriesSnapshot,
 )
+from scgsim.palace.results.phase_cost import recorded_phase_timers
 from scgsim.palace.results.surface_readers import (
     SurfaceBinding,
     SurfaceEprReader,
@@ -184,6 +185,7 @@ class SnapshotReader:
             ),
             surface_margin_epr=surface_margin_epr,
             native_iteration=_native_iteration(problem_block),
+            phase_timers=recorded_phase_timers(palace_payload),
         )
 
     def _electrical_tables(self) -> _ElectricalTables:
