@@ -36,7 +36,7 @@ band 把一個 **support face**（要被分段的面）依「離 **distance orig
 **接面**是 plan 上帶電感的 `LumpedElement`（判斷與 `junctions_by_conductor` 相同）。它的 sheet 是 partition 切出的中間矩形：兩端併進它落在的兩個導體，只留下兩個導體之間、不在 host 上的那個矩形。這個矩形的邊中，另一側是裸露 substrate 的那兩條（長邊），是旁邊 SA 或 SS support 的 distance origin。
 
 - **為什麼。** Palace 的集總元件讓 sheet 上的場保持均勻，電位沿 sheet 線性變化，所以長邊旁的裸露表面也出現像金屬邊緣一樣的場集中，而且每輪 AMR 都變大。這正是 band 0 要收的場；只從金屬邊量起時，它落在 band 1、band 2（#359）。
-- **修正因子。** 2D correction factor 來自 metal–gap–metal 剖面，接面 sheet 的邊不是這種剖面。I-LI 決定這些 band 併進原本的 SA 單位，用和金屬邊相同的 $F$：band 0 捨棄，band 1 乘上 $F$，原始的 band 0、1、2 照常輸出（#359）。
+- **修正因子。** 2D correction factor 來自 metal–gap–metal 剖面，接面 sheet 的邊不是這種剖面。Human 在 #359 決定這些 band 併進原本的 SA 單位，用和金屬邊相同的 $F$：band 0 捨棄，band 1 乘上 $F$，原始的 band 0、1、2 照常輸出（#359）。
 - **sheet 本身。** sheet 不屬於任何介面，也不分 band：在 physical pre-pass 中，接面的 sheet 是唯一留下的 port，SA 介面的 cell 不含它，所以 SA support 把它當成一個洞，長邊就是 support 邊界上的 primitive。
 - **金屬的 band 不變。** 對導體而言，sheet 算作它蓋住的裸露表面：引線末端朝向 sheet 的那條邊本來就是 gap edge，現在仍是。矩形的長邊與引線只在矩形的角相接，所以金屬上每一點到最近 origin 的距離都不變，MA 與 MS 的 band 也不變。
 - **兩種問題同一個矩形。** Eigenmode 與 Driven 把每個集總元件的 sheet 切成矩形；Electrostatic 也把接面的 sheet 切成同一個矩形，矩形保持開路。所以兩種問題的金屬、矩形與 band 都相同，可以 band 對 band 比較（#358）。
