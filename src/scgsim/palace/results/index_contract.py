@@ -23,7 +23,6 @@ from scgsim.contracts.palace_run_folder import (
     INDEX_MAP,
     INDEX_MAP_SCHEMA_VERSION,
     MANIFEST_SCHEMA_VERSION,
-    MESH,
     OUTPUT_DIR,
     palace_problem,
 )
@@ -357,8 +356,8 @@ def _match_section_rows(
             )
 
 
-def validate_config_problem(config: dict[str, Any], problem: str) -> None:
-    """Require the solver problem and numerical controls recorded for this workflow."""
+def validate_config_problem(config: dict[str, Any], problem: str, *, mesh: str) -> None:
+    """Require the solver problem, the run's mesh input ``mesh`` and the output folder recorded for this workflow."""
     problem_block = optional_dict(config.get("Problem"))
     if not problem_block:
         raise ValueError(
@@ -375,10 +374,10 @@ def validate_config_problem(config: dict[str, Any], problem: str) -> None:
     mesh_name = (
         expect_scalar(model_block, "Mesh", str, fallback="") if model_block else ""
     )
-    if mesh_name != MESH:
+    if mesh_name != mesh:
         raise ValueError(
             Declared("config Model.Mesh", RETURNED_RUN_FOLDER).refusal(
-                f"must reference {MESH}"
+                f"must reference the run's mesh input {mesh}"
             )
         )
 

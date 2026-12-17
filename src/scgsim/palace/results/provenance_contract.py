@@ -11,9 +11,9 @@ from scgsim.contracts.palace_run_folder import (
     HANDOFF_METADATA,
     RUN_METADATA,
     RUN_RECORD_SCHEMA_VERSION,
-    SEALED_INPUTS,
     HandoffIdentity,
     confined_path,
+    sealed_inputs,
     sha256,
 )
 from scgsim.palace.results.artifacts import (
@@ -290,8 +290,10 @@ def validate_resource_identity(
     expect_int(resource_record.get("exit_code"), "resource record exit_code")
 
 
-def validate_hashes(root: Path, metadata: dict[str, Any], label: str) -> None:
-    """Verify required input identities against the exact run-directory bytes."""
+def validate_hashes(
+    root: Path, metadata: dict[str, Any], label: str, *, mesh: str
+) -> None:
+    """Verify required input identities against the exact run-directory bytes; ``mesh`` is the run's mesh input."""
     hashes = expect_list(metadata.get("hashes"), f"{label} metadata hashes")
     if not hashes:
         raise ValueError(
@@ -339,7 +341,7 @@ def validate_hashes(root: Path, metadata: dict[str, Any], label: str) -> None:
                 ).refusal(found_text(observed[path_name].sha256, sha_value))
             )
 
-    missing = [name for name in SEALED_INPUTS if name not in observed]
+    missing = [name for name in sealed_inputs(mesh) if name not in observed]
     if missing:
         raise ValueError(
             Declared(f"{label} metadata", RETURNED_RUN_FOLDER).refusal(
@@ -412,11 +414,13 @@ def validate_archive_manifest(
     manifest: dict[str, Any],
     resource_record: dict[str, Any],
     handoff_metadata: dict[str, Any],
+    *,
+    mesh: str,
 ) -> None:
-    """Validate the archive inventory before comparing its members and exact file bytes."""
+    """Validate the archive inventory before comparing its members and exact file bytes; ``mesh`` is the mesh input."""
     archive = _validate_manifest_header(manifest, resource_record, handoff_metadata)
     members = _manifest_members(manifest)
-    required = {*SEALED_INPUTS, HANDOFF_METADATA, RUN_METADATA}
+    required = {*sealed_inputs(mesh), HANDOFF_METADATA, RUN_METADATA}
     if missing := required - members.paths:
         raise ValueError(
             Declared("handoff archive manifest", RETURNED_RUN_FOLDER).refusal(

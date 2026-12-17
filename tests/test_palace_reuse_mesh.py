@@ -1,0 +1,539 @@
+"""``EigenmodeSim.reuse_mesh``: a new run on the mesh a returned Eigenmode run solved at one pass.
+
+The returned run is prepared for real on the two-pad plan of ``test_simulation_drc`` with its port as a 1 nH
+element: the real preparation and SGB build, with Gmsh's two steps replaced by stand-in files, so the mesh
+manifest and its ``build_input`` are the ones ``mesh()`` writes.  The run script runs for real; the ``palace`` it
+starts is a stand-in that copies pass folders in Palace 0.18.1's layout into ``results/palace``: three passes,
+``iteration1`` without a mesh, ``iteration2`` and the top level each with its ``palace.meshgz`` and the
+``SavedAdaptedMesh`` that describes it, and the copied recorder writes the receipt.  The mesh files are stand-in
+bytes: these tests check what ``reuse_mesh`` finds, copies, seals and refuses.  That Palace reads a saved mesh
+and solves it again is checked by a native run, not here.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from palace_convergence_support import write_eigenmode_pass
+from palace_sgb_support import FILM, MATERIALS, regions_of
+from test_simulation_drc import LAYER_STACK, two_pads
+
+import scgsim.palace.mesh.build as build_module
+from scgsim.contracts.palace_run_folder import (
+    CONFIG,
+    HANDOFF_METADATA,
+    INDEX_MAP,
+    MESH,
+    MESH_MANIFEST,
+    REUSED_MESH_RECORD,
+    REUSED_MESH_SCHEMA,
+    read_json,
+    sha256,
+)
+from scgsim.geometry import GeometryPlan, LumpedElement
+from scgsim.palace import EigenmodeSim, resolve_palace_result
+from scgsim.palace.results.tables import count_index_entries
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
+
+PORT = "chip/P1"
+_COMPONENTS: dict[float, object] = {}
+_FAKE_PALACE = """#!/usr/bin/env bash
+# A stand-in for Palace: it reports the supported release, accepts the dry run, and copies the pass folders
+# of a solve into the output folder.
+if [ "$1" = "--version" ]; then
+  printf 'Palace version: 0.18.1\\nSchema version: 1-7-0\\n'
+  exit 0
+fi
+if [ "$1" = "--dry-run" ]; then
+  exit 0
+fi
+cp -R "{solve}"/. results/palace/
+"""
+
+
+# ---- A returned run, prepared and recorded for real -----------------------------------------------------
+
+
+def _plan(monkeypatch, *, inductance_h=1e-9, gap_um=10.0, specs=None):
+    """The two-pad plan with its port sheet as one lumped element of ``inductance_h``.
+
+    Each layout is built once and kept, as a PDK cell is: an unnamed component built again gets a new cell
+    name, so its GDS, and the plan's identity, would differ.
+    """
+    if gap_um not in _COMPONENTS:
+        _COMPONENTS[gap_um] = two_pads(monkeypatch, gap_um=gap_um, port=True)
+    plan = GeometryPlan(
+        _COMPONENTS[gap_um],
+        root_id="chip",
+        layer_stack=LAYER_STACK,
+        # The materials of the config tests: every solution material has a permittivity and a loss tangent.
+        material_records={**MATERIALS, "PEC": {"kind": "conductor"}},
+        coupon_padding_um=0.0,
+    )
+    plan.set_nets({"pad": ("chip/pad",), "electrode": ("chip/electrode",)})
+    if specs is not None:
+        plan.set_surface_epr(specs)
+    plan.set_lumped_elements([LumpedElement(PORT, inductance_h=inductance_h)])
+    return plan
+
+
+def _without_gmsh(monkeypatch) -> None:
+    """Replace Gmsh's mesh and its lowering to ``palace.msh`` with stand-in files; everything else of mesh() runs."""
+
+    def mesh_geometry(_artifacts, paths, _controls):
+        report = dict.fromkeys(
+            (
+                "recipe",
+                "repair",
+                "mesher",
+                "budgets",
+                "threshold",
+                "quality_measure",
+                "stop",
+                "rounds",
+                "mesh",
+            )
+        )
+        report_path = paths.mesh_dir / "stand_in.quality.json"
+        report_path.write_text(json.dumps(report), encoding="utf-8")
+        source = paths.mesh_dir / "stand_in.msh"
+        source.write_text("stand-in: Gmsh did not run\n", encoding="utf-8")
+        return SimpleNamespace(mesh=source, report=report, report_path=report_path)
+
+    def lower(*, source_mesh, mesh_path, groups, run_dir):  # noqa: ARG001 -- the worker's keywords
+        mesh_path.write_text(
+            "$MeshFormat stand-in: Gmsh did not run\n", encoding="utf-8"
+        )
+        # The physical groups the lowered mesh has, which write_config() checks the config against.
+        return {
+            "gmsh_version": None,
+            "statistics": {
+                "physical_regions": regions_of(groups),
+                "tetrahedral_topology": {
+                    "vertices": 100,
+                    "edges": 600,
+                    "faces": 900,
+                    "tetrahedra": 400,
+                },
+            },
+        }
+
+    monkeypatch.setattr(build_module, "_mesh_geometry", mesh_geometry)
+    monkeypatch.setattr(build_module, "lower_mesh_in_worker", lower)
+
+
+def _attributes(run_dir: Path) -> dict[str, list[int]]:
+    """The volume and surface attributes of the run's mesh manifest, as ``SavedAdaptedMesh`` lists them."""
+    groups = read_json(run_dir / MESH_MANIFEST)["groups"]
+    return {
+        key: sorted(
+            a for g in groups if g["dimension"] == dimension for a in g["attributes"]
+        )
+        for key, dimension in (("DomainAttributes", 3), ("BoundaryAttributes", 2))
+    }
+
+
+def _write_pass(folder: Path, number: int, counts, attributes, *, cells=None) -> None:
+    """The tables and ``palace.json`` of pass ``number``; a later pass has its saved mesh beside them.
+
+    ``cells`` is what ``SavedAdaptedMesh`` records, the cells of the pass (500 per pass) unless given.
+    """
+    write_eigenmode_pass(folder, number, counts, (5.0 + number / 100,), 0.1 / number)
+    if number == 1:
+        return
+    metadata = folder / "palace.json"
+    payload = read_json(metadata)
+    payload["SavedAdaptedMesh"] = {
+        "Cells": {"tetrahedron": 500 * number if cells is None else cells},
+        "Dimension": 3,
+        **attributes,
+    }
+    metadata.write_text(json.dumps(payload), encoding="utf-8")
+    (folder / "palace.meshgz").write_bytes(
+        f"MFEM NC mesh v1.0 stand-in, pass {number}\n".encode()
+    )
+
+
+def _isolated_python(directory: Path) -> Path:
+    """A ``python3`` on PATH that sees only the standard library, as on a solver host."""
+    directory.mkdir(exist_ok=True)
+    wrapper = directory / "python3"
+    wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I -S "$@"\n')
+    wrapper.chmod(0o755)
+    return directory
+
+
+def _run(sim: EigenmodeSim, tmp_path: Path, write_solve) -> SimpleNamespace:
+    """Write the config and handoff, run the script with a Palace that returns ``write_solve``'s folders."""
+    sim.write_config()
+    counts = count_index_entries(read_json(sim.output_dir / INDEX_MAP))
+    solve = tmp_path / f"solve-{sim.output_dir.name}"
+    write_solve(solve, counts, _attributes(sim.output_dir))
+    palace = tmp_path / f"palace-{sim.output_dir.name}"
+    palace.write_text(_FAKE_PALACE.replace("{solve}", str(solve)), encoding="utf-8")
+    palace.chmod(0o755)
+    handoff = sim.prepare_handoff(
+        profile="direct-local",
+        executable=str(palace),
+        resources={"processes": 1, "threads": 1},
+    )
+    python = _isolated_python(tmp_path / "bin")
+    completed = subprocess.run(
+        ["bash", str(handoff.script_path)],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": f"{python}{os.pathsep}{os.environ['PATH']}"},
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    return SimpleNamespace(
+        handoff=handoff,
+        result=resolve_palace_result(
+            handoff.run_dir, expected_handoff_id=handoff.handoff_id
+        ),
+    )
+
+
+def _three_passes(*, cells_of_pass_2=None):
+    """A solve of three passes: ``iteration1``, ``iteration2`` and the top level, each later one with its mesh."""
+
+    def write(solve: Path, counts, attributes) -> None:
+        _write_pass(solve / "iteration1", 1, counts, attributes)
+        _write_pass(solve / "iteration2", 2, counts, attributes, cells=cells_of_pass_2)
+        _write_pass(solve, 3, counts, attributes)
+
+    return write
+
+
+def _one_pass(solve: Path, counts, attributes) -> None:
+    """A solve of one pass at the top level, as Palace leaves a run with ``MaxIts`` 0."""
+    _write_pass(solve, 1, counts, attributes)
+
+
+def _returned(monkeypatch, tmp_path: Path, **solve) -> SimpleNamespace:
+    """A returned three-pass Eigenmode run on the two-pad plan, which saved every pass's mesh."""
+    _without_gmsh(monkeypatch)
+    sim = EigenmodeSim()
+    sim.set_plan(_plan(monkeypatch).prepare())
+    sim.set_output_dir(tmp_path / "parent")
+    sim.set_eigenmode(num_modes=1, target=4e9)
+    sim.set_numerical(
+        amr_max_passes=2,
+        amr_tolerance=1e-12,
+        amr_update_fraction=0.7,
+        save_adapt_mesh=True,
+        save_adapt_iterations=True,
+    )
+    sim.mesh()
+    return _run(sim, tmp_path, _three_passes(**solve))
+
+
+@pytest.fixture(scope="module")
+def parent(tmp_path_factory):
+    """One returned three-pass run, shared by the tests that read it and never change it."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        yield _returned(monkeypatch, tmp_path_factory.mktemp("returned"))
+
+
+def _child(monkeypatch, output_dir: Path, *, inductance_h=2e-9, **plan) -> EigenmodeSim:
+    """A simulation of the plan with a new inductance, ready for reuse_mesh: its settings, no refinement."""
+    sim = EigenmodeSim()
+    sim.set_plan(_plan(monkeypatch, inductance_h=inductance_h, **plan).prepare())
+    sim.set_output_dir(output_dir)
+    sim.set_eigenmode(num_modes=1, target=4e9)
+    sim.set_numerical(amr_max_passes=0)
+    return sim
+
+
+def _tree_hashes(root: Path) -> dict[str, str]:
+    """The SHA-256 of every file under ``root``, by relative path."""
+    return {
+        path.relative_to(root).as_posix(): sha256(path)
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+# ---- The run on a reused mesh ------------------------------------------------------------------------------
+
+
+def test_a_child_run_solves_the_saved_mesh_of_pass_2_with_its_own_inductance(
+    parent, monkeypatch, tmp_path
+):
+    """The child holds pass 2's mesh, its config reads it with the new L and no refinement, and it resolves on its own."""
+    before = _tree_hashes(parent.handoff.run_dir)
+    sim = _child(monkeypatch, tmp_path / "child")
+    mesh = sim.reuse_mesh(parent.result, pass_number=2)
+
+    returned_mesh = parent.handoff.run_dir / "results/palace/iteration2/palace.meshgz"
+    assert mesh == tmp_path / "child" / "palace.meshgz"
+    assert mesh.read_bytes() == returned_mesh.read_bytes()
+    assert sim.mesh_summary()["status"] == "not_recorded"
+    child = _run(sim, tmp_path, _one_pass)
+
+    config = read_json(tmp_path / "child" / CONFIG)
+    assert config["Model"]["Mesh"] == "palace.meshgz"
+    assert config["Model"]["Refinement"]["MaxIts"] == 0
+    assert config["Boundaries"]["LumpedPort"][0]["L"] == 2e-9
+    record = read_json(tmp_path / "child" / REUSED_MESH_RECORD)
+    assert record["schema"] == REUSED_MESH_SCHEMA
+    assert record["mesh"]["path"] == "palace.meshgz"
+    assert record["mesh"]["sha256"] == sha256(returned_mesh)
+    source = record["source"]
+    assert source["handoff_id"] == parent.handoff.handoff_id
+    assert (source["pass"], source["mesh_elements"]) == (2, 1000)
+    assert source["mesh"]["path"] == "results/palace/iteration2/palace.meshgz"
+    assert source["palace"] == {"git_tag": "v0.18.1", "release": "0.18.1"}
+    assert record["changed_values"] == [
+        {"element": PORT, "index": 1, "key": "L", "unit": "H", "from": 1e-9, "to": 2e-9}
+    ]
+    sealed = [
+        entry["path"]
+        for entry in read_json(tmp_path / "child" / HANDOFF_METADATA)["hashes"]
+    ]
+    assert sealed[0] == "palace.meshgz"
+    assert REUSED_MESH_RECORD in sealed
+
+    result = child.result
+    assert result.status == "completed"
+    assert result.provenance.reused_mesh == record
+    assert result.convergence.verdict.state == "not_declared"
+    assert result.cost.mesh_elements == 500
+    assert result.mesh_summary()["status"] == "not_recorded"
+    assert result.mesh_summary()["mesh_sha256"] == sha256(returned_mesh)
+    assert _tree_hashes(parent.handoff.run_dir) == before
+
+
+def test_pass_1_reuses_the_returned_runs_own_mesh_input(parent, monkeypatch, tmp_path):
+    """Pass 1 solved the sealed ``palace.msh``: the child holds it under that name, and its summary is the manifest's."""
+    sim = _child(monkeypatch, tmp_path / "child", inductance_h=1e-9)
+    mesh = sim.reuse_mesh(parent.result, pass_number=1)
+    assert mesh.name == MESH
+    assert mesh.read_bytes() == (parent.handoff.run_dir / MESH).read_bytes()
+    record = read_json(tmp_path / "child" / REUSED_MESH_RECORD)
+    assert (record["source"]["pass"], record["source"]["mesh"]["path"]) == (1, MESH)
+    assert record["changed_values"] == []
+    assert sim.mesh_summary()["status"] == "recorded"
+
+
+def test_the_last_pass_reuses_the_top_level_mesh(parent, monkeypatch, tmp_path):
+    """The last pass's mesh is the one at the top of ``results/palace``."""
+    sim = _child(monkeypatch, tmp_path / "child")
+    sim.reuse_mesh(parent.result, pass_number=3)
+    record = read_json(tmp_path / "child" / REUSED_MESH_RECORD)
+    assert record["source"]["mesh"]["path"] == "results/palace/palace.meshgz"
+    assert record["source"]["mesh_elements"] == 1500
+
+
+def test_a_child_of_a_child_reuses_the_childs_mesh_input(parent, monkeypatch, tmp_path):
+    """A child is a completed run too: its pass 1 is the mesh it reused, under the same name."""
+    sim = _child(monkeypatch, tmp_path / "child")
+    sim.reuse_mesh(parent.result, pass_number=2)
+    child = _run(sim, tmp_path, _one_pass)
+    grandchild = _child(monkeypatch, tmp_path / "grandchild", inductance_h=3e-9)
+    mesh = grandchild.reuse_mesh(child.result, pass_number=1)
+    assert mesh.name == "palace.meshgz"
+    record = read_json(tmp_path / "grandchild" / REUSED_MESH_RECORD)
+    assert record["source"]["handoff_id"] == child.handoff.handoff_id
+    assert record["changed_values"][0]["from"] == 2e-9
+
+
+# ---- Refusals ------------------------------------------------------------------------------------------------
+
+
+def test_the_source_must_be_a_resolved_completed_eigenmode_run(
+    parent, monkeypatch, tmp_path
+):
+    """A path, a run of another problem and a run that is not completed are refused before anything is written."""
+    sim = _child(monkeypatch, tmp_path / "child")
+    with pytest.raises(TypeError, match="the result resolve_palace_result returned"):
+        sim.reuse_mesh(parent.handoff.run_dir, pass_number=2)
+    with pytest.raises(
+        ValueError, match="completed Electrostatic run; reuse_mesh reuses"
+    ):
+        sim.reuse_mesh(replace(parent.result, problem="Electrostatic"), pass_number=2)
+    with pytest.raises(ValueError, match="is a failed Eigenmode run"):
+        sim.reuse_mesh(replace(parent.result, status="failed"), pass_number=2)
+    assert not (tmp_path / "child").exists()
+
+
+def test_a_pass_the_run_did_not_solve_is_refused(parent, monkeypatch, tmp_path):
+    """Pass 4 was never solved, and a pass number is an integer."""
+    sim = _child(monkeypatch, tmp_path / "child")
+    with pytest.raises(ValueError, match=r"its solved passes are \[1, 2, 3\]"):
+        sim.reuse_mesh(parent.result, pass_number=4)
+    with pytest.raises(TypeError, match="pass_number must be an integer"):
+        sim.reuse_mesh(parent.result, pass_number="2")  # type: ignore[arg-type]
+
+
+def test_a_saved_mesh_changed_since_the_run_returned_is_refused(
+    parent, monkeypatch, tmp_path
+):
+    """The receipt binds the saved mesh; changed or missing bytes are refused, and nothing is copied."""
+    mesh = parent.handoff.run_dir / "results/palace/iteration2/palace.meshgz"
+    original = mesh.read_bytes()
+    sim = _child(monkeypatch, tmp_path / "child")
+    try:
+        mesh.write_bytes(original + b"changed")
+        with pytest.raises(
+            ValueError, match="is missing or changed since the receipt recorded it"
+        ):
+            sim.reuse_mesh(parent.result, pass_number=2)
+        mesh.unlink()
+        with pytest.raises(
+            ValueError, match="is missing or changed since the receipt recorded it"
+        ):
+            sim.reuse_mesh(parent.result, pass_number=2)
+    finally:
+        mesh.write_bytes(original)
+    assert not (tmp_path / "child").exists()
+
+
+def test_a_saved_mesh_that_is_not_the_one_the_pass_solved_is_refused(
+    monkeypatch, tmp_path
+):
+    """``SavedAdaptedMesh`` must count the cells the pass solved on: a mesh one pass ahead is refused."""
+    returned = _returned(monkeypatch, tmp_path, cells_of_pass_2=1500)
+    sim = _child(monkeypatch, tmp_path / "child")
+    with pytest.raises(
+        ValueError, match="records a saved mesh of 1500 cells and a solve on 1000"
+    ):
+        sim.reuse_mesh(returned.result, pass_number=2)
+    sim.reuse_mesh(returned.result, pass_number=3)
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        ({"gap_um": 12.0}, "the layout, the layer stack"),
+        ({"specs": {"MA": FILM}}, "the Surface-EPR specs"),
+    ],
+    ids=["layout", "surface-epr"],
+)
+def test_a_plan_that_builds_other_geometry_is_refused(
+    parent, monkeypatch, tmp_path, change, named
+):
+    """Only the lumped elements' R, L and C may change: another layout or Surface-EPR spec is other geometry."""
+    sim = _child(monkeypatch, tmp_path / "child", **change)
+    with pytest.raises(
+        ValueError, match=f"builds other geometry than the mesh it reuses: {named}"
+    ):
+        sim.reuse_mesh(parent.result, pass_number=2)
+    assert not (tmp_path / "child").exists()
+
+
+def test_another_route_is_refused(parent, monkeypatch, tmp_path):
+    """Route A builds sheets where the returned run built volumes."""
+    sim = _child(monkeypatch, tmp_path / "child")
+    sim.set_route("A")
+    with pytest.raises(ValueError, match=r"the route \(set_route\)"):
+        sim.reuse_mesh(parent.result, pass_number=2)
+
+
+def test_a_returned_run_that_did_not_record_its_build_input_is_refused(
+    parent, monkeypatch, tmp_path
+):
+    """A mesh manifest written before SCGSim recorded ``build_input`` cannot be compared, so it is refused."""
+    manifest = {
+        key: value
+        for key, value in parent.result.provenance.mesh_manifest.items()
+        if key != "build_input"
+    }
+    older = replace(
+        parent.result,
+        provenance=replace(parent.result.provenance, mesh_manifest=manifest),
+    )
+    sim = _child(monkeypatch, tmp_path / "child")
+    with pytest.raises(
+        ValueError, match=r"does not record what its geometry was built from"
+    ):
+        sim.reuse_mesh(older, pass_number=2)
+
+
+def test_refinement_on_a_reused_mesh_is_refused(parent, monkeypatch, tmp_path):
+    """The mesh is solved as it is: ``write_config()`` refuses ``amr_max_passes`` other than 0."""
+    sim = _child(monkeypatch, tmp_path / "child")
+    sim.reuse_mesh(parent.result, pass_number=2)
+    sim.set_numerical(amr_max_passes=1, amr_tolerance=1e-3, amr_update_fraction=0.7)
+    with pytest.raises(ValueError, match="a reused mesh is solved as it is"):
+        sim.write_config()
+    sim.set_numerical(amr_max_passes=0)
+    sim.write_config()
+
+
+def test_an_output_folder_that_overlaps_the_returned_run_is_refused(
+    parent, monkeypatch, tmp_path
+):
+    """A folder inside the returned run, the run itself, or a link that resolves into it is refused untouched."""
+    root = parent.handoff.run_dir
+    before = _tree_hashes(root)
+    link = tmp_path / "link"
+    link.symlink_to(root / "results")
+    for output in (root / "child", root, link / "child", root.parent):
+        sim = _child(monkeypatch, output)
+        with pytest.raises(ValueError, match="overlaps the returned run folder"):
+            sim.reuse_mesh(parent.result, pass_number=2)
+    assert not (root / "child").exists()
+    assert _tree_hashes(root) == before
+
+
+def test_a_folder_that_is_not_empty_is_refused(parent, monkeypatch, tmp_path):
+    """As for mesh(), the output folder must be empty."""
+    (tmp_path / "child").mkdir()
+    (tmp_path / "child" / "old.txt").write_text("an earlier run")
+    sim = _child(monkeypatch, tmp_path / "child")
+    with pytest.raises(ValueError, match="must be empty before mesh"):
+        sim.reuse_mesh(parent.result, pass_number=2)
+
+
+def test_a_mesh_in_another_length_unit_is_refused(parent, monkeypatch, tmp_path):
+    """Palace writes a saved mesh in ``Model.L0`` metres; the new config must read it in the same unit."""
+    config = json.loads(json.dumps(parent.result.provenance.config))
+    config["Model"]["L0"] = 1e-3
+    other = replace(
+        parent.result, provenance=replace(parent.result.provenance, config=config)
+    )
+    sim = _child(monkeypatch, tmp_path / "child")
+    with pytest.raises(ValueError, match=r"writes its mesh in Model.L0 = 0.001 m"):
+        sim.reuse_mesh(other, pass_number=2)
+
+
+def test_an_adapted_mesh_of_conforming_refinement_is_refused(
+    parent, monkeypatch, tmp_path
+):
+    """Palace prepares a conforming saved mesh again when it reads it, which no run has checked."""
+    config = json.loads(json.dumps(parent.result.provenance.config))
+    config["Model"]["Refinement"]["Nonconformal"] = False
+    other = replace(
+        parent.result, provenance=replace(parent.result.provenance, config=config)
+    )
+    sim = _child(monkeypatch, tmp_path / "child")
+    with pytest.raises(ValueError, match="come from conforming refinement"):
+        sim.reuse_mesh(other, pass_number=2)
+
+
+def test_a_reused_mesh_record_the_handoff_did_not_seal_is_refused(
+    parent, monkeypatch, tmp_path
+):
+    """Result reading reads the record only as the handoff sealed it, since it names the run's mesh input."""
+    sim = _child(monkeypatch, tmp_path / "child")
+    sim.reuse_mesh(parent.result, pass_number=2)
+    child = _run(sim, tmp_path, _one_pass)
+    record = tmp_path / "child" / REUSED_MESH_RECORD
+    record.write_text(record.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="is not the record .* sealed"):
+        resolve_palace_result(
+            child.handoff.run_dir, expected_handoff_id=child.handoff.handoff_id
+        )
+    shutil.rmtree(tmp_path / "child")

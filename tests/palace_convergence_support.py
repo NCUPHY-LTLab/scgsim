@@ -20,7 +20,12 @@ from palace_sgb_support import (
     surface_epr_specs,
 )
 
-from scgsim.contracts.palace_run_folder import MESH, MESH_MANIFEST, route_provenance
+from scgsim.contracts.palace_run_folder import (
+    BUILD_INPUT_SCHEMA,
+    MESH,
+    MESH_MANIFEST,
+    route_provenance,
+)
 from scgsim.geometry.source.surface_epr_specs import normalize_surface_epr_specs
 from scgsim.geometry.surface_epr.insets import inset_requests
 from scgsim.palace import DrivenSim, EigenmodeSim, ElectrostaticSim, Points
@@ -86,6 +91,13 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
         mesh_name=MESH,
         route="B",
         route_a_thin_film=None,
+        # Stands for the identity of a build; only reuse_mesh compares it.
+        build_input={
+            "schema": BUILD_INPUT_SCHEMA,
+            "route": "B",
+            "stack_sha256": "0" * 64,
+            "surface_epr_specs_sha256": None,
+        },
         meshing={
             **MESHING,
             "statistics": {

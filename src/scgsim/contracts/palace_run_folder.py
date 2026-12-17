@@ -5,10 +5,12 @@ outputs from here.  A path is relative to the run folder, in POSIX form::
 
     config.json                         CONFIG           (config)
     palace.msh                          MESH             (mesh)
+    palace.meshgz | palace.mesh         the mesh input of a run that reuses a returned run's mesh (reuse_mesh)
     geometry/design.gds, .stack.json    SOURCE_GDS, SOURCE_STACK (mesh)
     mesh/                               MESH_DIR: the meshing module's records (mesh)
     metadata/mesh_manifest.json         MESH_MANIFEST    (mesh)
     metadata/route_<a|b>_provenance.json  route_provenance(route) (mesh)
+    metadata/reused_mesh.json           REUSED_MESH_RECORD (reuse_mesh), only for a run that reuses a returned mesh
     metadata/palace_index_map.json      INDEX_MAP        (config), with the problem's other metadata files
     metadata/palace_convergence_plan.json  CONVERGENCE_PLAN (config), only when convergence is declared
     metadata/surface_epr_correction.json  SURFACE_EPR_CORRECTION (config), only for an Electrostatic plan with one
@@ -55,6 +57,10 @@ LOGS_DIR = "logs"
 METADATA_DIR = "metadata"
 
 MESH_MANIFEST = "metadata/mesh_manifest.json"
+REUSED_MESH_RECORD = "metadata/reused_mesh.json"
+"""Where the mesh input of a run that reuses a returned run's mesh comes from (schema ``REUSED_MESH_SCHEMA``):
+the returned run, its pass, the mesh's SHA-256 and the lumped values that changed.  ``EigenmodeSim.reuse_mesh``
+writes it in place of a mesh; a run folder without it meshed its own ``palace.msh``."""
 INDEX_MAP = "metadata/palace_index_map.json"
 MATERIAL_RESOLUTION = "metadata/palace_material_resolution.json"
 PORT_INFORMATION = "metadata/port_information.json"
@@ -92,11 +98,42 @@ NATIVE_METADATA = f"{OUTPUT_DIR}/{NATIVE_METADATA_NAME}"
 ITERATION_PREFIX = "iteration"
 """Palace names the output folder of adaptive pass ``N`` ``iteration<N>`` (``iteration_number`` reads it)."""
 
-SEALED_INPUTS = (MESH, CONFIG, MESH_MANIFEST, INDEX_MAP)
-"""The inputs the handoff hashes, in the order it records them; the receipt and ``resolve`` check each."""
-SEALED_WHEN_PRESENT = (CONVERGENCE_PLAN, SURFACE_EPR_CORRECTION)
-"""The inputs the handoff hashes after ``SEALED_INPUTS`` when the run folder has them; a reader refuses one
+ADAPTED_MESH_SUFFIXES = (".meshgz", ".mesh")
+"""The suffixes of the adapted mesh Palace 0.18.1 saves: the ``Model.Mesh`` stem plus ``.meshgz`` when it was built
+with zlib, ``.mesh`` otherwise."""
+
+SEALED_WHEN_PRESENT = (CONVERGENCE_PLAN, SURFACE_EPR_CORRECTION, REUSED_MESH_RECORD)
+"""The inputs the handoff hashes after ``sealed_inputs`` when the run folder has them; a reader refuses one
 that is present but not hashed."""
+
+
+def sealed_inputs(mesh: str) -> tuple[str, ...]:
+    """The inputs the handoff hashes, in the order it records them; the receipt and ``resolve`` check each.
+
+    ``mesh`` is the run folder's mesh input, ``mesh_input`` of its reused-mesh record.
+    """
+    return (mesh, CONFIG, MESH_MANIFEST, INDEX_MAP)
+
+
+def mesh_input(reused_mesh: Mapping[str, Any] | None) -> str:
+    """The mesh input of a run folder: ``MESH``, or the file its reused-mesh record names.
+
+    ``reused_mesh`` is the folder's ``REUSED_MESH_RECORD``, None when it has none.  A record whose mesh is not a
+    file of the run folder's top level is refused.
+    """
+    if reused_mesh is None:
+        return MESH
+    mesh = reused_mesh.get("mesh")
+    name = mesh.get("path") if isinstance(mesh, Mapping) else None
+    if not isinstance(name, str) or not name or Path(name).name != name:
+        raise ValueError(
+            refused(
+                f"{REUSED_MESH_RECORD} mesh.path {name!r}",
+                "must name a file at the top of the run folder",
+                WHERE_RUN_FOLDER,
+            )
+        )
+    return name
 
 
 def route_provenance(route: str) -> str:
@@ -157,6 +194,11 @@ RETURNED_RECEIPT_SCHEMA = (
 )
 """The receipt the recorder writes; a receipt of an earlier version is refused, never read."""
 RUNTIME_COMPATIBILITY_SCHEMA = "palace-runtime-compatibility.v1"
+BUILD_INPUT_SCHEMA = "scgsim.palace.build-input.v1"
+"""The schema of the mesh manifest's ``build_input``: the route, and the SHA-256 of the prepared stack and of the
+Surface-EPR specs the geometry was built from.  A manifest written before SCGSim recorded it has none."""
+REUSED_MESH_SCHEMA = "scgsim.palace.reused-mesh.v1"
+"""The schema of ``REUSED_MESH_RECORD``."""
 
 
 def collects_adapted_meshes(palace_identity: Any) -> bool:

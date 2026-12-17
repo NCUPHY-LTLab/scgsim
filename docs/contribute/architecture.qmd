@@ -99,13 +99,26 @@ The lifecycle is one table, `scgsim.palace.simulation.lifecycle`:
 |---|---|---|
 | `UNBOUND` | creating the simulation | |
 | `BOUND` | `set_plan` | `mesh()` reads its value: output folder, route, mesh controls, Eigenmode ports |
-| `MESHED` | `mesh()` | only `write_config()` reads its value |
+| `MESHED` | `mesh()`, or `EigenmodeSim.reuse_mesh()` | only `write_config()` reads its value |
 | `CONFIG_WRITTEN` | `write_config()` | |
 | `HANDED_OFF` | `prepare_handoff()` | |
 
 A call made before the stage it needs is refused with a message that names
 the call to make first. Route B is the default for both problems, and Surface
 EPR is computed only when the plan was given specs.
+
+`EigenmodeSim.reuse_mesh(source, pass_number=...)` reaches `MESHED` without a
+build: it starts the run folder on a pass a returned Eigenmode run solved,
+for a plan that changes only lumped R, L and C. `simulation/reuse.py` runs its
+checks in order: the source is a completed Eigenmode result; `results/pass_mesh.py`
+finds the pass's mesh from Palace's own records (`Problem.Iteration`,
+`SavedAdaptedMesh` against `Problem.MeshElements`, the receipt's hashes); the
+new plan's `GeometryBuildRequest.identity()` equals the mesh manifest's
+`build_input`, which `mesh()` records for every run; and `Model.L0` is the
+same. `mesh/reuse.py` then copies the returned run's mesh stage and the mesh
+into the new folder and writes `metadata/reused_mesh.json`. The mesh result
+carries that record, so `write_config()` refuses refinement on it, and the
+handoff seals it.
 
 `mesh()` and `write_config()` first fall back, discarding what they will
 rebuild, and only then check what they need. `write_config()` writes each
@@ -132,7 +145,8 @@ record per config section (`PortEntry`, `TerminalEntry`, `EnergyEntry`,
 
 Every stage takes the run folder's layout from one module,
 `scgsim.contracts.palace_run_folder`: the path and schema of each file, the
-handoff identity (`HandoffIdentity`) that the handoff writes and
+run's mesh input (`mesh_input`: `palace.msh`, or the mesh a reused-mesh record
+names), the handoff identity (`HandoffIdentity`) that the handoff writes and
 `resolve_palace_result` checks, and one record per problem (`PalaceProblem`:
 `EIGENMODE`, `ELECTROSTATIC`). Code that differs by problem reads that record
 instead of comparing problem names; its `written_families` decides which

@@ -191,3 +191,50 @@ for item in epr["surface"]:
 ```
 
 [邊距](../concepts/surface-epr.qmd#surface-distance-band-correction)以圖說明，[本徵模態參考](../reference/specs/palace-eigenmode.qmd#surface-epr-margins)列出鍵與限制，[覆晶 Xmon 範例](xmon/palace.qmd)實際使用了它們。
+
+## 換一個電感再求解 {#reuse-an-adapted-mesh}
+
+若要看模態如何隨電感移動，可以在第一次執行加密過的網格上，用每個新的值再解一次同一個版圖，而不必從頭產生網格、再加密。`reuse_mesh(result, pass_number=...)` 取代 `mesh()`：它把 Palace 在那一輪求解過的網格複製到新的執行資料夾，新的執行就在這個網格上照原樣求解一次。@@NATIVE_SENTENCE_ZH@@
+
+第一次執行必須留下它的網格。在第 4 節的 `set_numerical` 加上 `save_adapt_mesh=True`；它的收斂宣告已經會留下每一輪。沒有收斂宣告的執行，還需要 `save_adapt_iterations=True`，才會留下最後一輪之前各輪的網格。
+
+```python
+sim.set_numerical(order=2, amr_max_passes=4, amr_update_fraction=0.7, save_adapt_mesh=True)
+```
+
+接著在腳本最後加上這一節。它在執行收斂的那一輪的網格上，每個電感各解一次：
+
+```python
+# 7. Solve again on the converged pass's mesh, one run per inductance.
+converged_pass = result.convergence.verdict.pass_number
+for inductance_nh in (9.0, 11.0, 12.0):
+    plan.set_lumped_elements([LumpedElement(port, inductance_h=inductance_nh * 1e-9)])
+    point = EigenmodeSim()
+    point.set_plan(plan.prepare())
+    point.set_output_dir(Path(".artifacts/pad-modes") / f"L{inductance_nh:g}nH-{uuid4().hex[:8]}")
+    point.set_eigenmode(num_modes=1, target=3e9)
+    point.set_epr_request(surface_interfaces=("MA", "MS", "SA"), port_names=(port,))
+    point.set_numerical(order=2, amr_max_passes=0)
+    point.reuse_mesh(result, pass_number=converged_pass)
+    point.write_config()
+    point_handoff = point.prepare_handoff(
+        profile="direct-local",
+        executable=os.environ["SCGSIM_PALACE_EXECUTABLE"],
+        resources={"command_style": "wrapper", "processes": 4, "threads": 1},
+    )
+    subprocess.run(["bash", "run_palace.sh"], cwd=point_handoff.run_dir, check=True)
+    point_result = resolve_palace_result(
+        point_handoff.run_dir, expected_handoff_id=point_handoff.handoff_id
+    )
+    mode = point_result.epr_result().rows[0]
+    print(f"L = {inductance_nh:g} nH: {mode['frequency_hz'] / 1e9:.4f} GHz")
+```
+
+在重用的網格上，每次執行需要什麼、得到什麼：
+
+- **只改 R、L、C。** 新的計畫必須建出第一次執行建出的東西：相同的元件、層疊、Net、真空區域、集總元件薄片、Surface-EPR 薄膜與邊距，以及路線。`reuse_mesh` 會把計畫與第一次執行記下的內容比對，拒絕其他任何改變，並指出哪裡不同。請像迴圈那樣在同一個計畫上改值：重新建出、但 cell 名稱不同的元件，就是另一個版圖。
+- **網格照原樣求解。** 必須設 `amr_max_passes=0`，所以這次執行既不產生網格也不加密。請保留第一次執行的其他數值設定，這裡是 `order=2`，讓兩次執行只差在電感。
+- **每次執行各自獨立。** 它有自己的執行資料夾，必須是空的，且不在第一次執行的資料夾裡；也有自己的狀態、收斂與成本。`point_result.provenance.reused_mesh` 記下第一次執行、輪次、網格與改變的值。第一次執行的資料夾只會被讀取。
+- **必須是第一次執行解過的一輪。** 第 1 輪是最初的網格，第 k 輪是加密 k − 1 次後的網格。`reuse_mesh` 會依 Palace 的紀錄確認存下的網格就是那一輪求解的網格，並拒絕沒有留下網格的輪次。
+
+網格是為第一次執行的電感加密的，不會為新的電感重新加密。L 改變很大時，請與一次自行加密的執行比對頻率。Palace 在每次執行中依頻率為模態編號；有多個模態時，請依參與率配對，而不是依編號。
