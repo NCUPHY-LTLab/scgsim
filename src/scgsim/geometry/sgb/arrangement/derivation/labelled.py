@@ -90,14 +90,18 @@ def derive_from_catalogue(
 
 
 def derive_physical_arrangements(catalogue: PrismCatalogue) -> LabelledArrangements:
-    """The physical pre-pass: the labelled arrangements of the catalogue's prisms without ports or cut families.
+    """The physical pre-pass: the labelled arrangements of the catalogue's prisms and lumped sheets, without cut families.
 
     ``bands`` finds every inset support face on it, so the faces and their gap edges are the physical ones:
-    ports, contact caps and other bands never move a band.
+    other ports, contact caps and other bands never move a band.  A lumped sheet, which carries a lumped element
+    of the plan, is kept: its edges are distance origins of the exposed-dielectric bands beside it
+    (``bands.supports``, #359, #361).
     """
     physical = replace(
         catalogue,
-        prisms=tuple(p for p in catalogue.prisms if p.material_kind != "port"),
+        prisms=tuple(
+            p for p in catalogue.prisms if p.port is None or p.port.lumped_sheet
+        ),
         families=(),
     )
     return derive_from_catalogue(physical)

@@ -105,6 +105,8 @@ sim.set_convergence(
 
 邊距 $m$ 選取表面上距最近*間隙邊*至少 $m$ µm 的部分；間隙邊是導體面向裸露基板的邊。距離只從間隙邊量起，並在表面所在的平面內量測；模型邊界上的邊、兩個導體相接的邊，以及旁邊只有真空的邊都不算。SGB 把每個邊距切進模型成為條帶邊界，所以原版 Palace 0.18.1 就能積分這些列，不需要特殊的 Palace 版本。為什麼要把間隙邊附近的部分分開，見 [Surface EPR](../../concepts/surface-epr.qmd)。
 
+唯一的例外是規劃上每個集總元件的 sheet，不論元件是 `LumpedPort`，還是帶任何 R、L、C 的 `LumpedElement`。集總元件讓 sheet 上的場保持均勻，所以 sheet 兩條長邊旁的場會像金屬邊緣旁一樣集中。在基板－空氣（`SA`）表面上，距離也從這兩條邊量起，所以它們旁邊的那一條屬於條帶 0。sheet 是 port 被切成的那個矩形，本身不屬於任何條帶，`MA` 與 `MS` 的條帶也不變。Driven、Electrostatic 與 HFSS Eigenmode 也這樣量，所以同一份規劃的條帶在每一種計算中都相同。
+
 ::: {.callout-important title="在規劃上設定 Surface EPR"}
 邊距是幾何。請在 `plan.prepare()` 之前把規格交給 `plan.set_surface_epr(specs)`；模擬從 `set_plan` 取得的快照讀取它們。以不同規格準備的規劃會捨棄網格、設定與交接，必須重新執行 `mesh()`。沒有規格的規劃不會有條帶，也沒有 Surface-EPR 列。
 :::
@@ -129,9 +131,11 @@ sim.set_convergence(
 
 每一列都有形如 `<type>::<entity>__<face kind>[::band=k]` 的群組名稱，例如 `MA::pad__top::band=1`，面種類為 `top`、`bottom`、`sidewall`、`sheet` 或 `interface`。在 Route A 薄片上，真空接觸處的列是 `MA::pad__sheet::band=k`，介質接觸處是 `MS::pad__sheet::band=k`。請從索引對照讀取條帶歸屬，不要解析名稱；索引對照的欄位見[內部實作](../../contribute/internals/report-records.qmd#index-map-rows)。
 
+**在間隙邊上與不在間隙邊上的側壁。** 側壁不切條帶，但導體有切了條帶的面時，它的金屬－空氣側壁依每個面所在的邊分成兩列：沿間隙邊（條帶量起的邊）的 `MA::<entity>__sidewall`，以及不在任何間隙邊上的 `MA::<entity>__sidewall__no_gap`，例如真空在 x 或 y 方向延伸到晶粒之外時，延伸到晶粒邊緣的接地金屬。所以 `epr_result()` 可能為一個導體列出兩列側壁；兩列合起來就是它全部的金屬－空氣側壁，參與率相加等於一列時的值。沒有面的列不會寫出：晶粒外在 x、y 方向沒有真空時，晶粒邊緣上的面是模型的邊界，導體只有間隙邊那一列。沒有任何切了條帶的面的導體，側壁維持一列。哪一列是哪一種，看索引對照中它的列的 `sidewall_edge`（`gap`、`no_gap`，其他列為 `null`），不看名稱。[Surface-EPR 邊緣修正](palace-electrostatic-sgb.qmd#electrostatic-surface-correction-units)會把間隙邊那一列和導體的條帶 0 一起取代，另一列維持求解值。
+
 ## 結果包含什麼 {#results-and-offline-analysis}
 
-`resolve_palace_result(run_dir, expected_handoff_id=...)` 讀取完成的計算；`result.epr_result()` 以 `PalaceEprResult` 給出它的 EPR，可用 `to_payload()` 儲存，再以 `resolve_epr_result(path)` 讀回。`reanalyze_epr(result, surface_defaults=..., group_overrides=...)` 不重新求解就改變損耗假設，`show_epr(result, mode=...)` 把它畫出來；兩者都不啟動 Palace。兩者的用法見[不重新求解，改變損耗假設](../../guides/offline-loss.qmd)。
+`resolve_palace_result(run_dir, expected_handoff_id=...)` 讀取完成的計算；`result.epr_result()` 以 `PalaceEprResult` 依模態給出它的數值：每個模態的頻率與 Q，以及能量參與比。腳本就用它讀取 Eigenmode 計算的數值；HTML 檢視顯示的也是同一組數字。它讀取計算停下的那一輪；`result.epr_result(palace_iteration=N)` 讀取自適應第 N 輪。可用 `to_payload()` 儲存，再以 `resolve_epr_result(path)` 讀回。`reanalyze_epr(result, surface_defaults=..., group_overrides=...)` 不重新求解就改變損耗假設，`show_epr(result, mode=...)` 把它畫出來；兩者都不啟動 Palace。兩者的用法見[不重新求解，改變損耗假設](../../guides/offline-loss.qmd)。
 
 結果恰好包含你要求的 `num_modes` 個模態。Palace 可能回報更多已收斂的模態；SCGSim 依 Palace 的順序保留模態 1 至 `num_modes`。列數較少、或模態編號不是依序 1、2、… 的表格會被拒絕。
 
@@ -139,13 +143,16 @@ sim.set_convergence(
 
 | 鍵 | 內容 |
 |---|---|
-| `mode`、`frequency_hz` | 模態編號與頻率（Hz） |
+| `mode`、`frequency_hz` | 模態編號與頻率（Hz），即 Re f |
+| `q` | Palace 算出的該模態 Q，即 Re f / (2 Im f)：只包含模型實際求解的損耗（有損材料、埠電阻、吸收邊界），不含 Surface-EPR 薄膜；薄膜的損耗在 `surface`。模型完全沒有損耗的模態為 `+inf` |
 | `surface` | 每個 Surface-EPR 列一項：它的參與比，以及薄膜有損耗正切時的損耗 `inverse_q`（1/Q） |
 | `bulk` | 每個體積區域一項：它的參與比 |
 | `junction` | 每個帶電感的埠一項：帶正負號的 `participation` |
 | `external` | 每個帶電阻的埠一項（`LumpedPort`，或帶 `resistance_ohm` 的 `LumpedElement`）：`port_name` 與它的耦合損耗 `inverse_q`，即 1/Q_ext |
 
 每個群組列出 `set_epr_request` 選取的項目。同時帶電感與電阻的埠會同時出現在 `junction` 與 `external`；沒有電阻埠的計算，`external` 是空的。`external` 的 `inverse_q` 不論埠的薄片朝哪個方向畫都是正值，而且各項損耗可以相加：hanger 共振器兩個 50 Ω 饋線埠的 `inverse_q` 為 4.43 × 10⁻⁵ 與 4.45 × 10⁻⁵，合起來的耦合 Q 是 1 / (8.88 × 10⁻⁵) = 1.13 × 10⁴。
+
+**模態的場。** 以 `set_eigenmode(save=N)` 準備的計算，會存下前 N 個模態的電場。`result.eigenmode_fields()` 讀取它們，`compare_fields` 則把一個模態的場和它的端子電壓所對應的 Electrostatic 場並排比較：見[與 Eigenmode 場比較](palace-electrostatic-sgb.qmd#field-comparison)。
 
 ### 無限大的 Q {#native-eigenmode-q}
 

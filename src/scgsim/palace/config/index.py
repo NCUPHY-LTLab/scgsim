@@ -134,13 +134,16 @@ class SurfaceRow:
     """One sidecar Surface-EPR row a ``Dielectric`` row integrates: its identity, sides, owners, Net and lineage.
 
     ``shared_face_group`` is set exactly for a Route A conductor sheet, whose MA and MS rows integrate one face
-    from its two sides.  Lineage ``membership`` is attribution only: it weights nothing.
+    from its two sides.  ``sidewall_edge`` is ``gap`` or ``no_gap`` for a metal-air side wall of a conductor with
+    a banded face, whose faces lie on a gap edge or on none, and None for every other row.  Lineage
+    ``membership`` is attribution only: it weights nothing.
     """
 
     row: str
     group: str
     interface_type: str
     face_kind: str
+    sidewall_edge: str | None
     band: int | None
     side: Any
     face_sides: Any
@@ -157,6 +160,7 @@ class SurfaceRow:
             "group": self.group,
             "interface_type": self.interface_type,
             "face_kind": self.face_kind,
+            "sidewall_edge": self.sidewall_edge,
             "band": self.band,
             "side": self.side,
             "face_sides": self.face_sides,

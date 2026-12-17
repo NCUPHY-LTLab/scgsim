@@ -9,7 +9,7 @@ both state a route setting, and ``checked_route_setting`` checks it for either, 
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
@@ -19,6 +19,7 @@ from scgsim.geometry.models.physical import (
     ApproximationProfile,
     PhysicalRepresentationPlan,
 )
+from scgsim.geometry.source.lumped_elements import with_lumped_sheets
 from scgsim.geometry.source.port_sheets import with_port_sheet_metadata
 from scgsim.geometry.source.validation import has_vacuum_solution_region
 from scgsim.refusal import Declared, found_text, internal
@@ -83,17 +84,19 @@ def prepare_mesh_input(
     build_input: GeometryBuildInput,
     settings: GeometrySettings,
     port_sheet_source_layers: Sequence[Mapping[str, Any]] | None = None,
+    lumped_sheet_ids: Collection[str] = (),
 ) -> PreparedMeshInput:
     """Prepare a stack and geometry input for the build: ports and the route's interpretation, in that order.
 
     ``port_sheet_source_layers`` lists the authored sheets cut as lumped ports, None for a problem with none.
+    ``lumped_sheet_ids`` names the lumped sheets: the sheets that carry a lumped element of the plan.
     """
     route = settings.route
     prepared_stack = _stack_with_ports(stack, port_sheet_source_layers)
     build_input = _select_authored_ports(build_input, port_sheet_source_layers)
-    if port_sheet_source_layers is not None:
-        # Every selected sheet is a Lumped Port or RLC; the physical interpretation cuts its rectangle.
-        build_input = with_rectangular_ports(build_input)
+    build_input = _with_rectangular_sheets(
+        build_input, port_sheet_source_layers, lumped_sheet_ids
+    )
     approximation_profile = route_profile(route, settings.approximation_profile)
     effective_input, effective_stack, plan = interpret_physical_geometry(
         build_input, prepared_stack, approximation_profile
@@ -116,6 +119,24 @@ def prepare_mesh_input(
         geometry_input=effective_input,
         physical_plan=plan,
     )
+
+
+def _with_rectangular_sheets(
+    build_input: GeometryBuildInput,
+    port_sheet_source_layers: Sequence[Mapping[str, Any]] | None,
+    lumped_sheet_ids: Collection[str],
+) -> GeometryBuildInput:
+    """The input with the sheets the physical interpretation cuts to their central rectangle, lumped sheets marked.
+
+    A problem with lumped ports (Eigenmode, Driven) cuts every selected sheet, since each is a Lumped Port or
+    RLC, which Palace needs as a rectangle.  A problem with none (Electrostatic) cuts its lumped sheets the same
+    way and leaves its other sheets as authored: each rectangle stays open, and both problems build the same metal
+    and measure the bands beside a lumped sheet from the same sheet edges (#358, #359, #361).
+    """
+    marked = with_lumped_sheets(build_input, lumped_sheet_ids)
+    if port_sheet_source_layers is not None:
+        return with_rectangular_ports(marked)
+    return with_rectangular_ports(marked, lumped_sheet_ids)
 
 
 def _stack_with_ports(

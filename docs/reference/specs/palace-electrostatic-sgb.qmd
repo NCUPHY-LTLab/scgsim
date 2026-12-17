@@ -1,6 +1,6 @@
 ---
 title: "Palace Electrostatic, mesh and convergence"
-description: "The ElectrostaticSim calls in order, the mesh settings both Palace simulations share, the convergence declaration and its stop, and the Electrostatic defaults and grounds."
+description: "The ElectrostaticSim calls in order, the mesh settings every Palace simulation shares, the convergence declaration and its stop, the Electrostatic defaults and grounds, and the capacitance matrices a result holds, with the energy in each region, its Surface-EPR edge correction, the field of any terminal voltages and its comparison with an Eigenmode field."
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/specs/palace-electrostatic-sgb"
@@ -9,8 +9,9 @@ aliases:
 ---
 
 `ElectrostaticSim` computes the capacitance matrix of a layout with Palace.
-This page is the reference of its calls, of the mesh settings that both Palace
-simulations share, and of the convergence declaration that both use. The
+This page is the reference of its calls, of the mesh settings that every Palace
+simulation shares, of the convergence declaration that Electrostatic and
+Eigenmode use, and of [the result](#electrostatic-results) a run gives. The
 [capacitance guide](../../guides/capacitance-palace.qmd) runs a full study, and
 [Convergence and reports](../../guides/convergence-and-reports.qmd) shows how
 to declare convergence and read the result. Eigenmode has its own page,
@@ -210,12 +211,18 @@ Electrostatic reads the same Surface-EPR specs as Eigenmode, set on the plan
 with `plan.set_surface_epr(specs)` before `prepare()`; the
 [Eigenmode reference](palace-eigenmode.qmd#surface-epr-margins) gives their
 keys and rows. A plan without specs gets no bands and no Surface-EPR rows.
+Beside the sheet of a lumped element, the SA bands are measured from the
+long edges of the sheet too, as in Eigenmode, though the element is open here:
+both problems cut the sheet to the same rectangle
+([Lumped elements](#electrostatic-lumped-elements)), so their bands match band
+for band.
 
 ## Convergence declaration {#convergence-declaration}
 
 `set_convergence(*criteria, minimum_converged_passes=1)` declares when an
-adaptive run has converged. Both Palace simulations take it. A criterion is a
-quantity and a threshold; no threshold has a default:
+adaptive run has converged. `ElectrostaticSim` and `EigenmodeSim` take it;
+`DrivenSim` refuses it until S-parameters have a convergence quantity. A
+criterion is a quantity and a threshold; no threshold has a default:
 
 ```python
 from scgsim.palace import Capacitance, ErrorIndicator, SurfaceEpr
@@ -337,7 +344,7 @@ values; they are defaults of the implementation, not recommendations:
 
 | Setting | Default |
 |---|---|
-| `save_fields` | `0` |
+| `save_fields` | `0`: no field is saved; `"all"` saves every terminal's, for the [field basis](#electrostatic-fields) |
 | `unassigned_conductor_policy` | `"ground"` |
 | `exterior_boundary_policy` | `"none"` |
 | `Model.Refinement.Nonconformal` | `false` unless you set `amr_nonconformal=True` |
@@ -361,5 +368,661 @@ the ground Net is held at 0 V by `add_ground`. `add_ground(net_id=...)`
 grounds a real conductor; `exterior_boundary_policy="ground"` grounds the outer
 faces of the model instead, and the two are recorded apart.
 
+[]{#electrostatic-lumped-elements}**Lumped elements.** Electrostatic realizes
+no lumped element: each is open, and the capacitance matrix is the
+conductors'. The sheet of every element, a port, a junction, a resistor or a
+capacitor, is still cut as Eigenmode cuts it. Palace's lumped element must be
+a rectangle, so Eigenmode keeps the sheet's central rectangle and gives its
+two end pieces to the conductors it lands on; Electrostatic does the same.
+Both problems then build the same metal and the same bands, and a comparison
+of their participations compares the two methods, not two shapes of metal
+near the element. The central rectangle stays open, and the two conductors it
+joins stay apart, each a terminal or a ground of its own. A sheet that cannot
+be cut to a rectangle is refused, as Eigenmode refuses it. A sheet that
+carries no element stays as drawn.
+
 []{#source-and-geometry-authority}The simulation's geometry comes only from the
 plan it is given; [GeometryPlan and SGB](geometry-plan.qmd) is its reference.
+
+## What a result holds {#electrostatic-results}
+
+`resolve_palace_result(run_dir, expected_handoff_id=...)` reads a completed
+run, and `result.electrostatic_result()` gives its capacitance matrices as a
+`PalaceElectrostaticResult`. For the two terminals `pad` and `ground` of a
+run that holds the outer boundary at 0 V:
+
+```python
+es = result.electrostatic_result()
+es.terminals.names                    # ("pad", "ground"): Palace's order
+es.capacitance["pad", "ground"]       # C[pad][ground] in farads
+es.capacitance.matrix_f(order=["ground", "pad"])  # a numpy array in that order
+es.reference.exterior_boundary        # True: the outer boundary is at 0 V
+payload = es.to_payload()             # JSON values, to save
+PalaceElectrostaticResult.from_payload(payload)   # read back, checked
+```
+
+| Part | What it holds |
+|---|---|
+| `terminals` | The terminals in Palace's order. Each `Terminal` has the `index` Palace numbers it by, the `name` `add_terminal` gave it and its `net_id`; `terminals["pad"]` finds one by name. |
+| `reference` | What is held at 0 V and is in no terminal: the Nets (`net_ids`; `requested_net_ids` are those `add_ground` named), their conductors (`conductor_component_ids`), and whether the outer boundary is (`exterior_boundary`). |
+| `capacitance` | The Maxwell capacitance matrix in farads (`convention` is `"maxwell"`, `unit` is `"F"`). |
+| `regions`, `cp_status` | The regions whose energy the run integrates, and whether the result holds each one's Cp; see [Energy in each region](#electrostatic-regions). |
+| `provenance` | The handoff, the route, the folder the values were read from, Palace's version tag, the Palace the run script met (`runtime_identity`, recorded and never required; see [Execution profiles](execution-profiles.qmd#palace-identity)), and the receipt's record (path, size, SHA-256) of every input and of each file read. |
+| `surface_correction` | The Surface-EPR edge correction applied when the run was read, or `None`; see [Surface-EPR edge correction](#electrostatic-surface-correction). |
+
+**The Maxwell convention.** With terminal j at 1 V, and every other terminal
+and the reference at 0 V, C[i][j] is the charge on terminal i per volt. A
+diagonal entry is a terminal's capacitance to everything else; an
+off-diagonal entry is minus the capacitance between two terminals, so it is
+negative or zero. The electric energy of terminal voltages v is ½ vᵀ C v.
+When nothing is held at 0 V, the entries of each column add up to zero.
+
+**Which values.** The values are the run's result: the final solve, or for a
+run stopped at convergence the pass it stopped after.
+`electrostatic_result(palace_iteration=N)` reads adaptive pass N instead.
+`provenance["result_folder"]` says which folder was read.
+
+**Names, not places.** A row and a column are found by the terminal's Palace
+index in the run's index map, never by their place in the table. A name the
+run does not have is refused, and so is an `order` that leaves out or repeats
+a terminal: the matrix without a terminal's row and column would be that of
+another problem, one where that terminal is held at 0 V.
+
+**Refusals.** `electrostatic_result()` refuses an Eigenmode or Driven run, a
+table whose rows or columns do not match the index map's terminals, a table
+the receipt does not record, and a pass the receipt does not seal. It never
+fills in a missing value. Palace's `terminal-Cm` and `terminal-Cinv` tables
+are not read.
+
+### Energy in each region {#electrostatic-regions}
+
+A run integrates the electric energy of each of its **regions**: each solution
+volume (a `domain`, such as the substrate or the vacuum) and each Surface-EPR
+row (a `surface`: one MA, MS or SA film, whole or from one
+[margin](#surface-epr-margins) inward). A Palace that writes Cp gives, for
+each region, a matrix Cp over the same terminals as C: for terminal voltages
+v, ½ vᵀ Cp v is the electric energy in that region, as ½ vᵀ C v is the energy
+of the whole model. With these, the share of any set of terminal voltages in
+each region can be evaluated after the run, without solving again.
+
+```python
+es.cp_status                          # "available", or "absent: <why>"
+regions = {region.name: region for region in es.regions}
+top = regions["MA::chip/PAD__top"]    # the metal-air film on the pad's top face
+es.region_capacitance(top)["pad", "ground"]   # Cp[pad][ground] in farads, signed
+ev = es.energies({"pad": 1.0, "ground": -1.0})
+ev.total_energy_j                     # ½ vᵀ C v, in joules
+ev.region_energy_j[top]               # ½ vᵀ Cp v
+ev.participation[top]                 # vᵀ Cp v ÷ vᵀ C v
+```
+
+| Part | What it holds |
+|---|---|
+| `regions` | The regions, domains then surfaces, each in the order of its Palace index. Each `EnergyRegion` has its `kind`, the `index` Palace numbers it by, its `name` and its `selection`: for a domain the material and Entities (`DomainSelection`), for a surface the interface type, the sidecar rows, faces, Entities and Nets it covers, and its margin (`SurfaceSelection`: `margin_um` is `None` for a whole film). |
+| `cp_status` | `"available"` when the result holds a Cp for every region, otherwise `"absent: "` and the reason. |
+| `region_capacitance(region)` | The `RegionCapacitance` of one of `regions`: Cp in farads over `terminals`, read by name like `capacitance`. |
+| `energies(voltages)` | A `TerminalEnergies` for one set of terminal voltages: `total_energy_j`, and `region_energy_j` and `participation` for each region. |
+
+**Which Palace writes Cp.** Palace 0.18.1 writes none, and its result reads
+as `"absent: Palace <its version tag> wrote no domain-Cp.csv or
+surface-Cp.csv in results/palace"`. A Palace built with upstream pull request
+1123 writes `domain-Cp.csv` and `surface-Cp.csv` from the same configuration;
+no setting turns them on. Use such a Palace through the same entry:
+`prepare_handoff(executable=...)` with that Palace, run the script, then
+`resolve_palace_result(...)` and `electrostatic_result()`. A Cp is read only
+from that run, with its index map and its receipt; a Cp file written
+elsewhere is never read. A run prepared with an SCGSim from before Cp reads as
+absent: its receipt does not record the files.
+
+**Reading Cp.** A diagonal entry over the Maxwell C[i][i] is the region's
+participation with terminal i alone at 1 V: the `p_elec` (domain) or `p_surf`
+(surface) Palace writes for that terminal. The entries are signed. An off-diagonal entry is the
+cross term of two terminals' fields in the region, positive or negative, and
+not a capacitance between them, so a Cp is never estimated from its diagonal.
+The unit is the farad Palace writes; SCGSim divides by nothing.
+
+**The total is the model's energy.** `total_energy_j` uses the Maxwell C
+alone. A surface region is a thin film evaluated beside the model, not part of
+C, and its energy is never added to the total. A participation is therefore a
+share of the model's electric energy. For a circuit mode, the share of the
+mode's whole energy also counts what lies outside the model, such as a
+junction's capacitance and the magnetic energy: that accounting is the
+caller's, from these energies. Cp gives energies only; the field of a
+combination of terminal voltages is the [field basis](#electrostatic-fields).
+
+**Regions do not add up.** Each region is its own evaluation: the margins of
+one film overlap, and the surface films lie outside C. The domain rows cover
+every solution volume, so their Cp add up to C.
+
+**Voltages.** `voltages` gives every terminal a voltage, by name, in volts
+from the [reference](#electrostatic-results). A terminal left out is refused,
+not taken as 0 V: a floating terminal, or one a circuit eliminates, has a
+voltage only the caller knows. A name the run does not have, and a value that
+is not a finite number, are refused too. Real voltages give ½ vᵀ C v. Complex
+voltages are peak phasors and give ½ vᴴ C v, with the conjugate of v; the
+time-averaged energy is half of it, and a participation, a ratio, is the same
+either way. When the total energy is zero, as with every terminal at 0 V, no
+participation is defined and `energies()` refuses rather than give 0.
+
+**Refusals.** Without Cp, `region_capacitance()` and `energies()` refuse with
+the reason; no matrix is estimated or filled with zeros. A Cp table whose
+columns name other regions or terminals than the run's index map is refused
+when the run is read. A Cp column is found by the region's Palace index and the
+terminal's, never by its place in the table.
+
+### Surface-EPR edge correction {#electrostatic-surface-correction}
+
+A 3D run resolves a Surface-EPR film worst at the gap edges, where its field
+is strongest. The **edge correction** of Wang et al. replaces the part of each
+surface nearest the edge with a factor F from a 2D cross-section, one factor
+per interface type ([below](#electrostatic-surface-correction-definition)).
+Set the correction record on the plan, beside its Surface-EPR specs: the run
+then carries it, and `electrostatic_result()` applies it. The solved values
+stay as they are, and the corrected ones sit beside them:
+
+```python
+from scgsim.semantics import read_surface_epr_correction
+
+record = read_surface_epr_correction("surface-epr-correction.json")
+plan.set_surface_epr(specs)
+plan.set_surface_epr_correction(record)       # before plan.prepare()
+sim.set_plan(plan.prepare())
+# ... mesh(), write_config(), prepare_handoff(), run, resolve_palace_result(...)
+es = result.electrostatic_result()           # applies the record the run carries
+es.surface_correction.origin                 # "sealed"
+top = {region.name: region for region in es.regions}["MA::chip/PAD__top"]
+es.surface_correction.unit(top).status       # "corrected"
+es.surface_correction.unit(top).flags        # its narrowest w and g, a junction lead
+es.corrected_capacitance(top)                # Cp(≥ x₀) + F [Cp(≥ x₀/2) − Cp(≥ x₀)], in farads
+ev = es.energies({"pad": 1.0, "ground": -1.0})
+ev.participation[top]                        # as solved, unchanged
+ev.surface_correction.units[top].after       # corrected
+ev.surface_correction.by_type["MA"].after    # every MA unit, corrected
+report = es.surface_correction_report({"mode_1": v1, "mode_2": v2})
+report.rows()                                # mode × unit, then mode × type
+report.to_payload()                          # JSON values, to save
+```
+
+**The record the run carries.** `prepare()` keeps the record with the plan,
+together with what the plan knows of each conductor and the run does not:
+its narrowest width and gap, and the junctions on it
+([flags](#electrostatic-surface-correction-flags)). `write_config()` of an
+`ElectrostaticSim` writes them into the run folder as
+`metadata/surface_epr_correction.json`, and `prepare_handoff()` seals that file
+with the config and the mesh, so the run is read with the record it was
+prepared with. Eigenmode and Driven runs do not carry it.
+
+**Another record.** `electrostatic_result(surface_correction=record)` applies
+the record given instead, for example a newer one; `origin` is then
+`"argument"`, and `sealed_record_sha256` still names the record the run
+carries. The flags come from the plan either way. A run prepared without a
+record reads as before: no correction, unless one is given, and then its flags
+are `not evaluated`.
+
+| Part | What it holds |
+|---|---|
+| `surface_correction` | An `AppliedSurfaceCorrection`: the `record`, its `record_sha256`, its `origin` (`"sealed"`, the record the run carries, or `"argument"`), the `sealed_record_sha256` of the record the run carries (`None` without one), the `conductor_check` and the `units`, each a `SurfaceUnit` with its `status`, `reason`, `factor`, margin rows (`inner`, `outer`), `sidewalls` and `flags`. `None` when the result was read without a record. |
+| `corrected_capacitance(region)` | The corrected Cp of a unit, by its whole-surface region, over `terminals`; its own Cp for a unit kept raw. |
+| `energies(v).surface_correction` | A `CorrectedSurfaceEpr`: `units[region]` (a `UnitCorrection`) for each corrected unit and each unit kept raw, and `by_type["MA"]` (a `TypeCorrection`) for each interface type. |
+| `surface_correction_report(modes)` | A `SurfaceCorrectionReport` over several modes, each a set of terminal voltages by mode name. |
+
+#### The definition {#electrostatic-surface-correction-definition}
+
+The correction follows C. Wang et al., *Surface participation and dielectric
+loss in superconducting qubits*, Appl. Phys. Lett. **107**, 162601 (2015)
+([arXiv:1509.01854](https://arxiv.org/abs/1509.01854)), supplementary
+Sec. I.A, Eqs. S1–S4, with F_SA from Eq. S5 of
+[Smirnov et al., arXiv:2311.16794](https://arxiv.org/abs/2311.16794). For an
+interface type τ (MA, MS or SA):
+
+$$
+p_\tau = p_\tau(\ge x_0) + F_\tau\, p_\tau[x_0/2,\ x_0),\qquad
+F_\tau = \frac{\int_0^{x_0}\!dx \int_{\text{film}} f^2\,dz}{\int_{x_0/2}^{x_0}\!dx \int_{\text{film}} f^2\,dz}.
+$$
+
+- $p(\ge m)$ is the participation of the part of a surface at least $m$ from
+  the nearest gap edge, from the 3D run, and $p[x_0/2, x_0)$ the strip
+  between the two margins. On SA, distance is also measured from the long
+  edges of the sheet of each lumped element, and the strip beside them is
+  corrected with the same $F_\text{SA}$.
+- $f(x, z)$ is the shape of the field across the edge in a 2D electrostatic
+  section that draws the films and the metal's thickness; $F_\tau \ge 1$.
+- F_MA's numerator also holds the film on the metal's side wall (Eq. S4).
+- In SCGSim's terms, with the [margin rows](#surface-epr-margins) at
+  $m_1 = x_0/2$ and $m_2 = x_0$ (0.5 and 1 µm for $x_0$ = 1 µm), the corrected
+  matrix of a unit u is
+
+  $$
+  Cp^{corr}(u) = Cp(u,\ \ge m_2) + F_\tau\,\big[Cp(u,\ \ge m_1) - Cp(u,\ \ge m_2)\big].
+  $$
+
+  The 3D strip $[0, m_1)$ is replaced. Margin rows are found by their whole
+  surface (`baseline_index`) and margin (`margin_um`), never by name.
+- One F per interface type, for every region, Entity and mode: the record's
+  `scope` is `"global"`. It applies on Route A and Route B; Route A has no
+  side walls.
+- The total ½ vᴴ C v does not change: the films are not part of C.
+
+#### What happens to each unit {#electrostatic-surface-correction-units}
+
+A **unit** is one whole-surface region: a banded row over all its bands, or
+an unbanded row.
+
+| Status | Which units | Value after |
+|---|---|---|
+| `corrected` | A banded unit with margin rows at $m_1$ and $m_2$, of a type the record has a factor for. | $Cp(\ge m_2) + F\,[Cp(\ge m_1) - Cp(\ge m_2)]$ |
+| `replaced` | An MA side wall on a gap edge whose conductor's banded MA units are all corrected. | Part of those units' value. |
+| `kept_raw` | Every other unit. `reason` says why: the record has no factor for its type; one of its conductors (for SA, a conductor its bands are measured from) is drawn at another thickness than the record's section (`conductor <id> is <t> µm thick, the record's factors are for <t_rec> µm`, its side walls too); it has no bands (the substrate underside, a face with no gap edge, or a spec that asks for no margins); it lacks the margin row at $m_1$ or $m_2$, because no part of it lies that far from a gap edge; it is an MA side wall on no gap edge (`side wall on no gap edge`); or it is an MA side wall whose conductor has no banded MA face. | Its 3D value. |
+
+**Side walls.** F_MA covers the film on the metal's side wall at a gap, so the
+3D MA side wall on a gap edge is replaced along with the 3D strip $[0, m_1)$.
+The side walls are not banded; SGB writes them apart from the faces they
+bound. For a conductor with a banded face, SGB writes its MA side walls as two
+rows, by the edge each face stands on:
+
+| Row | Its faces | `sidewall_edge` | What the correction does |
+|---|---|---|---|
+| `MA::<conductor>__sidewall` | Side walls on a gap edge: an edge the bands are measured from. | `gap` | Replaced with the conductor's MA units. |
+| `MA::<conductor>__sidewall__no_gap` | Side walls on no gap edge, such as the conductor's edge on the die edge with vacuum beyond it (padding in x or y). | `no_gap` | Kept raw, `reason` `side wall on no gap edge`, and listed apart. |
+
+A row with no face is not written: with no padding in x and y, the die-edge
+faces are the model's boundary, not MA faces, so a conductor has the gap row
+only, as in the roster layouts. A conductor with no banded face keeps one
+side-wall row, `MA::<conductor>__sidewall`, with `sidewall_edge` `None`: SGB did
+not measure its gap edges. Which row is which is read from the index map
+(`sidewall_edge` of each row, on the region's `selection`), never from the
+name.
+
+- A side wall on a gap edge whose conductor has one banded MA unit is listed
+  with that unit (`sidewalls`), and its value is in that unit's Sidewall
+  column.
+- A side wall on a gap edge whose conductor has several banded MA units
+  belongs to none of them alone: it is in the MA total's Sidewall column
+  only.
+- A side wall whose conductor has no banded MA unit is kept raw, and its
+  `reason` begins `no MA face of its conductor is banded`.
+- A side wall on no gap edge is a unit of its own, kept raw: the paper does
+  not cover it. Its 3D value is in its own unit row and, apart, in its type
+  total's `sidewall_no_gap`.
+
+**Columns.** Each unit and each type total has the same columns, all
+participations, shares of ½ vᴴ C v:
+
+| Column | Meaning |
+|---|---|
+| `band0` | Band0, the 3D strip $[0, m_1)$: $p(u) - p(u, \ge m_1)$. |
+| `sidewall` | Sidewall, the 3D side walls replaced with the unit. |
+| `sidewall_plus_band0` | Sidewall + Band0: the 3D values the correction replaces. |
+| `band1` | Band1, the 3D strip $[m_1, m_2)$. |
+| `factor`, `factor_times_band1` | F, and F × Band1: what replaces them. |
+| `interior` | The 3D part at least $m_2$ from a gap edge. |
+| `before`, `after` | The 3D value (Band0 + Band1 + interior + Sidewall) and the corrected one (interior + F × Band1). |
+| `absolute_difference`, `relative_difference` | After − before, and that over before. |
+| `run_ratio` | (Band0 + Band1 + Sidewall) ÷ Band1: the factor that would leave the value as solved. |
+
+A type total adds up its corrected units and every replaced side wall, and
+lists its units kept raw apart (`kept_raw`, `kept_raw_units`); its before and
+after include them. Of `kept_raw`, the MA side walls on no gap edge are also
+given alone (`sidewall_no_gap`, 0 when there are none). A unit kept raw, a side
+wall on no gap edge included, has no bands and no Sidewall (`None`), and its
+before and after are equal.
+
+#### Flags {#electrostatic-surface-correction-flags}
+
+No unit is left out: a narrow structure or a junction lead is corrected like
+any other unit, with the same F, and flagged for a later look. A unit's
+`flags` (a `UnitFlags`) and its report row give:
+
+| Flag | What it says |
+|---|---|
+| `narrowest_w_um`, `narrowest_g_um` | The narrowest width **w** of the unit's conductors and the narrowest gap **g** from them to another conductor, in µm. `None` when not known, and for g also when no other conductor lies across a gap from them. |
+| `narrowest_w_or_g` | `outside the paper's validated range: ...` when w or g is below 10 µm, `within the paper's validated range: ...` when both are at least 10 µm, `not evaluated: <why>` otherwise. Wang et al. drew their sections with pads and gaps of at least 10 µm. |
+| `junction_lead` | `junction lead: ...` when a junction's sheet lands on one of the unit's conductors, `no junction lead: ...` when none does, `not evaluated: <why>` otherwise. No lead factor (F′ of Smirnov et al.) is applied. |
+
+**A unit's conductors.** An MA or MS unit lies on its conductor. An SA unit,
+the bare substrate, takes the conductors whose edges its bands are measured
+from: for the substrate around a pad in a ground plane, the pad and the
+ground. Its w and g are the least of theirs. An SA face with no bands has no
+such conductor, and its w and g are `not evaluated`.
+
+**w and g.** Both are measured on the layout's grid when the plan is
+prepared, from the outline of each conductor:
+
+- **w** is the smallest distance between two sides of the conductor that lie
+  straight across its metal from each other;
+- **g** is the smallest distance between a side of the conductor and a side of
+  another conductor that lie straight across bare substrate from each other.
+
+"Straight across" means the two sides face each other, at less than 90°, and
+a part of one lies directly opposite the other. So a corner never reads as
+narrow: at a corner two sides meet or turn away from each other, and the
+corners of two pads that only meet diagonally are no gap. A tip that points
+at a side does count. Where two conductors touch along a side, such as a lead
+drawn against a pad, that side borders metal and is no gap; a hole or slot
+inside one conductor is no gap either. Only conductors whose metal starts at
+the same height count for g: an airbridge above a line is no gap.
+
+| Layout | w | g | `narrowest_w_or_g` |
+|---|---|---|---|
+| A 7 µm line, a ground plane 6 µm from each side | 7 µm | 6 µm | outside: w 7 µm and g 6 µm |
+| A 200 µm square pad in a 30 µm gap to the ground | 200 µm | 30 µm | within |
+| That pad with a 2 µm-wide, 20 µm-long lead in its outline | 2 µm | 30 µm | outside: w 2 µm |
+| A 20 µm pad in a 10 µm gap | 20 µm | 10 µm | within: exactly 10 µm is not below |
+
+The 200 µm pad's corners are 30√2 µm from the ground's, and neither counts;
+its w and g are those of its sides. Where neither can be told, the flag says
+`not evaluated` and why, and no value is guessed: a run prepared without a
+record, a conductor the plan did not measure, a conductor with no two sides
+across from each other (a triangle).
+
+#### The correction record {#electrostatic-surface-correction-record}
+
+The factors come from a versioned record that its producer writes as JSON;
+the OrcaPen SC PDK publishes the first. SCGSim computes no factor itself yet.
+`read_surface_epr_correction(path)` reads one, and
+`SurfaceEprCorrection.from_payload()` reads the same values from a mapping.
+
+```text
+{
+  "schema_version": "scgsim.surface-epr-correction.v1",
+  "definition": "wang2015-edge-factor.v1",
+  "factors": [
+    {"interface_type": "MA", "inner_margin_um": 0.5, "outer_margin_um": 1.0, "factor": <F_MA>, "scope": "global"},
+    {"interface_type": "MS", "inner_margin_um": 0.5, "outer_margin_um": 1.0, "factor": <F_MS>, "scope": "global"},
+    {"interface_type": "SA", "inner_margin_um": 0.5, "outer_margin_um": 1.0, "factor": <F_SA>, "scope": "global"}
+  ],
+  "films": {
+    "MA": {"thickness_m": 2e-9, "relative_permittivity": 10.0},
+    "MS": {"thickness_m": 2e-9, "relative_permittivity": 11.4},
+    "SA": {"thickness_m": 2e-9, "relative_permittivity": 6.635}
+  },
+  "conductor": {"thickness_m": 1e-7},
+  "cross_sections": [{"name": "pad edge", "conductor_width_um": 200, "gap_um": 20}],
+  "producer": {"name": "orcapen-sc-pdk", "version": "<release>"}
+}
+```
+
+The values in angle brackets are the producer's; no factor is given here.
+
+| Key | What it holds |
+|---|---|
+| `schema_version` | `"scgsim.surface-epr-correction.v1"`. |
+| `definition` | `"wang2015-edge-factor.v1"`, the definition above; version 1 has no other. |
+| `factors` | One per interface type: `interface_type` (MA, MS or SA), `inner_margin_um` ($x_0/2$) and `outer_margin_um` ($x_0$), which must be half and whole of one $x_0$, `factor` (finite, at least 1) and `scope` (`"global"` only). |
+| `films` | For each type of `factors`, the film the 2D section drew: `thickness_m` and `relative_permittivity`. |
+| `conductor` | The section's metal: `thickness_m`. |
+| `cross_sections` | At least one section the factors were computed on, as the producer describes it (name, conductor width, gap, substrate, solver); kept as provenance. |
+| `producer` | Who computed the factors: `name`, and a version or record id; kept as provenance. |
+
+Every key is required, and no other is read. The record's SHA-256, of its
+canonical JSON, names it in a result (`record_sha256`).
+
+**Refusals.** `write_config()` of an `ElectrostaticSim` refuses a record
+whose film of a type differs from the run's Surface-EPR film, or whose margins
+are not those a banded face of the run is cut at: the check the reading makes,
+made before the run is handed off, so a run never carries a record it cannot
+be read with. `prepare()` refuses no record, since whether one fits shows only
+once the faces are banded, and nothing the reading only flags is refused.
+`electrostatic_result()` refuses:
+
+- with `surface_correction=...`, a run without Cp, with the reason of its
+  `cp_status`. A run without Cp that carries a record is read without the
+  correction, and its `provenance["surface_correction"]` says why;
+- a record file in the run folder that the handoff did not seal, one it sealed
+  that is gone, and one changed since;
+- a record whose film of a type differs from the run's Surface-EPR film of
+  that type, naming each unit;
+- a banded unit cut at margins that do not include the record's $m_1$ and
+  $m_2$;
+- a run whose geometry sidecar is missing, or whose bytes are not the ones
+  its sealed mesh manifest records: the conductors cannot be checked.
+
+**Conductor thickness.** F depends on the metal's thickness at the edge. Each
+conductor's thickness is read from the geometry sidecar and compared with the
+record's `conductor`; a conductor of another thickness is not refused, since
+the correction stays global. The units on it, its side walls, and the SA units
+whose bands are measured from its edges are kept raw with the flag
+`conductor <id> is <t> µm thick, the record's factors are for <t_rec> µm`:
+the record's F was computed for its own thickness, so it fits none of them.
+A unit whose conductors all have the record's thickness is corrected. A model
+with a drawn junction layer, an airbridge or a flip-chip die of another
+thickness still has its pads corrected. `conductor_check` sums it up:
+
+- `matches: ...` when every conductor drawn as a volume has the record's
+  thickness;
+- `differs: ...` naming the conductors that do not, then those that do, and
+  `no unit is corrected` when nothing could be;
+- `not evaluated: ...` when every conductor is a sheet (Route A), whose
+  thickness a run's records do not hold; the record is applied. Sheets beside
+  volumes are named as not evaluated.
+
+`corrected_capacitance()` refuses a replaced side wall, whose value is in its
+conductor's MA units, and `surface_correction_report()` refuses a result read
+without a record.
+
+**Saved results.** `to_payload()` writes
+`scgsim.palace.electrostatic-result.v7`: each region's `selection` holds its
+`sidewall_edge`, and the applied correction holds the record, its hash and
+`origin`, the run folder's facts the correction read (`facts`: each whole
+surface's bands, margins, film and conductors, each conductor's thickness, and
+the record the run carries with the plan's facts of its conductors), and, as a
+readable view, the conductor check and each unit by its region's Palace index.
+`from_payload()` does not take the units from the view: it applies the record
+to the regions and the facts again, by the rule a run is read with, so which
+units there are, their status, margin rows, factor and flags always follow
+from the record, the regions and the facts. The facts must name each whole
+surface exactly once and give the thickness of every conductor an MA or MS
+surface lies on and of every conductor a unit's facts name. An MA or MS unit's
+conductors must be those its region lies on; an SA unit's, the conductors its
+bands are measured from, come from the sidecar and are taken as written. The
+view must be what the rebuild gives, every unit once, in order; an `origin` of
+`"sealed"` must name the record the facts carry.
+Anything else is refused, naming each difference, and so is an older payload:
+version 6 measured the SA bands beside a port, a resistor or a capacitor from
+the metal edges alone, version 5 those beside a junction too, and version 4
+gave a unit's w and g as one value and did not say where its record came
+from. The report's `to_payload()` writes
+`scgsim.palace.surface-correction-report.v5`, with w and g apart and the
+record's `origin`; version 4 measured the SA bands beside a port, a resistor or
+a capacitor from the metal edges alone, version 3 those beside a junction too,
+version 2 gave w and g as one value, and version 1 listed side-wall faces on
+no gap edge instead of `sidewall_no_gap`.
+
+### The field of terminal voltages {#electrostatic-fields}
+
+A run prepared with `set_electrostatic(save_fields="all")` saves the field of
+each terminal's solve. `result.electrostatic_field_basis()` reads them as a
+**field basis**: each terminal's field per volt. Because the solve is linear,
+the field of any terminal voltages is a weighted sum of them, so the field of
+a circuit mode's voltages, or of any other combination, needs no new solve:
+
+```python
+basis = result.electrostatic_field_basis()
+basis.field_status                    # "available", or "absent: <why>"
+basis.excitation_v                    # {"pad": 19.41..., ...}: the voltage Palace excited each at
+fm = basis.field({"pad": 1.0, "ground": -1.0})
+fm.electric_field_v_per_m             # E at each node of Palace's grid, V/m
+fm.potential_v                        # the potential at the same nodes, V
+fm.energy_j()                         # ½ ∫ ε |E|² dV, in joules
+es.capacitive_energy_j({"pad": 1.0, "ground": -1.0})   # ½ vᵀ C v, to compare
+fm.write("fields/pad_minus_ground.vtu")                # for ParaView, outside the run folder
+basis.gram_f()                        # ∫ ε Eᵢ · Eⱼ dV per volt, in farads: compare with C
+```
+
+| Part | What it holds |
+|---|---|
+| `terminals` | The same terminals, in the same order, as `electrostatic_result().terminals`. |
+| `excitation_v` | The voltage Palace excited each terminal at, from `terminal-V.csv`. |
+| `field_status` | `"available"` when every terminal's field is there, otherwise `"absent: "` and the reason. |
+| `provenance` | As the result's `provenance`, with the SHA-256 of the field manifest (`field_manifest_sha256`) and the manifest's record of every field file the basis reads (`field_files`). |
+| `field(voltages)` | A `FieldMap`: the field Σ vᵢ Eᵢ / V_inc,i and the matching potential, at the nodes of Palace's own grid (`grid`), with no resampling. |
+| `gram_f(order=None)` | The matrix ∫ ε Eᵢ · Eⱼ dV of the per-volt fields, in farads, rows and columns in `order`. |
+| `FieldMap.energy_j()` | ½ ∫ ε E · Ē dV over the model, in joules. |
+| `FieldMap.write(path)` | A `.vtu` file for ParaView: the grid, the cell array `attribute`, and the point arrays `E` and `V`, or `E_real`, `E_imag`, `V_real` and `V_imag` for complex voltages. It needs `scgsim[visualization]`. |
+
+**Per volt.** Palace does not excite a terminal at 1 V but at its own unit of
+voltage, about 19.41 V in Palace 0.18.1, and writes that voltage in
+`terminal-V.csv`. The field it saves is the field at that voltage. The basis
+divides each terminal's field by its own `excitation_v`, so that
+`field({"pad": 1.0, ...})` is the field with the pad at 1 V. The
+[voltage rules](#electrostatic-regions) are those of `energies()`: every
+terminal by name, none taken as 0 V, finite values, and complex values as peak
+phasors, which give a complex field.
+
+**Which values.** The fields are read from the folder the capacitance matrix
+is read from: the run's result, or pass N with
+`electrostatic_field_basis(palace_iteration=N)`. The field and its matrix are
+therefore always of one solve and one mesh. A pass keeps its fields only when
+the run keeps each pass (`save_adapt_iterations=True`, as a convergence
+declaration sets).
+
+**The energy check.** `field(v).energy_j()` integrates ½ ε |E|² exactly over
+each cell, with each cell's permittivity looked up by its mesh attribute in
+the run's `config.json`. The field and Palace's capacitance matrix come from
+the same solution, so `energy_j()` equals ½ vᴴ C v
+(`PalaceElectrostaticResult.capacitive_energy_j`), and `gram_f()` equals C,
+up to the rounding of the single-precision numbers Palace writes into its
+field files. With one terminal at its `excitation_v` and the others at 0 V,
+`energy_j()` is that terminal's `E_elec` in `domain-E.csv`. SCGSim sets no
+tolerance for these checks. The integration is exact on straight tetrahedra; a
+mesh with curved cells (`geometry_order` above 1) is refused by `energy_j()`
+and `gram_f()` rather than integrated approximately.
+
+**Where the fields are.** Palace writes each terminal's field under
+`results/palace/paraview/electrostatic/` (with a boundary copy in
+`electrostatic_boundary/`, which the basis does not read), one file per MPI
+rank. After the solve, the receipt recorder writes
+`metadata/palace_field_manifest.json`: for every output folder, collection and
+cycle, the cycle's kind (`excitation`, `mode` or `final`), its terminal Index,
+and the size and SHA-256 of each file. The receipt records the manifest, not
+the field files, so resolving a run stays as fast however large they are. The
+basis hashes each field file again when it opens it, and opens it once. The
+files are large, tens of MB per terminal for a mesh of 10⁵ cells at order 2;
+they stay in the run folder, SCGSim deletes none, and `write()` refuses a path
+inside the run folder, whose files the receipt seals.
+
+**Why it can be absent.** `field_status` is absent, with the reason, when the
+run saved no field (`save_fields=0`, the default), saved some terminals' and
+not all, wrote no ParaView file, or was prepared by an SCGSim from before the
+field manifest, whose receipt records none; or when the manifest lacks a
+terminal's cycle in that folder. An absent basis has no field:
+`field()` and `gram_f()` refuse with the reason, and nothing is estimated or
+filled with zeros.
+
+**Refusals.** `set_electrostatic(save_fields=...)` takes `0`, `"all"` or a
+number; `write_config()` refuses a number of some terminals but not all, and
+saved fields with `set_numerical(output_paraview=False)`.
+`electrostatic_field_basis()` refuses an Eigenmode or Driven run and a field
+manifest whose bytes are not the ones the receipt records. `field()` and
+`gram_f()` refuse a field file whose bytes are not the ones the manifest
+records, and fields of two terminals on different grids.
+
+### Compare with an Eigenmode field {#field-comparison}
+
+The field of a mode's terminal voltages can be set beside that mode's field
+from an Eigenmode run of the same layout. `compare_fields` scales both to the
+same energy, aligns their phase and sign, and samples both at the same points;
+each run is evaluated on its own mesh. It computes no difference and applies no
+threshold: what the aligned values say is yours to judge.
+
+```python
+from scgsim.palace import FieldSampling, compare_fields
+
+modes = eig_result.eigenmode_fields()
+modes.modes                           # (1, 2): the saved modes, numbered m as in eig.csv
+mode = modes.field(1)                 # a FieldMap: mode 1's complex E on the Eigenmode run's grid
+mode.energy_j(), modes.palace_electric_energy_j[1]   # one energy, integrated by SCGSim and by Palace
+
+es_field = basis.field({"pad": 1.0})  # the Electrostatic field of the mode's terminal voltages
+line = FieldSampling.line((-250, 0, 2), (250, 0, 2), count=501)   # micrometres, in the model's frame
+comparison = compare_fields(es_field, mode, line)
+comparison.reference.electric_field_v_per_m   # the aligned Electrostatic field at each point
+comparison.candidate.electric_field_v_per_m   # the aligned mode field at the same points
+comparison.alignment                          # each field's energy, scale and phase, and the sign
+comparison.manifest                           # JSON: both runs, the sampling, the alignment, the versions
+```
+
+**A mode's field.** A run prepared with `set_eigenmode(save=N)` saves the
+fields of its first N modes. The field manifest records them as it records a
+terminal's, each mode as a cycle of kind `mode` numbered m, and
+`eigenmode_fields()` reads them from the folder `eig.csv` is read from: the
+run's result, or adaptive pass k with `palace_iteration=k`.
+
+| Part | What it holds |
+|---|---|
+| `modes` | The saved modes' numbers m, as `eig.csv` numbers them; empty when absent. |
+| `palace_electric_energy_j` | Each mode's `E_elec` from `domain-E.csv`, in joules. |
+| `field_status` | `"available"`, or `"absent: "` and the reason, as for the basis. |
+| `provenance` | As the basis's, of `eig.csv` and `domain-E.csv`, with `field_manifest_sha256` and `field_files`. |
+| `field(m)` | A `FieldMap` with `mode` m and no potential: E_real + i E_imag at Palace's nodes, at the amplitude and phase Palace normalized the mode to. `write()` gives `E_real` and `E_imag`. |
+
+`field(m).energy_j()` is the integral Palace reports as the mode's `E_elec`,
+so the two agree up to the rounding of the single-precision numbers in the
+field files; SCGSim sets no tolerance for that check. Palace's amplitude is
+its own normalization, and the phase it gives a mode depends on the mesh and
+has no physical meaning; the comparison sets both its own way. A mode's files are
+larger than a terminal's, since Palace also writes the magnetic field and the
+energy densities beside E: about 28 MB per mode, against 13 MB per terminal,
+for a mesh of 3 × 10⁴ cells at order 2.
+
+**Where the samples are.** A `FieldSampling` is a fixed set of points in
+micrometres in the model's frame, the layout's x and y and the stack's z:
+
+| Sampling | Points |
+|---|---|
+| `FieldSampling.points(points_um)` | The given (x, y, z) points, in order. |
+| `FieldSampling.line(start_um, end_um, count=n)` | n evenly spaced points, both ends included. |
+| `FieldSampling.plane(origin_um, u_um, v_um, counts=(nu, nv))` | An even grid on origin + s u + t v, s and t from 0 to 1; point i · nv + j is at s = i / (nu − 1), t = j / (nv − 1). |
+
+`digest` is the SHA-256 of the sampling's definition, so two comparisons with
+one digest sampled the same points. `field.sample(sampling)` gives a
+`FieldSamples`: the field at each point (`electric_field_v_per_m`), the mesh
+`attribute` of the cell holding it, and its `status`:
+
+| Status | Where the point lies, and its value |
+|---|---|
+| `inside` | In one cell: that cell's own interpolant of the field, exact for the values Palace wrote. |
+| `shared` | On a face, edge or corner of two or more cells, such as the substrate's surface: no value, since the field may jump there. It is not averaged nor taken from one side; move the point off the face to sample it. |
+| `outside` | Outside the grid, or inside a conductor, which is not meshed: no value. |
+
+A point without a value holds NaN and attribute 0. No field is moved from one
+mesh to another, so the two runs need not share a mesh; a point can be
+`inside` in one and `shared` in the other.
+
+**How the two are aligned.** Each field is aligned the same way, from
+integrals over its own cells:
+
+1. **Normalization** (`normalization="electric_energy"`): the field is scaled
+   to 1 J of model electric energy, ½ ∫ ε |E|² over the solution volumes. The
+   energy of a lumped element, such as a junction's inductance, is in neither.
+2. **Phase** (`phase="max_real"`): the field is turned by e^(−iφ), with
+   φ = ½ arg ∫ ε E · E dV (no complex conjugate). This makes the field as
+   nearly real as one phase can; a real field, such as the Electrostatic one,
+   has φ = 0. What no phase removes is reported as the residual imaginary
+   energy share, ∫ ε |Im E|² / ∫ ε |E|² after the turn.
+3. **Sign**: φ leaves the sign open, so the candidate's sign is the one that
+   makes Σ ε Re(E_ref · Ē_cand) positive, summed over the points inside one
+   cell of both grids, with ε the reference's at each point. A sampling with
+   no such point is refused.
+
+`comparison.alignment` records, for `reference` and `candidate` each,
+`electric_energy_j`, `scale` (the factor to 1 J), `phase_rad`,
+`residual_imaginary_energy_share` and `sign`, with the overlap the sign was
+chosen by (`sign_overlap`) and the number of points it was summed over
+(`samples_inside_both`). The aligned samples are each field's samples times
+its scale, e^(−iφ) and its sign.
+
+**The manifest.** `comparison.manifest` (`scgsim.palace.field-comparison.v1`)
+is JSON: for each field, its problem, handoff, result folder, Palace version,
+the SHA-256 of its field manifest, and its voltages (each `[real, imaginary]`)
+or mode; the sampling with its definition and digest; the alignment; the count
+of points of each status in each field; how the points were evaluated; and
+the SCGSim and NumPy versions.
+
+**Refusals.** `eigenmode_fields()` refuses an Electrostatic or Driven run;
+`field(m)` refuses a mode that was not saved. `compare_fields()` refuses
+another normalization or phase, a field with no electric energy, and a
+sampling with no point inside one cell of both grids. A sampling refuses a
+point that is not three finite numbers, a line whose ends are one point, a
+plane whose two edges are parallel, and fewer than 2 points along a line or
+an edge.

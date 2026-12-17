@@ -11,6 +11,7 @@
 - [文件建置](#documentation-builds)
 - [雙語文件編寫](#bilingual-authoring)
 - [產生的 API 參考頁](#generated-api-references)與[產生的程式碼地圖](#generated-code-map)
+- [發版](#releases)
 - [CI 工作](#ci-jobs)
 - [修復用的 pull request](#fix-pull-requests)
 
@@ -18,7 +19,7 @@
 
 ## 來源與產生的輸出
 
-`src/scgsim/` 負責可重用的產品程式碼。`docs/` 與各 README 負責撰寫的說明；`_quarto.yml` 與 `zh-TW/_quarto.yml` 負責網站導覽與執行設定。`scripts/` 負責建置與版本工具；`tests/` 負責維護中的套件測試。產生的 HTML、搜尋索引與封裝的知識套件都是衍生輸出。公開的元件來源與可執行 Notebook 屬於 OrcaPen SC PDK。
+`src/scgsim/` 負責可重用的產品程式碼。`docs/` 與各 README 負責撰寫的說明；`_quarto.yml` 與 `zh-TW/_quarto.yml` 負責網站導覽與執行設定。`scripts/` 負責建置與版本工具；`tests/` 負責維護中的套件測試；`CHANGELOG.md` 負責每個版本改了什麼。產生的 HTML、搜尋索引與封裝的知識套件都是衍生輸出。公開的元件來源與可執行 Notebook 屬於 OrcaPen SC PDK。
 
 <a id="source-ownership"></a>
 
@@ -42,11 +43,11 @@ SCGSim 的來源、封裝欄位、撰寫規則與術語，依照 [DOCS_STYLE.md]
 
 ## 文件建置
 
-`scripts/pages_versions.json` 是版本目錄。其中的 `retired_development_lines` 列出開發版根目錄已不再發布的發行線：`v<line>-dev/` 會導向目前的開發版網站，讓已安裝的該發行線預發行版所產生的連結仍能抵達頁面。開發版本號移到下一條發行線時，請把舊的發行線加進去。`scripts/build_docs_site.py` 會固定來源修訂版本與中繼資料，在停用程式碼執行的狀態下渲染乾淨的快照，並組合完整網站。目前的 `main` 與 `develop` 使用各自的內容；保留的歷史版本沿用原本的 README 與 Quarto 內文，並套用有文件記錄的呈現覆蓋層。
+網站有兩個版本：最新正式版來自 `main`，位於 `v<version>/`；預覽來自 `develop`，位於 `preview/`。每個安裝檔都帶著自己版本的頁面，所以不保留任何較早的版本。`scripts/build_docs_site.py` 會固定兩個來源修訂版本，在停用程式碼執行的狀態下渲染乾淨的快照，並組合完整網站；每個版本都用自己的呈現渲染。
 
-根目錄會選取最新的穩定版本。切換版本時，若目前頁面存在就留在該頁，否則開啟該版本的首頁。`/main/` 與 `/develop/` 是別名。每個版本網站的行內目錄都相同：發布腳本會為每個版本的每個語言專案寫入版本選單（`askr-versions.json`），渲染前寫一次、渲染後在頁面旁再寫一次；其中每個根目錄都相對於該專案的資料夾，這是 Askr 讀取它的方式。儲存庫中提交的 `askr-versions.json` 只供本機預覽使用。套件版本、內容修訂版本、呈現修訂版本、Askr 修訂版本與分支，在產生的建置紀錄中是分開的欄位。
+根目錄與 `/main/` 導向最新正式版，`/develop/` 導向預覽。找不到頁面時，任何其他版本根目錄之下的路徑（例如已安裝的較早版本或尚未發版的版本所產生的連結），會被導向最新正式版之下的同一路徑。切換版本時，若目前頁面存在就留在該頁，否則開啟該版本的首頁。兩個版本的選單相同：發布腳本會為每個語言專案寫入選單（`askr-versions.json`），渲染前寫一次、渲染後在頁面旁再寫一次；其中每個根目錄都相對於該專案的資料夾，這是 Askr 讀取它的方式。儲存庫中提交的 `askr-versions.json` 只供本機預覽使用。套件版本、內容修訂版本、呈現修訂版本、Askr 修訂版本與分支，在產生的建置紀錄中是分開的欄位。
 
-Documentation Pages 工作流程在推送到 `develop` 與 `main`、以及手動派送時建置；pull request 不會發布。必要的渲染失敗時不會發布，上一次部署的網站保持不變。來源變更經由從 `develop` 升版進入 `main`；穩定版套件的中繼資料屬於 `main`。版本或目錄的變更，以 `tests/test_docs_site_build.py` 與 `tests/test_documentation_links.py` 檢查。
+Documentation Pages 工作流程在推送到 `develop` 與 `main`、以及手動派送時建置；pull request 不會發布。每次部署都會取代整個網站。必要的渲染失敗時不會發布，上一次部署的網站保持不變。發布腳本的變更，以 `tests/test_docs_site_build.py` 與 `tests/test_documentation_links.py` 檢查。
 
 <a id="bilingual-authoring"></a>
 
@@ -87,24 +88,57 @@ python scripts/generate_code_map.py --check
 
 各列的順序只寫在該腳本的 `AREAS` 一處，翻譯檔的每一筆都記錄它所翻譯的英文。腳本會拒絕 `AREAS` 沒有列出的套件資料夾、缺少 `In:`、`Out:` 或 `Next:` 其中一行的階段、沒有翻譯的資料夾、對應資料夾已不存在的翻譯，以及所記錄的英文已不等於 docstring 的翻譯；最後這種情況會印出需要記錄並重新翻譯的新英文。表格與 docstring 或翻譯不一致時，`tests/test_code_map.py` 會失敗。
 
+<a id="releases"></a>
+
+## 發版
+
+SCGSim 持續發版：每次修正或新增功能都發正式版，不再有 release candidate。Human 授權 Lead 直接發版的常設授權寫在 [AGENTS.md](../AGENTS.md#releases)。
+
+**版號。** `pyproject.toml` 是唯一來源，格式為 `MAJOR.MINOR.PATCH`。`scripts/check_release.py` 會把其他每一處副本和它比較：`uv.lock` 中的 `scgsim` 項目（由 `uv lock` 更新）；`_variables.yml` 與 `zh-TW/_variables.yml` 的 `version`，Quarto 頁面以 `{{< var version >}}` 讀取；每份 README 中「SCGSim `<version>`」那一句；以及 `CHANGELOG.md` 以外、所有受版本控制的 Markdown、QMD 與 YAML 檔案中的安裝 tag `scgsim.git@v<version>`；必須安裝較早版本的頁面改為鎖定 commit。README 直接寫出版號，因為 GitHub 顯示它們時不經過 Quarto。套件建置（`build_backend.py`）會把版號寫進它安裝的頁面，因為這些頁面同樣不經過 Quarto 閱讀；其他 Quarto 變數一律拒絕。
+
+**哪些變更要發版。** 改到隨安裝檔附帶之內容的 pull request，要升版號，並在 `CHANGELOG.md` 加上它的段落。隨安裝檔附帶的內容包括：`src/`；使用者頁面（`docs/` 與 `zh-TW/docs/`，不含 `contribute/`）；各 README、首頁與 `_variables.yml`；套件建置的輸入（`build_backend.py`、`MANIFEST.in` 與授權檔案）；以及 `pyproject.toml` 的 `[build-system]`、`[project]` 與 `[tool.setuptools]` 表格。腳本中的 `SHIPPED` 就是這份清單；把檔案移出這份清單，同樣改到隨安裝檔附帶的內容。只改測試、CI、工具、貢獻者頁面或開發設定的 pull request 不發版，它的變更跟著下一次發版出去。
+
+**CHANGELOG.md。** 每個版本有一個 `## X.Y.Z` 段落，新的在上，最多有三個標題：`### Breaking`、`### Added` 與 `### Fixed`，各是一份清單。最嚴重的標題決定比下方段落升哪一碼：Breaking 升左邊那碼，Added 升中間那碼，Fixed 升右邊那碼，其後的數字歸 0。段落從第一行到最後一項就是它的 GitHub Release 內容，所以其中的連結請寫完整網址。
+
+**契約改變就是 Breaking。** 結果或執行契約在 `src/` 中以三種形式之一寫出版本：字串 `<name>.v<N>`（或 `scgsim.<name>/<N>`）、名稱以 `SCHEMA_VERSION` 或 `SCHEMA_NUMBER` 結尾的模組常數，或字典常值中的 `"...schema_version": <N>` 項目。pull request 若改變了某個契約寫出的版本，而 base 也宣告了這個契約，先前寫出的檔案就無法讀取，所以它的版本要升左邊那碼。第一次出現的契約是新的；不再出現的契約是被搬移、改名或移除，兩者都不算版本改變。新的契約版本請用這三種形式之一宣告，否則檢查看不到它。
+
+`release-check` CI 工作會在每個進入 `develop` 與 `main` 的 pull request 上執行這項檢查，並以 `path:line: message` 印出每個問題。開 pull request 之前請先執行；它讀取受版本控制的檔案，所以新檔案要先 `git add`：
+
+```bash
+python scripts/check_release.py --base origin/develop
+```
+
+不加 `--base` 時，只檢查版號副本與 `CHANGELOG.md`。
+
+**流程。**
+
+1. 修正或新功能的 pull request 帶著版號與 `CHANGELOG.md` 段落，合併進 `develop`。
+2. Lead 開 `develop` → `main` 的 promotion pull request，用 merge commit 合併，不用 squash：squash 過的 promotion 會讓 `main` 多出一個 `develop` 沒有的 commit，下一次 promotion 就會衝突。
+3. 推送到 `main` 時，Release 工作流程（`.github/workflows/release.yml`）發現這個版號還沒有 tag。它從該 commit 建 wheel，在乾淨環境安裝並匯入，確認附帶的文件是這一版；接著打 tag `v<version>`，並建立 GitHub Release，內容取自 `CHANGELOG.md`。版號已有 tag 時，什麼都不做。Documentation Pages 工作流程也由同一次推送發布這個版本的頁面。
+4. 下游專案鎖定 tag。
+
+兩個版本在同一次 promotion 之前都合進 `develop` 時，只有較高的版本會有 tag，它的 Release 內容也會帶上較低版本的段落。手動執行 Release 工作流程，或 pull request 改了這個工作流程或檢查腳本時，會執行打 tag 與建立 Release 以外的每一步。
+
 <a id="engineering-convergence"></a>
 <a id="ci-jobs"></a>
 
 ## CI 工作
 
-變更經由 pull request 進入 `develop`，必須通過必要檢查，不得略過。每個 CI 工作都是獨立的檢查，失敗時會直接指出是哪一項：`change-scope`、`build-and-import (3.12)`、`build-and-import (3.13)`、`fast-tests`、`quality`、`docs-smoke` 與 `pdk-tests`（`.github/workflows/ci.yml`）。因條件而略過的工作（草稿 pull request，或只改文字的流程）會回報成功。分類失敗時其他工作也會略過，所以 `change-scope` 本身也是必要檢查。失敗或取消的工作都算失敗。
+變更經由 pull request 進入 `develop`，必須通過必要檢查，不得略過。每個 CI 工作都是獨立的檢查，失敗時會直接指出是哪一項：`change-scope`、`release-check`、`build-and-import (3.12)`、`build-and-import (3.13)`、`fast-tests`、`quality`、`docs-smoke` 與 `pdk-tests`（`.github/workflows/ci.yml`）。因條件而略過的工作（草稿 pull request，或只改文字的流程）會回報成功。分類失敗時其他工作也會略過，所以 `change-scope` 本身也是必要檢查。失敗或取消的工作都算失敗。
 
 `change-scope` 先判定事件比較的類型。草稿 pull request 只執行這項分類；標記為 Ready 後才會啟動其他工作。只改 `README.md` 或 `docs/**/*.md` 中 Markdown 文字的變更，會在本機檢查它的 Markdown 連結路徑，而不執行產品工作。有行內程式碼歧義的文件、可執行或不支援的內容、QMD 與 Notebook 檔案、共用設定、相依套件與來源變更，都走產品工作；無法讀取比較結果時也一樣。
+
+`release-check` 在每個非草稿 pull request 上對它的 base 執行[發版檢查](#releases)；推送到 `develop` 與 `main`、以及手動派送時，只檢查版號副本與 `CHANGELOG.md`。它不等待 `change-scope`：只改 README 文字的變更也隨安裝檔附帶，所以同樣要發版。
 
 產品工作在非草稿 pull request、推送到 `develop` 與 `main`，以及手動派送時執行：
 
 | 工作 | 檢查什麼 |
 |---|---|
-| `build-and-import (3.12)`、`(3.13)` | 在 Python 3.12 與 3.13 上檢查套件版本、發行套件建置、可編輯匯入，以及隔離環境中的 wheel 匯入。 |
+| `build-and-import (3.12)`、`(3.13)` | 在 Python 3.12 與 3.13 上檢查發行套件建置、可編輯匯入，以及隔離環境中的 wheel 匯入。 |
 | `fast-tests` | 公開的離線測試套件，但不含 `slow`、`pdk` 與 `private_golden` 測試。 |
 | `quality` | `scripts/check_quality.py`：Ruff 格式與程式檢查、可讀性檢查、Pyright（標準模式，加上 `pyproject.toml` 列出的嚴格檔案），以及 `.importlinter` 的匯入層契約。 |
 | `docs-smoke` | 以固定版本的公開 PDK，透過純檔案準備流程執行目前來源中的範例（`scripts/check_docs_examples.py`）；它安裝與 `aedt` extra 相同版本的 OCP，因為 AEDT 的範例會匯出 STEP。 |
-| `pdk-tests` | 以 `README.md` 安裝的公開 OrcaPen SC PDK 版本，依該 PDK 凍結的鎖定檔並搭配目前的 SCGSim wheel，執行標記為 `pdk` 的測試。 |
+| `pdk-tests` | 以 `README.md` 安裝的公開 OrcaPen SC PDK 版本，依該 PDK 凍結的鎖定檔並搭配目前的 SCGSim wheel，執行標記為 `pdk` 的測試；它另外安裝 `aedt` extra 所用版本的 OCP，因為其中 HFSS 與 Q3D 的準備測試會匯出 STEP。 |
 
 `fast-tests` 與 `quality` 安裝 `dev` 群組，其中包含 `occt`，所以 Pyright 能解析 OCP，標記為 `occt` 的檢查也會執行。測試工作都加上 `--fail-on-skip`：它們已安裝測試需要的全部相依套件，所以任何略過都會讓執行失敗，不會無聲通過。
 

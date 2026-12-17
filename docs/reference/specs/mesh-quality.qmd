@@ -29,13 +29,20 @@ delivered meshes reached 0.08 to 0.23 with the multiple 2 and 0.014 to 0.019
 on the pad with the multiple 8, while a mesh that stalled held elements of
 0.003 to 0.004.
 
-With `FeatureRecipe`, `GlobalSizeRecipe` or `UniformBoundaryRecipe`, elements
-below the threshold are refined in the next repair round, within the
+With `FeatureRecipe`, `GlobalSizeRecipe` or `UniformBoundaryRecipe`, each mesh
+is first improved where moving one node is enough. A node inside the vacuum or
+a dielectric, on no face of the model, is moved to where the tetrahedra around
+it are best, and the move is kept only when fewer of them are below the
+threshold; the geometry does not change. This removes the flat tetrahedra Gmsh
+can leave above a thin metal wall: one whose base is a triangle of a 0.1 µm
+side wall, about two micrometres long, and whose fourth corner sits one to two
+micrometres above the wall, almost in its plane. Elements still below the
+threshold are refined in the next repair round, within the
 [budgets](palace-electrostatic-sgb.qmd#palace-mesh-controls), and a mesh that
 cannot be brought up to the threshold stops `mesh()`: no `palace.msh` is
-delivered. `set_mesh(recipe=GmshDefaultRecipe())` meshes once without repair
-and delivers the mesh whatever its quality; the report still records the
-minSICN and the tetrahedra below the threshold, and its `stop` is
+delivered. `set_mesh(recipe=GmshDefaultRecipe())` meshes once without repair or
+node moves and delivers the mesh whatever its quality; the report still records
+the minSICN and the tetrahedra below the threshold, and its `stop` is
 `report_only` when there are any. The check is made on the linear mesh,
 before any raising to the geometry order.
 
@@ -68,9 +75,9 @@ The JSON holds the full record:
 |---|---|
 | `quality_measure`, `threshold` | `minSICN` and the threshold the run was held to. |
 | `stop`, `rounds`, `history` | How the repair ended and what each round changed. |
-| `mesh` | Tetrahedron and node counts, `min_quality`, `bad_count` below the threshold, `measured_on` (`linear mesh before elevation`), the delivered `geometry_order` and the 3D algorithm. `null` when no round made a mesh. |
+| `mesh` | Tetrahedron and node counts, `min_quality`, `bad_count` below the threshold, `bad_before_moves` below it before the node moves and `moved_nodes`, `measured_on` (`linear mesh before elevation`), the delivered `geometry_order` and the 3D algorithm. `null` when no round made a mesh. |
 | `meshing_stage` | Every finding of the meshing-stage check, with the limits it used, as `simulation_drc` reports them. `null` for a delivered mesh. |
-| `remaining_bad`, `stop_places` | The elements still below the threshold, with their place, groups and feature kinds, and where they cluster, with the fine edges or faces found there. Empty for a clean stop. |
+| `remaining_bad`, `stop_places` | The elements still below the threshold, with their place, the volume group they are in, the groups of the faces they touch and their feature kinds, and where they cluster, each place with its worst element and the fine edges or faces found there. Empty for a clean stop. |
 | `recipe`, `repair`, `mesher`, `budgets`, `time_budget` | The settings the run used. |
 | `timing` | Total, per-round, meshing and check seconds, kept under one key so that two runs of the same input compare equal without it. |
 :::

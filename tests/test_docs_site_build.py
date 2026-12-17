@@ -19,10 +19,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-DEVELOP, STABLE, HISTORY, PRESENTATION = (letter * 40 for letter in "abcd")
+DEVELOP, STABLE, PRESENTATION = (letter * 40 for letter in "abc")
 
 
-def _source_files(version, label, *, historical=False):
+def _source_files(version, label):
     config = f"""project:
   type: website
   source-label: {label}
@@ -62,11 +62,7 @@ format:
         "index.qmd": f"Original {label} home body.\n",
         "zh-TW/index.qmd": f"Original {label} Chinese body.\n",
         "docs/legacy.qmd": f"Original {label} legacy body.\n",
-        **(
-            {}
-            if historical
-            else {"docs/current.qmd": f"Original {label} current body.\n"}
-        ),
+        "docs/current.qmd": f"Original {label} current body.\n",
         "docs/styles.css": f"original {label} consumer stylesheet",
         "_extensions/arfiligol/askr/_extension.yml": "version: 0.14.0\n",
         "_extensions/arfiligol/askr/theme.txt": f"theme from {label}",
@@ -170,8 +166,6 @@ class _BuildHarness:
             str(self.script),
             "--output",
             str(output),
-            "--catalog",
-            str(self.root / "catalog.json"),
             "--quarto",
             "quarto-test",
             *map(str, extra),
@@ -222,24 +216,10 @@ def publisher(tmp_path, monkeypatch):
     )
     harness = _BuildHarness(tmp_path, script)
     harness.sources = {
-        DEVELOP: _source_files("2.0.0rc15", "development"),
-        STABLE: _source_files("1.1.0", "stable"),
-        HISTORY: _source_files("1.0.0", "historical", historical=True),
-        PRESENTATION: _source_files("2.0.0rc15", "presentation"),
+        DEVELOP: _source_files("2.1.0", "development"),
+        STABLE: _source_files("2.0.0", "stable"),
+        PRESENTATION: _source_files("2.1.0", "presentation"),
     }
-    (tmp_path / "catalog.json").write_text(
-        json.dumps(
-            {
-                "development_ref": "develop",
-                "stable_ref": "main",
-                "retired_development_lines": ["1.9.0"],
-                "historical": [
-                    {"version": "1.1.0", "commit": STABLE},
-                    {"version": "1.0.0", "commit": HISTORY},
-                ],
-            }
-        )
-    )
     monkeypatch.setattr(urllib.request, "urlopen", harness.open_archive)
     monkeypatch.setattr(subprocess, "run", harness.run_command)
     monkeypatch.setattr(subprocess, "check_output", harness.current_commit)
@@ -254,15 +234,19 @@ def publisher(tmp_path, monkeypatch):
     return harness
 
 
-def test_versions_overlay_only_presentation_and_publish_after_all_renders(publisher):
-    """Retain immutable bodies and catalog order while overlaying historical menus."""
+def test_both_versions_render_from_their_own_sources_and_publish_after_all_renders(
+    publisher,
+):
+    """The preview from develop and the latest release from main, each with its own presentation."""
     output = publisher.invoke()
     build = json.loads((output / "build.json").read_text())
-    assert build["latest_stable"] == "/scgsim/v1.1.0/"
-    assert [entry["branches"] for entry in build["versions"]] == [
-        ["develop"],
-        ["main", "historical"],
-        ["historical"],
+    assert build["latest_stable"] == "/scgsim/v2.0.0/"
+    assert [
+        (entry["slug"], entry["label"], entry["branches"])
+        for entry in build["versions"]
+    ] == [
+        ("preview", "Preview", ["develop"]),
+        ("v2.0.0", "2.0.0", ["main"]),
     ]
     assert build["preview"] is False
     verification = ROOT / ".github/pages-assets/google76ef899619e30d2a.html"
@@ -271,38 +255,60 @@ def test_versions_overlay_only_presentation_and_publish_after_all_renders(publis
         DEVELOP,
         PRESENTATION,
         STABLE,
-        HISTORY,
     ]
     assert publisher.calls[-1] == ["rename", "site", "publication"]
-    assert publisher.renders == 3
-    historical = json.loads((output / "v1.0.0/render-observation.json").read_text())
-    assert historical["docs/legacy.qmd"] == "Original historical legacy body.\n"
-    assert "source-label: historical" in historical["_quarto.yml"]
-    assert "label: presentation" in historical["_quarto.yml"]
-    assert "href: docs/legacy.qmd" in historical["_quarto.yml"]
-    assert "docs/current.qmd" not in historical["_quarto.yml"]
-    assert "docs/styles.css" not in historical
-    assert (
-        historical["_extensions/arfiligol/askr/theme.txt"] == "theme from presentation"
-    )
-    profile = json.loads(historical["_quarto-pages.yml"])
+    assert publisher.renders == 2
+    stable = json.loads((output / "v2.0.0/render-observation.json").read_text())
+    assert stable["_extensions/arfiligol/askr/theme.txt"] == "theme from stable"
+    assert stable["docs/legacy.qmd"] == "Original stable legacy body.\n"
+    assert build["versions"][1]["presentation_commit"] == STABLE
+    profile = json.loads(stable["_quarto-pages.yml"])
     assert profile["execute"] == {"enabled": False}
-    assert profile["website"]["repo-branch"] == HISTORY
-    assert "/scgsim/v1.0.0/zh-TW/" in historical["zh-TW/_quarto.yml"]
+    assert profile["website"]["repo-branch"] == STABLE
+    assert "/scgsim/v2.0.0/zh-TW/" in stable["zh-TW/_quarto.yml"]
+    development = json.loads((output / "preview/render-observation.json").read_text())
+    assert development["docs/current.qmd"] == "Original development current body.\n"
     for name in ("index.html", "main/index.html"):
-        assert 'content="0;url=/scgsim/v1.1.0/"' in (output / name).read_text()
-    assert "/scgsim/v2.0.0-dev/" in (output / "develop/index.html").read_text()
+        assert 'content="0;url=/scgsim/v2.0.0/"' in (output / name).read_text()
+    assert (
+        'content="0;url=/scgsim/preview/"'
+        in (output / "develop/index.html").read_text()
+    )
     assert "location.search + location.hash" in (output / "404.html").read_text()
-    # A retired development root leads to the development site, for its home and, through the
-    # missing page, for every page below it.
-    assert (
-        'content="0;url=/scgsim/v2.0.0-dev/"'
-        in (output / "v1.9.0-dev/index.html").read_text()
+    assert sorted(path.name for path in output.iterdir() if path.is_dir()) == [
+        "develop",
+        "main",
+        "preview",
+        "v2.0.0",
+    ]
+
+
+def test_an_unpublished_version_root_leads_to_the_same_page_of_the_latest_release(
+    publisher,
+):
+    """An installed package links to its own version's root; once that version is gone, the latest has the page.
+
+    A page missing below a published root leads to that root's home; aliases keep the rest of the path.
+    """
+    output = publisher.invoke()
+    missing = (output / "404.html").read_text()
+    assert _missing_page_route(missing, "/scgsim/v1.0.0/docs/start/install.html") == (
+        "/scgsim/v2.0.0/docs/start/install.html"
     )
     assert (
-        '"/scgsim/v1.9.0-dev/": "/scgsim/v2.0.0-dev/"'
-        in (output / "404.html").read_text()
+        _missing_page_route(missing, "/scgsim/v3.0.0-dev/zh-TW/")
+        == "/scgsim/v2.0.0/zh-TW/"
     )
+    assert _missing_page_route(missing, "/scgsim/v2.1.0") == "/scgsim/v2.0.0/"
+    assert (
+        _missing_page_route(missing, "/scgsim/v2.0.0/docs/gone.html")
+        == "/scgsim/v2.0.0/"
+    )
+    assert (
+        _missing_page_route(missing, "/scgsim/develop/docs/x.html")
+        == "/scgsim/preview/docs/x.html"
+    )
+    assert _missing_page_route(missing, "/scgsim/elsewhere.html") is None
 
 
 def test_the_sitemap_index_names_the_development_and_latest_stable_sitemaps(publisher):
@@ -311,10 +317,10 @@ def test_the_sitemap_index_names_the_development_and_latest_stable_sitemaps(publ
     index = (output / "sitemap.xml").read_text()
     locations = re.findall(r"<loc>([^<]+)</loc>", index)
     assert locations == [
-        "https://ncuphy-ltlab.github.io/scgsim/v2.0.0-dev/sitemap.xml",
-        "https://ncuphy-ltlab.github.io/scgsim/v2.0.0-dev/zh-TW/sitemap.xml",
-        "https://ncuphy-ltlab.github.io/scgsim/v1.1.0/sitemap.xml",
-        "https://ncuphy-ltlab.github.io/scgsim/v1.1.0/zh-TW/sitemap.xml",
+        "https://ncuphy-ltlab.github.io/scgsim/preview/sitemap.xml",
+        "https://ncuphy-ltlab.github.io/scgsim/preview/zh-TW/sitemap.xml",
+        "https://ncuphy-ltlab.github.io/scgsim/v2.0.0/sitemap.xml",
+        "https://ncuphy-ltlab.github.io/scgsim/v2.0.0/zh-TW/sitemap.xml",
     ]
     for location in locations:
         assert (
@@ -328,10 +334,11 @@ def test_every_page_menu_leads_to_the_published_versions(publisher):
 
     Askr reads a menu root against the folder that holds the menu, the project's own root, so each root
     must lead from there to that version in the same language, or to its English pages when the version
-    has no Chinese project. The source's own menu, with its local preview entry, is replaced.
+    has no Chinese project. The menu holds the preview and the latest release, the preview labelled in
+    the project's language. The source's own menu, with its local preview entry, is replaced.
     """
     for name in ("zh-TW/_quarto.yml", "zh-TW/index.qmd"):
-        del publisher.sources[HISTORY][name]
+        del publisher.sources[STABLE][name]
     for source in publisher.sources.values():
         source["askr-versions.json"] = (
             '{"versions": [{"label": "Preview", "root": "/"}]}'
@@ -339,20 +346,10 @@ def test_every_page_menu_leads_to_the_published_versions(publisher):
     output = publisher.invoke()
     site = "https://ncuphy-ltlab.github.io/scgsim/"
     expected = {
-        "": {"2.0.0 dev": "v2.0.0-dev/", "1.1.0": "v1.1.0/", "1.0.0": "v1.0.0/"},
-        "zh-TW/": {
-            "2.0.0 dev": "v2.0.0-dev/zh-TW/",
-            "1.1.0": "v1.1.0/zh-TW/",
-            "1.0.0": "v1.0.0/",
-        },
+        "": {"Preview": "preview/", "2.0.0": "v2.0.0/"},
+        "zh-TW/": {"預覽": "preview/zh-TW/", "2.0.0": "v2.0.0/"},
     }
-    projects = [
-        ("v2.0.0-dev", ""),
-        ("v2.0.0-dev", "zh-TW/"),
-        ("v1.1.0", ""),
-        ("v1.1.0", "zh-TW/"),
-        ("v1.0.0", ""),
-    ]
+    projects = [("preview", ""), ("preview", "zh-TW/"), ("v2.0.0", "")]
     for slug, language in projects:
         menu = json.loads((output / slug / language / "askr-versions.json").read_text())
         rendered = json.loads((output / slug / "render-observation.json").read_text())
@@ -363,59 +360,14 @@ def test_every_page_menu_leads_to_the_published_versions(publisher):
             for item in menu["versions"]
         } == {label: site + root for label, root in expected[language].items()}
         assert [item["label"] for item in menu["versions"] if item.get("latest")] == [
-            "1.1.0"
+            "2.0.0"
         ]
-    assert not (output / "v1.0.0/zh-TW").exists()
-
-
-@pytest.mark.parametrize("label", ["Research", "研究"])
-def test_new_area_is_absent_from_versions_without_its_pages(publisher, label):
-    """Adding an Area must not block publication of unchanged older content."""
-    presentation = publisher.sources[PRESENTATION]
-    config = presentation["_quarto.yml"]
-    config = config.replace(
-        "  sidebar:\n",
-        f"    - text: {label}\n      href: docs/research/index.qmd\n  sidebar:\n",
-    ).replace(
-        "format:\n",
-        "    - id: research\n      contents:\n      - docs/research/index.qmd\nformat:\n",
-    )
-    presentation["_quarto.yml"] = config
-    presentation["docs/research/index.qmd"] = "Current research overview.\n"
-
-    output = publisher.invoke()
-    historical = json.loads((output / "v1.0.0/render-observation.json").read_text())
-    assert f"text: {label}" not in historical["_quarto.yml"]
-    assert "id: research" not in historical["_quarto.yml"]
-    assert "href: docs/legacy.qmd" in historical["_quarto.yml"]
-    assert historical["docs/legacy.qmd"] == "Original historical legacy body.\n"
-
-
-def test_a_moved_page_keeps_its_older_page_in_older_menus(publisher):
-    """The current menu names a moved page by its new path; an older release has it under the URL the page keeps.
-
-    Without the alias the older release's Area would have no page and leave its menu, as a new Area does.
-    """
-    presentation = publisher.sources[PRESENTATION]
-    presentation["_quarto.yml"] = presentation["_quarto.yml"].replace(
-        "      - docs/legacy.qmd\n", "      - docs/area/moved.qmd\n"
-    )
-    presentation["docs/area/moved.qmd"] = (
-        "---\ntitle: Moved\naliases:\n  - ../legacy.html\n---\n\nMoved body.\n"
-    )
-    del presentation["docs/legacy.qmd"]
-
-    output = publisher.invoke()
-    historical = json.loads((output / "v1.0.0/render-observation.json").read_text())
-    config = historical["_quarto.yml"]
-    assert "      - docs/legacy.qmd\n" in config
-    assert "      href: docs/legacy.qmd\n" in config
-    assert "docs/area/moved.qmd" not in config
-    assert historical["docs/legacy.qmd"] == "Original historical legacy body.\n"
+    assert not (output / "v2.0.0/zh-TW").exists()
 
 
 def _missing_page_route(missing_page, path):
-    """Where the missing page's script sends ``path``: the first alias it is in, else its version root."""
+    """Where the missing page's script sends ``path``: the first alias it is in, else its version root,
+    else, below an unpublished version's root, the same path below the latest release."""
     routes = json.loads(re.search(r"const routes=(\{.*?\});", missing_page, re.S)[1])
 
     def within(root):
@@ -424,7 +376,11 @@ def _missing_page_route(missing_page, path):
     alias = next((alias for alias in routes["aliases"] if within(alias)), None)
     if alias:
         return routes["aliases"][alias] + path[len(alias) :]
-    return next((root for root in routes["roots"] if within(root)), None)
+    root = next((root for root in routes["roots"] if within(root)), None)
+    version = re.match(routes["unpublished"], path)
+    if root is None and version:
+        return routes["latest"] + path[version.end() :]
+    return root
 
 
 def test_a_moved_folder_routes_its_old_files_to_the_new_folder(publisher):
@@ -446,33 +402,22 @@ def test_a_moved_folder_routes_its_old_files_to_the_new_folder(publisher):
 
     output = publisher.invoke()
     missing = (output / "404.html").read_text()
-    root = "/scgsim/v2.0.0-dev/"
+    root = "/scgsim/preview/"
     assert (
         _missing_page_route(missing, root + "docs/old/chart.html")
         == root + "docs/area/new/chart.html"
     )
     assert _missing_page_route(missing, root + "docs/kept/figure.svg") == root
     assert (
-        _missing_page_route(missing, "/scgsim/v1.0.0/docs/old/chart.html")
-        == "/scgsim/v1.0.0/"
+        _missing_page_route(missing, "/scgsim/v2.0.0/docs/old/chart.html")
+        == "/scgsim/v2.0.0/"
     )
-    assert not (output / "v2.0.0-dev/docs/old").exists()
-
-
-def test_unknown_missing_menu_destination_still_fails(publisher):
-    """Omitting an empty known Area must not conceal an unrelated broken link."""
-    presentation = publisher.sources[PRESENTATION]
-    presentation["_quarto.yml"] = presentation["_quarto.yml"].replace(
-        "  sidebar:\n",
-        "    - text: Unmapped\n      href: docs/missing.qmd\n  sidebar:\n",
-    )
-    with pytest.raises(RuntimeError, match="no page for the Unmapped Area"):
-        publisher.invoke()
+    assert not (output / "preview/docs/old").exists()
 
 
 def test_preview_binds_inventory_without_published_commit_attribution(publisher):
     """A clean export has its own content and presentation inventory identity."""
-    source = publisher.source_export(_source_files("2.0.0rc15", "candidate"))
+    source = publisher.source_export(_source_files("2.1.0", "candidate"))
     inventory = {
         path.relative_to(source).as_posix(): hashlib.sha256(
             path.read_bytes()
@@ -495,17 +440,14 @@ def test_preview_binds_inventory_without_published_commit_attribution(publisher)
     assert candidate["candidate_export_sha256"] == digest
     assert "content_commit" not in candidate
     assert "presentation_commit" not in manifest
-    assert [call[1] for call in publisher.calls if call[0] == "archive"] == [
-        STABLE,
-        HISTORY,
-    ]
-    observed = json.loads((output / "v2.0.0-dev/render-observation.json").read_text())
+    assert [call[1] for call in publisher.calls if call[0] == "archive"] == [STABLE]
+    observed = json.loads((output / "preview/render-observation.json").read_text())
     assert "repo-actions: [issue]" in observed["_quarto.yml"]
     assert "repo-branch" not in json.loads(observed["_quarto-pages.yml"])["website"]
     assert not (source / "_quarto-pages.yml").exists()
 
 
-@pytest.mark.parametrize("failed_render", (0, 1, 2))
+@pytest.mark.parametrize("failed_render", (0, 1))
 def test_render_failure_never_exposes_partial_publication(publisher, failed_render):
     """A failed required version leaves no combined output or staging directory."""
     publisher.render_failure = failed_render
@@ -516,19 +458,13 @@ def test_render_failure_never_exposes_partial_publication(publisher, failed_rend
     assert all(call[0] != "rename" for call in publisher.calls)
 
 
-@pytest.mark.parametrize("first_error", ("quarto", "catalog", "output"))
-def test_tool_catalog_output_failure_priority(publisher, first_error):
-    """Tool version, catalog decoding and existing output fail in the original order."""
+@pytest.mark.parametrize("first_error", ("quarto", "output"))
+def test_tool_and_output_failure_priority(publisher, first_error):
+    """The Quarto version fails before an existing output, and both before any download."""
     (publisher.root / "publication").mkdir()
-    if first_error != "output":
-        (publisher.root / "catalog.json").write_text("invalid json")
     if first_error == "quarto":
         publisher.quarto_version = "0"
-    expected = {
-        "quarto": RuntimeError,
-        "catalog": json.JSONDecodeError,
-        "output": FileExistsError,
-    }
+    expected = {"quarto": RuntimeError, "output": FileExistsError}
     with pytest.raises(expected[first_error]):
         publisher.invoke()
     assert not any(call[0] == "archive" for call in publisher.calls)
@@ -537,7 +473,7 @@ def test_tool_catalog_output_failure_priority(publisher, first_error):
 @pytest.mark.parametrize("forbidden", (".git", "_site", ".quarto", "symlink"))
 def test_candidate_must_be_a_clean_export(publisher, forbidden):
     """Preview identity rejects checkout, render and symbolic-link source exports."""
-    source = publisher.source_export(_source_files("2.0.0rc15", "candidate"))
+    source = publisher.source_export(_source_files("2.1.0", "candidate"))
     if forbidden == "symlink":
         (source / "linked").symlink_to(source / "index.qmd")
     else:
@@ -547,36 +483,23 @@ def test_candidate_must_be_a_clean_export(publisher, forbidden):
     assert not any(call[0] == "archive" for call in publisher.calls)
 
 
-@pytest.mark.parametrize(
-    "failure", ("prerelease", "history-version", "root-conflict", "retired-published")
-)
-def test_invalid_version_sources_fail_before_any_render(publisher, failure):
-    """Source version mismatches, conflicting roots and a retired line still published fail before rendering."""
-    if failure == "prerelease":
-        publisher.sources[STABLE] = _source_files("1.1.0rc1", "stable")
-        message = "current stable source has prerelease metadata"
-    elif failure == "history-version":
-        publisher.sources[HISTORY] = _source_files(
-            "1.0.1", "historical", historical=True
-        )
-        message = "historical content version differs from the catalogue"
-    elif failure == "retired-published":
-        policy = json.loads((publisher.root / "catalog.json").read_text())
-        policy["retired_development_lines"] = ["2.0.0"]
-        (publisher.root / "catalog.json").write_text(json.dumps(policy))
-        message = "development line 2.0.0 is published at /scgsim/v2.0.0-dev/"
-    else:
-        policy = json.loads((publisher.root / "catalog.json").read_text())
-        policy["historical"][-1]["version"] = "1.1.0"
-        (publisher.root / "catalog.json").write_text(json.dumps(policy))
-        publisher.sources[HISTORY] = _source_files(
-            "1.1.0", "historical", historical=True
-        )
-        message = "one version root has conflicting content commits"
-    with pytest.raises(ValueError, match=message):
+@pytest.mark.parametrize("version", ["2.0.0rc1", "2.0.0.dev3", "2.0"])
+def test_a_main_without_a_release_fails_before_any_render(publisher, version):
+    """The latest release must be one: main with any other version stops the build."""
+    publisher.sources[STABLE] = _source_files(version, "stable")
+    with pytest.raises(ValueError, match="unsupported documentation package version"):
         publisher.invoke()
     assert publisher.renders == 0
     assert not (publisher.root / "publication").exists()
+
+
+@pytest.mark.parametrize("branch", ["develop", "main"])
+def test_both_branches_are_required(publisher, branch):
+    """The site is the preview and the latest release; without either branch nothing is built."""
+    del publisher.branches[branch]
+    with pytest.raises(RuntimeError, match=f"remote {branch} branch is missing"):
+        publisher.invoke()
+    assert not any(call[0] == "archive" for call in publisher.calls)
 
 
 def test_missing_home_page_is_a_render_failure(publisher):
@@ -592,7 +515,7 @@ def test_missing_home_page_is_a_render_failure(publisher):
 def test_source_owned_pages_profile_remains_an_error(publisher, profile):
     """Publisher profiles must not replace an existing source-owned profile."""
     source = publisher.source_export(
-        {**_source_files("2.0.0rc15", "candidate"), profile: "original profile\n"}
+        {**_source_files("2.1.0", "candidate"), profile: "original profile\n"}
     )
     with pytest.raises(
         RuntimeError, match="source already owns the Pages profile name"

@@ -34,6 +34,25 @@ the in-tree `scgsim.geometry` APIs, never an external consumer or fallback.
 Review Rules). OrcaPen SC PDK owns public
 component-simulation notebooks; SCGSim owns no duplicate notebook source.
 
+## Releases
+
+SCGSim is released continuously. A pull request that changes what ships raises
+the version in `pyproject.toml` and adds its `CHANGELOG.md` section;
+`release-check` refuses one that does not. [MAINTAINING.md](MAINTAINING.md#releases)
+states the rules and the flow.
+
+Standing release authorization, recorded 2026-12-17 (#368). Scope: SCGSim
+only. For every fix and every new feature, the Lead releases without asking the
+Human each time: the version and `CHANGELOG.md` section in the pull request,
+the `develop` → `main` promotion pull request merged with a merge commit (never
+a squash), the tag `vX.Y.Z` and the GitHub Release, which the Release workflow
+makes from `main`. The Human's words:
+
+> 然後現在開始，我希望 SCGSim 每次有功能上的更新，就固定發版，不要再透過 rc 之類的了，我們就持續發版，持續更新的概念，像 Askr 那樣，每次有新的 Bug、Feature 就發版。
+> Feature 更新 SemVer 中間的數字，Bug 更新 SemVer 右邊的數字，大版本更新？我忘了什麼原因，就更新 SemVer 左邊的數字。
+
+and, to the Lead's one-page proposal recorded in #368: 「全部照建議」.
+
 ## Code Review Rules
 
 - Review against the Issue named on the PR's `Issue:` line; a PR with no

@@ -127,6 +127,21 @@ solver-reported count.
 
 ## Palace run records {#palace-run-records}
 
+### The resource record travels beside the archive {#palace-resource-record}
+
+`prepare_handoff()` writes `metadata/palace_resource_record.json` after the
+archive, because the record holds the archive's SHA-256, and leaves it out of
+the archive (the archive manifest lists it under `archive_members_excluded`).
+A run carried as its archive therefore carries the record beside it. The
+recorder writes the receipt's status into the record and into the run
+metadata, and `resolve_palace_result()` requires the receipt and both records
+to agree, so a run folder without the record could not end as a readable run.
+The generated script's first recorder call, after the setup commands (which
+may put a newer `python3` on `PATH`) and before the dry run, is the recorder's `check-resource-record`: it requires the record to be in the
+run folder with the handoff metadata's `handoff_id`, and otherwise exits 2
+with where the record is on the preparing computer and where it goes. Palace
+has not run then, so no receipt is written.
+
 ### The dry-run preflight {#palace-preflight}
 
 Before a generated script starts the solve, the exact copied `config.json` is
@@ -224,10 +239,13 @@ comes from the sizing rules, not from anything else in the run.
 ### Index map rows, sides and cracked sheets {#index-map-rows}
 
 ::: {.callout-note collapse="true" title="Rows, sides and cracked sheets"}
-The index map (schema v3) records, for each surface row, its `row` and `group`,
-`interface_type`, `band`, `side`, `face_sides`, `entities`, `net` and
-`attributes`, and the lineage membership as attribution only: lineage weights
-nothing. A one-sided row maps `above` or `below` to Palace's postprocessing side.
+The index map (schema v4) records, for each surface row, its `row` and `group`,
+`interface_type`, `face_kind`, `sidewall_edge`, `band`, `side`, `face_sides`,
+`entities`, `net` and `attributes`, and the lineage membership as attribution
+only: lineage weights nothing. `sidewall_edge` is `gap` or `no_gap` on the
+metal-air side-wall rows of a conductor with a banded face, whose faces lie on
+a gap edge or on none, and `null` on every other row; the rows of one entry
+share it. A one-sided row maps `above` or `below` to Palace's postprocessing side.
 A Route A sheet with vacuum on both sides is one face integrated from both sides,
 which needs Palace's internal-boundary cracking; SCGSim writes
 `Model.CrackInternalBoundaryElements` exactly when a configured row has a
@@ -274,6 +292,64 @@ decided there once, from the index map entries the same config writes.
 `prepare_handoff()` seals the plan with the other inputs, so a returned run with
 a changed plan is refused. Without a declaration nothing of this is written and
 the config is what the AMR controls alone give.
+
+### The sealed correction record {#sealed-correction-record}
+
+An Electrostatic config whose plan seals a Surface-EPR correction record writes
+it to `metadata/surface_epr_correction.json`
+(`SURFACE_EPR_CORRECTION`, schema `scgsim.sealed-surface-epr-correction.v1`):
+the record's payload and one entry per conductor with `entity`,
+`narrowest_width_um`, `narrowest_gap_um` and `junctions`. Before writing it,
+the config applies the reading's fit check to the index map it writes, and a
+record that does not fit is refused there. A config without one removes an
+earlier file. The file is in `SEALED_WHEN_PRESENT`, so
+`prepare_handoff()` hashes it after the four sealed inputs, and the receipt
+binds it like any of them. `sealed_correction`
+(`scgsim.palace.results.sealed_correction`) reads it only as the handoff sealed
+it: a file the handoff did not seal, one it sealed that is gone, and one
+changed since are refused, as the convergence plan is.
+
+No run-folder version changes. The file is optional: a run folder prepared
+without it, by this SCGSim or an earlier one, has no hash entry for it and reads
+as having no sealed record, which is what it is. An earlier SCGSim reading a run
+folder that has it does not know the file and reads the run without the
+correction, as it always did; it never misreads it.
+
+`electrostatic_result()` applies the sealed record when the run has Cp
+(`origin` `"sealed"`); a record passed as `surface_correction` takes its place
+(`origin` `"argument"`), with the sealed record named by
+`sealed_record_sha256`. A run without Cp that has a sealed record is read
+without the correction, and `provenance["surface_correction"]` says why.
+
+**A unit's conductors.** `unit_facts` gives each whole-surface unit its
+`conductors`: for MA and MS, the conductors among the Entities of its rows; for
+SA, those whose gap edges its bands are measured from, traced through typed
+references of the sidecar, never through a name:
+
+```text
+index map row ── group ──> sidecar group ── band.family ──> band family
+support_ring (family) ── primitives ──> support_primitive (origin: true)
+support_primitive ── sources ──> source_curve ── entity ──> a conductor
+```
+
+An unbanded SA unit has no family and so no conductor. The flags
+(`scgsim.palace.results.surface_correction_flags`) take the least w and g of a
+unit's conductors from the sealed facts, compare them with
+`WANG_2015_SMALLEST_FEATURE_UM` (10 µm), and name the junctions on them.
+
+**Saved results.** The applied correction's payload adds `origin`, each unit
+fact's `conductors`, and the facts' `sealed` (the sealed file's payload, or
+`null`), and a unit gives `narrowest_w_um` and `narrowest_g_um` apart: the
+result payload is `scgsim.palace.electrostatic-result.v7` and the report
+`scgsim.palace.surface-correction-report.v5`. A version 6 result payload is
+refused rather than misread: its SA bands beside a port, a resistor or a
+capacitor were measured from the metal edges alone (#361), and a version 5
+payload's beside a junction too (#359). A version 4 payload is refused too: its one
+`narrowest_w_or_g_um` cannot be split into w and g, and it does not say where
+its record came from. SCGSim only writes
+reports; their version changes so that a reader of version 2 is not misled.
+Reading a result payload back derives the flags again from the sealed facts, as
+it derives the units.
 
 ### The convergence runner {#convergence-runner}
 

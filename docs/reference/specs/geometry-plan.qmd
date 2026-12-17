@@ -1,6 +1,6 @@
 ---
 title: "GeometryPlan and SGB"
-description: "How to build a GeometryPlan: the calls in order and what each checks, the grid, overlaps, the vacuum region, the lumped elements, the curves a plan accepts, the routes, and 2D cross-sections."
+description: "How to build a GeometryPlan: the calls in order and what each checks, the grid, overlaps, the vacuum region, flux-trap holes, the lumped elements, the curves a plan accepts, the routes, and 2D cross-sections."
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/geometry-sgb"
@@ -10,7 +10,8 @@ aliases:
 
 A `GeometryPlan` holds everything about your layout that every solver shares:
 the drawn component, its layer stack and materials, the Nets you declare, the
-vacuum region, the Surface-EPR films and the lumped elements. `plan.prepare()` freezes it into a
+vacuum region, whether flux-trap holes are cut, the Surface-EPR films and the
+lumped elements. `plan.prepare()` freezes it into a
 *snapshot*, and each simulation takes that snapshot with `set_plan`. SCGSim's
 geometry builder, SGB, then builds the 3D model from it, the same model for
 Palace and AEDT. This page gives the calls in order, what each one checks,
@@ -44,7 +45,9 @@ sim.set_plan(plan.prepare())
 | `plan.entities` | The Entities of the plan, each with its qualified `.semantic_id`. |
 | `set_nets({net_id: (entity_id, ...)})` | Declares which Entities form each Net: one piece of metal that is one conductor. SCGSim never infers a Net from shapes that touch. An Entity belongs to at most one Net; an Entity in no Net stays unassigned. An update with an unknown Entity, or one in two Nets, is refused whole. |
 | `set_vacuum_region(padding=...)` | The box of empty space around the model, in µm: one number, an (x, y, z) tuple, or one value per face. |
+| `set_flux_trap_holes(enabled)` | Whether the flux-trap holes drawn in a ground plane are cut from it (`True`) or stay metal (`False`, the default); see [below](#flux-trap-holes). |
 | `set_surface_epr(specs)` | The Surface-EPR films and their inset margins, by interface type; see the [Eigenmode reference](palace-eigenmode.qmd#surface-epr-margins). |
+| `set_surface_epr_correction(record)` | The Surface-EPR edge correction record a Palace Electrostatic run carries and is read with, or `None`; an Electrostatic config refuses one whose film or margins are not the run's. See the [Electrostatic reference](palace-electrostatic-sgb.qmd#electrostatic-surface-correction). |
 | `set_lumped_elements(elements)` | The device's lumped elements, each on a port sheet the layout draws: a junction or an R, L, C element, or an excitation port; see [below](#lumped-elements). |
 | `set_entity_priorities({entity_id: priority})` | Decides which of two overlapping Entities of one Net owns the overlap; see [below](#overlap-priority). |
 | `prepare()` | Checks the declarations and returns the snapshot: the normalized geometry, the stack, the GDS bytes and the occurrence records, with no live reference to the component. |
@@ -96,6 +99,30 @@ of its own inside the box.
 On the outer faces of the vacuum, Palace leaves its natural boundary (PMC),
 and HFSS assigns the same condition, Perfect H, to its Region.
 
+### Flux-trap holes {#flux-trap-holes}
+
+A ground plane may carry flux-trap holes: small openings, drawn on a layer of
+their own, that pin vortices. For each die face whose ground is the face minus
+its ground mask, the PDK names that layer. By default the plan leaves the
+holes as metal, so the model is the one the layout gives without them. To cut
+them, set it before `prepare()`:
+
+```python
+plan.set_flux_trap_holes(True)
+```
+
+The holes are then cut like the ground mask, and metal the ground keeps inside
+its mask stays. Palace and AEDT receive the same ground. A cut hole is an
+opening of the ground like any other, so it follows the
+[layout rules](../supported-scope.qmd#layout-rules), such as rules 4 and 5:
+wider than one grid step, no fine structure. A refused hole is named by its
+layer. `prepare()` refuses the holes on when the PDK names no hole layer for
+any ground of the plan, because nothing would be cut. The snapshot's stack
+records the choice as `flux_trap_holes` in its metadata, and a Palace run
+folder keeps that stack beside its GDS; a stack without the field has no
+holes cut. An AEDT handoff records it with its model, as
+`model.flux_trap_holes` in `aedt_spec.json`.
+
 ### Ground metal from a child component {#ground-plane-contributions-user}
 
 A child component can add metal to a ground plane of the root, such as the arm
@@ -113,7 +140,10 @@ entry. How the records are resolved is in
 that the model does not draw as metal: a Josephson junction as its inductance,
 a resistor, a capacitor, or the port a measurement drives. Each one sits on a
 port sheet the component draws and declares among the ports of its
-`component_semantics`, joining the two conductors the sheet lands on. Declare
+`component_semantics`, joining the two conductors the sheet lands on. Of a
+component's ports the plan reads only those its `ports` name; any other port,
+whatever its type or layer, is never read, so a PDK can draw ports for display,
+such as Net ports for KLayout's Show Ports, without changing the model. Declare
 every lumped element once, on the plan, by the qualified name of its sheet;
 every simulation reads them from the snapshot:
 
@@ -145,10 +175,14 @@ What each simulation does with each element is on
 [Supported calculations](../supported-calculations.qmd#lumped-elements);
 in short, Palace Eigenmode and HFSS Eigenmode realize every element and treat
 a port as a load of its impedance, Palace Electrostatic and Q3D leave them
-open, and HFSS Driven Terminal takes the two ports. Every realized element's
+open, Palace Driven drives each port in turn and realizes the other elements
+as loads, and HFSS Driven Terminal takes the two ports. Every realized element's
 sheet is cut to the rectangle between its two conductors, the same in Palace
-and AEDT. A sheet the plan declares nothing on is not part of a Palace or HFSS
-model. For a normalized `GeometryBuildInput` built below the plan,
+and AEDT, and Palace Electrostatic and Q3D cut every element's sheet the same
+way though they leave the element open, so that they build the metal Eigenmode
+and HFSS build. A sheet the plan declares nothing on is not part of a Palace
+Eigenmode, Driven or HFSS model, and Palace Electrostatic and Q3D keep it as
+drawn. For a normalized `GeometryBuildInput` built below the plan,
 `with_rectangular_junctions(build_input, specs)` binds a sheet to its two
 terminals with `RectangularJunctionSpec` and `JunctionTerminalBinding`.
 

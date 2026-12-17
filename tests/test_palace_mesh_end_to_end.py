@@ -34,6 +34,7 @@ from scgsim.palace.config.config_records import (
     TerminalBinding,
 )
 from scgsim.palace.config.index import SurfaceEprEntry
+from scgsim.palace.config.mesh_attributes import require_attributes_in_mesh
 from scgsim.palace.config.numerical import NumericalControls
 from scgsim.palace.mesh.native import lower_mesh_in_current_process
 from scgsim.palace.mesh.summary import mesh_summary
@@ -90,7 +91,7 @@ def check_run(result, route):
     manifest = json.loads(result.mesh_manifest_path.read_text(encoding="utf-8"))
     assert manifest["schema_version"] == 2
     assert manifest["source"]["scgsim_sgb"] == "scgsim.geometry.sgb"
-    assert manifest["source"]["sidecar_schema"] == "scgsim.sgb.sidecar.v7"
+    assert manifest["source"]["sidecar_schema"] == "scgsim.sgb.sidecar.v10"
     assert manifest["source"]["model_identity_digest"].startswith("model:")
     meshing = manifest["meshing"]
     assert meshing["recipe"]["name"] == "features"
@@ -177,6 +178,8 @@ def test_a_component_meshes_to_a_palace_mesh_and_a_config(route, route_a, route_
     assert banded_groups_of(result) and banded_groups_of(result) <= set(mesh.values())
     config = config_of(result, route, SPECS)
     assert_config_binds_the_mesh(config.config, mesh)
+    # The groups the manifest records are those of the written mesh, so the write_config check accepts it.
+    require_attributes_in_mesh(config.config, manifest)
     assert manifest["route"] == route
     assert manifest["route_policy"]["conductor_sheets"] is (route == "A")
     # The unbanded build used to find the supports is gone, and only the final model is on disk.

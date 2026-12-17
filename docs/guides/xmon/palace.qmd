@@ -124,7 +124,6 @@ print(mesh_path, config_path)
 Then prepare and run it as in [Run a prepared model](../run-elsewhere.qmd); a
 model of this size belongs on a workstation with many cores or a cluster. Read
 the returned folder as in [Resonant modes with Palace](../modes-palace.qmd#read-the-result):
-`result.tables["eig"]` holds the frequencies and Q, and
-`result.epr_result()` the participations, with the margin rows beside the
-whole-surface rows. [Change loss assumptions](../offline-loss.qmd) applies
+`result.epr_result()` holds each mode's frequency, Q and participations, with
+the margin rows beside the whole-surface rows. [Change loss assumptions](../offline-loss.qmd) applies
 other loss tangents afterwards without solving again.

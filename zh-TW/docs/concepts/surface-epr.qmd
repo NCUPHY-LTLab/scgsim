@@ -1,6 +1,6 @@
 ---
 title: "能量參與率與 Surface EPR"
-description: "模態能量有多少比例落在各材料、介面與接面；MA、MS、SA；Surface EPR 列與邊距條帶，附 SimplePad 的數字；以及參與率乘以損耗正切得到的 Q 貢獻。"
+description: "模態能量有多少比例落在各材料、介面與接面；MA、MS、SA；Surface EPR 列與邊距條帶，附 SimplePad 的數字；間隙邊條帶的邊緣修正；以及參與率乘以損耗正切得到的 Q 貢獻。"
 lang: zh-TW
 scgsim-kind: "concept"
 scgsim-status: "CONVERGING"
@@ -69,7 +69,7 @@ Surface EPR 在三種介面上假設一層有損耗的薄膜，每種介面依�
 | `MS::chip/PAD__bottom` | 焊墊下方 | 7.741675 × 10⁻⁵ | 3.637764 × 10⁻⁸ |
 | `SA::…__interface` | z = 0 的裸露基板，即焊墊周圍 20 µm 的間隙 | 8.013336 × 10⁻⁵ | 1.362267 × 10⁻⁷ |
 
-SA 列的完整名稱是 `SA::D0_SUBSTRATE|VACUUM_REGION__interface`：Entity `D0_SUBSTRATE` 與 `VACUUM_REGION` 之間的介面。接地金屬有自己的列；Route A 則以 `__sheet` 列取代頂面與底面。Palace 與 AEDT 都會評估你要求的每種介面的所有列，側壁也包含在內；規格中的 `face_kinds` 可以把一種介面限制在某些類型的面。
+SA 列的完整名稱是 `SA::D0_SUBSTRATE|VACUUM_REGION__interface`：Entity `D0_SUBSTRATE` 與 `VACUUM_REGION` 之間的介面。接地金屬有自己的列；Route A 則以 `__sheet` 列取代頂面與底面。導體的面切了[條帶](#surface-distance-band-correction)時，它的側壁分成兩列：沿間隙邊的側壁 `MA::chip/GROUND__sidewall`，以及不在間隙邊上的側壁 `MA::chip/GROUND__sidewall__no_gap`，例如模型在晶粒外還有真空時，接地金屬的外緣。沒有側壁的列不會寫出。Palace 與 AEDT 都會評估你要求的每種介面的所有列，側壁也包含在內；規格中的 `face_kinds` 可以把一種介面限制在某些類型的面。
 
 ## 邊距條帶與邊距列 {#surface-distance-band-correction}
 
@@ -97,6 +97,8 @@ SA 列的完整名稱是 `SA::D0_SUBSTRATE|VACUUM_REGION__interface`：Entity `D
 
 距離只從間隙邊起算：晶粒邊緣、兩個導體相接的邊，以及旁邊只有真空的邊，都不是間隙邊。沒有間隙邊的面，例如基板底面，不切條帶，只有整面列。側壁從不切條帶。
 
+集總元件的 sheet 也算，但只對它旁邊的裸露基板。集總元件是 plan 以 `set_lumped_elements` 放在埠片上的元件：激發埠、接面、電阻或電容。在實現它的求解器中（例如 Eigenmode），元件會讓 sheet 上的場保持均勻，所以 sheet 兩條長邊旁的場會集中，就像金屬邊緣一樣，而且這個場會隨網格加密而變大。所以在基板－空氣表面上，距離也從這兩條長邊量起：距它們 0.5 µm 以內的那一條屬於條帶 0，和金屬邊緣旁的那一條一樣，[邊緣修正](#edge-correction)也同樣處理它。sheet 本身不屬於任何條帶，金屬的條帶也不變。plan 沒有放元件的 sheet 不作為起點。每個求解器都把集總元件的 sheet 切成同一個矩形，讓元件保持開路的 Palace Electrostatic 與 Q3D 也一樣，所以每個求解器都從相同的邊量起，條帶逐一對應。
+
 在更小的例子上規則也一樣：[版圖如何變成模型](geometry.qmd)中的左側金屬及其孔洞，邊距 0.125 與 0.25 µm。孔洞露出基板，所以孔洞的邊也是間隙邊，孔洞周圍同樣形成條帶。
 
 ::: {#fig-surface-epr-planned-bands .askr-wide-figure}
@@ -116,6 +118,25 @@ SGB 為左側金屬規劃的條帶：距間隙邊 0.125 µm 以內、0.125 到 0
 :::
 
 要求邊距的方法是在規格中加入 `inset_margins_um`，見 [Palace 模態指南](../guides/modes-palace.qmd#surface-epr-margin-rows)。鍵、限制與列名見[邊距參考](../reference/specs/palace-eigenmode.qmd#surface-epr-margins)；版圖要切條帶必須遵守的規則見[支援範圍](../reference/supported-scope.qmd#rules-margins)。
+
+## 修正邊緣條帶 {#edge-correction}
+
+間隙邊旁的那一圈，是 3D 計算對一個表面最沒把握的地方，上面的邊距列就顯示了這一點。Wang 等人的**邊緣修正**把這一圈換掉（C. Wang et al., Appl. Phys. Lett. **107**, 162601 (2015)，[arXiv:1509.01854](https://arxiv.org/abs/1509.01854)，補充材料 Eq. S1–S4）。邊緣的 2D 截面明確畫出薄膜與金屬厚度，由它得出從 0 到 $x_0$ 的條帶相對於從 $x_0/2$ 到 $x_0$ 的條帶有多少，而後者 3D 計算解析得到。這個比值就是**係數** $F$，每種介面類型一個。$x_0$ = 1 µm 時，用 0.5 與 1 µm 的邊距列：
+
+$$
+p_{\text{修正}} = p(\ge 1\ \mu\text{m}) + F \times p[0.5,\ 1)\ \mu\text{m}.
+$$
+
+以上面焊墊下方的 MS 列為例，就是 4.616724 × 10⁻⁵ + F × 8.81271 × 10⁻⁶：3D 的條帶 0（2.24368 × 10⁻⁵）被換成 F 乘以條帶 1。$F$ 為 3.546，也就是這次執行自己的比值（條帶 0 加條帶 1，除以條帶 1）時，這一列會維持求解值。
+
+- **每種類型一個係數。** 同一個 $F$ 套用在該類型的每一列、每個 Entity、每個模態。
+- **側壁跟著條帶 0。** MA 的 $F$ 也計入間隙旁金屬側壁上的薄膜，所以導體沿間隙邊的 MA 側壁列，會和它 MA 面的條帶 0 一起被取代。這些列仍然分開：報告把 Band0 與 Sidewall 分開列出，並把兩者的和 Sidewall + Band0 明白列為被取代的部分。不在間隙邊上的側壁列，例如晶粒外有真空時接地金屬的外緣，不在間隙旁：它保留原值，報告會單獨列出。
+- **集總元件旁用同一個係數。** 在 SA 表面上，集總元件 sheet 旁的條帶 0 也會被取代，係數和金屬邊緣的 $F$ 相同。2D 截面裡沒有這種邊；在那裡沿用它的 $F$，是 SCGSim 目前的選擇。
+- **哪些維持求解值。** 沒有間隙邊的面，例如基板底面；不在間隙邊上的側壁；缺少任一個邊距列的列；導體厚度與 2D 截面不同的列，以及條帶從這種導體量起的 SA 列。報告會逐一說明原因。
+- **只標記，不排除。** 論文的焊墊與間隙都至少 10 µm，而 junction 導線論文另有處理方式。所有切了條帶的列照樣修正；導體窄於 10 µm、或離另一個導體不到 10 µm 時（6 µm 間隙中 7 µm 的線是如此，30 µm 間隙中 200 µm 的焊墊則不是），或導體上落有 junction 時，這一列會加上標記。
+- **F 從哪裡來。** $F$ 來自一份有版本的紀錄，例如 OrcaPen SC PDK 發布的紀錄；SCGSim 目前不自己計算。
+
+修正套用在 Palace Electrostatic 計算的 Cp 上。用 `set_surface_epr_correction(record)` 把紀錄設在 plan 上：計算會帶著它，`electrostatic_result()` 就會套用。求解得到的參與率保留在修正值旁邊，模型的總能量不變。紀錄、報告與報告的欄位，見 [Electrostatic 參考](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction)。
 
 ## 從參與率到損耗 {#surface-identity-masks-and-loss-assumptions}
 

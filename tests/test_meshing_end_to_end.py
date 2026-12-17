@@ -206,6 +206,7 @@ def test_a_repair_that_cannot_reach_the_threshold_fails_with_the_report_and_keep
     assert report["mesh"]["bad_count"] > 0
     assert report["remaining_bad"]["count"] == report["mesh"]["bad_count"]
     assert report["remaining_bad"]["listed"][0]["groups"]
+    assert report["remaining_bad"]["listed"][0]["volume_groups"]
     assert (
         json.loads((tmp_path / f"{pad_in_ground_b.xao.stem}.quality.json").read_text())
         == report
@@ -281,7 +282,7 @@ def test_the_report_records_the_recipe_the_policies_and_what_the_quality_was_mea
         budgets=Budgets(max_rounds=3),
         mesher=MesherOptions(algorithm_2d=5),
     ).report
-    assert report["report_version"] == "scgsim.meshing.report/5"
+    assert report["report_version"] == "scgsim.meshing.report/6"
     assert report["recipe"]["name"] == "features"
     assert report["recipe"]["parameters"]["max_size_divisor"] == 20.0
     assert report["repair"] == {"edge_fraction": 0.4}
@@ -495,6 +496,8 @@ def test_the_gmsh_default_recipe_meshes_once_with_gmsh_s_sizes_and_reports_witho
     assert (mesh["sized_curves"], mesh["local_sizes"]) == (0, 0)
     assert mesh["min_quality"] < UNREACHABLE
     assert mesh["bad_count"] == report["remaining_bad"]["count"] > 0
+    # Gmsh's own mesh: no node was moved, so the count before the moves is the count delivered.
+    assert (mesh["bad_before_moves"], mesh["moved_nodes"]) == (mesh["bad_count"], 0)
     assert report["remaining_bad"]["listed"]
     assert report["stop_places"] == []
     assert report["meshing_stage"] is None

@@ -89,15 +89,11 @@ result = resolve_palace_result(handoff.run_dir, expected_handoff_id=handoff.hand
 print("Status:", result.status)
 verdict = result.convergence.verdict
 print("Convergence:", verdict.state, "at pass", verdict.pass_number)
-terminals = {
-    entry["index"]: entry["terminal_name"]
-    for entry in result.provenance.index_map["entries"]
-    if entry["role"] == "terminal"
-}
-print("Capacitance matrix (fF):", *terminals.values())
-for row in result.tables["terminal-C"].rows:
-    values = [row[f"C[i][{column}] (F)"] * 1e15 for column in terminals]
-    print(f"{terminals[int(row['i'])]:>8}", *(f"{value:10.2f}" for value in values))
+capacitance = result.electrostatic_result().capacitance
+names = capacitance.terminals.names
+print("Capacitance matrix (fF):", *names)
+for row in names:
+    print(f"{row:>8}", *(f"{capacitance[row, column] * 1e15:10.2f}" for column in names))
 ```
 
 Sections 1, 4 and 5 are those of First simulation, which explains each line
@@ -158,6 +154,14 @@ Maxwell capacitance matrix: each diagonal entry is one terminal's capacitance
 to everything else, and each off-diagonal entry C[a][b] is minus the
 capacitance between terminals a and b
 ([Terms and units](../reference/terms-and-units.qmd#term-maxwell-capacitance-matrix)).
+Everything held at 0 V is the reference the voltages are measured from: the
+ground Nets, and the outer boundary when you ground it.
+
+`result.electrostatic_result()` gives a script the matrix in farads, each
+entry named by its two terminals (`capacitance["pad", "pad"]`), with
+`reference`, what was held at 0 V.
+[What a result holds](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-results)
+lists its parts and how to save it.
 
 ## Terminals and grounds {#terminals-and-grounds}
 

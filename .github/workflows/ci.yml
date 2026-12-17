@@ -191,6 +191,32 @@ jobs:
           print(f"classified comparison as {lane}")
           PYTHON
 
+  # The release rules (scripts/check_release.py). It does not wait for
+  # change-scope: a prose change to README.md ships, so it is a release too. A
+  # pull request is checked against its base; a push checks the version copies
+  # and CHANGELOG.md only.
+  release-check:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: release-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Check the version copies, CHANGELOG.md and the release a pull request makes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE_SHA" ]; then
+            python scripts/check_release.py --base "$BASE_SHA"
+          else
+            python scripts/check_release.py
+          fi
+
   # Every job below is its own check so a failure names itself. A job skipped by
   # its `if:` (draft PR, docs-only lane) reports success and does not block; a
   # failed change-scope skips them too, which is why change-scope is required.
@@ -326,6 +352,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build the pinned PDK environment with the current SCGSim wheel
         uses: ./.github/actions/pdk-environment
+      # The pdk tests that prepare an HFSS or a Q3D model export its STEP, which
+      # needs OCP: install it at the version of the `aedt` extra, as docs-smoke does.
+      - name: Install OCP for the AEDT preparation tests
+        run: uv pip install --python .venv-pdk/bin/python --no-deps cadquery-ocp-novtk==7.8.1.1.post1
       # Only the files holding `pdk` tests are collected: the other modules need
       # SCGSim's own dev environment and run in fast-tests.
       - name: Run the PDK tests against the installed SCGSim wheel

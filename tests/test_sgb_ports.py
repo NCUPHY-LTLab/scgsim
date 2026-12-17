@@ -3,7 +3,8 @@
 The plane is what the source authored (the film attachment face, projected through the common
 physical plan), never the middle of the metal.  A port on a substrate surface therefore occupies
 part of that surface: it is a face between the two volumes there, and the surface under it is no
-longer part of the solution-interface (SA) bands.
+longer part of the solution-interface (SA) bands.  A port moves no band, except a lumped sheet (the sheet of a
+lumped element the plan declares), whose edges the SA bands beside it are measured from (#359, #361).
 """
 
 from __future__ import annotations
@@ -22,10 +23,15 @@ from sgb_inputs import (
 from scgsim.contracts.sgb_sidecar import read_sidecar, views
 from scgsim.geometry.exact.errors import InputError
 from scgsim.geometry.sgb import build_sgb_geometry
-from scgsim.geometry.sgb.bands.requests import InsetRequest, SolutionInterface
+from scgsim.geometry.sgb.bands.requests import (
+    InsetRequest,
+    InterfaceSurfaces,
+    SolutionInterface,
+)
 from scgsim.geometry.sgb.model import build_conformal_model
 from scgsim.geometry.sgb.output.verification.loaded import verify_xao
 from scgsim.geometry.sgb.prisms.catalogue import build_prism_catalogue
+from scgsim.geometry.source.lumped_elements import with_lumped_sheets
 
 PORT_GROUP = "PORT::PORT_SHEET__P1__0000"
 SA_BANDS = "SA::substrate|VACUUM_REGION__interface::band="
@@ -92,27 +98,28 @@ def test_the_files_agree_the_port_is_on_the_interface(tmp_path, route):
     assert verify_xao(artifacts.xao, sidecar).ok
 
 
+def banded_sidecar(directory, route, insets, **switches) -> dict:
+    """The sidecar of the pad in ground built with ``insets``; ``switches`` go to ``gds_pad_in_ground``."""
+    directory.mkdir()
+    effective = gds_pad_in_ground(directory, **switches)
+    artifacts = build_sgb_geometry(
+        effective.build_input,
+        effective.representation,
+        route=route,
+        output_dir=directory / "out",
+        insets=insets,
+    )
+    return read_sidecar(artifacts.sidecar)
+
+
 @pytest.mark.parametrize("route", ["B", "C"])
-def test_a_port_removes_its_footprint_from_the_sa_bands_without_moving_a_band(
+def test_a_port_that_is_no_lumped_sheet_removes_its_footprint_from_the_sa_bands_without_moving_a_band(
     tmp_path, route
 ):
     """SA band areas + the port area equal the SA band areas of the same geometry without the port."""
     insets = (InsetRequest("sa", SA_INTERFACE, (0.5, 1.0)),)
-
-    def sidecar_of(with_port: bool) -> dict:
-        directory = tmp_path / ("with" if with_port else "without")
-        directory.mkdir()
-        effective = gds_pad_in_ground(directory, with_port=with_port)
-        artifacts = build_sgb_geometry(
-            effective.build_input,
-            effective.representation,
-            route=route,
-            output_dir=directory / "out",
-            insets=insets,
-        )
-        return read_sidecar(artifacts.sidecar)
-
-    with_port, without = sidecar_of(True), sidecar_of(False)
+    with_port = banded_sidecar(tmp_path / "with", route, insets)
+    without = banded_sidecar(tmp_path / "without", route, insets, with_port=False)
     bands_with, bands_without = sa_band_areas(with_port), sa_band_areas(without)
     assert set(bands_with) == set(bands_without) == {0, 1, 2}
     port_area = with_port["group"][PORT_GROUP]["area_um2"]
@@ -135,6 +142,73 @@ def test_a_port_removes_its_footprint_from_the_sa_bands_without_moving_a_band(
     assert family_with["margins_um"] == [0.5, 1.0]
     # one PORT group of one face: the band seams stop at the port boundary
     assert [n for n in with_port["group"] if n.startswith("PORT::")] == [PORT_GROUP]
+
+
+# What the SA bands gain when the port is a lumped sheet, the 10 x 4 um rectangle in the gap, by band index
+# (um2): band 0 the strips 0.5 um wide along the 9 um of each long edge farther than 0.5 um from the metal; band 1 the
+# strips 0.5 to 1 um out along the 8 um farther than 1 um from the metal, less the four 0.5 um squares at the ends
+# that pass to band 0; band 2 what both took.
+LUMPED_SHEET_GAIN_UM2 = {0: 2 * 0.5 * 9.0, 1: 2 * 0.5 * 8.0 - 4 * 0.25, 2: -16.0}
+
+
+@pytest.mark.parametrize("route", ["B", "C"])
+def test_a_lumped_sheet_is_a_distance_origin_of_the_sa_bands_beside_it(tmp_path, route):
+    """The SA within 0.5 um of a lumped sheet's long edges is band 0, and no metal band moves (#359, #361).
+
+    The SA face has the sheet as a hole and no band covers the sheet.  The band seams along the long edges are
+    origins of the SA support whose source curves are the sheet's own edges.
+    """
+    insets = tuple(
+        InsetRequest(kind, InterfaceSurfaces(kind), (0.5, 1.0))
+        for kind in ("MA", "MS", "SA")
+    )
+    port = banded_sidecar(tmp_path / "port", route, insets)
+    lumped = banded_sidecar(tmp_path / "lumped", route, insets, lumped_sheet=True)
+    gained = {
+        index: area - sa_band_areas(port)[index]
+        for index, area in sa_band_areas(lumped).items()
+    }
+    assert gained == pytest.approx(LUMPED_SHEET_GAIN_UM2, abs=1e-6)
+    (sa_family,) = [k for k in lumped["band_family"] if k.startswith("SA::")]
+    assert lumped["band_family"][sa_family]["support_area_um2"] == pytest.approx(
+        1200.0 - PORT_AREA_UM2
+    )
+    assert lumped["group"][PORT_GROUP]["area_um2"] == pytest.approx(PORT_AREA_UM2)
+    (port_entity,) = lumped["port"]
+    (sheet,) = lumped["port"][port_entity]["faces"]
+    assert lumped["face"][sheet]["bands"] == []
+
+    def metal_bands(sidecar: dict) -> dict[str, float]:
+        return {
+            name: group["area_um2"]
+            for name, group in sidecar["group"].items()
+            if name.startswith(("MA::", "MS::"))
+        }
+
+    assert metal_bands(lumped) == metal_bands(port)
+    sheet_origins = [
+        primitive
+        for ring in lumped["support_ring"].values()
+        if ring["family"] == sa_family
+        for primitive in map(lumped["support_primitive"].get, ring["primitives"])
+        if primitive["origin"]
+        and {lumped["source_curve"][s]["entity"] for s in primitive["sources"]}
+        == {port_entity}
+    ]
+    assert sorted(p["length_um"] for p in sheet_origins) == [10.0, 10.0]
+
+
+def test_a_lumped_sheet_not_cut_to_its_rectangle_is_refused(tmp_path):
+    """A lumped sheet's band origins are its rectangle's edges: a marked sheet bound to no partition is an SCGSim defect."""
+    effective = gds_pad_in_ground(tmp_path)
+    marked = with_lumped_sheets(
+        effective.build_input,
+        {region.port_sheet_id for region in effective.build_input.port_sheet_regions},
+    )
+    with pytest.raises(
+        InputError, match="not bound to a rectangular junction partition"
+    ):
+        build_prism_catalogue(marked, effective.representation)
 
 
 def test_a_host_attached_at_its_upper_face_puts_the_port_on_the_metal_top():

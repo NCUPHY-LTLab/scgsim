@@ -6,9 +6,9 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
-from scgsim.contracts.palace_run_folder import palace_problem
+from scgsim.contracts.palace_run_folder import PalaceProblem
 from scgsim.palace.results.index_contract import validate_index_entries
 from scgsim.palace.results.inspection_records import (
     SurfaceEprRecord,
@@ -21,19 +21,25 @@ from scgsim.palace.results.surface_contract import entry_rows, surface_epr_entri
 from scgsim.palace.results.tables import (
     read_csv_table,
     requested_modes,
+    snapshot_problem,
     validate_surface_table,
 )
 
 
 @dataclass(frozen=True)
 class SurfaceBinding:
-    """What one whole-surface Dielectric column integrates: its sidecar rows, Entities, Nets and film loss."""
+    """What one whole-surface Dielectric column integrates: its sidecar rows, Entities, Nets and film loss.
+
+    ``sidewall_edge`` is ``gap`` or ``no_gap`` for a metal-air side-wall row of a conductor with a banded face, None
+    for any other row.
+    """
 
     index: int
     interface_type: str
     name: str
     rows: tuple[str, ...]
     face_kinds: tuple[str, ...]
+    sidewall_edge: str | None
     entities: tuple[str, ...]
     nets: tuple[str, ...]
     attributes: tuple[int, ...]
@@ -85,7 +91,11 @@ def read_surface_bindings(
     """Bind each whole-surface Dielectric index to the sidecar rows, Entities and Nets it integrates."""
     entries = _entries(index_map)
     bindings = tuple(
-        SurfaceBinding(**_identity(entry), lineage=_lineage(entry))
+        SurfaceBinding(
+            **_identity(entry),
+            sidewall_edge=entry_rows(entry)[0]["sidewall_edge"],
+            lineage=_lineage(entry),
+        )
         for entry in entries
         if "inset" not in entry
     )
@@ -153,6 +163,11 @@ def _read_surface_table(path: Path, mode_count: int | None) -> ParsedTable:
     return table if mode_count is None else requested_modes(table, mode_count)
 
 
+def _series_kind(problem: PalaceProblem) -> Literal["mode", "excitation"]:
+    """What one row of a snapshot problem's surface-Q table is; ``snapshot_problem`` refused the problems of any other row."""
+    return "mode" if problem.solves_modes else "excitation"
+
+
 @dataclass(frozen=True)
 class SurfaceEprReader:
     """A native surface-Q table and its pass-local source bindings for detached EPR."""
@@ -175,7 +190,7 @@ class SurfaceEprReader:
             table = _read_surface_table(self.path, self.mode_count)
             validate_surface_table(table, self.surface_count, self.expected_rows)
             snapshots: list[SurfaceEprSeriesSnapshot] = []
-            problem = palace_problem(self.problem)
+            problem = snapshot_problem(self.problem, str(self.path))
             for row in table.rows:
                 series_index = int(row[problem.series_index])
                 records = tuple(
@@ -209,7 +224,7 @@ class SurfaceEprReader:
                         pass_index=self.pass_index,
                         source=self.source,
                         series_index=series_index,
-                        series_kind=problem.series,
+                        series_kind=_series_kind(problem),
                         records=records,
                         quality_factor_total=quality_factor,
                         t1_seconds=t1_seconds,
@@ -247,13 +262,13 @@ class SurfaceMarginEprReader:
         try:
             table = _read_surface_table(self.path, self.mode_count)
             validate_surface_table(table, self.surface_count, self.expected_rows)
-            problem = palace_problem(self.problem)
+            problem = snapshot_problem(self.problem, str(self.path))
             return tuple(
                 SurfaceMarginEprSeriesSnapshot(
                     pass_index=self.pass_index,
                     source=self.source,
                     series_index=int(row[problem.series_index]),
-                    series_kind=problem.series,
+                    series_kind=_series_kind(problem),
                     records=tuple(
                         SurfaceMarginEprRecord(
                             **binding.record_fields(),

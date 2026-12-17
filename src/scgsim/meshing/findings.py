@@ -50,10 +50,30 @@ class BadElement:
     volumes: tuple[int, ...]
     sgb_ids: tuple[str, ...]  # planned ids of those entities
     groups: tuple[str, ...]  # physical-group names of the faces around the element
+    # Physical-group names of the volume the element is in: the region to look for it in.
+    volume_groups: tuple[str, ...]
     feature_kinds: tuple[str, ...]  # kinds of the sidecar features covering its curves
     candidates: tuple[
         CurveCandidate, ...
     ]  # curves the repair loop may refine for this element
+
+    def report_record(self) -> dict[str, Any]:
+        """The element as the quality report lists it: where it is, what it touches, and its shape."""
+        return {
+            "element": self.element,
+            "quality": self.quality,
+            "centroid": list(self.centroid),
+            "shortest_edge_midpoint": list(self.shortest_edge_midpoint),
+            "edge_min": self.edge_min,
+            "edge_max": self.edge_max,
+            "location": self.location,
+            "curves": list(self.curves),
+            "points": list(self.points),
+            "sgb_ids": list(self.sgb_ids),
+            "groups": list(self.groups),
+            "volume_groups": list(self.volume_groups),
+            "feature_kinds": list(self.feature_kinds),
+        }
 
     @property
     def repairable(self) -> bool:
@@ -73,6 +93,7 @@ class BadElement:
             "volumes",
             "sgb_ids",
             "groups",
+            "volume_groups",
             "feature_kinds",
         ):
             fields[name] = tuple(fields[name])
@@ -81,8 +102,20 @@ class BadElement:
 
 
 @dataclass(frozen=True)
+class NodeMoves:
+    """What the free-node moves of one mesh found and changed (``free_nodes``).
+
+    ``bad_before`` is the number of tetrahedra below the threshold before the moves, ``moved_nodes`` the
+    number of free nodes left at a new place.
+    """
+
+    bad_before: int
+    moved_nodes: int
+
+
+@dataclass(frozen=True)
 class MeshAudit:
-    """Quality of one generated mesh."""
+    """Quality of one generated mesh, measured after the free-node moves, and what those moves did."""
 
     tetrahedra: int
     nodes: int
@@ -92,6 +125,9 @@ class MeshAudit:
     bad: tuple[
         BadElement, ...
     ]  # sorted by element tag; empty when attribution was not requested
+    # Tetrahedra below the threshold before the free-node moves, and the nodes those moves left at a new place.
+    bad_before_moves: int
+    moved_nodes: int
     mesh_seconds: float
     audit_seconds: float
 

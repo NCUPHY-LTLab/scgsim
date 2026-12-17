@@ -163,5 +163,5 @@ SGB 每一步怎麼做，附實例說明，見[幾何建構器內部實作](../c
 Surface EPR 的邊距會在建模時切進模型，成為條帶；[Surface EPR](surface-epr.qmd#surface-distance-band-correction) 用本例的左側金屬說明。模型的完整規則見 [GeometryPlan 參考](../reference/specs/geometry-plan.qmd)。
 
 ::: {.callout-note collapse="true" title="這個例子從哪裡來"}
-這個例子是公開測試 [`tests/test_rectangular_junction_geometry.py`](https://github.com/NCUPHY-LTLab/scgsim/blob/v3.0.0rc4/tests/test_rectangular_junction_geometry.py#L252) 中的 `physical_fixture()`，為了這些圖在左側金屬加上 1 µm 見方的孔洞。[案例索引](../images/sgb-concept/public-case-binding.json)記錄它的單位、近似設定，以及每張圖對應哪一步。
+這個例子是公開測試 [`tests/test_rectangular_junction_geometry.py`](https://github.com/NCUPHY-LTLab/scgsim/blob/847d18bb3969801857943adc5941608e1cc55c60/tests/test_rectangular_junction_geometry.py#L252) 中的 `physical_fixture()`，為了這些圖在左側金屬加上 1 µm 見方的孔洞。[案例索引](../images/sgb-concept/public-case-binding.json)記錄它的單位、近似設定，以及每張圖對應哪一步。
 :::

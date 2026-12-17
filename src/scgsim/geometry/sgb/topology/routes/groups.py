@@ -16,8 +16,9 @@ one -- so the unions are lists of primary group names, never overlapping Gmsh gr
 
 The face names, with the qualifier a band collision needs, come from
 :func:`~scgsim.geometry.sgb.topology.routes.face_names.name_faces`; everything below reads those final names.
-What routing decides about each face besides its name -- interface type, Net, face kind and the sides
-of a sheet's Surface-EPR rows -- is a :class:`RoutedFace`, decided here once; the sidecar reads it.
+What routing decides about each face besides its name -- interface type, Net, face kind, the sides
+of a sheet's Surface-EPR rows and whether a metal-air side wall lies on a gap edge -- is a :class:`RoutedFace`,
+decided here once; the sidecar reads it.
 
 Native tags are never part of this plan; they follow sorted group names and are only
 recorded by emission.
@@ -26,6 +27,7 @@ recorded by emission.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from scgsim.geometry.exact.errors import SgbError
@@ -43,6 +45,7 @@ from scgsim.geometry.sgb.topology.routes.naming import (
     volume_group,
 )
 from scgsim.geometry.sgb.topology.routes.policy import RoutePolicy
+from scgsim.geometry.sgb.topology.routes.sidewall_edges import NO_GAP
 from scgsim.refusal import internal
 
 
@@ -62,18 +65,20 @@ class RoutedFace:
     (``None`` for a face without a name); ``net`` the Net whose exposed conductor surface the face is;
     ``face_kind`` ``top``, ``bottom``, ``sidewall``, ``sheet``, ``interface`` or ``port``; ``sheet_sides``, for
     a ``SHEET`` face, the Surface-EPR row types of the face and the side each integrates
-    (:func:`~scgsim.geometry.sgb.records.interfaces.sheet_face_sides`), empty for every other face.  The face's
-    group is ``RoutedModel.face_group``.
+    (:func:`~scgsim.geometry.sgb.records.interfaces.sheet_face_sides`), empty for every other face;
+    ``sidewall_edge``, for a metal-air side wall of a conductor with a banded face, ``gap`` or ``no_gap``
+    (:mod:`.sidewall_edges`), ``None`` for every other face.  The face's group is ``RoutedModel.face_group``.
     """
 
     interface_type: str | None
     net: str | None
     face_kind: str
     sheet_sides: dict[str, str]
+    sidewall_edge: str | None
 
 
-def route_face(face: TopoFace) -> RoutedFace:
-    """The facts of one face (:class:`RoutedFace`)."""
+def route_face(face: TopoFace, sidewall_edge: str | None) -> RoutedFace:
+    """The facts of one face (:class:`RoutedFace`); ``sidewall_edge`` is the face's from :mod:`.sidewall_edges`."""
     interface = interface_type_of(face.neg_domain, face.pos_domain, face.owner)
     return RoutedFace(
         interface_type=interface,
@@ -86,6 +91,7 @@ def route_face(face: TopoFace) -> RoutedFace:
             if interface == SHEET
             else {}
         ),
+        sidewall_edge=sidewall_edge,
     )
 
 
@@ -117,14 +123,26 @@ class RoutedModel:
         )
 
 
-def apply_route(topology: Topology, policy: RoutePolicy) -> RoutedModel:
-    """Decide emission and group membership of every face and volume under a route."""
+def apply_route(
+    topology: Topology,
+    policy: RoutePolicy,
+    sidewall_edges: Mapping[str, str],
+) -> RoutedModel:
+    """Decide emission and group membership of every face and volume under a route.
+
+    ``sidewall_edges`` are ``gap`` or ``no_gap`` for each metal-air side wall of a conductor with a banded face, by
+    face id (:func:`.sidewall_edges.sidewall_edges`); the faces on no gap edge get a group of their own.
+    """
     emitted = frozenset(
         vid for vid, v in topology.volumes.items() if policy.is_emitted(v.domain)
     )
-    names = name_faces(topology, emitted)
+    no_gap = frozenset(fid for fid, edge in sidewall_edges.items() if edge == NO_GAP)
+    names = name_faces(topology, emitted, no_gap)
     face_group = names.group
-    faces = {fid: route_face(face) for fid, face in topology.faces.items()}
+    faces = {
+        fid: route_face(face, sidewall_edges.get(fid))
+        for fid, face in topology.faces.items()
+    }
     surfaces = _surface_groups(topology, emitted, names, faces)
     groups = _add_volume_groups(topology, emitted, surfaces.groups)
     return RoutedModel(

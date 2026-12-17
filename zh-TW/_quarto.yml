@@ -83,6 +83,7 @@ website:
     contents:
     - text: 首頁
       href: index.qmd
+    - docs/start/why-scgsim.qmd
     - docs/start/install.qmd
     - docs/start/first-simulation.qmd
     - docs/start/choose-a-simulation.qmd
@@ -105,6 +106,8 @@ website:
       - docs/guides/modes-palace.qmd
       - docs/guides/aedt-cpw-inputs.qmd
       - docs/guides/modes-hfss.qmd
+      - docs/guides/s-parameters-palace.qmd
+      - docs/guides/frequency-sweeps-palace.qmd
       - docs/guides/s-parameters-hfss.qmd
       - docs/guides/line-parameters-q2d.qmd
     - section: 結果

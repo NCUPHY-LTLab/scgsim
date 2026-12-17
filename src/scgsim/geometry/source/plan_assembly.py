@@ -173,7 +173,12 @@ def _port_unit_direction(angle_degrees: float) -> tuple[float, float]:
 
 
 def component_semantics(component: Any, path: str) -> Mapping[str, Any]:
-    """Read and validate one component's supported local semantics record."""
+    """Read and validate one component's supported local semantics record.
+
+    The record is all the plan reads of a component: of its ports, only those its ``ports`` name, the
+    sheets of lumped elements.  Any other port, whatever its type or layer, is never read, so a PDK may
+    add ports for display without changing the model.
+    """
     try:
         raw = component.info["component_semantics"]
     except (AttributeError, KeyError) as exc:
@@ -569,6 +574,14 @@ def _source_port(
         raise ValueError(
             _semantics(path, "ports").expected(
                 "name", "one component-local segment", name
+            )
+        )
+    if name not in cell.ports:
+        raise ValueError(
+            _semantics(path, "ports").expected(
+                "name",
+                f"a port of the component, one of {sorted(port.name for port in cell.ports if port.name)}",
+                name,
             )
         )
     port = cell.ports[name]

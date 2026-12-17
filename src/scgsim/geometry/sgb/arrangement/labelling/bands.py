@@ -11,7 +11,8 @@ with them.  This module owns the two questions asked of that arrangement afterwa
   the point are tested.  A lumped-port face is the exception: band seams stop at the port boundary, so the one
   face of a port may lie across several bands.  It is no band's surface (its area is left out of every band
   group), yet it lies in the support region and the coverage check counts it, so it carries band 0 of every
-  family whose support holds it (``nominal``), and it is never compared with a seam.
+  family whose support holds it (``nominal``), and it is never compared with a seam.  A lumped sheet is a hole of
+  the exposed-dielectric support beside it (``bands.supports``), so no such family holds it.
 * **Imprint check.**  Every required seam must be covered, without a gap, by level edges carrying its carrier,
   and the faces on either side of those edges must carry the bands the seam recorded.  A missing piece, a lost
   loop or a face labelled across a seam is a :class:`ValidationError` naming the place in um.  Clipping at the

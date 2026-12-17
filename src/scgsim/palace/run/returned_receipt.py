@@ -1,11 +1,15 @@
-# long-file: the receipt, the ending it states and the dry run travel to the solver host as one standalone script.
+# long-file: the record check, the receipt, the ending it states and the dry run travel to the solver host as one standalone script.
 
 """The receipt recorder of a manual Palace run: it runs in the run folder with only a Python interpreter.
 
-The run script calls it twice: ``verify-config`` before the solve, which records Palace's dry run of
-``config.json``, and then with the solver's exit codes, which writes the returned-run receipt.  For a run with
+The run script calls it three times: ``check-resource-record`` first, which stops the script before anything
+runs unless the run folder holds its handoff's resource record; ``verify-config`` before the solve, which records
+Palace's dry run of ``config.json``; and then with the solver's exit codes, which writes the returned-run receipt
+and the run's status into that resource record and the run metadata.  For a run with
 a convergence plan the receipt states how the solver ended from the runner's decision record, which it binds by
-hash.  The paths, problems and helpers it imports are the run-folder and convergence contracts; the copy
+hash.  When the config saves fields, it first writes the field manifest of the ParaView files Palace saved and
+records that manifest, not the field files, among the outputs.  The paths, problems and helpers it imports are
+the run-folder, field-manifest and convergence contracts; the copy
 ``prepare_handoff`` puts in the run folder carries their text in place of the imports, so the copy imports only
 the standard library.
 """
@@ -25,10 +29,15 @@ from scgsim.contracts.palace_convergence import (
     ConvergenceDecision,
     completed_stop_problem,
 )
+from scgsim.contracts.palace_field_manifest import (
+    field_manifest,
+    writes_paraview_fields,
+)
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONVERGENCE_DECISION,
     CONVERGENCE_PLAN,
+    FIELD_MANIFEST,
     HANDOFF_METADATA,
     NATIVE_METADATA,
     NATIVE_METADATA_NAME,
@@ -67,10 +76,58 @@ _WHERE_RUN_SCRIPT = "the run script that calls the recorder: prepare the handoff
 
 
 def _script_main() -> None:
-    """Run the step the run script asks for: ``verify-config`` before the solve, the receipt after it."""
-    if sys.argv[1:2] == ["verify-config"]:
+    """Run the step the run script asks for: the resource-record check first, the dry run, then the receipt."""
+    step = sys.argv[1:2]
+    if step == ["check-resource-record"]:
+        raise SystemExit(_check_resource_record(sys.argv[2:]))
+    if step == ["verify-config"]:
         raise SystemExit(_verify_config(sys.argv[2:]))
     raise SystemExit(_record_return(_return_request(sys.argv[1:])))
+
+
+# ---- The resource record, before anything runs --------------------------------------------------------
+
+
+def _check_resource_record(argv: list[str]) -> int:
+    """Require the run folder to hold its own handoff's resource record; exit 2 and say where it is when not.
+
+    The run script calls this before its setup commands and the dry run, because the receipt step writes the
+    run's status into the record: without it, a run would end with no status recorded.  The archive cannot
+    carry the record, which holds the archive's SHA-256, so the record is copied beside it.
+    """
+    parser = argparse.ArgumentParser(
+        description="Check that the run folder holds its handoff's resource record before Palace starts.",
+    )
+    parser.add_argument("run_dir", type=Path, help="The run folder of the handoff.")
+    root = parser.parse_args(argv).run_dir.expanduser().resolve()
+    problem = _resource_record_problem(root)
+    if problem is None:
+        return 0
+    print(
+        f"{problem}, so Palace was not started. The archive does not hold this record: copy this run's "
+        f"record from the computer that prepared the run, where it is {root.name}/{RESOURCE_RECORD} in the "
+        f"run folder beside the archive, to {root / RESOURCE_RECORD}, and run the script again.",
+        file=sys.stderr,
+    )
+    return 2
+
+
+def _resource_record_problem(root: Path) -> str | None:
+    """Why the run folder's resource record cannot take this run's status; None when it can."""
+    path = root / RESOURCE_RECORD
+    if not path.is_file():
+        return f"{RESOURCE_RECORD} is missing from this run folder"
+    try:
+        recorded = read_json(path).get("handoff_id")
+    except (OSError, ValueError, TypeError) as error:
+        return f"{RESOURCE_RECORD} cannot be read ({error})"
+    expected = read_json(root / HANDOFF_METADATA).get("handoff_id")
+    if recorded != expected:
+        return (
+            f"{RESOURCE_RECORD} is the record of handoff {recorded!r}, and this run folder is handoff "
+            f"{expected!r} ({HANDOFF_METADATA})"
+        )
+    return None
 
 
 # ---- The returned-run receipt -------------------------------------------------------------------------
@@ -260,6 +317,8 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     runtime_compatibility = _runtime_compatibility(root, compatibility_schema)
     config = read_json(root / CONFIG)
     ended = _how_it_ended(request, handoff)
+    if writes_paraview_fields(config):
+        _write_field_manifest(request, handoff)
     output_files = [
         record_for_path(root, path)
         for path in _output_paths(request, handoff, config, compatibility_schema, ended)
@@ -304,6 +363,21 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     if handoff.metadata.get("route_a_thin_film") is not None:
         receipt["route_a_thin_film"] = handoff.metadata["route_a_thin_film"]
     return receipt
+
+
+def _write_field_manifest(request: _ReturnRequest, handoff: _Handoff) -> None:
+    """Write the manifest of the ParaView files in the output folder and in each ``iteration<N>`` folder."""
+    root = request.root
+    folders = [
+        OUTPUT_DIR,
+        *(path.relative_to(root).as_posix() for path in _iteration_directories(root)),
+    ]
+    write_json_atomic(
+        confined_path(root, FIELD_MANIFEST),
+        field_manifest(
+            root, folders, handoff_id=handoff.handoff_id, problem=handoff.problem
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -458,12 +532,14 @@ def _output_paths(
     compatibility_schema: str | None,
     ended: _Ended,
 ) -> list[str]:
-    """Every output the receipt records: the tables, ``palace.json``, the log, the dry run, adapted meshes.
+    """Every output the receipt records: the tables, ``palace.json``, the log, the dry run, adapted meshes, fields.
 
     A run's result is its top-level tables, each required.  A solver the runner ended during its adaptive loop
     left no solve of its own at the top level (links into its last pass, or a solve under way): those tables
     are recorded when present, and for a stop at convergence the tables of the last pass recorded are
-    required instead.
+    required instead.  The problem's optional tables, which only some Palace builds write, are recorded where
+    they are present and never required.  A config that saves fields requires the field manifest, which stands
+    for the field files: they are recorded there, not here.
     """
     families = _written_families(handoff.problem, config)
     result_folder = ended.required_result_folder()
@@ -473,6 +549,11 @@ def _output_paths(
             for family in families
             if not ended.stopped
             or confined_path(request.root, output_table(family)).is_file()
+        ),
+        *(
+            output_table(family)
+            for family in palace_problem(handoff.problem).optional_families
+            if confined_path(request.root, output_table(family)).is_file()
         ),
         NATIVE_METADATA,
         *([request.log_path] if request.log_path else []),
@@ -486,6 +567,7 @@ def _output_paths(
             else []
         ),
         *([RUNTIME_COMPATIBILITY] if compatibility_schema is not None else []),
+        *([FIELD_MANIFEST] if writes_paraview_fields(config) else []),
     ]
     if collects_adapted_meshes(handoff.metadata.get("palace_identity")):
         paths.extend(adapted_mesh_output_paths(request.root, config))
@@ -529,9 +611,10 @@ def _written_families(problem: str, config: dict[str, Any]) -> tuple[str, ...]:
 def iteration_output_paths(
     root: Path, problem: str, *, config: dict[str, Any]
 ) -> list[str]:
-    """The output tables and ``palace.json`` present in the ``iteration<N>`` folders, by pass number."""
+    """The output tables, optional ones included, and ``palace.json`` present in the ``iteration<N>`` folders."""
     names = [
         *(table_name(family) for family in _written_families(problem, config)),
+        *(table_name(family) for family in palace_problem(problem).optional_families),
         NATIVE_METADATA_NAME,
     ]
     return [
@@ -794,7 +877,11 @@ def _verify_config(argv: list[str]) -> int:
         "SCGSim Palace config compatibility: "
         f"schema={probe.config_schema} dry_run_exit={dry_run.exit_code} "
         f"compatible={str(dry_run.verified).lower()} native_git_tag={observed_label} "
-        f"binary_sha_recorded={str(observed['runtime_binary_sha256'] is not None).lower()}"
+        "binary_sha_recorded="
+        + str(
+            observed["runtime_binary_sha256"] is not None
+            or observed["announced_binary_sha256"] is not None
+        ).lower()
     )
     return 0 if dry_run.verified else 78
 
@@ -820,13 +907,17 @@ def _probe_request(argv: list[str]) -> _ProbeRequest:
 
 
 def _observe_palace(probe: _ProbeRequest) -> ObservedIdentity:
-    """The release and schema Palace prints for ``--version``, and the binary it runs from."""
+    """The release and schema Palace prints for ``--version``, the executable it was given, and the binary it runs.
+
+    For ``command_style`` ``binary`` the executable is the binary.  For a wrapper, the binary is the one the
+    wrapper announces it runs for ``--version`` (``_announced_binary``), and none when it announces none.
+    """
     version = _run_probe(probe.command("--version"))
     native_git_tag = _single_line_value("Palace version", version.text)
-    binary = (
-        _resolved_executable(probe.executable)
-        if probe.command_style == "binary"
-        else None
+    executable = _resolved_executable(probe.executable)
+    binary = executable if probe.command_style == "binary" else None
+    announced = (
+        _announced_binary(version.text) if probe.command_style == "wrapper" else None
     )
     supported = version.exit_code == 0 and native_git_tag in _SUPPORTED_PALACE_TAGS
     return {
@@ -836,7 +927,32 @@ def _observe_palace(probe: _ProbeRequest) -> ObservedIdentity:
         "version_probe_exit_code": version.exit_code,
         "runtime_binary_identity": binary.name if binary is not None else None,
         "runtime_binary_sha256": sha256(binary) if binary is not None else None,
+        "executable_sha256": sha256(executable) if executable is not None else None,
+        "announced_binary_identity": announced.name if announced is not None else None,
+        "announced_binary_sha256": sha256(announced) if announced is not None else None,
     }
+
+
+# Palace's wrapper prints the command it is about to run: ``>> <binary> --version`` for the serial version
+# probe, after ``cd <dir> &&`` when it runs in a set work folder.  The binary path holds no space: the wrapper
+# runs it unquoted.
+_ANNOUNCED_COMMAND = re.compile(r"(?m)^>> (?:cd \S+ && )?(/\S+) --version\s*$")
+
+
+def _announced_binary(text: str) -> Path | None:
+    """The binary a wrapper announced it ran for ``--version``: None unless it names exactly one existing file.
+
+    The announcement is the wrapper's own statement of the command it runs next, as Palace's wrapper prints it;
+    SCGSim does not watch the process, so a wrapper that announced one binary and ran another would not show.
+    """
+    announced = _ANNOUNCED_COMMAND.findall(text)
+    if len(announced) != 1:
+        return None
+    try:
+        path = Path(announced[0]).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    return path if path.is_file() else None
 
 
 def _single_line_value(label: str, text: str) -> str | None:

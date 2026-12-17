@@ -24,6 +24,10 @@ carries the port identity:
   (``arrangement.labelling.prism_set.without_landings``), so the port keeps only its *active remainder*
   and shares the host's own edges.  A region bound to a rectangular junction partition is
   already the junction's central rectangle and keeps its full footprint, so it has no landing.
+* **Lumped sheet.**  A region marked as a lumped sheet (``LUMPED_SHEET_KEY``) carries a lumped
+  element of the plan, a port or an R, L and C, whose edges are distance origins of the SA and SS
+  bands (``bands.supports``).  Its edges must be the rectangle the solver models, so such a region
+  must be bound to its partition; an unbound one is refused.
 * **Identity.**  Port sheet id, source name, 1-based port index, normalised XY
   direction, host entity ids and source/target layers.  The hosts are in the order the
   direction meets them, start host then end host (``hosts_along_direction``), so a reader
@@ -46,6 +50,7 @@ from scgsim.geometry.models.physical import (
     PhysicalRepresentationPlan,
 )
 from scgsim.geometry.models.regions import (
+    LUMPED_SHEET_KEY,
     PortSheetRegionRecord,
     hosts_along_direction,
 )
@@ -54,6 +59,7 @@ from scgsim.geometry.models.representation import (
     RepresentationContext,
 )
 from scgsim.geometry.sgb.records.prisms import Footprint, PortIdentity, PrismRecord
+from scgsim.refusal import internal
 
 PORT_MATERIAL = "lumped_port"
 JUNCTION_PARTITION_KEY = "rectangular_junction_partition"
@@ -111,6 +117,15 @@ def _port_prism(
     footprint = Footprint.from_rings(exterior, holes)
     if footprint.twice_area() <= 0:
         raise InputError(f"{what} has an empty footprint")
+    partitioned = JUNCTION_PARTITION_KEY in region.metadata
+    lumped_sheet = bool(region.metadata.get(LUMPED_SHEET_KEY, False))
+    if lumped_sheet and not partitioned:
+        raise InputError(
+            internal(
+                f"{what} is marked as a lumped sheet but is not bound to a rectangular junction partition; "
+                "its band origins would be the drawn sheet's edges, not the rectangle the solver models"
+            )
+        )
     return PrismRecord(
         entity_id=region.port_sheet_id,
         footprint=footprint,
@@ -126,7 +141,8 @@ def _port_prism(
             host_entity_ids=hosts,
             target_layer=str(region.metadata.get("target_layer", "")),
             source_layer=region.source_layer,
-            lands_on_hosts=JUNCTION_PARTITION_KEY not in region.metadata,
+            lands_on_hosts=not partitioned,
+            lumped_sheet=lumped_sheet,
         ),
     )
 

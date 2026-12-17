@@ -1,7 +1,7 @@
 """Run folders with a stand-in Palace, and the real run script run on them: for the convergence stop tests.
 
-``prepared_run`` writes the config and handoff of a declared six-pass run whose ``palace`` is
-``palace_stand_in_solver``; ``start_script`` and ``finish_script`` run the generated script as a person or a
+``prepared_run`` writes the config and handoff of a declared six-pass Electrostatic, Eigenmode or Driven run
+whose ``palace`` is ``palace_stand_in_solver``; ``start_script`` and ``finish_script`` run the generated script as a person or a
 scheduler would, with a ``python3`` that sees only the standard library, and leave none of its processes.
 
 The declared run settles at pass 4 of the 6 its limit allows (``amr_max_passes=5``): every criterion holds at
@@ -20,8 +20,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from palace_convergence_support import (
+    driven,
     eigenmode,
     electrostatic,
+    write_driven_pass,
     write_eigenmode_pass,
     write_electrostatic_pass,
 )
@@ -42,6 +44,7 @@ from scgsim.palace import (
     Capacitance,
     ErrorIndicator,
     ModeFrequency,
+    SMatrix,
     SurfaceEpr,
 )
 from scgsim.palace.results.tables import count_index_entries
@@ -63,6 +66,15 @@ SETTLES_AT_5 = [
     (103.06, 300.51),
 ]
 """Every criterion holds at passes 4 and 5: converged at pass 5, the last before the run's final solve."""
+S11_SETTLES_AT_4 = [
+    (-10.0, 30.0),
+    (-12.0, 35.0),
+    (-12.01, 35.02),
+    (-12.01, 35.02),
+    (-12.01, 35.02),
+    (-12.01, 35.02),
+]
+"""A Driven run's S11 in dB and degrees: it changes by about 0.07 at pass 2 and 0.0004 at pass 3, then not."""
 NEVER_SETTLES = [(100.0 + 2 * k, 300.0 + k) for k in range(6)]
 NORMS = [0.2, 0.04, 0.03, 0.02, 0.02, 0.02]
 DECLARED = (
@@ -102,27 +114,56 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     shutdown_s: float = 0.0,
     finish_s: float = 0.0,
     ends_itself_on_decision: bool = False,
+    adaptive: bool = False,
+    logs: list[str] | None = None,
+    save_fields: int | str = 0,
+    correction=None,
 ) -> SimpleNamespace:
-    """Write the config and handoff of a six-pass run with its stand-in Palace; nothing runs yet."""
+    """Write the config and handoff of a six-pass run with its stand-in Palace; nothing runs yet.
+
+    ``adaptive`` makes a Driven run's sweep adaptive, declared by the error indicator alone, since Maximum
+    Delta S compares full solves.  ``logs`` is the text each pass prints as its solve starts.  ``save_fields``
+    is an Electrostatic run's ``set_electrostatic(save_fields=...)`` and an Eigenmode run's
+    ``set_eigenmode(save=...)``; an Eigenmode run has as many modes as each pass of ``values`` has frequencies.
+    ``correction`` is an Electrostatic plan's sealed Surface-EPR correction record, or None.
+    """
     if problem == "Electrostatic":
-        sim = electrostatic(tmp_path / "model")
+        sim = electrostatic(tmp_path / "model", correction=correction)
+        sim.set_electrostatic(save_fields=save_fields)
         values = values or SETTLES_AT_4
         criteria = DECLARED
+        write = write_electrostatic_pass
+    elif problem == "Driven":
+        sim = driven(tmp_path / "model", adaptive=adaptive)
+        values = values or S11_SETTLES_AT_4
+        criteria = (
+            (ErrorIndicator().below(0.05),)
+            if adaptive
+            else (SMatrix().within(delta_s=0.02), ErrorIndicator().below(0.05))
+        )
+        write = write_driven_pass
     else:
-        sim = eigenmode(tmp_path / "model", num_modes=1)
         values = values or [(5.0,), (5.2,), (5.2001,), (5.2001,), (5.2001,), (5.2001,)]
+        sim = eigenmode(tmp_path / "model", num_modes=len(values[0]))
+        sim.set_eigenmode(num_modes=len(values[0]), target=5e9, save=save_fields)
         criteria = (ModeFrequency().within(percent=0.1), ErrorIndicator().below(0.05))
+        write = write_eigenmode_pass
+    # An undeclared Eigenmode or Driven run states its own AMR tolerance; a declared one takes the declaration's.
     sim.set_numerical(
         amr_max_passes=len(values) - 1,
-        **({} if problem == "Electrostatic" else {"amr_update_fraction": 0.7}),
+        **(
+            {}
+            if problem == "Electrostatic"
+            else {
+                "amr_update_fraction": 0.7,
+                **({} if declare else {"amr_tolerance": 1e-3}),
+            }
+        ),
     )
     if declare:
         sim.set_convergence(*criteria, minimum_converged_passes=2)
     sim.write_config()
     counts = count_index_entries(read_json(sim.output_dir / INDEX_MAP))
-    write = (
-        write_electrostatic_pass if problem == "Electrostatic" else write_eigenmode_pass
-    )
     passes = []
     for number, value in enumerate(values, start=1):
         folder = tmp_path / "solve" / f"pass{number}"
@@ -133,6 +174,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
                 "norm": NORMS[number - 1],
                 "solve_s": (solve_s or [0.05] * len(values))[number - 1],
                 "refine_s": (refine_s or [0.05] * len(values))[number - 1],
+                "log": (logs or [""] * len(values))[number - 1],
             }
         )
     pids = tmp_path / "pids.json"

@@ -21,8 +21,8 @@ A resolved Palace run (`ResolvedPalaceResult`) has one call per view:
 | Call | Shows |
 |---|---|
 | `show_run_trustworthiness()` | Which run it is and whether it converged: the trust report, [below](#declared-convergence) |
-| `show_physics_quantities()` | The capacitance matrix or the mode frequencies, and Surface EPR |
-| `show_simulation_benchmark()` | The time and size of each pass |
+| `show_physics_quantities()` | The capacitance matrix, the mode frequencies or the S-parameters, and Surface EPR |
+| `show_simulation_benchmark()` | The time and size of each pass, or of a Driven run's solves |
 | `show_all_results()` | All three, in this order |
 
 A resolved AEDT run (`ResolvedRun`) has `show_all_results()`, in the order
@@ -104,6 +104,125 @@ For a run that came back in part, `inspect_run_trustworthiness()` shows the
 same table for the passes the folder holds, and the verdict counts the passes
 read, for example "3 passes read (passes 1, 4 and 5)".
 
+## The cost of each pass {#pass-cost}
+
+`show_simulation_benchmark()` of an Electrostatic or Eigenmode run shows one
+row per pass: its degrees of freedom, its mesh elements, the time of that pass
+and the peak memory of a node so far. Its `data["pass_cost_records"]` holds
+the same passes for a program, and each record's `phases` says where the time
+and memory of its pass went. For the last pass of a two-strip Electrostatic
+run refined five times:
+
+```python
+records = result.show_simulation_benchmark().data["pass_cost_records"]
+estimation = records[-1]["phases"]["error_estimation"]
+estimation["seconds"]                     # 46.48
+estimation["peak_node_memory_growth_mb"]  # 8286.87
+estimation["palace_phases"]               # ("Estimation", "Construction", "Solve")
+```
+
+`phases` has one entry per group of Palace's phases, always in this order:
+
+| Group | Palace's phases |
+|---|---|
+| `initialization` | Initialization, Mesh Preprocessing |
+| `operator_construction` | Operator Construction, with its wave-port phases |
+| `linear_solve` | Linear Solve, with its Setup, Preconditioner and Coarse Solve |
+| `eigenvalue_solve` | Eigenvalue Solve, Div.-Free Projection |
+| `error_estimation` | Estimation, with its Construction and Solve |
+| `mesh_adaptation` | Adaptation, with its Rebalancing: the refinement that made this pass's mesh |
+| `postprocessing` | Postprocessing, Far Fields, Disk IO |
+| `field_output` | ParaView and grid-function field files |
+| `other` | Every other phase Palace times, such as Time Stepping |
+
+Each entry has three values:
+
+- `seconds`: the time this pass spent in the group's phases. Palace counts
+  time from the start of the run, so this is the difference from the pass
+  before, as for the time of the pass itself. The phases do not overlap, so
+  the groups add up to the time of the pass, less the moments between two
+  phases.
+- `peak_node_memory_growth_mb`: how much the group's phases raised the peak
+  memory of a node, from the start of the run to the end of this pass, in
+  megabytes of 2^20 bytes. A peak is the highest value so far, so it is not
+  split by pass, like the pass's own peak memory.
+- `palace_phases`: the phases the group adds up, by their names in Palace's
+  `palace.json`.
+
+A group that did not run is `None`, not 0. Its `seconds` are `None` when none
+of its phases ran in this pass (an Electrostatic run has no eigenvalue solve,
+and initialization runs in pass 1 only), and its memory is `None` until one of
+them has run. When the time of a pass cannot be told, `elapsed_pass_reason`
+says why and no group has `seconds`. `phases` is `None` for a pass whose
+`palace.json` does not record the time and memory of each phase, and then no
+group has `seconds` in the pass after it either, because the seconds are the
+difference from the pass before.
+
+The values are those Palace writes in each pass's `palace.json`: the time on
+MPI rank 0 and, for memory, the node where it rose most. Palace's log prints
+the same timers with the mean over the ranks, which differs from rank 0 by a
+few milliseconds per group.
+
+Below the table, the figure *Time by phase per AMR pass* draws these seconds:
+one bar per pass, one piece per group that has `seconds`, stacked from the
+bottom in the order above. A group whose `seconds` are `None` draws no piece.
+A pass where no group has `seconds` draws no bar and is marked *not split*;
+its hover says why: Palace recorded no time by phase for it, the time of the
+pass cannot be told, or the pass before it recorded none. Memory is not drawn:
+each value is the highest so far, so a stacked bar would read as what one pass
+used.
+
+## A Driven run {#driven-run}
+
+A resolved Palace Driven run (S-parameters, from `DrivenSim`) has the same
+calls. Its trust and physics views are a `DrivenTrustReport` and a
+`DrivenPhysicsReport`; its benchmark is the shared one.
+
+`show_run_trustworthiness()` shows, in order:
+
+1. **Run Identity**: the same five cards, and the notice of a failed run.
+2. **Convergence**: the sweep, each of its ranges and, for more than one,
+   the number of frequencies they merge into (`2–10 GHz, 81 points`;
+   `4–9 GHz, 501 points; 7.3–7.34 GHz, 4,001 points; 4,497 frequencies`;
+   a range of full solves ends in `, full solve`: `7.3566 GHz, full solve`),
+   the sampling (`uniform`, or `adaptive, tolerance 0.001` with its cap when
+   one is set), the FEM order, the mesh elements and the declared convergence, which is
+   `not declared`: a Driven run declares none yet. For an adaptive sweep, a
+   table gives each port's samples (the full solves its reduced model was
+   built from), the model's estimated error, headed by the tolerance
+   (`Estimated error ≤ 0.001`), and the frequencies it solved at, in the
+   order Palace added them. A run whose adaptive sweep reached its maximum
+   number of samples for a port is still reported: the reason is under
+   **Not read**, and no S-parameters are drawn.
+3. **Reciprocity and passivity**, recorded and not judged. The reciprocity
+   error is the largest `|Sij − Sji|` over every pair of ports and every
+   frequency; a network without magnetized or active parts has none. The
+   largest singular value of S over the frequencies is at most 1 for a
+   passive network. A one-port run has only the second, under **Passivity**.
+
+`show_physics_quantities()` shows the ports in the S-matrix's order, each with
+its name in the plan and its impedance; |S| in dB against frequency in two
+figures, **Reflection** (`S11`, `S22`) apart from **Transmission** (`S21`,
+`S12`), since a matched line reflects at about −40 dB and transmits at about
+−0.001 dB; and the **Phase** of every entry in degrees. An entry takes its
+excited port's line style, so `S12` is dashed over `S21` where a reciprocal
+network draws them on top of each other. Then **Surface EPR**: one figure per
+interface type, MA, MS and SA, its participation against frequency. With two
+ports or more, each driven port is a group of lines: the whole surfaces, and
+one line for each inset. No T1 and no device Q is derived: a driven
+participation is the share of the electric energy at one frequency with one
+port driven.
+
+`show_simulation_benchmark()` shows the full solves (Palace's linear solves,
+one per excited port and solved frequency: every frequency of a uniform
+sweep, the samples of an adaptive one), the total wall time and the wall time
+per solve, the peak node and rank memory, the degrees of freedom, the mesh
+elements and the MPI and OpenMP counts; then the mesh and Palace's timers.
+
+`inspect_run_trustworthiness(run_dir)` reads a returned Driven folder as it
+came back, complete or partial: its identity, its failure, its sweep and its
+cost. Only a resolved run's S-parameters are read and drawn.
+
 ## Physics quantities {#physics-quantities}
 
 Each quantity stays the solver's, with its own units, conductor or port order
@@ -168,7 +287,7 @@ degree-of-freedom number is an estimate, not Palace's count;
 
 ::: {#palace-run-schemas .callout-important title="Palace run folders of older schemas are not read"}
 Result reading reads mesh manifest `schema_version` 2, Palace index map
-`schema_version` 3 and detached EPR results `scgsim.palace.epr-result.v3`. A
+`schema_version` 6 and detached EPR results `scgsim.palace.epr-result.v6`. A
 run folder or detached result of an older schema is refused with an error that
 names its version. To read such a study again, prepare it with the current
 package and run it again.
@@ -183,5 +302,6 @@ says how to read them for a study.
 
 ## Not available {#current-palace-scope}
 
-Palace Driven and Magnetostatic reports, a plot of Palace's `domain-E.csv`
-volume energy, and an export format for a report.
+Palace Magnetostatic reports, a convergence declaration for a Driven run, a
+plot of Palace's `domain-E.csv` volume energy, and an export format for a
+report.

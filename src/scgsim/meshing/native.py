@@ -1,4 +1,4 @@
-"""Gmsh meshing in the current process: load the XAO, apply the sizes, mesh, audit and write.
+"""Gmsh meshing in the current process: load the XAO, apply the sizes, mesh, move free nodes, audit and write.
 
 Owns every Gmsh option the module sets, each with the measurement behind it.  It runs only inside the
 worker process (``worker``): a fresh process per round is a requirement, because results in a long
@@ -18,6 +18,7 @@ import gmsh
 from .audit import audit_current_mesh
 from .features import SidecarFeatures
 from .findings import MeshAudit
+from .free_nodes import raise_bad_tetrahedra
 from .job import MeshJob
 from .sizing import BoundingBox, LocalSize, SizeField, SizeRequests
 
@@ -40,9 +41,10 @@ class NativeRound:
 def mesh_in_current_process(job: MeshJob, features: SidecarFeatures) -> NativeRound:
     """Run ``job`` in a fresh Gmsh session of this process and return what it wrote.
 
-    The linear mesh is audited and written first.  Raising the order happens last, in this session, because
-    placing the extra nodes of a curved element on its CAD face needs the CAD that only this session still
-    has: a mesh read back from a file has lost it.
+    The tetrahedra below the threshold are raised by moving their free nodes (``free_nodes``) when the job
+    asks; then the linear mesh is audited and written.  Raising the order happens last, in this session,
+    because placing the extra nodes of a curved element on its CAD face needs the CAD that only this session
+    still has: a mesh read back from a file has lost it.
     """
     gmsh.initialize(["-noenv"])
     try:
@@ -53,9 +55,14 @@ def mesh_in_current_process(job: MeshJob, features: SidecarFeatures) -> NativeRo
         _add_size_fields(job.sizes)
         started = time.perf_counter()
         gmsh.model.mesh.generate(3)
+        moves = raise_bad_tetrahedra(job.threshold) if job.move_nodes else None
         mesh_seconds = time.perf_counter() - started
         audit = audit_current_mesh(
-            features, job.threshold, attribute=job.attribute, mesh_seconds=mesh_seconds
+            features,
+            job.threshold,
+            attribute=job.attribute,
+            mesh_seconds=mesh_seconds,
+            moves=moves,
         )
         _write(job.msh)
         return _elevate_if_accepted(job, audit)

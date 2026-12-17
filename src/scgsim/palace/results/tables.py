@@ -15,7 +15,14 @@ from scgsim.contracts.palace_index_map import (
     LUMPED_PORT_SECTION,
     TERMINAL_SECTION,
 )
-from scgsim.contracts.palace_run_folder import EIGENMODE, palace_problem
+from scgsim.contracts.palace_run_folder import (
+    DRIVEN,
+    EIGENMODE,
+    ELECTROSTATIC,
+    PalaceProblem,
+    output_table,
+    palace_problem,
+)
 from scgsim.palace.results.artifacts import (
     expect_int,
     expect_list,
@@ -23,9 +30,69 @@ from scgsim.palace.results.artifacts import (
     expect_scalar,
     optional_dict,
 )
+from scgsim.palace.results.driven_tables import validate_driven_table
 from scgsim.palace.results.resolved_records import ParsedTable
+from scgsim.palace.results.table_rows import (
+    require_finite_data,
+    require_ordered_index,
+    require_positive_index,
+    require_surface_q_data,
+    validate_error_indicators,
+)
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared, found_text, internal
+
+READ_PROBLEMS = (ELECTROSTATIC.name, EIGENMODE.name, DRIVEN.name)
+"""The problems whose returned run folders ``resolve_palace_result`` reads: every problem SCGSim writes."""
+SNAPSHOT_PROBLEMS = (ELECTROSTATIC.name, EIGENMODE.name)
+"""The problems whose tables the AMR snapshot readers read, a row per mode or excitation.  A Driven run's rows
+are frequencies: ``driven_result()`` reads them, and its report never reaches these readers."""
+
+
+def read_problem(name: object, subject: str) -> PalaceProblem:
+    """The problem record of the returned run folder ``subject`` names, for a problem SCGSim reads.
+
+    Every reader of a returned run folder starts here, so a problem SCGSim prepares before it reads it is
+    refused by name before any table of it is read as another problem's.
+
+    Raises:
+        ValueError: ``name`` is not a problem SCGSim writes.
+        NotImplementedError: ``name`` is a problem SCGSim writes but does not read.
+    """
+    problem = palace_problem(name)
+    if problem.name not in READ_PROBLEMS:
+        raise NotImplementedError(
+            Declared(
+                f"the {problem.name} run folder {subject}",
+                f"your own reading of the run: open {output_table(problem.primary_table)} and the "
+                "other tables Palace wrote beside it",
+            ).refusal(
+                f"SCGSim prepares {problem.name} runs but does not read them back yet; it reads "
+                f"{', '.join(READ_PROBLEMS)} runs"
+            )
+        )
+    return problem
+
+
+def snapshot_problem(name: object, subject: str) -> PalaceProblem:
+    """The problem record of ``subject``, for a problem whose tables the AMR snapshot readers read.
+
+    Those readers take a row as a mode or an excitation.  The report sends a Driven run, whose rows are
+    frequencies, to its own view before any snapshot is read, so reaching here with one is SCGSim's error.
+
+    Raises:
+        ValueError: ``name`` is not a problem SCGSim writes.
+        RuntimeError: ``name`` is Driven.
+    """
+    problem = read_problem(name, subject)
+    if problem.name not in SNAPSHOT_PROBLEMS:
+        raise RuntimeError(
+            internal(
+                f"the AMR snapshot readers were given the {problem.name} table {subject}; they read "
+                f"{' and '.join(SNAPSHOT_PROBLEMS)} tables"
+            )
+        )
+    return problem
 
 
 def output_families(
@@ -63,10 +130,18 @@ def validate_table(
             Declared(f"{table.path}", RETURNED_RUN_FOLDER).refusal("has no result rows")
         )
 
-    if palace_problem(problem).solves_modes:
-        _validate_eigenmode_table(table, index_counts, config)
-    else:
+    # What a row is decides which validator reads the table: an excitation, a mode or a frequency.
+    series = palace_problem(problem).series
+    if series == "excitation":
         _validate_electrostatic_table(table, index_counts, config)
+    elif series == "mode":
+        _validate_eigenmode_table(table, index_counts, config)
+    elif series == "frequency":
+        validate_driven_table(table, index_counts, config)
+    else:
+        raise ValueError(
+            internal(f"no table validator reads rows of series {series!r}")
+        )
 
 
 def _validate_matrix_table(
@@ -114,10 +189,10 @@ def _validate_matrix_table(
         )
 
     for row in table.rows:
-        _require_finite_data(row)
+        require_finite_data(row)
         if include_index:
-            _require_positive_index(row.get("i"))
-    _require_ordered_index(table, "i", expected_count)
+            require_positive_index(row.get("i"))
+    require_ordered_index(table, "i", expected_count)
 
 
 def _validate_terminal_voltage_table(table: ParsedTable, terminal_count: int) -> None:
@@ -141,9 +216,9 @@ def _validate_terminal_voltage_table(table: ParsedTable, terminal_count: int) ->
             ).refusal("must be V_inc[i]")
         )
     for row in table.rows:
-        _require_finite_data(row)
-        _require_positive_index(row.get("i"))
-    _require_ordered_index(table, "i", terminal_count)
+        require_finite_data(row)
+        require_positive_index(row.get("i"))
+    require_ordered_index(table, "i", terminal_count)
 
 
 def _validate_eig_table(table: ParsedTable, expected_modes: int) -> None:
@@ -162,7 +237,7 @@ def _validate_eig_table(table: ParsedTable, expected_modes: int) -> None:
             )
         )
     for row in table.rows:
-        _require_finite_data(
+        require_finite_data(
             {
                 key: value
                 for key, value in row.items()
@@ -175,7 +250,7 @@ def _validate_eig_table(table: ParsedTable, expected_modes: int) -> None:
                 f"must contain {expected_modes} eig rows; found {len(table.rows)}"
             )
         )
-    _require_ordered_index(table, "m", expected_modes)
+    require_ordered_index(table, "m", expected_modes)
 
 
 def _validate_port_table(
@@ -217,14 +292,14 @@ def _validate_port_table(
             _require_coupling_q_data(row)
     else:
         for row in table.rows:
-            _require_finite_data(row)
+            require_finite_data(row)
     if len(table.rows) != expected_modes:
         raise ValueError(
             Declared(f"{table.path}", RETURNED_RUN_FOLDER).refusal(
                 f"must contain {expected_modes} mode rows; found {len(table.rows)}"
             )
         )
-    _require_ordered_index(table, "m", expected_modes)
+    require_ordered_index(table, "m", expected_modes)
 
 
 # The header of each column port n has in a port table, as Palace 0.18.1 writes it.
@@ -284,8 +359,8 @@ def _validate_domain_table(
             )
         )
     for row in table.rows:
-        _require_finite_data(row)
-    _require_ordered_index(table, index_name, expected_rows)
+        require_finite_data(row)
+    require_ordered_index(table, index_name, expected_rows)
 
 
 def validate_surface_table(
@@ -329,26 +404,8 @@ def validate_surface_table(
             )
         )
     for row in table.rows:
-        _require_surface_q_data(row)
-    _require_ordered_index(table, index_name, expected_rows)
-
-
-def _validate_error_indicators(table: ParsedTable) -> None:
-    """Require the native scalar AMR-indicator table shape and finite values."""
-    if tuple(table.headers) != ("Norm", "Minimum", "Maximum", "Mean"):
-        raise ValueError(
-            Declared(
-                f"{table.path} error-indicators header", RETURNED_RUN_FOLDER
-            ).refusal("is malformed")
-        )
-    for row in table.rows:
-        _require_finite_data(row)
-    if len(table.rows) != 1:
-        raise ValueError(
-            Declared(f"{table.path}", RETURNED_RUN_FOLDER).refusal(
-                "must contain exactly one error indicator row"
-            )
-        )
+        require_surface_q_data(row)
+    require_ordered_index(table, index_name, expected_rows)
 
 
 def read_csv_table(path: Path) -> ParsedTable:
@@ -443,7 +500,7 @@ def read_requested_modes(path: Path, mode_count: int) -> ParsedTable:
     skips, reorders or lacks a requested mode is refused, never read by position.
     """
     table = requested_modes(read_csv_table(path), mode_count)
-    _require_ordered_index(table, "m", mode_count)
+    require_ordered_index(table, "m", mode_count)
     return table
 
 
@@ -486,73 +543,12 @@ def _parse_cell(value: str) -> Any:
         return value
 
 
-def _require_finite_data(
-    row: Mapping[str, Any],
-    *,
-    allow_infinite: bool = False,
-    allow_non_numeric: bool = False,
-) -> None:
-    """Reject missing, boolean or nonfinite numerical row values outside explicit exclusions."""
-    for key, value in row.items():
-        if value is None:
-            raise ValueError(
-                Declared(
-                    f"result row has a missing entry in column {key!r}",
-                    RETURNED_RUN_FOLDER,
-                ).refusal(found_text(dict(row)))
-            )
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            if not allow_non_numeric:
-                raise ValueError(
-                    Declared(
-                        f"result value in column {key!r}", RETURNED_RUN_FOLDER
-                    ).refusal("is not numeric")
-                )
-            continue
-        if math.isnan(value) or (not allow_infinite and not math.isfinite(value)):
-            raise ValueError(
-                Declared(
-                    f"result value in column {key!r}", RETURNED_RUN_FOLDER
-                ).refusal("is non-finite")
-            )
-
-
-def _require_surface_q_data(row: Mapping[str, Any]) -> None:
-    """Permit only native lossless-Q infinities; all participation stays finite."""
-
-    for key, value in row.items():
-        if (
-            value is None
-            or isinstance(value, bool)
-            or not isinstance(value, (int, float))
-        ):
-            raise ValueError(
-                Declared(
-                    f"result value in column {key!r}", RETURNED_RUN_FOLDER
-                ).refusal("is not numeric")
-            )
-        if math.isnan(value):
-            raise ValueError(
-                Declared(
-                    f"result value in column {key!r}", RETURNED_RUN_FOLDER
-                ).refusal("is non-finite")
-            )
-        if math.isinf(value) and (
-            value < 0 or not (key == "Q" or key.startswith("Q_surf["))
-        ):
-            raise ValueError(
-                Declared(
-                    "only a positive solver-native Q", RETURNED_RUN_FOLDER
-                ).refusal(f"may contain infinity; got {key!r}")
-            )
-
-
 def _require_coupling_q_data(row: Mapping[str, Any]) -> None:
     """Permit a coupling Q of +inf, for a mode a port does not load (its κ is 0); every Q must be positive.
 
     Palace writes Q_ext = Re f / |κ_ext|, so a Q at or below zero is not one it wrote.
     """
-    _require_finite_data(
+    require_finite_data(
         {
             key: value
             for key, value in row.items()
@@ -566,30 +562,6 @@ def _require_coupling_q_data(row: Mapping[str, Any]) -> None:
                     f"must be positive; got {value!r}"
                 )
             )
-
-
-def _require_ordered_index(
-    table: ParsedTable, column: str, expected_count: int
-) -> None:
-    """Require the table index to be the complete ordered sequence from 1 through N."""
-    values = [row.get(column) for row in table.rows]
-    expected = list(range(1, expected_count + 1))
-    if values != expected:
-        raise ValueError(
-            Declared(f"{table.path} {column!r} values", RETURNED_RUN_FOLDER).refusal(
-                f"must be ordered 1..{expected_count}"
-            )
-        )
-
-
-def _require_positive_index(value: Any) -> None:
-    """Require a positive integer native mode or excitation index."""
-    if not isinstance(value, (int, float)) or value != int(value) or value <= 0:
-        raise ValueError(
-            Declared(
-                "matrix row index must be a positive integer", RETURNED_RUN_FOLDER
-            ).refusal(found_text(value))
-        )
 
 
 def eigenmode_count(config: dict[str, Any]) -> int:
@@ -626,7 +598,62 @@ def _validate_electrostatic_table(
     elif table.name == "surface-Q":
         validate_surface_table(table, index_counts["surface"], expected_rows)
     elif table.name == "error-indicators":
-        _validate_error_indicators(table)
+        validate_error_indicators(table)
+    elif table.name in _REGION_MATRIX_COLUMNS:
+        _validate_region_matrix_table(table, index_counts)
+
+
+# Palace pull request 1123 (head 1736ad5, ``ElectrostaticSolver::PostprocessTerminals``): for each region k
+# of its kind, ascending, and each terminal j, ascending, the column ``<name>[k][i][j] (F)``.  ``k`` is the
+# Energy Index of a domain (that of ``E_elec[k]``) or the Dielectric Index of a surface (``p_surf[k]``).
+_REGION_MATRIX_COLUMNS = {
+    "domain-Cp": ("Cp_elec", "domain"),
+    "surface-Cp": ("Cp_surf", "surface"),
+}
+
+
+def _validate_region_matrix_table(
+    table: ParsedTable, index_counts: dict[str, int]
+) -> None:
+    """Require one row per terminal and one column per region and terminal, each named by its Palace index.
+
+    The regions and terminals are the index map's, numbered 1..K and 1..N, so a header naming another index
+    is refused: no column is bound by its place.
+    """
+    name, kind = _REGION_MATRIX_COLUMNS[table.name]
+    regions, terminals = index_counts[kind], index_counts["terminal"]
+    if regions <= 0:
+        raise ValueError(
+            Declared(
+                f"the index map configures no {kind} region, but the {table.name} table is present",
+                RETURNED_RUN_FOLDER,
+            ).refusal(found_text(regions))
+        )
+    expected_headers = (
+        "i",
+        *(
+            f"{name}[{k}][i][{j}] (F)"
+            for k in range(1, regions + 1)
+            for j in range(1, terminals + 1)
+        ),
+    )
+    if table.headers != expected_headers:
+        raise ValueError(
+            Declared(f"{table.path} {table.name} headers", RETURNED_RUN_FOLDER).refusal(
+                f"must be 'i' and {name}[k][i][j] (F) for the index map's {regions} {kind} regions k and "
+                f"{terminals} terminals j; found {len(table.headers)} columns starting "
+                f"{list(table.headers[:3])}"
+            )
+        )
+    if len(table.rows) != terminals:
+        raise ValueError(
+            Declared(f"{table.path}", RETURNED_RUN_FOLDER).refusal(
+                f"must contain {terminals} terminal rows; found {len(table.rows)}"
+            )
+        )
+    for row in table.rows:
+        require_finite_data(row)
+    require_ordered_index(table, "i", terminals)
 
 
 def _validate_eigenmode_table(
@@ -647,4 +674,16 @@ def _validate_eigenmode_table(
     elif table.name == "surface-Q":
         validate_surface_table(table, index_counts["surface"], expected_rows)
     elif table.name == "error-indicators":
-        _validate_error_indicators(table)
+        validate_error_indicators(table)
+
+
+def _validate_port_rows(table: ParsedTable, expected: int) -> None:
+    """Validate ordered finite native port rows with their declared width."""
+    for idx, row in enumerate(table.rows, start=1):
+        require_finite_data(row)
+        if len(row) != expected:
+            raise ValueError(
+                Declared(f"{table.path} row {idx}", RETURNED_RUN_FOLDER).refusal(
+                    "has malformed data width"
+                )
+            )

@@ -124,7 +124,7 @@ lumped port 的 sheet 放在 host 導體的**物理 support plane**：導體貼�
 
 1. **port 是兩個 volume 之間的 face。** 在 gap 內，這個平面上方是 vacuum、下方是 substrate，所以 Route B 與 C 的 port 與 Route A 一樣，是兩個 volume 之間的一般 face：沒有任何 volume 的 `embedded_faces` 含有它，`port[*].host_volumes` 為空，`adjacent_volumes` 有兩個。它的邊與相鄰金屬的 wall 和底面共用。
 2. **port 佔去它在 SA 平面上的面積。** 同一個平面的 substrate–vacuum 介面減去 port footprint，所以 SA band 的 face 不含 port 蓋住的部分；band 的 seam 在 port 的邊界停下，所以 port 是一個 face，group `PORT::<id>` 就是這個 face（規則見 [Inset band 怎麼量](inset-imprint.qmd#band-measure)）。
-3. **band 不動。** band 的 distance origin 是 gap edge，判斷時 port 當作不存在（見 [Inset band 怎麼量](inset-imprint.qmd#band-measure)）；port 只拿走它蓋住的面積，不移動任何 band 的邊界。
+3. **band 不動。** band 的 distance origin 是 gap edge，判斷時 port 當作不存在（見 [Inset band 怎麼量](inset-imprint.qmd#band-measure)）；port 只拿走它蓋住的面積，不移動任何 band 的邊界。集總 sheet（plan 宣告了集總元件的 sheet）例外：它的長邊是 SA band 的 distance origin，見 [集總 sheet 的邊](inset-imprint.qmd#lumped-sheet-origin)。
 
 在 pad-in-ground 範例（production 的真實輸入，Route B 與 C；SA 的 `SolutionInterface("substrate", "VACUUM_REGION", z_um=0.0)`，margin 0.5 與 1 µm）中，gap 環的 support 面積是 1 200 µm²，port footprint 是 40 µm²（12 × 4 µm 減去兩端各 1 × 4 µm 的 landing）：
 
@@ -137,7 +137,7 @@ lumped port 的 sheet 放在 host 導體的**物理 support plane**：導體貼�
 | 合計 | 1 200 | 1 160 | 40 = `PORT::PORT_SHEET__P1__0000` |
 :::
 
-三個 band 的總和加上 port 面積，等於沒有 port 時的總和（測試 `test_a_port_removes_its_footprint_from_the_sa_bands_without_moving_a_band` 對 Route B 與 C 檢查）。重現資料在文末。
+三個 band 的總和加上 port 面積，等於沒有 port 時的總和（測試 `test_a_port_without_a_junction_removes_its_footprint_from_the_sa_bands_without_moving_a_band` 對 Route B 與 C 檢查）。重現資料在文末。
 
 ## volume 內部的 sheet 仍是 embedded face {#the-route-b-port-is-an-embedded-face}
 
@@ -169,7 +169,7 @@ D1 已決定 **Route C 屬於 v1**，production 已實作。導體 volume 保留
 - 一個 cell 是否成為 face，取決於它上下的 domain 是否相同；同一個金屬 cell，在 A 中是上下 domain 不同的 sheet face，在 B 中是金屬底面與頂面的 `MS`、`MA` face，金屬內部不輸出 face。
 - Route A 的 sheet 來自 S1 對有限厚度來源的近似；production 的 Route A 只拒絕 S1 之後仍是有限厚度的 film。
 - 每個輸出的 face 與 volume 有一個 primary group；依 Net 或種類的 group 清單由 group 的欄位篩出，不是另一個 Gmsh group。
-- lumped port 位於 host 的 support plane（PDK 宣告的 film attachment face）；它佔去該處的 SA 面積，但不移動任何 band。
+- lumped port 位於 host 的 support plane（PDK 宣告的 film attachment face）；它佔去該處的 SA 面積，但不移動任何 band；集總 sheet（plan 宣告了集總元件的 sheet）例外：它的長邊是 SA band 的 distance origin，見 [集總 sheet 的邊](inset-imprint.qmd#lumped-sheet-origin)。
 - Route A 只拒絕仍有限厚度的 film，保留有限厚度本體（bump 等）；Route B 與 C 拒絕導體 sheet；Route C 保留並 mesh 導體 volume。
 - 下一步：route 之外的分割，例如 port 與 band，見 [Cut family](cut-families.qmd)。
 

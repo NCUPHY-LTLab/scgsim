@@ -91,7 +91,7 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 ### 索引對照的列、側與 crack 薄片 {#index-map-rows}
 
 ::: {.callout-note collapse="true" title="列、側與裂開的 sheet"}
-索引映射（結構 v3）為每個表面列記錄 `row` 與 `group`、`interface_type`、`band`、`side`、`face_sides`、`entities`、`net` 與 `attributes`，並以譜系成員資格作為歸屬資訊：譜系不加權任何東西。單側列把 `above` 或 `below` 對應到 Palace 後處理的側。兩側都是真空的 Route A sheet 是一個從兩側積分的面，需要 Palace 的內部邊界裂開；SCGSim 恰好在某個已設定的列有 `shared_face_group` 時寫出 `Model.CrackInternalBoundaryElements`；沒有在 sheet 上設定 `MA` 或 `MS` 膜層的執行，會保留 Palace 的預設值。在不同位置分別位於真空與介電質之上的 sheet，會在不同屬性上得到各自的 `MA` 與 `MS` 列。
+索引映射（結構 v4）為每個表面列記錄 `row` 與 `group`、`interface_type`、`face_kind`、`sidewall_edge`、`band`、`side`、`face_sides`、`entities`、`net` 與 `attributes`，並以譜系成員資格作為歸屬資訊：譜系不加權任何東西。`sidewall_edge` 在有切條帶之面的導體的金屬－空氣側壁列上是 `gap` 或 `no_gap`，表示它的面在間隙邊上或不在任何間隙邊上；其他列為 `null`；同一個條目的列共用同一個值。單側列把 `above` 或 `below` 對應到 Palace 後處理的側。兩側都是真空的 Route A sheet 是一個從兩側積分的面，需要 Palace 的內部邊界裂開；SCGSim 恰好在某個已設定的列有 `shared_face_group` 時寫出 `Model.CrackInternalBoundaryElements`；沒有在 sheet 上設定 `MA` 或 `MS` 膜層的執行，會保留 Palace 的預設值。在不同位置分別位於真空與介電質之上的 sheet，會在不同屬性上得到各自的 `MA` 與 `MS` 列。
 :::
 
 ### 表面薄膜的產生器 {#surface-film-producer}
@@ -103,6 +103,26 @@ Palace 0.18.1 根據設定類型及相鄰求解元素建立原生表面被積函
 ### 收斂計畫 {#convergence-plan-record}
 
 有宣告時，宣告的準則取代 Palace 自己的容許誤差。`write_config()` 把 `Model.Refinement.Tol` 寫成最小的正規雙精度浮點數，使得只有 `amr_max_passes` 會結束執行，並寫出 `SaveAdaptIterations: true`，讓 Palace 把每個回合保留在 `results/palace/iteration<k>`。它把檢查的計畫寫到 `metadata/palace_convergence_plan.json`：每條準則在報告中顯示的標籤；每個數的結果表、列、欄位與欄位的組合方式（參與率是其各列欄位的總和）；檢定、門檻，以及 `minimum_converged_passes`。一個量由哪些欄位組成，只在這裡、依同一份設定寫出的索引對照表條目決定一次。`prepare_handoff()` 把計畫與其他輸入一起封存，因此回傳的執行若計畫已改變會被拒絕。沒有宣告時，以上都不會寫出，設定檔只由 AMR 控制決定。
+
+### 封存的修正紀錄 {#sealed-correction-record}
+
+plan 封存了 Surface-EPR 修正紀錄時，Electrostatic config 把它寫到 `metadata/surface_epr_correction.json`（`SURFACE_EPR_CORRECTION`，schema 為 `scgsim.sealed-surface-epr-correction.v1`）：內容是紀錄的 payload，以及每個導體一筆，含 `entity`、`narrowest_width_um`、`narrowest_gap_um` 與 `junctions`。寫出之前，config 先以讀取時的相符檢查比對它寫出的索引對照表，不相符的紀錄在這裡就被拒絕。沒有紀錄的 config 會刪掉先前的檔案。這個檔案在 `SEALED_WHEN_PRESENT` 裡，所以 `prepare_handoff()` 在四個封存輸入之後也對它雜湊，收據也像約束它們一樣約束它。`sealed_correction`（`scgsim.palace.results.sealed_correction`）只依 handoff 封存的樣子讀它：handoff 沒有封存的檔案、封存了卻不見的檔案、封存後被改過的檔案，都會被拒絕，和收斂計畫一樣。
+
+計算資料夾的版本都不變。這個檔案是選用的：沒有它就準備好的計算資料夾，不論是這一版還是更早的 SCGSim 準備的，都沒有它的雜湊項目，讀起來就是沒有封存紀錄，也確實如此。較早的 SCGSim 讀到帶有它的計算資料夾時，不認得這個檔案，照舊不修正地讀取計算，永遠不會讀錯。
+
+計算有 Cp 時，`electrostatic_result()` 套用封存的紀錄（`origin` 為 `"sealed"`）；以 `surface_correction` 傳入的紀錄會取代它（`origin` 為 `"argument"`），封存的紀錄則由 `sealed_record_sha256` 標明。有封存紀錄但沒有 Cp 的計算，讀取時不修正，並在 `provenance["surface_correction"]` 說明原因。
+
+**單位的導體。** `unit_facts` 給每個整面單位它的 `conductors`：MA 與 MS 是它各列 Entity 中的導體；SA 是它的條帶量起的那些間隙邊所屬的導體，循 sidecar 的型別參照追出，從不依名稱：
+
+```text
+index map row ── group ──> sidecar group ── band.family ──> band family
+support_ring (family) ── primitives ──> support_primitive (origin: true)
+support_primitive ── sources ──> source_curve ── entity ──> a conductor
+```
+
+沒有條帶的 SA 單位沒有 family，因此也沒有導體。標記（`scgsim.palace.results.surface_correction_flags`）從封存的事實取單位各導體中最小的 w 與 g，與 `WANG_2015_SMALLEST_FEATURE_UM`（10 µm）比較，並列出落在它們上面的 junction。
+
+**存下的結果。** 已套用修正的 payload 加入 `origin`、每個單位事實的 `conductors`，以及事實的 `sealed`（封存檔的 payload，或 `null`）；單位分開給出 `narrowest_w_um` 與 `narrowest_g_um`：結果 payload 是 `scgsim.palace.electrostatic-result.v7`，報告是 `scgsim.palace.surface-correction-report.v5`。第 6 版的結果 payload 會被拒絕而不會被讀錯：它埠、電阻或電容旁的 SA 條帶只從金屬邊緣量起（#361）；第 5 版接面旁的也是（#359）。第 4 版也會被拒絕：它的 `narrowest_w_or_g_um` 只有一個值，無法拆成 w 與 g，也沒有說紀錄從哪裡來。SCGSim 只寫報告、不讀報告；報告改版，是為了不讓第 2 版的讀者誤解。讀回結果 payload 時，標記和單位一樣，由封存的事實重新推出。
 
 ### 收斂執行器 {#convergence-runner}
 

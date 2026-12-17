@@ -56,7 +56,7 @@ jobs:
           version: '1.10.18'
       # The same render docs.yml deploys: content from the current develop and
       # main heads, presentation from this checkout. Nothing is uploaded.
-      - name: Render frozen sources and version catalogue without execution or deployment
+      - name: Render the latest release and the preview without execution or deployment
         run: python scripts/build_docs_site.py --output "$RUNNER_TEMP/scgsim-pages"
 
   # Issue 141's roster, the layouts that define "Palace stable", built from the

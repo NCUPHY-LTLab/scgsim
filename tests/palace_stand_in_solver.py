@@ -9,7 +9,11 @@ It does what Palace 0.18.1 was recorded doing in the stop experiments of issue 2
   makes ``iteration<k>/``, moves the tables into it, writes ``iteration<k>/palace.json``, leaves a link to
   each table at the top level and rewrites the top-level ``palace.json`` for the next mesh;
 * then it pauses for "refinement" and prints ``Proceeding with solve/estimate iteration k+1...``;
-* the last solve stays at the top level, and it prints ``Completed N iterations of adaptive mesh refinement``.
+* as a solve starts it prints the pass's ``log`` text, if its schedule gives one: a Driven sweep's adaptive
+  sampling, which Palace prints during the solve;
+* the last solve stays at the top level, and it prints ``Completed N iterations of adaptive mesh refinement``;
+* a pass whose tables folder has a ``paraview`` folder writes it with the tables, and it moves into
+  ``iteration<k>/`` with them, as Palace's ``SaveAdaptIterations`` moves the saved fields.
 
 Like a launcher (``prterun``) it starts one "rank" in a process group of the rank's own and answers SIGTERM
 by ending the rank and exiting 1, after ``shutdown_s`` (a launcher takes a moment to bring its ranks down);
@@ -89,6 +93,8 @@ def main(arguments):
                     header = (results / name).read_text().splitlines()[0]
                     (results / name).unlink()
                     (results / name).write_text(header + "\n")
+        # What Palace prints during the solve, a Driven sweep's adaptive sampling say, before the solve ends.
+        print(entry.get("log", ""), end="", flush=True)
         time.sleep(entry["solve_s"])
         source = Path(entry["tables"])
         for table in sorted(source.glob("*.csv")):
@@ -97,6 +103,9 @@ def main(arguments):
                 target.unlink()
             shutil.copyfile(table, target)
         shutil.copyfile(source / "palace.json", results / "palace.json")
+        if (source / "paraview").is_dir():
+            shutil.rmtree(results / "paraview", ignore_errors=True)
+            shutil.copytree(source / "paraview", results / "paraview")
         print(f" Indicator norm = {entry['norm']:.3e}", flush=True)
         if SCHEDULE["fail_after"] == number:
             print("Error: the stand-in solver failed", file=sys.stderr, flush=True)
@@ -117,6 +126,8 @@ def main(arguments):
         for table in tables:
             os.replace(table, folder / table.name)
         shutil.copyfile(results / "palace.json", folder / "palace.json")
+        if (results / "paraview").is_dir():
+            os.replace(results / "paraview", folder / "paraview")
         for table in tables:
             os.symlink(f"iteration{number}/{table.name}", table)
         metadata = json.loads((results / "palace.json").read_text())
@@ -148,7 +159,8 @@ def write_stand_in(  # noqa: PLR0913 -- one schedule, each switch independent
     """Write the stand-in solver at ``path`` (its schedule beside it) and return ``path``.
 
     Each pass is ``{"tables": folder, "norm": float, "solve_s": seconds, "refine_s": seconds}``: the folder
-    holds the pass's tables and ``palace.json`` in Palace's formats.  With ``behind_wrapper``, ``path`` is a
+    holds the pass's tables and ``palace.json`` in Palace's formats.  An optional ``"log"`` is text the pass
+    prints as its solve starts, as Palace prints a Driven sweep's adaptive sampling during the solve.  With ``behind_wrapper``, ``path`` is a
     shell script that runs the stand-in as its child.
     """
     path.parent.mkdir(parents=True, exist_ok=True)

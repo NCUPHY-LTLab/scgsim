@@ -88,4 +88,4 @@ config_path = sim.write_config()
 print(mesh_path, config_path)
 ```
 
-接著依[執行已準備的模型](../run-elsewhere.qmd)準備並執行；這種規模的模型適合放在核心數多的工作站或叢集上。讀取取回的資料夾，做法如[以 Palace 計算共振模態](../modes-palace.qmd#read-the-result)：`result.tables["eig"]` 有頻率與 Q，`result.epr_result()` 有參與率，邊距列就在整面列旁邊。之後可用[不重新求解，改變損耗假設](../offline-loss.qmd)套用其他損耗正切。
+接著依[執行已準備的模型](../run-elsewhere.qmd)準備並執行；這種規模的模型適合放在核心數多的工作站或叢集上。讀取取回的資料夾，做法如[以 Palace 計算共振模態](../modes-palace.qmd#read-the-result)：`result.epr_result()` 有每個模態的頻率、Q 與參與率，邊距列就在整面列旁邊。之後可用[不重新求解，改變損耗假設](../offline-loss.qmd)套用其他損耗正切。

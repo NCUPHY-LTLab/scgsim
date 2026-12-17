@@ -11,6 +11,7 @@ outputs from here.  A path is relative to the run folder, in POSIX form::
     metadata/route_<a|b>_provenance.json  route_provenance(route) (mesh)
     metadata/palace_index_map.json      INDEX_MAP        (config), with the problem's other metadata files
     metadata/palace_convergence_plan.json  CONVERGENCE_PLAN (config), only when convergence is declared
+    metadata/surface_epr_correction.json  SURFACE_EPR_CORRECTION (config), only for an Electrostatic plan with one
     run_palace.sh | run_palace.sbatch   script_name(profile) (run)
     metadata/palace_handoff_*.json ...  HANDOFF_METADATA, RUN_METADATA, RESOURCE_RECORD, ARCHIVE_MANIFEST (run)
     metadata/record_palace_return.py    RECORDER: the receipt recorder (run)
@@ -19,6 +20,7 @@ outputs from here.  A path is relative to the run folder, in POSIX form::
     results/palace/                     OUTPUT_DIR: what Palace writes, see ``PalaceProblem``
     metadata/palace_convergence_decision.json  CONVERGENCE_DECISION, written by the runner during the solve
     metadata/palace_returned_run_receipt.json  RETURNED_RECEIPT, written by the recorder after the solve
+    metadata/palace_field_manifest.json  FIELD_MANIFEST, written by the recorder when the config saves fields
 
 The receipt recorder (``scgsim.palace.run.returned_receipt``) and the convergence runner
 (``scgsim.palace.run.convergence_runner``) run in the run folder with only a Python interpreter.  When
@@ -59,10 +61,16 @@ PORT_INFORMATION = "metadata/port_information.json"
 NUMERICAL_CONTROLS = "metadata/palace_numerical_controls.json"
 CONVERGENCE_PLAN = "metadata/palace_convergence_plan.json"
 """The convergence plan (``scgsim.contracts.palace_convergence``), written only when convergence is declared."""
+SURFACE_EPR_CORRECTION = "metadata/surface_epr_correction.json"
+"""The plan's Surface-EPR correction record sealed with its conductors' facts (schema
+``scgsim.sealed-surface-epr-correction.v1``), written only by an Electrostatic config whose plan sets one; a run
+folder without it has none."""
 
 HANDOFF_METADATA = "metadata/palace_handoff_metadata.json"
 RUN_METADATA = "metadata/palace_run_metadata.json"
 RESOURCE_RECORD = "metadata/palace_resource_record.json"
+"""The handoff's resource record.  It holds the archive's SHA-256, so it is written after the archive and left out
+of it: a run carried as its archive needs the record copied beside it, and the run script checks for it first."""
 ARCHIVE_MANIFEST = "metadata/palace_handoff_archive_manifest.json"
 RECORDER = "metadata/record_palace_return.py"
 CONVERGENCE_RUNNER = "metadata/run_palace_until_converged.py"
@@ -70,6 +78,8 @@ CONVERGENCE_RUNNER = "metadata/run_palace_until_converged.py"
 CONVERGENCE_DECISION = "metadata/palace_convergence_decision.json"
 """The runner's record of the passes it read, its verdict and how the solver ended."""
 RETURNED_RECEIPT = "metadata/palace_returned_run_receipt.json"
+FIELD_MANIFEST = "metadata/palace_field_manifest.json"
+"""The recorder's record of the ParaView field files Palace saved (``scgsim.contracts.palace_field_manifest``)."""
 RUNTIME_COMPATIBILITY = "metadata/palace_runtime_compatibility.json"
 
 DIRECT_LOCAL_SCRIPT = "run_palace.sh"
@@ -84,7 +94,7 @@ ITERATION_PREFIX = "iteration"
 
 SEALED_INPUTS = (MESH, CONFIG, MESH_MANIFEST, INDEX_MAP)
 """The inputs the handoff hashes, in the order it records them; the receipt and ``resolve`` check each."""
-SEALED_WHEN_PRESENT = (CONVERGENCE_PLAN,)
+SEALED_WHEN_PRESENT = (CONVERGENCE_PLAN, SURFACE_EPR_CORRECTION)
 """The inputs the handoff hashes after ``SEALED_INPUTS`` when the run folder has them; a reader refuses one
 that is present but not hashed."""
 
@@ -130,7 +140,13 @@ def iteration_number(directory_name: str) -> int | None:
 CONFIG_SCHEMA = "1-7-0"
 """The Palace config schema ``config.json`` is written for, recorded as ``palace_identity.config_schema``."""
 MANIFEST_SCHEMA_VERSION = 2
-INDEX_MAP_SCHEMA_VERSION = 3
+INDEX_MAP_SCHEMA_VERSION = 6
+"""The ``schema_version`` of ``palace_index_map.json``.  6: the SA bands beside every lumped sheet, a port's or an
+R, L and C's, are measured from the sheet's edges too, so a band row beside a port covers other faces than in 5,
+with no change of field (#361).  5: the SA bands beside a junction are measured from the edges of its sheet too,
+so a band row covers other faces than in 4, with no change of field (#359).  4: each
+Surface-EPR row records ``sidewall_edge``, and a conductor's metal-air side walls are a row on a gap edge and a
+row on none (#336)."""
 RUN_RECORD_SCHEMA_VERSION = 1
 """The ``schema_version`` of the handoff metadata, run metadata, resource record and archive manifest."""
 EPR_SELECTION_SCHEMA = "scgsim.palace.epr-selection.v1"
@@ -253,7 +269,15 @@ class ReturnedReceipt(_ReceiptFields, total=False):
 
 
 class ObservedIdentity(TypedDict):
-    """The Palace the dry run met, as ``verify-config`` records it: observed, never required."""
+    """The Palace the dry run met, as ``verify-config`` records it: observed, never required.
+
+    ``runtime_binary_*`` is the configured executable when it is Palace's binary (``command_style``
+    ``binary``).  ``executable_sha256`` is the SHA-256 of the executable as given, binary or wrapper.  For a
+    wrapper, ``announced_binary_*`` is the binary it announced it ran for ``--version``: Palace's wrapper prints
+    ``>> <binary> --version`` before it runs it, so the binary is the wrapper's own statement, not observed from
+    a process; a wrapper that announces no single existing binary leaves both null.  The three are absent from a
+    record written before SCGSim recorded them, and a reader takes an absent one as null.
+    """
 
     native_git_tag: str | None
     supported_upstream_release: str | None
@@ -261,9 +285,16 @@ class ObservedIdentity(TypedDict):
     version_probe_exit_code: int | None
     runtime_binary_identity: str | None
     runtime_binary_sha256: str | None
+    executable_sha256: str | None
+    announced_binary_identity: str | None
+    announced_binary_sha256: str | None
 
 
 # ---- Problems -----------------------------------------------------------------------------------------
+
+
+ProblemName = Literal["Electrostatic", "Eigenmode", "Driven"]
+"""The ``Problem.Type`` of each Palace problem SCGSim writes, the names of ``PROBLEMS``."""
 
 
 @dataclass(frozen=True)
@@ -302,28 +333,34 @@ class PalaceProblem:
 
     ``name`` is the problem's ``Problem.Type`` and the key of its ``Solver`` block in ``config.json``.
     ``output_families`` are the tables Palace can write for it, in the order the recorder lists them;
-    ``port_tables`` say which of them the lumped ports decide (``PortTable``), and ``surface-Q`` is written
-    only when the config has Surface-EPR rows.  ``excitation`` is the ``Boundaries`` block whose rows drive the
-    problem and ``excitation_section`` its index-map section.  ``series`` says what one row of a table is: a
-    ``mode`` (rows ``m`` = 1..N of the requested modes) or an ``excitation`` (rows ``i``, one per terminal).
+    ``port_tables`` say which tables the lumped ports decide (``PortTable``). The config writes ``surface-Q``
+    when it has Surface-EPR rows. ``excitation`` names the ``Boundaries`` block whose rows drive the problem
+    and ``excitation_section`` names its index-map section. ``series`` describes one row of a table: a mode,
+    a terminal excitation or a frequency. ``series_index`` is the first column of those tables.
     ``primary_table`` holds the problem's physics, ``snapshot_tables`` the files that make one result
-    snapshot complete, and ``fem_space`` the finite-element space of its unknowns.
+    snapshot complete, and ``fem_space`` the finite-element space of its unknowns.  ``optional_families`` are
+    tables a Palace build may write beyond those, which no release does yet: the receipt records each only
+    when the file is there, and result reading reads it only when the receipt records it.
     """
 
-    name: str
+    name: ProblemName
     output_families: tuple[str, ...]
     port_tables: tuple[PortTable, ...]
     excitation: str
     excitation_section: str
-    series: Literal["mode", "excitation"]
-    series_index: Literal["m", "i"]
+    series: Literal["mode", "excitation", "frequency"]
+    series_index: Literal["m", "i", "f (GHz)"]
     primary_table: str
     snapshot_tables: tuple[str, ...]
     fem_space: Literal["ND", "H1"]
+    optional_families: tuple[str, ...] = ()
 
     @property
     def solves_modes(self) -> bool:
-        """Whether each table row is a mode (Eigenmode) rather than an excitation (Electrostatic)."""
+        """Whether each table row is a mode (Eigenmode) rather than an excitation (Electrostatic).
+
+        Only the readers of Electrostatic and Eigenmode runs ask it; they refuse a Driven run first.
+        """
         return self.series == "mode"
 
     def port_columns(
@@ -370,6 +407,9 @@ ELECTROSTATIC = PalaceProblem(
     primary_table="terminal-C",
     snapshot_tables=("terminal-C", "surface-Q", "error-indicators"),
     fem_space="H1",
+    # The participation-weighted capacitance matrices of the domain energy and Surface-EPR rows, which a Palace
+    # with upstream pull request 1123 writes when those rows are configured; Palace 0.18.1 writes neither.
+    optional_families=("domain-Cp", "surface-Cp"),
 )
 EIGENMODE = PalaceProblem(
     name="Eigenmode",
@@ -397,7 +437,40 @@ EIGENMODE = PalaceProblem(
     snapshot_tables=("eig", "port-EPR", "port-Q", "surface-Q", "error-indicators"),
     fem_space="ND",
 )
-PROBLEMS = {problem.name: problem for problem in (ELECTROSTATIC, EIGENMODE)}
+PORT_S_MAGNITUDE_COLUMN = "|S[{o}][{e}]| (dB)"
+"""Palace Driven port-S column template for the magnitude of output o under excitation e."""
+PORT_S_PHASE_COLUMN = "arg(S[{o}][{e}]) (deg.)"
+"""Palace Driven port-S column template for the phase of output o under excitation e."""
+PORT_S_ZERO_MAGNITUDE = "-inf"
+"""How Palace 0.18.1 prints |S| in dB of an amplitude of exactly zero, an output the excitation does not reach.
+
+It writes 20 log10 |S| (``Measurement::Magnitude``) with fmt's ``{:+.12e}`` (``Column::format_row``), which
+prints negative infinity as ``-inf``.  No other text is that value: a magnitude of ``-Inf`` or ``-infinity``
+is not Palace's.
+"""
+
+# Driven solves the field at each frequency of the sweep with one lumped port excited at a time; ``port-S``
+# holds the S-matrix, one column pair per (port, excitation).
+DRIVEN = PalaceProblem(
+    name="Driven",
+    output_families=(
+        "port-S",
+        "port-I",
+        "port-V",
+        "domain-E",
+        "surface-Q",
+        "error-indicators",
+    ),
+    port_tables=(PortTable("port-S"), PortTable("port-I"), PortTable("port-V")),
+    excitation="LumpedPort",
+    excitation_section="Boundaries.LumpedPort",
+    series="frequency",
+    series_index="f (GHz)",
+    primary_table="port-S",
+    snapshot_tables=("port-S", "surface-Q", "error-indicators"),
+    fem_space="ND",
+)
+PROBLEMS = {problem.name: problem for problem in (ELECTROSTATIC, EIGENMODE, DRIVEN)}
 
 
 def palace_problem(name: Any) -> PalaceProblem:

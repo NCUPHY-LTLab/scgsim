@@ -60,7 +60,7 @@ Q3D、HFSS Eigenmode 與 HFSS Driven 的公開幾何準備函式，以及 `Eigen
 | 執行期來源 | `scgsim.aedt.runtime-source.v30`（[規則](#runtime-source)） |
 | HFSS EPR 要求 | `scgsim.aedt.hfss-eigenmode-epr.v2`；帶一個運算式快取收斂控制時為 `.v3`，帶一組時為 `.v4` |
 | 儲存場分析要求 | `scgsim.aedt.hfss-eigenmode-epr-analysis.v2`；帶表面場選擇器時為 `.v3` |
-| EPR 結果與模態能量列 | `scgsim.aedt.epr-result.v2` 與 `scgsim.aedt.epr-mode-energy.v2` |
+| EPR 結果與模態能量列 | `scgsim.aedt.epr-result.v3` 與 `scgsim.aedt.epr-mode-energy.v2` |
 | 儲存解清單與收據 | `scgsim.aedt.saved-solution-manifest.v2` 與 `scgsim.aedt.saved-solution-receipt.v2` |
 
 每個 HFSS 三維與 Q3D 要求都帶明確的 `modeling`，以及準備它的 SGB 模型（位於交接的 `model/` 資料夾）；物理詮釋在模型之內。表面貢獻一律記錄 `loss_tangent`、`source` 與 `preset`，EPR 分析要求一律記錄 `bulk_domain_ids`。

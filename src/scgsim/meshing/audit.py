@@ -19,7 +19,13 @@ import numpy as np
 from scgsim.refusal import found_text, internal
 
 from .features import SidecarFeatures
-from .findings import QUALITY_MEASURE, BadElement, CurveCandidate, MeshAudit
+from .findings import (
+    QUALITY_MEASURE,
+    BadElement,
+    CurveCandidate,
+    MeshAudit,
+    NodeMoves,
+)
 
 _TETRAHEDRON = 4
 _LINE = 1
@@ -32,15 +38,18 @@ def audit_current_mesh(
     *,
     attribute: bool,
     mesh_seconds: float,
+    moves: NodeMoves | None,
 ) -> MeshAudit:
     """Measure every tetrahedron of the generated mesh and describe those below ``threshold``.
 
     ``attribute=False`` only counts them (references that are not repaired need no attribution).
+    ``moves`` is what the free-node moves (``free_nodes``) found and changed before this audit; ``None`` when
+    the job made none, so the count measured here is also the count before them.
     """
     started = time.perf_counter()
-    element_tags, element_nodes = _tetrahedra()
-    quality = _qualities(element_tags, QUALITY_MEASURE)
-    gamma = _qualities(element_tags, "gamma")
+    element_tags, element_nodes = tetrahedra()
+    quality = qualities(element_tags)
+    gamma = qualities(element_tags, "gamma")
     bad_rows = np.flatnonzero(quality < threshold)
     bad: tuple[BadElement, ...] = ()
     if attribute and len(bad_rows):
@@ -54,12 +63,14 @@ def audit_current_mesh(
         min_gamma=float(gamma.min()),
         bad_count=int(len(bad_rows)),
         bad=bad,
+        bad_before_moves=len(bad_rows) if moves is None else moves.bad_before,
+        moved_nodes=0 if moves is None else moves.moved_nodes,
         mesh_seconds=mesh_seconds,
         audit_seconds=time.perf_counter() - started,
     )
 
 
-def _tetrahedra() -> tuple[np.ndarray, np.ndarray]:
+def tetrahedra() -> tuple[np.ndarray, np.ndarray]:
     """Element tags and the four node tags of each, over every volume."""
     types, tags, nodes = gmsh.model.mesh.getElements(3)
     found = [
@@ -76,7 +87,8 @@ def _tetrahedra() -> tuple[np.ndarray, np.ndarray]:
     return np.concatenate([t for t, _ in found]), np.concatenate([n for _, n in found])
 
 
-def _qualities(element_tags: np.ndarray, measure: str) -> np.ndarray:
+def qualities(element_tags: np.ndarray, measure: str = QUALITY_MEASURE) -> np.ndarray:
+    """The quality ``measure`` of each element of ``element_tags``, in their order (minSICN by default)."""
     return np.asarray(
         gmsh.model.mesh.getElementQualities(element_tags.tolist(), measure)
     )
@@ -90,7 +102,8 @@ class Attribution:
 
     def __init__(self, features: SidecarFeatures) -> None:
         self._binding = features.binding
-        self._groups_of_face = _groups_of_faces(features)
+        self._groups_of_face = _groups_by_id(features, 2)
+        self._groups_of_volume = _groups_by_id(features, 3)
         self._kinds_of_curve = {
             tag: sorted({f.kind for f in covering})
             for tag, covering in features.features_by_curve().items()
@@ -141,6 +154,7 @@ class Attribution:
             volumes=tuple(sorted(direct[3])),
             sgb_ids=self._planned_ids(direct),
             groups=self._groups_around(direct, curves_via_points),
+            volume_groups=self._volume_groups(element),
             feature_kinds=self._feature_kinds(c.tag for c in candidates),
             candidates=candidates,
         )
@@ -176,6 +190,12 @@ class Attribution:
             if planned is not None:
                 names.update(self._groups_of_face.get(planned, ()))
         return tuple(sorted(names))
+
+    def _volume_groups(self, element: int) -> tuple[str, ...]:
+        """Group names of the volume the element is in: the region a reader looks for it in."""
+        volume = gmsh.model.mesh.getElement(element)[3]
+        planned = self._binding.id_of(3, volume)
+        return tuple(sorted(self._groups_of_volume.get(planned, ()))) if planned else ()
 
     def _feature_kinds(self, curves: Iterable[int]) -> tuple[str, ...]:
         kinds: set[str] = set()
@@ -239,13 +259,13 @@ def _triple(values: np.ndarray) -> tuple[float, float, float]:
     return (float(values[0]), float(values[1]), float(values[2]))
 
 
-def _groups_of_faces(features: SidecarFeatures) -> dict[str, list[str]]:
-    """Physical-group names by planned face id."""
+def _groups_by_id(features: SidecarFeatures, dimension: int) -> dict[str, list[str]]:
+    """Physical-group names by the planned id of an entity of ``dimension`` (2 for faces, 3 for volumes)."""
     groups: dict[str, list[str]] = {}
     for group in features.groups:
-        if group.dimension == 2:
-            for face_id in group.ids:
-                groups.setdefault(face_id, []).append(group.name)
+        if group.dimension == dimension:
+            for planned in group.ids:
+                groups.setdefault(planned, []).append(group.name)
     return groups
 
 

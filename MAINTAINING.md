@@ -13,6 +13,7 @@ before a pull request are on
 - [Documentation builds](#documentation-builds)
 - [Bilingual authoring](#bilingual-authoring)
 - [Generated API references](#generated-api-references) and the [generated code map](#generated-code-map)
+- [Releases](#releases)
 - [CI jobs](#ci-jobs)
 - [Fix pull requests](#fix-pull-requests)
 
@@ -21,7 +22,7 @@ before a pull request are on
 `src/scgsim/` owns reusable product code. `docs/` and the READMEs own authored
 explanations; `_quarto.yml` and `zh-TW/_quarto.yml` own site navigation and
 execution settings. `scripts/` owns build and version tools; `tests/` owns the
-maintained package tests. Generated HTML, search indexes and the packaged
+maintained package tests; `CHANGELOG.md` owns what each release changed. Generated HTML, search indexes and the packaged
 knowledge bundle are derived output. Public component sources and executable
 notebooks belong to OrcaPen SC PDK.
 
@@ -56,32 +57,29 @@ identity.
 
 ## Documentation builds
 
-`scripts/pages_versions.json` is the version catalogue. Its
-`retired_development_lines` names release lines whose development root is no
-longer published: `v<line>-dev/` then leads to the current development site,
-so links made by installed prereleases of that line still reach the page. Add
-a line there when the development version moves to the next release line.
-`scripts/build_docs_site.py` freezes source revisions and metadata, renders
-clean snapshots with code execution disabled and assembles the combined site.
-Current `main` and `develop` use their own content; retained historical
-versions keep their original README and Quarto bodies with a documented
-presentation overlay.
+The site holds two versions: the latest release, from `main`, at
+`v<version>/`, and the preview, from `develop`, at `preview/`. Each installed
+package carries its own version's pages, so no earlier version is kept.
+`scripts/build_docs_site.py` freezes both source revisions, renders clean
+snapshots with code execution disabled and assembles the combined site; each
+version renders with its own presentation.
 
-The root selects the latest stable version. Changing version keeps the current
-page where it exists, otherwise opens that version's home. `/main/` and
-`/develop/` are aliases. The inline catalogue is the same on every version
-site: the publisher writes the menu (`askr-versions.json`) of each language
-project of every version, before rendering and beside the rendered pages, and
-each root in it is relative to that project's folder, as Askr reads it. The
-committed `askr-versions.json` files serve a local preview only. Package
-version, content revision, presentation revision, Askr revision and branch
-are separate fields in the generated build records.
+The root and `/main/` lead to the latest release, `/develop/` to the preview.
+The missing page sends a path below the root of any other version, such as a
+link from an installed earlier version or from an unreleased one, to the same
+path below the latest release. Changing version keeps the current page where
+it exists, otherwise opens that version's home. The menu is the same on both
+versions: the publisher writes it (`askr-versions.json`) for each language
+project, before rendering and beside the rendered pages, and each root in it is
+relative to that project's folder, as Askr reads it. The committed
+`askr-versions.json` files serve a local preview only. Package version, content
+revision, presentation revision, Askr revision and branch are separate fields
+in the generated build records.
 
 The Documentation Pages workflow builds on pushes to `develop` and `main` and
-on manual dispatch; pull requests do not publish. A failed required render
-prevents publication and leaves the last deployed site in place. Source
-changes reach `main` by promotion from `develop`; stable package metadata
-belongs to `main`. Check a version or catalogue change with
+on manual dispatch; pull requests do not publish. Each deployment replaces the
+whole site. A failed required render prevents publication and leaves the last
+deployed site in place. Check a change to the publisher with
 `tests/test_docs_site_build.py` and `tests/test_documentation_links.py`.
 
 ## Bilingual authoring
@@ -144,15 +142,92 @@ is no longer the docstring's text; that refusal prints the new English to
 record and translate. `tests/test_code_map.py` fails while the tables differ
 from the docstrings and their translations.
 
+## Releases
+
+SCGSim is released continuously: every fix and every new feature is a
+release, with no release candidates. The Human's standing authorization for
+the Lead to release is in [AGENTS.md](AGENTS.md#releases).
+
+**The version.** `pyproject.toml` is its one source, and it is
+`MAJOR.MINOR.PATCH`. `scripts/check_release.py` compares every other copy with
+it: the `scgsim` entry of `uv.lock` (`uv lock` updates it); `version` in
+`_variables.yml` and `zh-TW/_variables.yml`, which the Quarto pages read as
+`{{< var version >}}`; the sentence "SCGSim `<version>`" of each README; and
+every install tag `scgsim.git@v<version>` in a tracked Markdown, QMD or YAML
+file except `CHANGELOG.md`; a page that must install an earlier version pins
+its commit instead. The READMEs state the version itself because GitHub shows
+them without Quarto. The package build (`build_backend.py`) writes the version
+into the pages it installs, which are read without Quarto too, and refuses any
+other Quarto variable.
+
+**Which change is a release.** A pull request that changes what ships raises
+the version and adds its section to `CHANGELOG.md`. What ships is `src/`; the
+user pages (`docs/` and `zh-TW/docs/`, except `contribute/`); the READMEs, the
+home pages and `_variables.yml`; the package build inputs (`build_backend.py`,
+`MANIFEST.in` and the licence files); and the `[build-system]`, `[project]`
+and `[tool.setuptools]` tables of `pyproject.toml`. `SHIPPED` in the script is
+that list; moving a file out of it changes what ships too. A pull request that changes only tests, CI, tooling, contributor
+pages or development settings is not a release; its change goes out with the
+next one.
+
+**CHANGELOG.md.** Each release has a section `## X.Y.Z`, newest first, with up
+to three headings, `### Breaking`, `### Added` and `### Fixed`, each a list.
+The most severe heading decides which number rises from the section below:
+Breaking the first, Added the middle, Fixed the last, and the numbers after it
+go to 0. The section, from its first line to its last item, is the notes of its
+GitHub Release, so write its links as full URLs.
+
+**A changed contract is Breaking.** A result or run contract states its version
+in `src/` in one of three forms: a string `<name>.v<N>` (or
+`scgsim.<name>/<N>`), a module constant whose name ends in `SCHEMA_VERSION` or
+`SCHEMA_NUMBER`, or a `"...schema_version": <N>` entry of a dict literal. A
+pull request that changes the versions a contract states, one the base
+declares too, makes files written before unreadable, so its release raises
+the first number. A contract named for the first time is new, and one no
+longer named was moved, renamed or removed; neither is a version change.
+Declare a new contract version in one of these forms, or the check cannot see
+it.
+
+The `release-check` CI job runs the check on every pull request into `develop`
+and `main`, and prints each problem as `path:line: message`. Run it before a
+pull request; it reads tracked files, so `git add` a new one first:
+
+```bash
+python scripts/check_release.py --base origin/develop
+```
+
+Without `--base` it checks only the copies and `CHANGELOG.md`.
+
+**The flow.**
+
+1. A fix or feature pull request, with its version and `CHANGELOG.md` section,
+   merges into `develop`.
+2. The Lead opens the `develop` → `main` promotion pull request and merges it
+   with a merge commit, never a squash: a squashed promotion leaves `main` with
+   a commit `develop` lacks, and the next promotion conflicts.
+3. On that push to `main`, the Release workflow (`.github/workflows/release.yml`)
+   finds a version without its tag. It builds the wheel from the commit,
+   installs it in a clean environment, imports it and checks that the packaged
+   documentation is this version's; then it makes the tag `v<version>` and the
+   GitHub Release, whose notes come from `CHANGELOG.md`. A push whose version
+   already has its tag does nothing. The Documentation Pages workflow publishes
+   the release's pages from the same push.
+4. Downstream projects pin the tag.
+
+When two releases merge into `develop` before one promotion, only the higher
+one gets a tag, and its Release notes carry the lower one's section as well. A
+manual run of the Release workflow, and a pull request that changes the
+workflow or the check, runs every step except the tag and the Release.
+
 <a id="engineering-convergence"></a>
 
 ## CI jobs
 
 A change reaches `develop` through a pull request with the required checks
 and no bypass. Each CI job is its own check, so a failure names the job:
-`change-scope`, `build-and-import (3.12)`, `build-and-import (3.13)`,
-`fast-tests`, `quality`, `docs-smoke` and `pdk-tests`
-(`.github/workflows/ci.yml`). A job skipped by its condition (a Draft pull
+`change-scope`, `release-check`, `build-and-import (3.12)`,
+`build-and-import (3.13)`, `fast-tests`, `quality`, `docs-smoke` and
+`pdk-tests` (`.github/workflows/ci.yml`). A job skipped by its condition (a Draft pull
 request, or the prose-only lane) reports success. A failed classification also
 skips the other jobs, so `change-scope` is itself a required check. Failed or
 cancelled jobs are failures.
@@ -165,16 +240,22 @@ Documents with inline-code ambiguity, executable or unsupported content, QMD
 and notebook files, shared settings, dependencies and source changes take the
 product jobs, and so does a comparison that cannot be read.
 
+`release-check` runs [the release check](#releases) on every non-Draft pull
+request, against its base, and on pushes to `develop` and `main` and manual
+dispatch, where it checks the version copies and `CHANGELOG.md` only. It does
+not wait for `change-scope`: a prose change to a README ships, so it is a
+release too.
+
 The product jobs run on a non-Draft pull request, on pushes to `develop` and
 `main` and on manual dispatch:
 
 | Job | What it checks |
 |---|---|
-| `build-and-import (3.12)`, `(3.13)` | The package version, the distribution build, the editable import and an isolated wheel import, on Python 3.12 and 3.13. |
+| `build-and-import (3.12)`, `(3.13)` | The distribution build, the editable import and an isolated wheel import, on Python 3.12 and 3.13. |
 | `fast-tests` | The public offline suite except the `slow`, `pdk` and `private_golden` tests. |
 | `quality` | `scripts/check_quality.py`: Ruff formatting and lint, the readable-style check, Pyright (standard mode, with the strict files listed in `pyproject.toml`) and the import-layer contracts of `.importlinter`. |
 | `docs-smoke` | The current source examples, through file-only preparation, with the pinned public PDK (`scripts/check_docs_examples.py`); it installs OCP at the version of the `aedt` extra, because the AEDT examples export a STEP. |
-| `pdk-tests` | The `pdk`-marked tests against the public OrcaPen SC PDK at the commit `README.md` installs, from that PDK's frozen lock with the current SCGSim wheel. |
+| `pdk-tests` | The `pdk`-marked tests against the public OrcaPen SC PDK at the commit `README.md` installs, from that PDK's frozen lock with the current SCGSim wheel; it installs OCP at the version of the `aedt` extra, because its HFSS and Q3D preparation tests export a STEP. |
 
 `fast-tests` and `quality` install the `dev` group, which includes `occt`, so
 Pyright resolves OCP and the `occt`-marked checks run. The test jobs pass

@@ -19,17 +19,24 @@ run is done, it reads the results back with their units: capacitance matrices,
 resonant modes with their frequency, Q and energy participation, S-parameters,
 and per-length line parameters.
 
+> SCGSim is released continuously from 4.0.0: every fix and every new feature
+> is a release, with no release candidates. To maintain the work ahead more
+> steadily, we reorganized the whole release process and removed the versions
+> and documentation before 4.0.0. [Releases](https://github.com/NCUPHY-LTLab/scgsim/releases)
+> lists what each version changed, and [Upgrade SCGSim](docs/guides/upgrade.qmd)
+> says what to change when a version breaks your code.
+
 ## Install
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git,
-then create a study project with SCGSim `3.0.0` and the OrcaPen SC PDK, the
+then create a study project with SCGSim `4.0.0` and the OrcaPen SC PDK, the
 component library the examples draw their layouts with, each pinned to an exact
 revision:
 
 ```bash
 uv init --python 3.12 scgsim-study
 cd scgsim-study
-uv add 'scgsim[palace] @ git+https://github.com/NCUPHY-LTLab/scgsim.git@v3.0.0' \
+uv add 'scgsim[palace] @ git+https://github.com/NCUPHY-LTLab/scgsim.git@v4.0.0' \
   'orcapen-sc-pdk @ git+https://github.com/NCUPHY-LTLab/orcapen-sc-pdk.git@49e539fd59f3224ecda965d777c7ec3aadcc3b85'
 ```
 
@@ -56,7 +63,7 @@ Capacitance matrix (fF): pad
 |---|---|---|
 | The capacitance matrix of pads and electrodes | [Palace: terminal capacitance](docs/guides/capacitance-palace.qmd) | [AEDT: Q3D extraction](docs/guides/capacitance-q3d.qmd) |
 | The frequency, Q and energy participation of resonant modes | [Palace: resonant modes](docs/guides/modes-palace.qmd) | [AEDT: HFSS Eigenmode](docs/guides/modes-hfss.qmd) |
-| The S-parameters of a two-port | not in SCGSim | [AEDT: HFSS Driven Terminal](docs/guides/s-parameters-hfss.qmd) |
+| The S-parameters of a two-port | [Palace: S-parameters](docs/guides/s-parameters-palace.qmd) | [AEDT: HFSS Driven Terminal](docs/guides/s-parameters-hfss.qmd) |
 | The per-length C, G, L and R of a line's cross-section | not in SCGSim | [AEDT: Q2D cross-section extraction](docs/guides/line-parameters-q2d.qmd) |
 
 [Choose a simulation](docs/start/choose-a-simulation.qmd) adds the OrcaPen SC

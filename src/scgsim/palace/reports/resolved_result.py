@@ -10,6 +10,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import cast
 
+from scgsim.palace.reports.driven import DrivenPhysicsReport, DrivenTrustReport
 from scgsim.palace.reports.plotting import ReportTheme
 from scgsim.palace.reports.reports import (
     show_all_results,
@@ -22,10 +23,20 @@ from scgsim.palace.reports.views import (
     PhysicsQuantitiesReport,
     SimulationBenchmarkReport,
 )
+from scgsim.palace.results.driven import driven_result
+from scgsim.palace.results.driven_records import PalaceDrivenResult
+from scgsim.palace.results.eigenmode_fields import EigenmodeFieldSet, eigenmode_fields
+from scgsim.palace.results.electrostatic import electrostatic_result
+from scgsim.palace.results.electrostatic_fields import (
+    ElectrostaticFieldBasis,
+    electrostatic_field_basis,
+)
+from scgsim.palace.results.electrostatic_records import PalaceElectrostaticResult
 from scgsim.palace.results.epr import epr_result
 from scgsim.palace.results.epr_records import PalaceEprResult
 from scgsim.palace.results.resolve import read_resolved_run
 from scgsim.palace.results.resolved_records import ResolvedRunData
+from scgsim.semantics.surface_correction import SurfaceEprCorrection
 
 
 def resolve_palace_result(
@@ -40,17 +51,79 @@ def resolve_palace_result(
 
 @dataclass(frozen=True)
 class ResolvedPalaceResult(ResolvedRunData):
-    """One checked Palace run folder, with the EPR it yields and the views a notebook shows of it."""
+    """One checked Palace run folder, with the result it yields and the views a notebook shows of it.
 
-    def epr_result(self) -> PalaceEprResult:
-        """Detach the verified final Eigenmode EPR quantities for offline work."""
+    An Electrostatic run yields ``electrostatic_result()``, an Eigenmode run ``epr_result()``, a Driven run
+    ``driven_result()``.  The views show every problem: a Driven run's are a ``DrivenTrustReport`` and a
+    ``DrivenPhysicsReport``, with the shared benchmark.
+    """
 
-        return epr_result(self)
+    def electrostatic_result(
+        self,
+        *,
+        palace_iteration: int | None = None,
+        surface_correction: SurfaceEprCorrection | None = None,
+    ) -> PalaceElectrostaticResult:
+        """Detach an Electrostatic run's Maxwell capacitance matrix in farads, over its terminals by name.
+
+        ``electrostatic_result().capacitance["pad", "pad"]`` is C[pad][pad]; ``terminals`` are in Palace's order
+        and ``reference`` is what is held at 0 V.  The values are the run's result; ``palace_iteration=N``
+        reads adaptive pass N instead.  A Surface-EPR edge correction record set on the plan
+        (``GeometryPlan.set_surface_epr_correction``) is sealed in the run folder and applied to the run's
+        surface units, beside the solved values; ``surface_correction=read_surface_epr_correction(path)``
+        applies the record given instead (``es.surface_correction.origin`` says which).
+        """
+        return electrostatic_result(
+            self,
+            palace_iteration=palace_iteration,
+            surface_correction=surface_correction,
+        )
+
+    def electrostatic_field_basis(
+        self, *, palace_iteration: int | None = None
+    ) -> ElectrostaticFieldBasis:
+        """The saved field of each terminal of an Electrostatic run, per volt, from where its matrix is read.
+
+        ``basis.field({"a": 1.0, "b": -1.0})`` is the field of those terminal voltages on Palace's grid, and
+        ``field(...).energy_j()`` its energy; ``gram_f()`` is ∫ ε Eᵢ · Eⱼ per volt, which compares with the
+        capacitance matrix.  ``field_status`` says ``"available"`` or why the run has no basis, such as a run
+        saved with ``save_fields=0``.  ``palace_iteration=N`` reads adaptive pass N, as ``electrostatic_result``.
+        """
+        return electrostatic_field_basis(self, palace_iteration=palace_iteration)
+
+    def eigenmode_fields(
+        self, *, palace_iteration: int | None = None
+    ) -> EigenmodeFieldSet:
+        """The saved field of each saved mode of an Eigenmode run, from where its ``eig.csv`` is read.
+
+        ``fields.field(1)`` is mode 1's complex electric field on Palace's grid, at Palace's amplitude and phase;
+        ``compare_fields`` aligns it with another field.  ``palace_electric_energy_j[m]`` is Palace's ``E_elec``
+        of mode m, which ``field(m).energy_j()`` compares with.  ``field_status`` says ``"available"`` or why
+        the run has none, such as a run saved with ``save=0``.  ``palace_iteration=N`` reads adaptive pass N.
+        """
+        return eigenmode_fields(self, palace_iteration=palace_iteration)
+
+    def epr_result(self, *, palace_iteration: int | None = None) -> PalaceEprResult:
+        """Detach an Eigenmode run's values by mode: frequency, Q and energy participations, with provenance.
+
+        ``epr_result().rows[0]["frequency_hz"]`` and ``["q"]`` are mode 1's frequency and Q; each row's
+        ``surface``, ``bulk``, ``junction`` and ``external`` items carry their index-map names.  It reads the
+        pass the run stopped at; ``palace_iteration=N`` reads adaptive pass N.
+        """
+        return epr_result(self, palace_iteration=palace_iteration)
+
+    def driven_result(self) -> PalaceDrivenResult:
+        """Detach a Driven run's S-parameters, in the plan's port order, with its Surface EPR and adaptive sampling.
+
+        ``driven_result().s(2, 1)`` is S21 at every swept frequency; ``write_touchstone(path)`` writes the
+        ``.s<N>p`` file.  An adaptive sweep whose log says it reached its maximum number of samples is refused.
+        """
+        return driven_result(self)
 
     def show_run_trustworthiness(
         self, *, theme: str = "light", show_details: bool = False
-    ) -> PalaceTrustReport:
-        """Build the identity and AMR view using the original artifact-validation order."""
+    ) -> PalaceTrustReport | DrivenTrustReport:
+        """Build the identity and convergence view using the original artifact-validation order."""
         return show_run_trustworthiness(
             self,
             theme=cast(ReportTheme, theme),
@@ -74,8 +147,11 @@ class ResolvedPalaceResult(ResolvedRunData):
 
     def show_physics_quantities(
         self, *, theme: str = "light", ranking_limit: int | None = 20
-    ) -> PhysicsQuantitiesReport:
-        """Build the selected physics view from this sealed run without recomputing solver data."""
+    ) -> PhysicsQuantitiesReport | DrivenPhysicsReport:
+        """Build the selected physics view from this sealed run without recomputing solver data.
+
+        ``ranking_limit`` caps the surfaces ranked for each mode or excitation; a Driven run's view ranks none.
+        """
         return show_physics_quantities(
             self, theme=cast(ReportTheme, theme), ranking_limit=ranking_limit
         )

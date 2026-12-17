@@ -25,6 +25,7 @@ from scgsim.contracts.sgb_sidecar.records import (
     InterfaceType,
     RowSide,
     SheetSide,
+    SidewallEdge,
     SolutionKind,
     SurfaceEprRow,
     SurfaceEprType,
@@ -74,6 +75,7 @@ def surface_group_records(
             adjacent_domains=_adjacent_domains(faces),
             adjacent_volumes=_adjacent_volumes(model, faces),
             band=_band(faces),
+            sidewall_edge=_group_sidewall_edge(group.name, routed),
             area_um2=rounded(sum(planned_face_area_um2(topology, f) for f in faces)),
         )
     return records
@@ -211,6 +213,18 @@ def _group_face_kind(name: str, faces: list[RoutedFace]) -> FaceKind:
             internal(f"physical group {name} mixes face kinds {sorted(kinds)}")
         )
     return cast(FaceKind, kinds.pop())
+
+
+def _group_sidewall_edge(name: str, faces: list[RoutedFace]) -> SidewallEdge | None:
+    """Whether the faces of a metal-air side-wall group lie on a gap edge, as routing decided for each; else None."""
+    edges = {f.sidewall_edge for f in faces}
+    if len(edges) != 1:
+        raise SgbError(
+            internal(
+                f"physical group {name} mixes side walls on and off a gap edge: {sorted(map(str, edges))}"
+            )
+        )
+    return cast(SidewallEdge | None, edges.pop())
 
 
 def _group_interface_type(name: str, faces: list[RoutedFace]) -> InterfaceType:

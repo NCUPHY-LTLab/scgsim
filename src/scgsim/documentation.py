@@ -1,9 +1,9 @@
 """Links from SCGSim's messages to the published documentation of the version that raised them.
 
-The documentation site publishes one root per version (``scripts/build_docs_site.py``): a release at
-``v<version>/``, built from ``main``, and the development line at ``v<release line>-dev/``, built from
-``develop``, whose package version carries a ``.devN`` or ``rcN`` suffix.  A message built here therefore
-points at the pages of the code the user runs, not at whatever the latest release says.
+The documentation site (``scripts/build_docs_site.py``) publishes the latest release at ``v<version>/``,
+built from ``main``, and the preview at ``preview/``, built from ``develop``.  A message built here points at
+the root of the version the user runs.  Once a later release replaces that version on the site, or before
+the version is released, the site sends a link into its root to the same page of the latest release.
 
 The root is looked up when a link is made, never on import: a link is an aid inside a message, so a version
 the site cannot publish only leaves the link out, and the message itself is raised as it is.
@@ -15,18 +15,15 @@ import re
 from importlib.metadata import PackageNotFoundError, version
 
 SITE_URL = "https://ncuphy-ltlab.github.io/scgsim/"
-# The version forms the site publishes; ``build_docs_site.version_line`` refuses any other.
-_PUBLISHED_VERSION = re.compile(r"(\d+\.\d+\.\d+)(\.dev\d+|rc\d+)?")
+# A release, the one version form the site publishes; ``build_docs_site.release_slug`` refuses any other.
+_RELEASE = re.compile(r"\d+\.\d+\.\d+")
 
 
 def documentation_root(package_version: str) -> str | None:
     """The published root of ``package_version``'s documentation, ending in ``/``; ``None`` if the site has none."""
-    match = _PUBLISHED_VERSION.fullmatch(package_version)
-    if match is None:
+    if _RELEASE.fullmatch(package_version) is None:
         return None
-    release, prerelease = match.groups()
-    slug = f"v{release}-dev" if prerelease else f"v{release}"
-    return f"{SITE_URL}{slug}/"
+    return f"{SITE_URL}v{package_version}/"
 
 
 def page_url(page: str, anchor: str) -> str | None:

@@ -157,6 +157,16 @@ band boundary, so a stock Palace 0.18.1 integrates the rows; no special Palace
 build is needed. [Surface EPR](../../concepts/surface-epr.qmd) explains why the
 part near the gap edges is set apart.
 
+The sheet of each lumped element on the plan is the one exception, whatever
+the element: a `LumpedPort`, or a `LumpedElement` with any of R, L and C. The
+lumped element holds the field on the sheet uniform, so the field beside the
+sheet's two long edges concentrates as beside a metal edge. On the
+substrate-air (`SA`) surface, distance is measured from those edges too, so
+the strip beside them is in band 0. The sheet is the rectangle the port is cut
+to, it is in no band, and the `MA` and `MS` bands do not move. Driven,
+Electrostatic and HFSS Eigenmode measure the same way, so the bands of one
+plan are the same in each.
+
 ::: {.callout-important title="Set Surface EPR on the plan"}
 Margins are geometry. Give the specs to `plan.set_surface_epr(specs)` before
 `plan.prepare()`; the simulation reads them from the snapshot `set_plan`
@@ -204,11 +214,32 @@ where a dielectric does. Read band membership from the index map rather than
 from the names; the map's fields are in
 [the internals](../../contribute/internals/report-records.qmd#index-map-rows).
 
+**Side walls on a gap edge and on none.** Side walls are not banded, but the
+metal-air side walls of a conductor with a banded face are two rows, by the
+edge each face stands on: `MA::<entity>__sidewall` along a gap edge, the edges
+the bands are measured from, and `MA::<entity>__sidewall__no_gap` on no gap
+edge, such as a ground that reaches the die edge when the vacuum extends
+beyond the die in x or y. So `epr_result()` can list two side-wall rows for one
+conductor; together they are all its metal-air side walls, and their
+participations add up to what one row would give. A row with no face is not
+written: with no vacuum beyond the die in x and y, the die-edge faces are the
+model's boundary, and the conductor has the gap row alone. A conductor with no
+banded face keeps one side-wall row. Which row is which is the
+`sidewall_edge` of its rows in the index map (`gap`, `no_gap`, or `null` for
+every other row), not the name. The [Surface-EPR edge
+correction](palace-electrostatic-sgb.qmd#electrostatic-surface-correction-units)
+replaces the gap row with the conductor's band 0 and keeps the other as
+solved.
+
 ## What a result holds {#results-and-offline-analysis}
 
 `resolve_palace_result(run_dir, expected_handoff_id=...)` reads a completed
-run; `result.epr_result()` gives its EPR as a `PalaceEprResult`, which you can
-save with `to_payload()` and read back with `resolve_epr_result(path)`.
+run; `result.epr_result()` gives its values by mode as a `PalaceEprResult`: the
+frequency and Q of each mode, and the energy participations. It is how a script
+reads an Eigenmode run's numbers; the HTML views show the same ones. It reads
+the pass the run stopped at; `result.epr_result(palace_iteration=N)` reads
+adaptive pass N. Save it with `to_payload()` and read it back with
+`resolve_epr_result(path)`.
 `reanalyze_epr(result, surface_defaults=..., group_overrides=...)` changes the
 loss assumptions without solving again, and `show_epr(result, mode=...)` draws
 it; neither starts Palace. [Change loss assumptions without solving](../../guides/offline-loss.qmd)
@@ -223,7 +254,8 @@ Each row of `result.epr_result().rows` is one mode:
 
 | Key | What it holds |
 |---|---|
-| `mode`, `frequency_hz` | The mode's number and its frequency in hertz |
+| `mode`, `frequency_hz` | The mode's number and its frequency in hertz, Re f |
+| `q` | Palace's Q of the mode, Re f / (2 Im f): the losses the model solves (lossy materials, port resistance, absorbing boundaries), not the Surface-EPR films, whose loss is in `surface`. `+inf` for a mode the model loses nothing from |
 | `surface` | One item per Surface-EPR row: its participation and, when the film has a loss tangent, its loss `inverse_q` (1/Q) |
 | `bulk` | One item per bulk region: its participation |
 | `junction` | One item per port with an inductance: its signed `participation` |
@@ -235,6 +267,12 @@ a resistive port has an empty `external`. The `inverse_q` of `external` is
 positive whichever way the port's sheet is drawn, and the losses add: the two
 50 Ω feedline ports of a hanger resonator with `inverse_q` 4.43 × 10⁻⁵ and
 4.45 × 10⁻⁵ give it a coupling Q of 1 / (8.88 × 10⁻⁵) = 1.13 × 10⁴.
+
+**Mode fields.** A run prepared with `set_eigenmode(save=N)` saves the
+electric field of its first N modes. `result.eigenmode_fields()` reads them,
+and `compare_fields` sets a mode's field beside the Electrostatic field of its
+terminal voltages: see
+[Compare with an Eigenmode field](palace-electrostatic-sgb.qmd#field-comparison).
 
 ### An infinite Q {#native-eigenmode-q}
 

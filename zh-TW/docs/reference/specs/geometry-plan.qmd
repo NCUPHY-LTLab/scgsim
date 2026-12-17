@@ -1,6 +1,6 @@
 ---
 title: "GeometryPlan 與 SGB"
-description: "如何建立 GeometryPlan：依序的呼叫與各自的檢查、格點、重疊、真空區域、集總元件、規劃接受的曲線、路徑，以及二維截面。"
+description: "如何建立 GeometryPlan：依序的呼叫與各自的檢查、格點、重疊、真空區域、flux-trap 孔、集總元件、規劃接受的曲線、路徑，以及二維截面。"
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/geometry-sgb"
@@ -9,7 +9,7 @@ aliases:
   - ../../geometry-sgb.html
 ---
 
-`GeometryPlan` 保存版圖中所有求解器共用的內容：畫好的元件、它的層堆疊與材料、你宣告的 Net、真空區域、Surface-EPR 薄膜，以及集總元件。`plan.prepare()` 把它凍結成 *快照*，每個模擬再以 `set_plan` 取得這份快照。接著 SCGSim 的幾何建構器 SGB 由它建立三維模型，Palace 與 AEDT 用的是同一個模型。本頁依序列出呼叫、各呼叫檢查什麼、如何宣告集總元件、規劃接受哪些曲線，以及如何切出二維截面。實際的規劃見[準備版圖](../../guides/prepare-a-layout.qmd)；規劃的內部做法見 [GeometryPlan 內部實作](../../contribute/internals/geometry-plan.qmd)。
+`GeometryPlan` 保存版圖中所有求解器共用的內容：畫好的元件、它的層堆疊與材料、你宣告的 Net、真空區域、是否挖出 flux-trap 孔、Surface-EPR 薄膜，以及集總元件。`plan.prepare()` 把它凍結成 *快照*，每個模擬再以 `set_plan` 取得這份快照。接著 SCGSim 的幾何建構器 SGB 由它建立三維模型，Palace 與 AEDT 用的是同一個模型。本頁依序列出呼叫、各呼叫檢查什麼、如何宣告集總元件、規劃接受哪些曲線，以及如何切出二維截面。實際的規劃見[準備版圖](../../guides/prepare-a-layout.qmd)；規劃的內部做法見 [GeometryPlan 內部實作](../../contribute/internals/geometry-plan.qmd)。
 
 ## 建立規劃 {#component-to-backend-geometry-contract}
 
@@ -35,7 +35,9 @@ sim.set_plan(plan.prepare())
 | `plan.entities` | 規劃中的 Entity，各帶完整的 `.semantic_id`。 |
 | `set_nets({net_id: (entity_id, ...)})` | 宣告每個 Net 由哪些 Entity 組成。Net 是一塊具名、作為同一個導體的金屬；SCGSim 從不由彼此接觸的形狀推論 Net。一個 Entity 最多屬於一個 Net；不在任何 Net 中的 Entity 保持未指派。含有未知 Entity，或把一個 Entity 放進兩個 Net 的更新，整筆被拒絕。 |
 | `set_vacuum_region(padding=...)` | 模型周圍的真空區域，單位 µm：一個數、一組 (x, y, z)，或每個面一個值。 |
+| `set_flux_trap_holes(enabled)` | 接地平面上畫的 flux-trap 孔要從平面挖掉（`True`），或保留為金屬（`False`，預設）；見[下方](#flux-trap-holes)。 |
 | `set_surface_epr(specs)` | 依介面類型給出 Surface-EPR 薄膜及其邊距；見 [Eigenmode 參考](palace-eigenmode.qmd#surface-epr-margins)。 |
+| `set_surface_epr_correction(record)` | Palace Electrostatic 計算帶著、並用來讀取的 Surface-EPR 邊緣修正紀錄，或 `None`；薄膜或邊距與計算不同的紀錄，Electrostatic config 會拒絕。見 [Electrostatic 參考](palace-electrostatic-sgb.qmd#electrostatic-surface-correction)。 |
 | `set_lumped_elements(elements)` | 元件的集總元件，每個都放在版圖所畫的一張集總埠片上：接面或 R、L、C 元件，或激發埠；見[下方](#lumped-elements)。 |
 | `set_entity_priorities({entity_id: priority})` | 決定同一 Net 中兩個重疊的 Entity 誰擁有重疊區；見[下方](#overlap-priority)。 |
 | `prepare()` | 檢查各項宣告並回傳快照：正規化幾何、堆疊、GDS 位元組與出現實例記錄，不保留對元件的即時參照。 |
@@ -63,13 +65,23 @@ sim.set_plan(plan.prepare())
 
 在真空區域的外表面，Palace 保留它的自然邊界條件（PMC），HFSS 則在它的 Region 指定相同的條件 Perfect H。
 
+### Flux-trap 孔 {#flux-trap-holes}
+
+接地平面上可以有 flux-trap 孔：畫在獨立圖層上、用來釘住磁通渦旋的小開口。對每個「表面減去接地遮罩」的晶粒表面，PDK 會指名這個圖層。規劃預設把孔保留為金屬，所以模型就是版圖沒有孔時的樣子。要挖掉它們，在 `prepare()` 之前設定：
+
+```python
+plan.set_flux_trap_holes(True)
+```
+
+孔會像接地遮罩一樣被挖掉，接地在遮罩內保留的金屬仍然保留。Palace 與 AEDT 得到同一個接地。挖掉的孔和接地的其他開口一樣，要符合[版圖規則](../supported-scope.qmd#layout-rules)，例如第 4、5 條：比一個格點寬，也不能有細微結構。被拒絕的孔會以它的圖層指名。PDK 沒有為規劃中任何一個接地指名孔的圖層時，打開孔就挖不到任何東西，所以 `prepare()` 會拒絕。快照的堆疊把這個選擇記在 metadata 的 `flux_trap_holes`，Palace 執行資料夾會把這份堆疊和 GDS 放在一起；沒有這個欄位的堆疊，表示沒有挖孔。AEDT 交接資料夾把它和模型記在一起，即 `aedt_spec.json` 中的 `model.flux_trap_holes`。
+
 ### 子元件加到接地平面的金屬 {#ground-plane-contributions-user}
 
 子元件可以把金屬加到根元件的接地平面，例如 Xmon 接地伸進淨空區的那段臂。它宣告 `component_semantics.ground_plane_contributions`：每筆記錄恰好包含 `local_id`、`plane_id`（它併入的根平面）、`level`（導體層，必須與該平面相同）、`layer` 與 `selector_point_um`。這塊金屬成為該平面的一部分；它不是獨立的 Entity，也沒有自己的 Net。記錄如何解析，見[內部實作](../../contribute/internals/geometry-plan.qmd#ground-plane-contributions)。
 
 ### 集總元件 {#lumped-elements}
 
-[]{#explicit-rectangular-junctions}集總元件是模型不畫成金屬的元件部分：以電感表示的約瑟夫森接面、電阻、電容，或量測所驅動的埠。每個集總元件都放在元件所畫、並在其 `component_semantics` 的 ports 中宣告的一張集總埠片上，連接該埠片落在其上的兩個導體。每個集總元件在規劃上以其埠片的完整名稱宣告一次；每種模擬都從快照讀取它們：
+[]{#explicit-rectangular-junctions}集總元件是模型不畫成金屬的元件部分：以電感表示的約瑟夫森接面、電阻、電容，或量測所驅動的埠。每個集總元件都放在元件所畫、並在其 `component_semantics` 的 ports 中宣告的一張集總埠片上，連接該埠片落在其上的兩個導體。元件的埠中，規劃只讀取 `ports` 指名的埠；其他的埠不論型別或圖層，都不會被讀取。因此 PDK 可以為了顯示而畫埠，例如給 KLayout 的 Show Ports 用的 Net 埠，模型不會因此改變。每個集總元件在規劃上以其埠片的完整名稱宣告一次；每種模擬都從快照讀取它們：
 
 ```python
 from scgsim.geometry import LumpedElement, LumpedPort
@@ -87,7 +99,7 @@ plan.set_lumped_elements([
 
 埠依你給的順序先編號：埠 1 是第一個 `LumpedPort`，也就是 S 矩陣的第 1 列與第 1 行。其他元件依序接在後面，所以在沒有埠的計算中，第一個元件就是 Palace 的埠 `P1`。`prepare()` 會拒絕以下情況，並指出元件、其埠片的圖層與以 µm 表示的範圍：版圖沒有畫出的名稱；落在不只或少於兩個導體上的埠片；同一個 Net 的兩個導體；`reference_net` 不是任一導體之 Net 的埠。結果放在 `snapshot.lumped_elements`，每個元件一筆 `LumpedElementRecord`，含埠片、依埠片方向排列的兩個導體（`start`、`end`）及其 Net。
 
-每種模擬如何處理每個元件，見[支援的計算](../supported-calculations.qmd#lumped-elements)；簡言之，Palace Eigenmode 與 HFSS Eigenmode 會實現每個元件，並把埠當成其阻抗的負載；Palace Electrostatic 與 Q3D 讓它們保持開路；HFSS Driven Terminal 取用那兩個埠。每個被實現元件的埠片，都會切成其兩個導體之間的矩形，Palace 與 AEDT 相同。規劃沒有宣告任何元件的埠片，不屬於 Palace 或 HFSS 的模型。對在規劃之下建立、已正規化的 `GeometryBuildInput`，`with_rectangular_junctions(build_input, specs)` 以 `RectangularJunctionSpec` 與 `JunctionTerminalBinding` 把埠片綁定到它的兩個端點。
+每種模擬如何處理每個元件，見[支援的計算](../supported-calculations.qmd#lumped-elements)；簡言之，Palace Eigenmode 與 HFSS Eigenmode 會實現每個元件，並把埠當成其阻抗的負載；Palace Electrostatic 與 Q3D 讓它們保持開路；Palace Driven 輪流驅動每個埠，並把其他元件實現為負載；HFSS Driven Terminal 取用那兩個埠。每個被實現元件的埠片，都會切成其兩個導體之間的矩形，Palace 與 AEDT 相同；Palace Electrostatic 與 Q3D 雖然讓元件保持開路，也以同樣方式切割每個元件的埠片，以建出 Eigenmode 與 HFSS 所建的金屬。規劃沒有宣告任何元件的埠片，不屬於 Palace Eigenmode、Driven 或 HFSS 的模型，Palace Electrostatic 與 Q3D 則讓它維持畫出來的樣子。對在規劃之下建立、已正規化的 `GeometryBuildInput`，`with_rectangular_junctions(build_input, specs)` 以 `RectangularJunctionSpec` 與 `JunctionTerminalBinding` 把埠片綁定到它的兩個端點。
 
 ## 來源曲線 {#source-curves}
 

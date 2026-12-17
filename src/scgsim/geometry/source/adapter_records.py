@@ -28,12 +28,13 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class StackRecords:
-    """Validated stack containers."""
+    """Validated stack containers, and whether the stack cuts its Grounds' flux-trap holes."""
 
     layers: Sequence[Any]
     solution_regions: Mapping[str, Any]
     materials: Mapping[str, Any]
     metadata: Mapping[str, Any]
+    cut_flux_trap_holes: bool
 
 
 class LoadedLibrary(Protocol):
@@ -64,6 +65,14 @@ class AdapterSource:
     cell_bounds_um: Mapping[str, float]
     polygons_by_layer: Mapping[tuple[int, int], tuple[Polygon, ...]]
     grid_context: GeometryGridContext
+
+
+@dataclass(frozen=True)
+class StackGrounds:
+    """What a stack decides for its Grounds: where a plane lies when the layout draws none, and whether holes are cut."""
+
+    plane_bounds: PlaneBounds
+    cut_flux_trap_holes: bool
 
 
 class LoweredEntity(NamedTuple):
@@ -144,19 +153,19 @@ def lower_layer_record(
     *,
     materials: Mapping[str, Any],
     polygons_by_layer: Mapping[tuple[int, int], tuple[Any, ...]],
-    plane_bounds: PlaneBounds,
+    grounds: StackGrounds,
 ) -> Audited[tuple[LoweredEntity, ...]]:
     """Lower a worker-private layer record through the existing source recipes.
 
     The record's polygons come from its geometry source; one Entity owns them all, or
     each becomes its own Entity (a Ground of several regions, a layer split for its
-    ports, a fused selector that keeps every unexcluded region). ``plane_bounds`` is
-    where a Ground's plane lies when the layout draws none.
+    ports, a fused selector that keeps every unexcluded region). ``grounds`` is what
+    the stack decides for a Ground.
     """
     entity = entity_from_layer_record(record, materials=materials)
     geometry_source = str(entity.geometry.get("geometry_source", "gds_polygon"))
     if geometry_source == "die_face_minus_ground_mask":
-        read = _ground_polygons(scope, entity, record, polygons_by_layer, plane_bounds)
+        read = _ground_polygons(scope, entity, record, polygons_by_layer, grounds)
         split = len(read.value) > 1
     else:
         if geometry_source == "gds_polygon":
@@ -191,7 +200,7 @@ def _ground_polygons(
     entity: SemanticEntitySpec,
     record: Any,
     polygons_by_layer: Mapping[tuple[int, int], tuple[Any, ...]],
-    plane_bounds: PlaneBounds,
+    grounds: StackGrounds,
 ) -> Audited[tuple[LayoutPolygonSpec, ...]]:
     """A Ground's polygons: those its occurrences already derived, or derived here from its mask."""
     occurrence_polygons = entity.geometry.get("source_occurrence_polygons_um")
@@ -201,7 +210,8 @@ def _ground_polygons(
             scope,
             entity,
             polygons_by_layer=polygons_by_layer,
-            plane=plane_bounds,
+            plane=grounds.plane_bounds,
+            cut_flux_trap_holes=grounds.cut_flux_trap_holes,
         )
     return Audited(
         tuple(

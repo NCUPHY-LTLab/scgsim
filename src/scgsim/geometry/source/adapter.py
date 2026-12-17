@@ -26,6 +26,7 @@ from scgsim.geometry.models.regions import PortSheetRegionRecord
 from scgsim.geometry.source.adapter_records import (
     AdapterSource,
     LoadedLibrary,
+    StackGrounds,
     StackRecords,
     lower_layer_record,
     record_sequence,
@@ -39,7 +40,7 @@ from scgsim.geometry.source.curves import (
     with_drawn_rings,
 )
 from scgsim.geometry.source.grid_projection import apply_geometry_grid
-from scgsim.geometry.source.ground import PlaneBounds
+from scgsim.geometry.source.ground import PlaneBounds, cuts_flux_trap_holes
 from scgsim.geometry.source.intents import route_a_sheet_interfaces
 from scgsim.geometry.source.occurrence import (
     read_polygons_by_layer,
@@ -112,6 +113,10 @@ def build_gds_stack_geometry_input(
     - `metadata.port_sheet_source_layers`: optional sequence of Palace
       lumped-port sheet source layers. These become `PortSheetRegionRecord`s,
       not backend-live `SurfacePlanRecord`s.
+    - `metadata.flux_trap_holes`: optional boolean, false when absent. When
+      true, each Ground whose geometry names a `flux_trap_hole_layer` also
+      loses the polygons drawn on that layer, as it loses its mask; a stack
+      in which no Ground names one is refused.
     - `metadata`: optional mapping copied into `GeometryBuildInput.metadata`.
 
     `metadata` is copied to `GeometryBuildInput.metadata` together with the
@@ -170,7 +175,13 @@ def stack_records(
         )
     if metadata is not None and not isinstance(metadata, Mapping):
         raise TypeError(_CALL.expected("metadata", "a mapping when given", metadata))
-    return StackRecords(raw_layers, solution_regions, materials, stack_metadata)
+    return StackRecords(
+        raw_layers,
+        solution_regions,
+        materials,
+        stack_metadata,
+        cuts_flux_trap_holes(stack_metadata, raw_layers, _STACK_FILE.part("metadata")),
+    )
 
 
 def check_plan_pair(stack: StackRecords, gds_bytes: bytes) -> None:
@@ -335,8 +346,9 @@ class _SourceLowering:
                     record,
                     materials=self.source.stack.materials,
                     source_polygons=self.source.polygons_by_layer,
-                    plane_bounds=PlaneBounds(
-                        self.source.cell_bounds_um, self.domain_bounds
+                    grounds=StackGrounds(
+                        PlaneBounds(self.source.cell_bounds_um, self.domain_bounds),
+                        self.source.stack.cut_flux_trap_holes,
                     ),
                 )
             except Exception as error:  # noqa: BLE001 - marshal the original worker error in source order.

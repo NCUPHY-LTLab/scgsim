@@ -15,8 +15,11 @@ from scgsim.aedt.data import (
 )
 from scgsim.semantics.epr import film_assumptions
 
-EPR_RESULT_SCHEMA = "scgsim.aedt.epr-result.v2"
-_EARLIER_RESULT_SCHEMAS = {"scgsim.aedt.epr-result.v1"}
+EPR_RESULT_SCHEMA = "scgsim.aedt.epr-result.v3"
+"""v3: the SA bands beside every lumped sheet (a junction's, a port's, an R, L and C's) are measured from the
+sheet's edges too, as in Palace, so a surface contribution of a band beside one covers other faces than in v2,
+with no change of field (#361); a v2 result is refused."""
+_EARLIER_RESULT_SCHEMAS = {"scgsim.aedt.epr-result.v1", "scgsim.aedt.epr-result.v2"}
 
 
 @dataclass(frozen=True)

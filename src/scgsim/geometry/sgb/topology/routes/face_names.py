@@ -5,9 +5,11 @@ Owns the two-pass naming of faces.  The first pass names each face from its two 
 when that name would put the banded faces of two families into one group, the second pass names *every band
 group of those families* again with the side of the dielectric they lie on (``...__interface__top::band=1`` and
 ``...__interface__bottom::band=1``).  A group that still holds two families after that is an error: two concrete
-requests on one face cannot both be banded.
+requests on one face cannot both be banded.  Both passes name a metal-air side wall on no gap edge with
+``__no_gap`` (:mod:`.sidewall_edges` gives those faces).
 
-Both passes read the sorted faces of the topology and nothing else, so the final names do not depend on
+Both passes read the sorted faces of the topology and the set of side walls on no gap edge, and nothing else, so
+the final names do not depend on
 hash seeds, and every consumer (the routed model, the sidecar, the inset records)
 reads the final names from the one :func:`name_faces` result.  The result also names each face as it would be
 named without its band, with the same qualifier: the surface a band group is a band of.
@@ -31,16 +33,19 @@ class FaceNames:
     unbanded: dict[str, str | None]
 
 
-def name_faces(topology: Topology, emitted: frozenset[str]) -> FaceNames:
+def name_faces(
+    topology: Topology, emitted: frozenset[str], no_gap: frozenset[str]
+) -> FaceNames:
     """The final names of every face: its primary group, and the same name without its band.
 
     Only faces that bound an emitted volume can share a group, so only they decide a collision.  The unit of
     qualification is the band family: when any band group of a family is shared with another family, *every*
     band group of each family involved gains the side of its dielectric, so one family never carries two
-    name forms.
+    name forms.  ``no_gap`` are the metal-air side walls on no gap edge (``sidewall_edges``), whose names gain
+    ``__no_gap``; a side wall is in no band, so this qualifier never meets the band one.
     """
     faces = sorted(topology.faces.items())
-    first = {fid: _name(face, qualified=False) for fid, face in faces}
+    first = {fid: _name(face, no_gap, qualified=False) for fid, face in faces}
     colliding = {
         family
         for families in _band_families(faces, first, emitted).values()
@@ -48,10 +53,11 @@ def name_faces(topology: Topology, emitted: frozenset[str]) -> FaceNames:
         for family in families
     }
     qualified = {fid: _has_family(face, colliding) for fid, face in faces}
-    final = {fid: _name(face, qualified=qualified[fid]) for fid, face in faces}
+    final = {fid: _name(face, no_gap, qualified=qualified[fid]) for fid, face in faces}
     _check_one_band_family(_band_families(faces, final, emitted))
     unbanded = {
-        fid: _name(face, qualified=qualified[fid], banded=False) for fid, face in faces
+        fid: _name(face, no_gap, qualified=qualified[fid], banded=False)
+        for fid, face in faces
     }
     return FaceNames(final, unbanded)
 
@@ -60,7 +66,9 @@ def _has_family(face: TopoFace, families: set[str]) -> bool:
     return not _is_port(face) and any(family in families for family, _ in face.bands)
 
 
-def _name(face: TopoFace, *, qualified: bool, banded: bool = True) -> str | None:
+def _name(
+    face: TopoFace, no_gap: frozenset[str], *, qualified: bool, banded: bool = True
+) -> str | None:
     return surface_group(
         face.neg_domain,
         face.pos_domain,
@@ -68,6 +76,7 @@ def _name(face: TopoFace, *, qualified: bool, banded: bool = True) -> str | None
         face.bands if banded else (),
         vertical=face.kind == "wall",
         qualified=qualified,
+        no_gap=face.id in no_gap,
     )
 
 

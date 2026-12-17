@@ -3,7 +3,10 @@
 Everything else (the plan with its vacuum, Surface EPR and lumped elements, route, mesh controls, ``mesh()``,
 ``simulation_drc``, the summaries and the handoff) is ``PalaceSimulation`` in ``core``; this file shows only what
 the Electrostatic problem adds.  It realizes none of the plan's lumped elements: the capacitance matrix is the
-conductors', with every lumped element open, and says so (``scgsim.palace.source.lumped_elements``).
+conductors', with every lumped element open, and says so (``scgsim.palace.source.lumped_elements``).  Each
+element's sheet is still cut to the open rectangle Eigenmode models, so both build the same metal and bands.  It
+writes the plan's sealed Surface-EPR correction record beside its config (``SURFACE_EPR_CORRECTION``), which the
+handoff seals and ``electrostatic_result()`` of the run applies.
 """
 
 from __future__ import annotations
@@ -17,8 +20,9 @@ from scgsim.contracts.palace_run_folder import (
     INDEX_MAP,
     MATERIAL_RESOLUTION,
     NUMERICAL_CONTROLS,
+    SURFACE_EPR_CORRECTION,
 )
-from scgsim.geometry.source.plan import GeometryPlanSnapshot
+from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 
 from ..config.config import build_electrostatic_config
 from ..config.config_records import (
@@ -35,6 +39,7 @@ from ..config.numerical import (
     ProblemDefault,
     ProblemDefaults,
 )
+from ..results.surface_correction import require_record_fits_index_map
 from ..source.lumped_elements import (
     electrostatic_realization,
     electrostatic_report,
@@ -42,6 +47,11 @@ from ..source.lumped_elements import (
 )
 from ..source.transforms import validate_nonempty_string
 from .core import PalaceSimulation, index_map
+
+_WHERE_PLAN_RECORD = (
+    "the record given to GeometryPlan.set_surface_epr_correction, or the plan's Surface-EPR specs "
+    "(GeometryPlan.set_surface_epr): use a record computed for the plan's films and margins"
+)
 
 
 @dataclass
@@ -57,7 +67,7 @@ class ElectrostaticSim(PalaceSimulation):
         sim.set_route("B")  # optional: Route B is the default
         sim.add_terminal("pad", net_id="pad")
         sim.add_ground(net_id="ground")
-        sim.set_electrostatic(save_fields=1)
+        sim.set_electrostatic(save_fields="all")  # optional: save each terminal's field
         sim.mesh()
         sim.write_config()
         sim.prepare_handoff(
@@ -67,14 +77,14 @@ class ElectrostaticSim(PalaceSimulation):
 
     terminals: list[TerminalBinding] = field(default_factory=list)
     ground_net_ids: list[str] = field(default_factory=list)
-    save_fields: int = 0
+    save_fields: int | Literal["all"] = 0
     unassigned_conductor_policy: Literal["ground", "error"] = "ground"
     exterior_boundary_policy: Literal["none", "ground"] = "none"
 
     problem = "Electrostatic"
     # AMR off by default, conformal when enabled, with a tolerance of 0.01.
     numerical_defaults: ClassVar[ProblemDefaults] = ProblemDefaults(
-        amr_max_passes=0, amr_nonconformal=False, amr_tolerance=1e-2
+        order=1, amr_max_passes=0, amr_nonconformal=False, amr_tolerance=1e-2
     )
 
     def add_terminal(self, name: str, *, net_id: str) -> None:
@@ -105,18 +115,21 @@ class ElectrostaticSim(PalaceSimulation):
     def set_electrostatic(
         self,
         *,
-        save_fields: int = 0,
+        save_fields: int | Literal["all"] = 0,
         unassigned_conductor_policy: Literal["ground", "error"] = "ground",
         exterior_boundary_policy: Literal["none", "ground"] = "none",
     ) -> None:
         """Set Electrostatic boundary policies and saved-field controls.
 
+        ``save_fields="all"`` saves the field of every terminal, which ``electrostatic_field_basis()`` reads;
+        ``write_config()`` writes it as ``Solver.Electrostatic.Save`` = the number of terminals, with ParaView
+        output on.  0 saves none.  A count of some terminals but not all is refused by ``write_config()``.
         All values are checked (``ElectrostaticSettings``) before any is stored.
 
         Raises:
             ValueError: a policy is not one of its values, an exterior ground is asked for while
-                unassigned conductors are grounded, or ``save_fields`` is negative.
-            TypeError: ``save_fields`` is not an integer.
+                unassigned conductors are grounded, or ``save_fields`` is negative or a text other than "all".
+            TypeError: ``save_fields`` is not an integer or "all".
         """
         settings = ElectrostaticSettings(
             save_fields=save_fields,
@@ -195,12 +208,18 @@ class ElectrostaticSim(PalaceSimulation):
     def write_config(self) -> Path:
         """Write ``config.json`` and its metadata for the current mesh, terminals, grounds and policies.
 
+        A plan with a Surface-EPR correction record (``GeometryPlan.set_surface_epr_correction``) has it written
+        beside them, sealed with its conductors' facts; the handoff seals that file with the config, and
+        ``electrostatic_result()`` of the run applies the record.  A record whose film of a type is not the run's,
+        or whose margins are not those a banded face is cut at, is refused here, as the reading would refuse it.
+
         Returns:
             The path of the written ``config.json``.
 
         Raises:
-            ValueError: ``mesh()`` has not built the current mesh, AMR is left open, or the config refuses
-                the bindings.
+            ValueError: ``mesh()`` has not built the current mesh, AMR is left open, the config refuses
+                the bindings, ``save_fields`` saves the fields of some terminals and not the others', or the plan's
+                correction record does not fit the run's films or margins.
             FileNotFoundError: a file of the current mesh is gone from the run folder.
         """
         common = self._start_config()
@@ -210,8 +229,22 @@ class ElectrostaticSim(PalaceSimulation):
             ground_net_ids=self.ground_net_ids,
             electrostatic=self._electrostatic_settings(),
         )
+        metadata = self._metadata(result)
+        correction = self._require("write_config", self._plan).surface_epr_correction
+        if correction is not None:
+            # The check the reading of the run makes, made now, so no run is handed off with a record it refuses.
+            require_record_fits_index_map(
+                metadata[0].payload, correction.record, _WHERE_PLAN_RECORD
+            )
+            metadata = (
+                *metadata,
+                MetadataFile(SURFACE_EPR_CORRECTION, correction.to_payload()),
+            )
         return self._finish_config(
-            result.config, self._metadata(result), result.index_entries
+            result.config,
+            metadata,
+            result.index_entries,
+            removed=(SURFACE_EPR_CORRECTION,) if correction is None else (),
         )
 
     def _electrostatic_settings(self) -> ElectrostaticSettings:
@@ -248,11 +281,11 @@ class ElectrostaticSim(PalaceSimulation):
         return PlanContext(problem=self.problem, entries=entries)
 
     def _lumped_ports(self, plan: GeometryPlanSnapshot) -> None:  # noqa: ARG002 -- the core asks every problem
-        """None: an Electrostatic model cuts no lumped ports, and the plan's sheets stay as authored."""
+        """None: an Electrostatic model cuts no lumped ports; each lumped element's sheet is cut to its open rectangle."""
         return None
 
     def _lumped_element_report(self, plan: GeometryPlanSnapshot) -> tuple[str, ...]:
-        """Each lumped element of ``plan``, realized by none: the capacitance has every element open."""
+        """Each lumped element of ``plan``, realized by none: its sheet is cut, and the capacitance has it open."""
         return electrostatic_report(plan)
 
     def _problem_summary(self, plan: GeometryPlanSnapshot) -> dict[str, Any]:

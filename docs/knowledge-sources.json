@@ -24,6 +24,7 @@
     "docs/guides/capacitance-palace.qmd",
     "docs/guides/capacitance-q3d.qmd",
     "docs/guides/convergence-and-reports.qmd",
+    "docs/guides/frequency-sweeps-palace.qmd",
     "docs/guides/hpc-sweep.qmd",
     "docs/guides/inspect-the-prepared-model.qmd",
     "docs/guides/inspect-the-source.qmd",
@@ -35,6 +36,7 @@
     "docs/guides/preview-the-geometry.qmd",
     "docs/guides/run-elsewhere.qmd",
     "docs/guides/s-parameters-hfss.qmd",
+    "docs/guides/s-parameters-palace.qmd",
     "docs/guides/saved-fields.qmd",
     "docs/guides/upgrade.qmd",
     "docs/guides/xmon/aedt.qmd",
@@ -75,6 +77,7 @@
     "zh-TW/docs/guides/capacitance-palace.qmd",
     "zh-TW/docs/guides/capacitance-q3d.qmd",
     "zh-TW/docs/guides/convergence-and-reports.qmd",
+    "zh-TW/docs/guides/frequency-sweeps-palace.qmd",
     "zh-TW/docs/guides/hpc-sweep.qmd",
     "zh-TW/docs/guides/inspect-the-prepared-model.qmd",
     "zh-TW/docs/guides/inspect-the-source.qmd",
@@ -86,6 +89,7 @@
     "zh-TW/docs/guides/preview-the-geometry.qmd",
     "zh-TW/docs/guides/run-elsewhere.qmd",
     "zh-TW/docs/guides/s-parameters-hfss.qmd",
+    "zh-TW/docs/guides/s-parameters-palace.qmd",
     "zh-TW/docs/guides/saved-fields.qmd",
     "zh-TW/docs/guides/upgrade.qmd",
     "zh-TW/docs/guides/xmon/aedt.qmd",
@@ -199,14 +203,27 @@
         {
           "title": "Simulations",
           "title_zh": "模擬",
-          "gloss": "Set up, check and prepare a capacitance or eigenmode run.",
-          "gloss_zh": "設定、檢查並準備電容或本徵模態計算。",
+          "gloss": "Set up, check and prepare a capacitance, eigenmode or S-parameter run.",
+          "gloss_zh": "設定、檢查並準備電容、本徵模態或 S 參數計算。",
           "page": "specs/palace-electrostatic-sgb.qmd",
           "names": [
+            "DrivenSim",
             "EigenmodeSim",
             "ElectrostaticSim",
             "SimulationDrcError",
             "SimulationDrcReport"
+          ]
+        },
+        {
+          "title": "Frequency sweep",
+          "title_zh": "頻率掃描",
+          "gloss": "The frequency ranges of an S-parameter sweep: evenly spaced, log-spaced or chosen frequencies.",
+          "gloss_zh": "S 參數掃描的頻率範圍：等間距、對數等間距，或指定的頻率。",
+          "page": "../guides/s-parameters-palace.qmd#dense-sampling",
+          "names": [
+            "Linear",
+            "Log",
+            "Points"
           ]
         },
         {
@@ -225,6 +242,16 @@
             "ErrorIndicator",
             "ModeFrequency",
             "SurfaceEpr"
+          ]
+        },
+        {
+          "title": "Driven convergence",
+          "title_zh": "Driven 收斂",
+          "gloss": "Check Maximum Delta S at the refining frequencies.",
+          "gloss_zh": "檢查參與網格細化頻率的 Maximum Delta S。",
+          "page": "../guides/s-parameters-palace.qmd#settings-you-may-change",
+          "names": [
+            "SMatrix"
           ]
         },
         {
@@ -253,6 +280,8 @@
           "gloss_zh": "結果的執行、物理量與成本三個視圖。",
           "page": "specs/report-model.qmd#common-envelope",
           "names": [
+            "DrivenPhysicsReport",
+            "DrivenTrustReport",
             "PalaceCost",
             "PalacePerformance",
             "PalaceTrustReport",
@@ -261,6 +290,75 @@
             "SimulationBenchmarkReport",
             "SurfaceMarginEprRecord",
             "SurfaceMarginEprSeriesSnapshot"
+          ]
+        },
+        {
+          "title": "Capacitance",
+          "title_zh": "電容",
+          "gloss": "Detach an Electrostatic run's Maxwell capacitance matrix, by terminal name, with its reference.",
+          "gloss_zh": "依端子名稱取出 Electrostatic 計算的 Maxwell 電容矩陣，以及它的參考點。",
+          "page": "specs/palace-electrostatic-sgb.qmd#electrostatic-results",
+          "names": [
+            "CapacitanceMatrix",
+            "GroundReference",
+            "PalaceElectrostaticResult",
+            "Terminal",
+            "TerminalBasis"
+          ]
+        },
+        {
+          "title": "Energy by region",
+          "title_zh": "各區域的能量",
+          "gloss": "Read each region's participation-weighted capacitance (Cp) and the energy of given terminal voltages in each region.",
+          "gloss_zh": "讀取每個區域的參與加權電容（Cp），以及給定端子電壓在每個區域裡的能量。",
+          "page": "specs/palace-electrostatic-sgb.qmd#electrostatic-regions",
+          "names": [
+            "DomainSelection",
+            "EnergyRegion",
+            "RegionCapacitance",
+            "SurfaceSelection",
+            "TerminalEnergies"
+          ]
+        },
+        {
+          "title": "Surface-EPR edge correction",
+          "title_zh": "Surface-EPR 邊緣修正",
+          "gloss": "Apply a correction record's factor per interface type to each surface unit's Cp, flag each unit's narrowest width or gap and junction leads, and report each mode's Surface EPR before and after, Band0 and Sidewall apart.",
+          "gloss_zh": "把修正紀錄中每種介面類型的係數套用到每個表面單位的 Cp，標記每個單位最窄的寬度或間隙與 junction 導線，並報告每個模態修正前後的 Surface EPR，Band0 與 Sidewall 分開列出。",
+          "page": "specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction",
+          "names": [
+            "AppliedSurfaceCorrection",
+            "CorrectedSurfaceEpr",
+            "SurfaceCorrectionReport",
+            "SurfaceUnit",
+            "TypeCorrection",
+            "UnitCorrection",
+            "UnitFlags"
+          ]
+        },
+        {
+          "title": "Field basis",
+          "title_zh": "場基底",
+          "gloss": "Read each terminal's saved field per volt, rebuild the field of given terminal voltages on Palace's own grid, integrate its energy and write it for ParaView.",
+          "gloss_zh": "讀取每個端子存下的每伏特場，在 Palace 自己的格點上重建給定端子電壓的場，積分它的能量，並寫成 ParaView 檔。",
+          "page": "specs/palace-electrostatic-sgb.qmd#electrostatic-fields",
+          "names": [
+            "ElectrostaticFieldBasis",
+            "FieldMap"
+          ]
+        },
+        {
+          "title": "Field comparison",
+          "title_zh": "場的比較",
+          "gloss": "Read an Eigenmode run's saved mode fields, sample any field at fixed points on its own grid, and align two fields to 1 J and one phase, with a manifest of how; no metric is computed.",
+          "gloss_zh": "讀取 Eigenmode 計算存下的模態場，在每個場自己的格點上於固定的點取樣，並把兩個場對齊到 1 J 與同一個相位，附上對齊方式的 manifest；不計算任何指標。",
+          "page": "specs/palace-electrostatic-sgb.qmd#field-comparison",
+          "names": [
+            "EigenmodeFieldSet",
+            "FieldComparison",
+            "FieldSampling",
+            "FieldSamples",
+            "compare_fields"
           ]
         },
         {
@@ -275,6 +373,20 @@
             "reanalyze_epr",
             "resolve_epr_result",
             "show_epr"
+          ]
+        },
+        {
+          "title": "S-parameters",
+          "title_zh": "S 參數",
+          "gloss": "Detach a Driven run's S-parameters, with its Surface EPR, and write its Touchstone file.",
+          "gloss_zh": "取出 Driven 計算的 S 參數與表面 EPR，並寫出 Touchstone 檔。",
+          "page": "../guides/s-parameters-palace.qmd",
+          "names": [
+            "AdaptiveSampling",
+            "DrivenSurfaceEpr",
+            "PalaceDrivenResult",
+            "SParameterPort",
+            "SParameters"
           ]
         }
       ]
@@ -436,8 +548,8 @@
       ]
     },
     "semantics": {
-      "title": "Semantic snapshots",
-      "title_zh": "語意快照",
+      "title": "Solver-independent records",
+      "title_zh": "與求解器無關的紀錄",
       "groups": [
         {
           "title": "Snapshots",
@@ -450,6 +562,22 @@
             "SemanticSnapshotReference",
             "canonical_sha256",
             "create_snapshot"
+          ]
+        },
+        {
+          "title": "Edge correction record",
+          "title_zh": "邊緣修正紀錄",
+          "gloss": "The record of a global Surface-EPR edge correction after Wang et al. 2015: one factor per interface type, the 2D section's film and conductor, and its JSON file; and the record sealed with a plan's conductor facts.",
+          "gloss_zh": "依 Wang 等人 2015 的全域 Surface-EPR 邊緣修正紀錄：每種介面類型一個係數、2D 截面的薄膜與導體，以及它的 JSON 檔；還有與 plan 的導體事實一起封存的紀錄。",
+          "page": "specs/palace-electrostatic-sgb.qmd#electrostatic-surface-correction-record",
+          "names": [
+            "ConductorFacts",
+            "EdgeFactor",
+            "SealedSurfaceCorrection",
+            "SectionConductor",
+            "SectionFilm",
+            "SurfaceEprCorrection",
+            "read_surface_epr_correction"
           ]
         }
       ]

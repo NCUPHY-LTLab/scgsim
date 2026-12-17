@@ -22,6 +22,11 @@ conductor for given voltages; it returns a capacitance matrix. See
 each with its frequency, Q and fields. A mode is not a driven response. See
 [the problems](../concepts/problems.qmd#resonance-modes-of-a-field-and-circuit-model).
 
+[Driven]{#term-driven}: a calculation that drives each port in turn over a
+frequency sweep and returns the S-parameters: Palace Driven or HFSS Driven
+Terminal. See
+[the problems](../concepts/problems.qmd#driven-response-excite-a-port-at-a-frequency).
+
 [Driven Terminal]{#term-driven-terminal}: the HFSS calculation that excites
 ports referenced to conductors and returns complex S-parameters.
 
@@ -101,7 +106,10 @@ field at that surface. See [Surface EPR](../concepts/surface-epr.qmd).
 metal-substrate (MS) and substrate-air (SA).
 
 [Gap edge]{#term-gap-edge}: an edge of a conductor that faces exposed
-substrate. Bands are measured from gap edges.
+substrate. Bands are measured from gap edges. On the substrate-air (SA)
+surface they are also measured from the long edges of the sheet of each
+lumped element on the plan (a port, a junction, a resistor or a capacitor),
+where the element concentrates the field as a metal edge does.
 
 [Inset margin]{#term-inset-margin}: a distance from the gap edges, in µm. A
 margin row of Surface EPR counts only the part of a surface at least that far

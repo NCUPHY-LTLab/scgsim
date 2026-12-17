@@ -462,18 +462,20 @@ def occurrence_polygons_for_entity(
     )
 
 
-def occurrence_ground_polygons_for_entity(
+def occurrence_ground_polygons_for_entity(  # noqa: PLR0913 - the recipe's frame, plane layer, polygons and the stack's hole choice
     scope: GridScope,
     entity: SemanticEntitySpec,
     *,
     transform: Sequence[float],
     plane_layer: Sequence[int],
     polygons_by_layer: Mapping[tuple[int, int], tuple[Any, ...]],
+    cut_flux_trap_holes: bool = False,
 ) -> Audited[list[dict[str, Any]]]:
     """Derive an occurrence's own positive Ground before its one affine map.
 
     The explicit PDK plane layer supplies the actual local outline; registered
     descendants supply neither that outline nor the local mask/include recipe.
+    ``cut_flux_trap_holes`` is the stack's choice to cut the holes the occurrence draws.
     """
     placed = scope.placed(transform)
     geometry = _local_selector_geometry(entity, transform)
@@ -499,6 +501,7 @@ def occurrence_ground_polygons_for_entity(
         replace(entity, geometry=geometry),
         polygons_by_layer=polygons_by_layer,
         plane=DrawnPlane(plane, plane_layer),
+        cut_flux_trap_holes=cut_flux_trap_holes,
     )
     return Audited(
         [_occurrence_polygon_record(polygon, transform) for polygon in derived.value],

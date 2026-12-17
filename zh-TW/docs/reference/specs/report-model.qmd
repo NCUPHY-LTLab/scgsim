@@ -18,8 +18,8 @@ aliases:
 | 呼叫 | 顯示 |
 |---|---|
 | `show_run_trustworthiness()` | 是哪一次計算、是否收斂：即[下方](#declared-convergence)的可信度報告 |
-| `show_physics_quantities()` | 電容矩陣或模態頻率，以及 Surface EPR |
-| `show_simulation_benchmark()` | 每個回合（pass）的時間與規模 |
+| `show_physics_quantities()` | 電容矩陣、模態頻率或 S 參數，以及 Surface EPR |
+| `show_simulation_benchmark()` | 每個回合（pass）的時間與規模，或 Driven 計算各次求解的時間與規模 |
 | `show_all_results()` | 依序顯示以上三者 |
 
 已解析的 AEDT 計算（`ResolvedRun`）有 `show_all_results()`，順序是身分（專案、設定、要求的模態、最後一個回合及是否完成）、數值依據、效能、物理量與細節；另有單獨的 `show_simulation_benchmark()` （[AEDT 的時間與記憶體](aedt-runtime.qmd#native-simulation-benchmark)）。
@@ -52,6 +52,60 @@ aliases:
 
 只回傳一部分的計算，`inspect_run_trustworthiness()` 對資料夾中有的回合顯示同一張表，判定會計算讀到的回合，例如「3 passes read (passes 1, 4 and 5)」。
 
+## 每個回合的成本 {#pass-cost}
+
+Electrostatic 或 Eigenmode 計算的 `show_simulation_benchmark()` 每個回合顯示一列：自由度、網格元素數、這個回合的耗時，以及到目前為止單一節點的峰值記憶體。它的 `data["pass_cost_records"]` 以程式可讀的形式保存同樣的回合，每筆紀錄的 `phases` 說明這個回合的時間與記憶體花在哪裡。以兩條金屬條、細化五次的 Electrostatic 計算的最後一個回合為例：
+
+```python
+records = result.show_simulation_benchmark().data["pass_cost_records"]
+estimation = records[-1]["phases"]["error_estimation"]
+estimation["seconds"]                     # 46.48
+estimation["peak_node_memory_growth_mb"]  # 8286.87
+estimation["palace_phases"]               # ("Estimation", "Construction", "Solve")
+```
+
+`phases` 為 Palace 的每一組階段各有一項，順序固定如下：
+
+| 組 | Palace 的階段 |
+|---|---|
+| `initialization` | Initialization、Mesh Preprocessing |
+| `operator_construction` | Operator Construction 及其波埠階段 |
+| `linear_solve` | Linear Solve 及其 Setup、Preconditioner 與 Coarse Solve |
+| `eigenvalue_solve` | Eigenvalue Solve、Div.-Free Projection |
+| `error_estimation` | Estimation 及其 Construction 與 Solve |
+| `mesh_adaptation` | Adaptation 及其 Rebalancing：產生這個回合網格的那次細化 |
+| `postprocessing` | Postprocessing、Far Fields、Disk IO |
+| `field_output` | ParaView 與 grid function 場檔案 |
+| `other` | Palace 計時的其他所有階段，例如 Time Stepping |
+
+每一項有三個值：
+
+- `seconds`：這個回合花在這組階段的時間。Palace 從計算開始累計時間，所以這是與前一個回合的差，和這個回合本身的耗時算法相同。各階段不重疊，所以各組加起來就是這個回合的耗時，只差兩個階段之間的片刻。
+- `peak_node_memory_growth_mb`：從計算開始到這個回合結束，這組階段讓單一節點的峰值記憶體上升了多少，單位是 2^20 位元組的 MB。峰值是到目前為止的最高值，所以和這個回合本身的峰值記憶體一樣，不按回合拆開。
+- `palace_phases`：這組加總的階段，用 Palace 在 `palace.json` 中的名稱。
+
+沒有執行的組是 `None`，不是 0。這個回合沒有執行它的任何階段時，`seconds` 是 `None`（Electrostatic 計算沒有本徵值求解，initialization 只在第 1 回合執行）；在它的任一階段執行之前，記憶體也是 `None`。無法得知一個回合的耗時時，`elapsed_pass_reason` 說明原因，各組都沒有 `seconds`。`palace.json` 沒有記錄每個階段的時間與記憶體時，該回合的 `phases` 是 `None`；因為秒數是與前一個回合的差，它的下一個回合各組也都沒有 `seconds`。
+
+這些值是 Palace 寫在每個回合 `palace.json` 中的數字：時間取 MPI rank 0，記憶體取上升最多的那個節點。Palace 的 log 印出同一組計時器的各 rank 平均，與 rank 0 每組只差幾毫秒。
+
+表格下方的圖「Time by phase per AMR pass」畫出這些秒數：每個回合一根長條，每個有 `seconds` 的組一段，依上表的順序由下往上堆疊。`seconds` 是 `None` 的組不畫。沒有任何一組有 `seconds` 的回合不畫長條，標示為 *not split*，游標移上去會說明原因：Palace 沒有記錄這個回合各階段的時間、無法得知這個回合的耗時，或前一個回合沒有記錄。記憶體不畫：每個值都是到目前為止的最高值，畫成堆疊長條會被誤讀成單一回合用了多少。
+
+## Driven 計算 {#driven-run}
+
+已解析的 Palace Driven 計算（S 參數，來自 `DrivenSim`）使用相同的呼叫。它的可信度與物理量視圖是 `DrivenTrustReport` 與 `DrivenPhysicsReport`；效能視圖與其他問題共用。
+
+`show_run_trustworthiness()` 依序顯示：
+
+1. **Run Identity**：同樣的五張卡片；失敗的計算另附一則通知。
+2. **Convergence**：頻率掃描，列出每個範圍，範圍不只一個時再加上合併後的頻率數（`2–10 GHz, 81 points`；`4–9 GHz, 501 points; 7.3–7.34 GHz, 4,001 points; 4,497 frequencies`；完整求解的範圍結尾加上 `, full solve`：`7.3566 GHz, full solve`）、取樣方式（`uniform`，或 `adaptive, tolerance 0.001`，設了上限時一併列出）、FEM 階數、網格元素數，以及宣告的收斂：`not declared`，因為 Driven 計算目前還不能宣告收斂。自適應掃描另有一張表，列出每個埠的取樣數（建立降階模型所用的完整求解）、模型的估計誤差（欄首帶容許值，`Estimated error ≤ 0.001`），以及它求解的頻率，依 Palace 加入的順序。自適應掃描在某個埠達到取樣上限的計算仍會顯示報告：原因列在 **Not read** 之下，且不畫 S 參數。
+3. **Reciprocity and passivity**（互易性與被動性），只記錄、不評判。互易誤差（Reciprocity error）是所有埠對與所有頻率中最大的 `|Sij − Sji|`；不含磁化或主動元件的網路沒有互易誤差。S 在各頻率的最大奇異值（Largest singular value），被動網路至多為 1。單埠計算只有後者，列在 **Passivity** 之下。
+
+`show_physics_quantities()` 依 S 矩陣的順序列出各埠在規劃中的名稱與阻抗；接著以兩張圖畫 |S|（dB）對頻率：**Reflection**（反射，`S11`、`S22`）與 **Transmission**（穿透，`S21`、`S12`）分開畫，因為匹配的線路反射約 −40 dB、穿透約 −0.001 dB；再以一張 **Phase** 圖畫每個元素的相位（度）。每個元素使用其激發埠的線型，所以在互易網路中 `S12` 以虛線疊在 `S21` 上，兩者都看得見。接著是 **Surface EPR**：每種介面類型 MA、MS 與 SA 一張圖，畫參與比對頻率。有兩個以上的埠時，每個被驅動的埠是一組線：整個表面一條線，每個邊距各一條線。不推導 T1 或元件 Q：驅動計算的參與比，是在某一頻率、驅動某一埠時電場能量的占比。
+
+`show_simulation_benchmark()` 顯示完整求解次數（Full solves，Palace 的線性求解次數，每個激發埠與每個求解的頻率一次：均勻掃描是每個頻率，自適應掃描是其取樣）、總牆鐘時間與每次求解的牆鐘時間、節點與 rank 的記憶體峰值、自由度、網格元素數，以及 MPI 與 OpenMP 數量；接著是網格與 Palace 的計時器。
+
+`inspect_run_trustworthiness(run_dir)` 依回傳時的樣子讀取 Driven 資料夾，完整或部分皆可：身分、失敗、頻率掃描與成本。只有已解析的計算才會讀取並畫出 S 參數。
+
 ## 物理量 {#physics-quantities}
 
 每個物理量都屬於它的求解器，保有自己的單位、導體或埠的順序與失敗意義：靜電電容矩陣、模態頻率、驅動網路響應、場能參與比、Q3D 矩陣與 Q2D 的單位長度值不能互換。
@@ -77,7 +131,7 @@ inverse-Q 小計只計入已知的整個表面項。未知損耗計為未知，�
 Palace 報告顯示計算的網格摘要（`mesh_summary()`）：尺寸配方及其設定、品質門檻與最低元素品質（minSICN，在線性網格上量測）、節點、元素與區域數量、交付網格的階數，以及邊長。Eigenmode 的自由度數字是估計值，不是 Palace 的計數；這些數字的意義見[四面體網格品質](mesh-quality.qmd)。
 
 ::: {#palace-run-schemas .callout-important title="不讀取較舊格式的 Palace 執行資料夾"}
-結果讀取只讀網格清單 `schema_version` 2、Palace 索引對照 `schema_version` 3，以及獨立 EPR 結果 `scgsim.palace.epr-result.v3`。較舊格式的執行資料夾或獨立結果會被拒絕，錯誤訊息會指出它的版本。要再次讀取這類計算，請以目前的套件重新準備並重新執行。
+結果讀取只讀網格清單 `schema_version` 2、Palace 索引對照 `schema_version` 6，以及獨立 EPR 結果 `scgsim.palace.epr-result.v6`。較舊格式的執行資料夾或獨立結果會被拒絕，錯誤訊息會指出它的版本。要再次讀取這類計算，請以目前的套件重新準備並重新執行。
 :::
 
 ## 視圖不評判什麼 {#research-interpretation-and-retained-observations}
@@ -86,4 +140,4 @@ Palace 報告顯示計算的網格摘要（`mesh_summary()`）：尺寸配方及
 
 ## 尚未提供 {#current-palace-scope}
 
-Palace Driven 與 Magnetostatic 的報告、Palace `domain-E.csv` 體積能量的圖，以及報告的匯出格式。
+Palace Magnetostatic 的報告、Driven 計算的收斂宣告、Palace `domain-E.csv` 體積能量的圖，以及報告的匯出格式。

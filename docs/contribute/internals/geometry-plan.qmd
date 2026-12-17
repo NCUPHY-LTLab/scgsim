@@ -1,6 +1,6 @@
 ---
 title: "GeometryPlan internals"
-description: "How a GeometryPlan's sources become the normalized build input: source authorities, grid noding, occurrence and ground-contribution records, the semantic projection, AEDT's shared facts, preparation caches, physical declarations for PDK authors, calls below the supported entry, and the lattice of lumped-port sheets."
+description: "How a GeometryPlan's sources become the normalized build input: source authorities, grid noding, occurrence and ground-contribution records, flux-trap holes, the semantic projection, AEDT's shared facts, preparation caches, physical declarations for PDK authors, calls below the supported entry, and the lattice of lumped-port sheets."
 scgsim-kind: "implementation"
 scgsim-status: "CONVERGING"
 scgsim-id: "docs/contribute/internals/geometry-plan"
@@ -75,6 +75,16 @@ reference and drawn again directly unions to one outline. Physical contact,
 hole and component checks still compare against the original, unrounded
 inputs.
 
+Before that rounding, every drawn outline is checked as drawn, in assembled
+layout coordinates (`realized_on_lattice`). An outline whose edges cross each
+other, such as a bowtie, is refused at the crossing point
+([rule 14](../../reference/supported-scope.qmd#rules-conductors)); GEOS reports
+it as `Self-intersection`. The check must come first: a symmetric bowtie has
+zero signed area, and rounding leaves out polygons of zero area, so its metal
+would otherwise vanish without an error. An outline that only touches itself
+at a point (`Ring Self-intersection`) is not a crossing; it reaches the
+cut-line check, which refuses it where its boundary meets itself.
+
 ## Source occurrence records {#source-occurrence-records}
 
 For component-semantics schema v2, the paired stack adds derived source
@@ -127,6 +137,63 @@ separately declared local conductor on the same physical level is rejected.
 These includes become part of the residual plane before polygon lowering; they
 are not separate conductor Entities or Net assignments, and GeometryPlan does
 not infer connectivity or promise separate measurements.
+
+## Flux-trap holes {#flux-trap-holes}
+
+A die-face Ground (`geometry_source="die_face_minus_ground_mask"`) is derived
+by one recipe, `scgsim.geometry.source.ground.derived_ground_polygons`, on
+both paths: the root plane, whose plane is its solution region's bounds, and
+an occurrence's own plane, drawn on its PDK plane layer. The recipe is
+`plane − (mask ∪ holes) ∪ includes`, where `holes` is empty unless the stack
+cuts them.
+
+- **Marker.** The PDK names a face's hole layer in that face's M1 level as
+  `geometry["flux_trap_hole_layer"]`, a `(layer, datatype)` pair; the plan
+  carries it into the Ground's stack record with the rest of the level's
+  geometry. SCGSim reads holes only from this field, never from a layer
+  name.
+- **Switch.** `GeometryPlan.set_flux_trap_holes` writes the stack's
+  `metadata.flux_trap_holes`, `false` by default and always written. The
+  lowering reads it from the stack (`cuts_flux_trap_holes`), so a saved
+  stack and GDS pair is lowered as `prepare()` lowered it, and a stack
+  without the field, written before it existed, cuts no hole. With the field
+  true and no die-face Ground naming a hole layer, the stack is refused
+  (`set_flux_trap_holes(True)` at `prepare()`): nothing would be cut while
+  the record says holes.
+- **Checks.** The holes are read on the grid with the mask
+  (`realized_on_lattice`), so the self-crossing check, the grid topology
+  audit and every later build and meshing rule apply to them as to any
+  ground opening; a refusal of a hole outline names the hole layer.
+  Includes are unioned after the cut, as the PDK's derivation protects
+  `M1_DRAW` from the holes.
+- **What is never evaluated.** The PDK's own `LayerLevel.layer` for M1 is
+  the GDSFactory `DerivedLayer` `M1_DOMAIN − ((M1_ETCH ∪ FLUX_TRAP_HOLE) −
+  M1_DRAW)`, which always subtracts the holes. No SCGSim path evaluates a
+  conductor level's `layer`; the plan reads `LayerLevel.layer` only for the
+  solution region an occurrence Ground's plane is drawn on, which must be a
+  `LogicalLayer`. Off is therefore exactly the Ground without a hole layer.
+
+Where the switch is recorded:
+
+- **Palace.** A run folder keeps the snapshot's stack as
+  `geometry/design.stack.json`, which the route provenance names.
+- **AEDT.** `prepare_sgb_model` reads the switch from the stack it is given,
+  by the same rule, before it builds. `PreparedSgbModel.flux_trap_holes`
+  carries it into `aedt_spec.json` as `model.flux_trap_holes`. Every AEDT
+  handoff from a plan carries its model, and the receipt binds the model
+  through `sgb_model_sha256`.
+- **SGB sidecar.** It does not record the switch.
+
+No contract version moves, because no stored field changes meaning and no
+reader refuses or misreads the new one:
+
+- the stack's `component_semantics_schema_version` stays 2;
+- the SGB sidecar's version does not move for it;
+- the AEDT model payload stays `scgsim.aedt.sgb-model.v1`.
+
+A model payload without the field reads as no hole cut, which is what built
+it. The field does enter every model's identity digest, so a handoff prepared
+before it was added is refused as changed when read again, never misread.
 
 ## Rectangular junction derivation {#rectangular-junction-derivation}
 
@@ -501,6 +568,93 @@ When a direct call fails or returns something you did not expect, build the
 same layout through `GeometryPlan` and a simulation class before you report
 it. The rules and owners on this page apply to that build.
 
+
+## The sealed Surface-EPR correction {#sealed-surface-correction}
+
+`GeometryPlan.set_surface_epr_correction(record)` keeps a
+`SurfaceEprCorrection`; `prepare()` seals it
+(`scgsim.geometry.source.surface_correction_seal`) into the snapshot's
+`surface_epr_correction`, a `SealedSurfaceCorrection` of
+`scgsim.semantics.surface_correction_seal`, in two steps:
+
+1. **Widths and gaps.** `conductor_spacing`
+   (`scgsim.geometry.source.conductor_spacing`) measures each conductor
+   Entity's narrowest width w and narrowest gap g.
+2. **Junctions.** Each `LumpedElement` with an inductance is a junction; its
+   resolved record names the two conductors its sheet lands on
+   (`start`, `end`), and each gets the junction's name.
+
+`prepare()` refuses no record. Whether a record fits the run's films and
+margins shows only once SGB has banded the faces and the films are in metres:
+a spec may state its film in native units, and a conductor's margins may be
+customised (`inset_margins_by_entity_um`) while the unused default differs.
+`ElectrostaticSim.write_config()` checks it on the index map it writes, by the
+rule the reading applies (`require_record_fits`, through
+`require_record_fits_index_map`), before it writes anything. Nothing the
+reading only flags is refused: another conductor thickness, a narrow
+conductor, a junction lead.
+
+The result is one `ConductorFacts(entity, narrowest_width_um,
+narrowest_gap_um, junctions)` per conductor, in Entity order, with the record.
+`ElectrostaticSim.write_config()` writes it as
+`metadata/surface_epr_correction.json`; the run folder side is under
+[Palace run records](report-records.qmd#sealed-correction-record).
+
+### How w and g are measured {#conductor-spacing}
+
+Everything below runs on the prepared `GeometryBuildInput`, in integer grid
+steps (`lattice_ring` of each conductor's polygons from `conductor_loops`):
+
+- **Levels.** Conductors are grouped by the exact height their metal starts
+  at (`geometry["z_um"]`); g is measured within a level only.
+- **Outlines.** Each ring is oriented with its metal on the left: outer rings
+  counter-clockwise, holes clockwise. Repeated points are dropped.
+- **Gap edges.** An edge loses each part along which an edge of another
+  conductor of the level runs back over it (collinear, opposite direction,
+  overlapping): there two conductors touch. The cut points are endpoints of
+  the two edges, so every part keeps integer coordinates. w uses the whole
+  outline; g uses the gap edges only.
+- **Opposite edges.** Two edges e and f lie opposite each other across a
+  region when they share no vertex, the dot product of their directions is
+  negative (they run against each other at less than 90°), and a part of one,
+  of positive length, has its perpendicular foot on the other edge. Across
+  the metal (w) the region is on the left and both edges belong to one
+  conductor; across the substrate (g) it is on the right and they belong to
+  two.
+- **Distance.** For each direction, the part of f straight across from e is
+  a sub-segment; its height above e's line is linear along it, so its least
+  value is at an end. The pair's squared distance is the smaller of the two
+  directions', a `Fraction`. A height of 0, a point of f on e, is two
+  conductors touching, and the pair counts for nothing.
+- **Search.** Each conductor's edges get their own `STRtree`, and the
+  conductors as wholes one more, to find the conductors near one another for
+  g. The radius starts at 10 µm and doubles; a conductor is settled once its
+  nearest opposite pair lies within the radius, since the distance of a pair
+  is never less than the distance between its edges, by which the index
+  proposes pairs. Floating point ranks the proposed pairs, nearest first,
+  and the exact test decides each in turn: a pair it finds touching or not
+  opposite is passed over, so a rounding never hides a farther pair. Once one
+  pair is decided, only the pairs within rounding of its distance are looked
+  at, and of those with equal floating-point distances one decides for all.
+- **Length.** The square root of an exact rational square is exact
+  (`_length_um`), so a gap of 10000 grid steps on a 1 nm grid is exactly
+  `10.0`, and the comparison with 10 µm at read time is exact for every width
+  or gap between edges along the axes.
+
+Worked on the pad in ground of the tests (a 100 µm die, a 40 µm cutout in its
+middle, a 20 µm pad in the cutout): the pad's left and right sides are
+20 000 grid steps apart, so w = 20 µm; the pad's right side and the cutout's
+right side face each other across 10 000 steps of substrate, so g = 10 µm for
+both; the ground's narrowest metal is between the cutout and the die edge,
+30 µm. The diagonal from the pad's corner to the cutout's corner,
+10√2 µm, is no pair: the pad's top side and the cutout's right side are
+perpendicular, and the pad's right side and the cutout's right side are
+already 10 µm apart where they lie straight across.
+
+A pair proposed as near is not trusted: `conductor_spacing` keeps the
+floating-point index to proposals and ranking, and every test that decides a
+pair (shared vertex, direction, side, straight-across part, touching) is
+exact.
 
 ## Lumped-port sheets on the grid {#lumped-port-lattice}
 

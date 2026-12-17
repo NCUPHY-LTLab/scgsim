@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,6 +10,7 @@ import pytest
 from palace_sgb_support import (
     MATERIALS,
     effective_input,
+    regions_of,
     sidecar_of,
     surface_epr_spec_records,
     surface_epr_specs,
@@ -313,7 +315,11 @@ def test_eigenmode_epr_request_is_checked_against_the_rows_of_the_index(case, tm
     (tmp_path / "metadata").mkdir()
     (tmp_path / "palace.msh").write_text("$MeshFormat\n")
     manifest = tmp_path / "metadata" / "mesh_manifest.json"
-    manifest.write_text("{}")
+    manifest.write_text(
+        json.dumps(
+            {"meshing": {"statistics": {"physical_regions": regions_of(groups)}}}
+        )
+    )
     sim = EigenmodeSim()
     sim._materials = MATERIALS  # noqa: SLF001 -- stands for set_plan()
     sim._resolved_ports = [PORTS[route]]  # noqa: SLF001 -- stands for mesh()
@@ -325,7 +331,9 @@ def test_eigenmode_epr_request_is_checked_against_the_rows_of_the_index(case, tm
     )
     sim._stage = Stage.MESHED  # noqa: SLF001 -- stands for set_plan() and mesh()
     # Stands for set_plan() of a plan prepared with an MA spec.
-    sim._plan = SimpleNamespace(surface_epr_specs=surface_epr_specs(MA=None))  # noqa: SLF001
+    sim._plan = SimpleNamespace(  # noqa: SLF001
+        surface_epr_specs=surface_epr_specs(MA=None), surface_epr_correction=None
+    )
     sim.set_numerical(amr_max_passes=0)
     sim.set_epr_request(surface_interfaces=["MA"])
     assert sim.write_config() == tmp_path / "config.json"

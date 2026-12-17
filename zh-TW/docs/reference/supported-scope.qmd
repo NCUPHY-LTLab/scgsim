@@ -34,6 +34,7 @@ aliases:
     ![一條 2.004 µm 寬的孤立引線：引線本身、橫跨其寬度的視窗，以及其中央 20 nm 的視窗。0.5 µm 條帶邊界是細深色線；1.0 µm 邊界（紅色）留下 4 nm 寬的核心。](../assets/supported-geometry/unsupported-lead-core.svg){fig-alt="一條直的引線與其條帶邊界；放大後，最內側兩條邊界在引線中央相距 4 nm。"}
 
 13. **讓晶粒邊緣在直邊處切過導體，**且切點的最大邊距範圍內，晶粒外框不得有缺口或彎曲（[哪些會被拒絕](supported-geometry.qmd#unsupported)）。
+14. **每條外框都不要自我交叉。**領結形，或繞回自己內部的外框，會把某些面積圍兩次或圍成反向，因此說不出哪塊面積是金屬。這種形狀請拆成幾個多邊形來畫。
 
 完整規則及各自引發的錯誤見[下方](#rules-in-full)。
 
@@ -90,7 +91,7 @@ SCGSim 不修補版圖：它不閉合奈米級間隙、不移除短邊、不磨�
 
 ## 模擬之前先檢查版圖 {#check-a-layout}
 
-`EigenmodeSim.simulation_drc(plan)` 與 `ElectrostaticSim.simulation_drc(plan)` 以你給的路徑與邊距，執行 `mesh()` 會執行的幾何建構與網格階段檢查，幾秒內完成且不產生網格。通過表示該模型被接受；它不保證能產生網格，而且只有 `EigenmodeSim.simulation_drc` 會檢查[埠規則](#rules-ports)。呼叫方式與報告見[檢查版圖](../guides/check-a-layout.qmd)。
+`EigenmodeSim.simulation_drc(plan)`、`ElectrostaticSim.simulation_drc(plan)` 與 `DrivenSim.simulation_drc(plan)` 以你給的路徑與邊距，執行 `mesh()` 會執行的幾何建構與網格階段檢查，幾秒內完成且不產生網格。通過表示該模型被接受；它不保證能產生網格，而且只有 `EigenmodeSim.simulation_drc` 與 `DrivenSim.simulation_drc` 會檢查[埠規則](#rules-ports)。呼叫方式與報告見[檢查版圖](../guides/check-a-layout.qmd)。
 
 ## 完整規則 {#rules-in-full}
 
@@ -98,11 +99,11 @@ SCGSim 不修補版圖：它不閉合奈米級間隙、不移除短邊、不磨�
 
 | 規則 | SCGSim 為何需要它 | 回報方式 | 細節 |
 |---|---|---|---|
-| 根元件帶有 `schema_version=2` 的 `component_semantics` 紀錄。 | SCGSim 只從這份紀錄讀取導體、埠與接地貢獻，從不由圖形推測。 | 規劃時 `ValueError` | [GeometryPlan](specs/geometry-plan.qmd#component-to-backend-geometry-contract) |
+| 根元件帶有 `schema_version=2` 的 `component_semantics` 紀錄。 | SCGSim 只從這份紀錄讀取導體、埠與接地貢獻，從不由圖形推測；紀錄沒有指名的埠，從不被讀取。 | 規劃時 `ValueError` | [GeometryPlan](specs/geometry-plan.qmd#component-to-backend-geometry-contract) |
 | 每個帶有自己 `component_semantics` 的子出現實例都以 `register_instance` 註冊，且先註冊父層。陣列參照要先展開成個別參照再註冊。 | 一個註冊的出現實例對應一個 GDS 參照；未註冊的子元件會在版圖攤平時消失。 | 規劃時 `ValueError` | [GeometryPlan](specs/geometry-plan.qmd#component-to-backend-geometry-contract) |
 | 由你以 `set_nets` 宣告 Net，且每個 Entity 最多屬於一個 Net。 | SCGSim 從不依形狀是否接觸推斷電氣連接。兩個互相接觸、卻分屬不同 Net 的焊墊是短路，而不是同一個導體。 | 規劃時 `ValueError` | [Net](terms-and-units.qmd#term-net) |
 | 每個選取點（導體、排除區、埠薄片或接地貢獻的選取點）都恰好落在所屬圖層的一個多邊形內。 | 宣告靠選取點指出它指的是哪個多邊形；落在零個或兩個多邊形內的點等於沒有指出任何東西。 | 規劃時 `ValueError` | [GeometryPlan](specs/geometry-plan.qmd#component-to-backend-geometry-contract) |
-| 埠紀錄提供 `name`、`layer` 與 `target_layer`。接地貢獻恰好提供 `local_id`、`plane_id`、`level`、`layer` 與 `selector_point_um`。 | 這些欄位決定哪片薄片是埠、金屬併入哪一片平面；沒有一項是用猜的。 | 規劃時 `ValueError` | [GeometryPlan](specs/geometry-plan.qmd#component-to-backend-geometry-contract) |
+| 埠紀錄提供 `name`（元件的一個埠）、`layer` 與 `target_layer`。接地貢獻恰好提供 `local_id`、`plane_id`、`level`、`layer` 與 `selector_point_um`。 | 這些欄位決定哪片薄片是埠、金屬併入哪一片平面；沒有一項是用猜的。 | 規劃時 `ValueError` | [GeometryPlan](specs/geometry-plan.qmd#component-to-backend-geometry-contract) |
 | Entity id 不含 `::` 或 `__`，也不等於任何介面前綴（`MA`、`MS`、`MM`、`SA`、`AA`、`SS`、`EXT`、`PORT`）。 | 物理群組名稱由這些部分組成，例如 `MA::D1_pad__bottom`；這樣的 id 會讓名稱產生歧義。 | 建構時 `InputError` | 本頁 |
 
 ### 曲線 {#rules-curves}
@@ -128,6 +129,7 @@ SCGSim 不修補版圖：它不閉合奈米級間隙、不移除短邊、不磨�
 | 不同 Net 的導體互不重疊。 | 同上：兩個 Net 重疊的金屬沒有單一歸屬。 | 建構時 `OverlapError`，附位置 | [檢查版圖](../guides/check-a-layout.qmd) |
 | 同一 Net 中互相重疊的導體具有不同的優先序，由其中一個擁有重疊區。 | 同一 Net 的兩個 Entity 可以重疊，但重疊區必須恰好屬於其中一個。 | 建構時 `OverlapError`（「… overlap … with equal priority」） | [重疊](specs/geometry-plan.qmd#overlap-priority) |
 | 任何區域都不只沿一條垂直邊與自己接觸。例如同一 Net 的兩塊金屬只在一個角點相接；或導體只在一點碰到版圖的平面範圍。 | 同一體積的兩個區塊只共用一個頂點時，會形成無法產生網格的非流形實體。 | 建構時 `NonManifoldError`，附位置 | [只在一點碰到邊界的導體](known-geometry-problems.qmd#boundary-point-pinch) |
+| 畫出的外框不自我交叉，例如領結形。 | 自我交叉的外框會把某些面積圍兩次，或圍成反向，因此說不出哪塊面積是金屬；對稱的領結形面積甚至為零。 | 規劃時 `ValueError`（「drawn polygon outline crosses itself」），附交叉點位置 | 本頁 |
 | 每個 Entity 不是薄片（經物理解讀後厚度為零），就是 Z 範圍為正的實體。 | 有厚度的薄片或沒有厚度的實體，在堆疊中都沒有一致的位置。 | 建構時 `InputError`（「… is a sheet but its effective Z interval is …」、「… has a non-positive Z extent …」） | [物理表示](specs/physical-representation.qmd) |
 
 ### 埠 {#rules-ports}

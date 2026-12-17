@@ -89,6 +89,16 @@ quarto render --no-execute
 The render builds the English site into `_site/` and then the Chinese site
 into `_site/zh-TW/`. No notebook cell and no solver runs.
 
+A change to `src/`, a user page or a README is a release: raise the version in
+`pyproject.toml`, run `uv lock`, add the version's section to `CHANGELOG.md`,
+and check it with the `release-check` job's command
+([MAINTAINING.md](https://github.com/NCUPHY-LTLab/scgsim/blob/develop/MAINTAINING.md#releases)
+says which number rises):
+
+```bash
+uv run --locked --no-sync python scripts/check_release.py --base origin/develop
+```
+
 ## Rules and delivery {#rules}
 
 - [`AGENTS.md`](https://github.com/NCUPHY-LTLab/scgsim/blob/develop/AGENTS.md):
@@ -100,8 +110,8 @@ into `_site/zh-TW/`. No notebook cell and no solver runs.
   how the documentation is written, which source owns which page, and the
   Chinese terms.
 - [`MAINTAINING.md`](https://github.com/NCUPHY-LTLab/scgsim/blob/develop/MAINTAINING.md):
-  the maintainer guide: what each CI job checks, the documentation build and
-  the generated pages.
+  the maintainer guide: what each CI job checks, releases, the documentation
+  build and the generated pages.
 
 A change goes to `develop` through a pull request whose body starts with the
 line `Issue:` and the Issue it answers, as the

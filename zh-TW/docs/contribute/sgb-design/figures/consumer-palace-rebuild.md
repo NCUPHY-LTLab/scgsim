@@ -42,7 +42,8 @@
      "margins_um": [0.5, 1.0],
      "net": "P",
      "shared_face_group": null,
-     "side": null
+     "side": null,
+     "sidewall_edge": null
     }
    },
    "source": "volume_interface",
