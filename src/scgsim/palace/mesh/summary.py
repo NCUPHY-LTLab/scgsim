@@ -182,17 +182,25 @@ class MeshSummary(TypedDict):
     dof_estimate: DofEstimate
 
 
-def mesh_summary(
+def mesh_summary(  # noqa: PLR0913 -- the summary names the mesh input and each identity it records
     manifest: Mapping[str, Any],
     *,
     problem: str,
     fem_order: int | None,
+    mesh: str = MESH,
     mesh_sha256: str | None = None,
     manifest_sha256: str | None = None,
 ) -> MeshSummary:
-    """Detach recorded observations and a separately labeled FEM topology estimate."""
+    """Detach recorded observations and a separately labeled FEM topology estimate.
+
+    ``mesh`` is the run folder's mesh input.  The manifest's meshing record observes the mesh it names
+    (``mesh_file``); a run that reuses a mesh Palace refined from it has no observation of its own mesh.
+    """
     # A meshing record with nothing in it records no observation, as one that is absent.
     observed = manifest.get("meshing") or None
+    refined = manifest.get("mesh_file", MESH) != mesh
+    if refined:
+        observed = None
     fem_space = palace_problem(problem).fem_space
     result = MeshSummary(
         status="recorded" if observed is not None else "not_recorded",
@@ -205,6 +213,8 @@ def mesh_summary(
             actual_solver_dof=False,
             reason="H1 estimate not implemented"
             if fem_space == "H1"
+            else "the mesh input is a mesh Palace refined, whose topology is not recorded"
+            if refined
             else "tetrahedral topology not recorded",
         ),
     )
@@ -240,11 +250,13 @@ def recorded_mesh_summary(
     hashes = {entry["path"]: entry["sha256"] for entry in (handoff.get("hashes") or ())}
     solver = config.get("Solver", {}) if config is not None else {}
     fem_order = solver.get("Order")
+    mesh = str(handoff.get("mesh", MESH))
     summary = mesh_summary(
         mesh_manifest if mesh_manifest is not None else {},
         problem=problem,
         fem_order=fem_order,
-        mesh_sha256=hashes.get(MESH),
+        mesh=mesh,
+        mesh_sha256=hashes.get(mesh),
         manifest_sha256=hashes.get(MESH_MANIFEST),
     )
     if fem_order is None and palace_problem(problem).fem_space == "ND":
@@ -261,6 +273,7 @@ def summary_from_files(
         json.loads(payload),
         problem=problem,
         fem_order=fem_order,
+        mesh=mesh_path.name,
         mesh_sha256=sha256(mesh_path),
         manifest_sha256=hashlib.sha256(payload).hexdigest(),
     )

@@ -72,7 +72,11 @@ class PalaceReturnedReceipt:
 
 @dataclass(frozen=True)
 class PalaceProvenance:
-    """Resolved provenance payloads used to claim run identity."""
+    """Resolved provenance payloads used to claim run identity.
+
+    ``reused_mesh`` is the sealed record of where the run's mesh input comes from when it reuses a returned
+    run's mesh (``EigenmodeSim.reuse_mesh``), None for a run that meshed its own ``palace.msh``.
+    """
 
     handoff_metadata: dict[str, Any]
     run_metadata: dict[str, Any]
@@ -83,6 +87,7 @@ class PalaceProvenance:
     config: dict[str, Any]
     palace_json: dict[str, Any]
     returned_receipt: dict[str, Any]
+    reused_mesh: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

@@ -33,13 +33,16 @@ def build_mesh_manifest(  # noqa: PLR0913 -- the manifest records each independe
     mesh_name: str,
     route: str,
     route_a_thin_film: Mapping[str, Any] | None,
+    build_input: Mapping[str, Any],
     meshing: Mapping[str, Any],
 ) -> dict[str, Any]:
     """The manifest of one mesh.
 
     ``sidecar_file`` is the path (relative to the run) and SHA-256 of the sidecar, ``meshing`` the
     settings and quality report of the meshing module plus the observations of the written mesh.
-    ``groups`` lists one entry per solver attribute with the primary SGB group it came from.
+    ``build_input`` is the identity of what the geometry build read (``GeometryBuildRequest.identity``), which
+    ``EigenmodeSim.reuse_mesh`` compares a new plan with.  ``groups`` lists one entry per solver attribute with
+    the primary SGB group it came from.
     """
     return {
         "schema_version": MANIFEST_SCHEMA_VERSION,
@@ -51,6 +54,7 @@ def build_mesh_manifest(  # noqa: PLR0913 -- the manifest records each independe
             else {}
         ),
         "mesh_file": mesh_name,
+        "build_input": dict(build_input),
         "source": {
             "scgsim_sgb": SGB_RUNTIME_AUTHORITY,
             "sidecar_schema": sidecar["schema"],

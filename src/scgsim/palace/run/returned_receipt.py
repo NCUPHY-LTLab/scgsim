@@ -34,6 +34,7 @@ from scgsim.contracts.palace_field_manifest import (
     writes_paraview_fields,
 )
 from scgsim.contracts.palace_run_folder import (
+    ADAPTED_MESH_SUFFIXES,
     CONFIG,
     CONVERGENCE_DECISION,
     CONVERGENCE_PLAN,
@@ -679,7 +680,7 @@ def _adapted_mesh_paths_in(root: Path, directory: Path, mesh_name: str) -> list[
         )
     alternatives = [
         (directory / f"{mesh_name}{suffix}").relative_to(root).as_posix()
-        for suffix in (".meshgz", ".mesh")
+        for suffix in ADAPTED_MESH_SUFFIXES
     ]
     present = [
         relative for relative in alternatives if confined_path(root, relative).is_file()

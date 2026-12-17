@@ -1,6 +1,6 @@
 ---
 title: "Palace Eigenmode and EPR"
-description: "The EigenmodeSim calls, its AMR defaults, lumped ports, what an EPR request selects, the Surface-EPR margin keys and rows, and what a result holds."
+description: "The EigenmodeSim calls, reusing a returned mesh, its AMR defaults, lumped ports, what an EPR request selects, the Surface-EPR margin keys and rows, and what a result holds."
 scgsim-kind: "contract"
 scgsim-status: "ACCEPTED"
 scgsim-id: "docs/specs/palace-eigenmode"
@@ -40,12 +40,47 @@ config_path = sim.write_config()
 | `set_epr_request(*, surface_interfaces=None, bulk_domain_ids=None, port_names=None)` | Which participations are reported; see [Selections](#selection-and-physical-meaning). |
 | `set_route`, `set_mesh`, `set_numerical`, `set_convergence` | As for Electrostatic: [the calls](palace-electrostatic-sgb.qmd#electrostatic-calls), [mesh settings](palace-electrostatic-sgb.qmd#palace-mesh-controls), [convergence](palace-electrostatic-sgb.qmd#convergence-declaration). |
 | `input_summary()`, `mesh()`, `write_config()`, `prepare_handoff(...)` | As for Electrostatic. |
+| `reuse_mesh(source, *, pass_number)` | In place of `mesh()`: the mesh a returned Eigenmode run solved at one pass, to solve it again with other lumped R, L and C; see [Reuse a returned mesh](#reuse-mesh). |
 
 Read the settings back with `sim.numerical` (a `NumericalControls`),
 `sim.surface_epr_specs` (the plan's films, or `None`) and `sim.epr_request`
 (or `None` before `set_epr_request`). Units: target frequency in hertz,
 lengths in micrometres, inductance in henries. A model needs a vacuum region;
 ordinary Eigenmode needs no Surface EPR, lumped elements or EPR request.
+
+### Reuse a returned mesh {#reuse-mesh}
+
+`reuse_mesh(source, *, pass_number)` takes the place of `mesh()`. `source` is
+`resolve_palace_result(...)` of a completed Eigenmode run; the bound plan may
+differ from that run's plan only in the R, L and C of its lumped elements.
+Nothing is built or meshed: the output folder gets the returned run's
+`geometry/` and `mesh/` records, its mesh manifest and route provenance, and the
+mesh of the pass. Pass 1 is the returned run's own mesh input, `palace.msh`; a
+later pass is the refined mesh Palace saved before solving it, `palace.meshgz`
+(`palace.mesh` from a Palace built without zlib). Checked with Palace 0.18.1.
+
+`metadata/reused_mesh.json` records where the mesh comes from: the returned
+run's handoff id, the pass, the mesh's path and SHA-256, the cells it has, the
+Palace revision and release that wrote it, and each lumped R, L or C that
+changed, with its value before and after. The handoff seals it with the other
+inputs, and the result holds it as `result.provenance.reused_mesh`. The new
+run reports its own status, convergence and cost. Its `mesh_summary()` of a
+refined mesh is `not_recorded`, because the mesh manifest describes the mesh
+it was refined from.
+
+| Checked | Refused when |
+|---|---|
+| The source | it is not a resolved result, or not a completed Eigenmode run |
+| The pass | the run did not solve it; it saved no mesh of it (it needs `save_adapt_mesh=True`, and `save_adapt_iterations=True` for a pass before its last); the pass's `palace.json` does not record a saved mesh with the cells the pass solved on and the attributes of the mesh manifest; a returned file changed since the receipt recorded it; or the run refined with `amr_nonconformal=False`, whose saved mesh Palace would prepare again as a new input |
+| The plan | it builds other geometry: another route, component (cell names included), layer stack or materials, Nets, vacuum region, lumped-element sheets, approximation profile, or Surface-EPR films or margins. The mesh manifest records what the geometry was built from (`build_input`); a run meshed before SCGSim recorded it is refused |
+| The unit | the returned config's `Model.L0` is not the `Model.L0` the new config writes |
+| The folder | the output folder is not empty, or is, holds or lies inside the returned run folder, with paths compared after links are resolved |
+| The refinement | `write_config()` refuses `amr_max_passes` other than 0: the mesh is solved as it is |
+
+Keep the returned run's other numerical settings, the element order among
+them, so the new run differs only in its lumped values. A mesh refined for one
+inductance is not refined again for another; mode numbers are Palace's own in
+each run.
 
 ## AMR defaults {#eigenmode-mesh-and-amr-defaults}
 

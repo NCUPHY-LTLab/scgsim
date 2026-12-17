@@ -57,7 +57,7 @@ def iteration_run(result: ResolvedRunData, iteration: int, where: str) -> Iterat
     records = {item["path"]: item for item in result.returned_receipt.output_files}
     prefix = _iteration_prefix(records, iteration)
     native = json.loads(
-        _verified_artifact(result, records, prefix, NATIVE_METADATA_NAME).read_text(
+        receipt_bound_file(result, f"{prefix}/{NATIVE_METADATA_NAME}").read_text(
             encoding="utf-8"
         )
     )
@@ -93,7 +93,7 @@ def iteration_run(result: ResolvedRunData, iteration: int, where: str) -> Iterat
     ]
     for family in families:
         tables[family] = read_result_table(
-            _verified_artifact(result, records, prefix, table_name(family)),
+            receipt_bound_file(result, f"{prefix}/{table_name(family)}"),
             result.problem,
             counts,
             result.provenance.config,
@@ -131,12 +131,9 @@ def _iteration_prefix(records: dict[str, Any], iteration: int) -> str:
     return prefixes.pop()
 
 
-def _verified_artifact(
-    result: ResolvedRunData, records: dict[str, Any], prefix: str, name: str
-) -> Path:
-    """An iteration artifact, only when its receipt size and hash still match the file."""
-    relative = f"{prefix}/{name}"
-    record = records.get(relative)
+def receipt_bound_file(result: ResolvedRunData, relative: str) -> Path:
+    """The returned file ``relative``, only when the receipt records it with the size and SHA-256 it still has."""
+    record = output_record(result, relative)
     path = confined_path(result.run_dir, relative)
     if (
         record is None
@@ -147,7 +144,7 @@ def _verified_artifact(
     ):
         raise ValueError(
             Declared(
-                f"native iteration artifact {relative} is missing or changed",
+                f"returned file {relative} is missing or changed since the receipt recorded it",
                 RETURNED_RUN_FOLDER,
             ).refusal(found_text(record))
         )

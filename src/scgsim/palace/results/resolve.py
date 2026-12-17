@@ -14,17 +14,19 @@ from scgsim.contracts.palace_run_folder import (
     CONFIG,
     HANDOFF_METADATA,
     INDEX_MAP,
-    MESH,
     MESH_MANIFEST,
     NATIVE_METADATA,
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
     RESOURCE_RECORD,
     RETURNED_RECEIPT,
+    REUSED_MESH_RECORD,
     RUN_METADATA,
+    mesh_input,
     output_table,
     palace_problem,
     read_json,
+    sha256,
 )
 from scgsim.palace.results.artifacts import (
     as_float_map,
@@ -82,9 +84,9 @@ _REQUIRED_FILES = (
     MESH_MANIFEST,
     RETURNED_RECEIPT,
     CONFIG,
-    MESH,
     NATIVE_METADATA,
 )
+"""The records every returned run folder holds; its mesh input is named by ``mesh_input`` and checked apart."""
 
 
 _SCHEMA_FILES = (INDEX_MAP, MESH_MANIFEST)
@@ -196,8 +198,11 @@ def _read_records(root: Path) -> PalaceProvenance:
     require_index_map_schema(index_map)
     for relative in _REQUIRED_FILES:
         _require_file(root / relative)
+    handoff_metadata = read_json(root / HANDOFF_METADATA)
+    reused_mesh = _sealed_reused_mesh(root, handoff_metadata)
+    _require_file(root / mesh_input(reused_mesh))
     return PalaceProvenance(
-        handoff_metadata=read_json(root / HANDOFF_METADATA),
+        handoff_metadata=handoff_metadata,
         run_metadata=read_json(root / RUN_METADATA),
         resource_record=read_json(root / RESOURCE_RECORD),
         handoff_archive_manifest=read_json(root / ARCHIVE_MANIFEST),
@@ -206,7 +211,41 @@ def _read_records(root: Path) -> PalaceProvenance:
         config=read_json(root / CONFIG),
         palace_json=read_json(root / NATIVE_METADATA),
         returned_receipt=read_json(root / RETURNED_RECEIPT),
+        reused_mesh=reused_mesh,
     )
+
+
+def _sealed_reused_mesh(root: Path, handoff: dict[str, Any]) -> dict[str, Any] | None:
+    """The reused-mesh record of the run folder as the handoff sealed it, None for a run that meshed its own.
+
+    The record names the run's mesh input, so it is read only with the hash the handoff sealed, and its mesh
+    must be the mesh input the handoff sealed.
+    """
+    path = root / REUSED_MESH_RECORD
+    hashes = {
+        entry.get("path"): entry
+        for entry in handoff.get("hashes", ())
+        if isinstance(entry, dict)
+    }
+    sealed = hashes.get(REUSED_MESH_RECORD)
+    if sealed is None and not path.is_file():
+        return None
+    if sealed is None or not path.is_file() or sha256(path) != sealed.get("sha256"):
+        raise ValueError(
+            Declared(f"{REUSED_MESH_RECORD} in {root}", RETURNED_RUN_FOLDER).refusal(
+                f"is not the record {HANDOFF_METADATA} sealed (present: {path.is_file()}, sealed: "
+                f"{sealed is not None})"
+            )
+        )
+    record = read_json(path)
+    mesh = mesh_input(record)
+    if record["mesh"].get("sha256") != hashes.get(mesh, {}).get("sha256"):
+        raise ValueError(
+            Declared(f"{REUSED_MESH_RECORD} in {root}", RETURNED_RUN_FOLDER).refusal(
+                f"names a mesh {mesh} whose SHA-256 is not the mesh input {HANDOFF_METADATA} sealed"
+            )
+        )
+    return record
 
 
 def _check_identity(
@@ -242,10 +281,13 @@ def _check_identity(
         run_metadata=run,
         resource_record=resource,
     )
-    validate_hashes(root, handoff, "handoff")
-    validate_hashes(root, run, "run")
+    mesh = mesh_input(records.reused_mesh)
+    validate_hashes(root, handoff, "handoff", mesh=mesh)
+    validate_hashes(root, run, "run", mesh=mesh)
     validate_archive_record(root, resource)
-    validate_archive_manifest(root, records.handoff_archive_manifest, resource, handoff)
+    validate_archive_manifest(
+        root, records.handoff_archive_manifest, resource, handoff, mesh=mesh
+    )
 
 
 def _check_index_and_config(
@@ -265,7 +307,9 @@ def _check_index_and_config(
         index_counts,
         problem,
     ).validate()
-    validate_config_problem(records.config, problem)
+    validate_config_problem(
+        records.config, problem, mesh=mesh_input(records.reused_mesh)
+    )
     validate_config_index_correspondence(
         records.config, records.index_map, index_counts, problem
     )

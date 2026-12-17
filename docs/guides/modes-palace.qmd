@@ -283,3 +283,79 @@ explains them with a figure, the
 [Eigenmode reference](../reference/specs/palace-eigenmode.qmd#surface-epr-margins)
 gives the keys and limits, and the [flip-chip Xmon example](xmon/palace.qmd)
 uses them.
+
+## Solve again with another inductance {#reuse-an-adapted-mesh}
+
+To see how the mode moves with the inductor, solve the same layout again with
+each new value on the mesh the first run refined, rather than meshing and
+refining from the start. `reuse_mesh(result, pass_number=...)` takes the place
+of `mesh()`: it copies the mesh Palace solved at that pass into a new run
+folder, and the new run solves it once, as it is. On this pad, solved with
+two modes, `order=2` and three passes on 8 MPI processes, a run on the third
+pass's mesh of 192,237 tetrahedra took 263 s, against 376 s for the first
+run's three passes. With the same 10 nH it gave the first run's third-pass
+frequency to within 2 × 10⁻¹⁰; with 11 nH the frequency moved by −4.63 %,
+where an ideal LC circuit moves by −4.65 %.
+
+The first run has to keep its meshes. Add `save_adapt_mesh=True` to its
+`set_numerical` in section 4; its convergence declaration already keeps every
+pass. A run without a declaration also needs `save_adapt_iterations=True` to
+keep the meshes of the passes before its last.
+
+```python
+sim.set_numerical(order=2, amr_max_passes=4, amr_update_fraction=0.7, save_adapt_mesh=True)
+```
+
+Then add this section at the end of the script. It solves once per inductance
+on the mesh of the pass at which the run converged:
+
+```python
+# 7. Solve again on the converged pass's mesh, one run per inductance.
+converged_pass = result.convergence.verdict.pass_number
+for inductance_nh in (9.0, 11.0, 12.0):
+    plan.set_lumped_elements([LumpedElement(port, inductance_h=inductance_nh * 1e-9)])
+    point = EigenmodeSim()
+    point.set_plan(plan.prepare())
+    point.set_output_dir(Path(".artifacts/pad-modes") / f"L{inductance_nh:g}nH-{uuid4().hex[:8]}")
+    point.set_eigenmode(num_modes=1, target=3e9)
+    point.set_epr_request(surface_interfaces=("MA", "MS", "SA"), port_names=(port,))
+    point.set_numerical(order=2, amr_max_passes=0)
+    point.reuse_mesh(result, pass_number=converged_pass)
+    point.write_config()
+    point_handoff = point.prepare_handoff(
+        profile="direct-local",
+        executable=os.environ["SCGSIM_PALACE_EXECUTABLE"],
+        resources={"command_style": "wrapper", "processes": 4, "threads": 1},
+    )
+    subprocess.run(["bash", "run_palace.sh"], cwd=point_handoff.run_dir, check=True)
+    point_result = resolve_palace_result(
+        point_handoff.run_dir, expected_handoff_id=point_handoff.handoff_id
+    )
+    mode = point_result.epr_result().rows[0]
+    print(f"L = {inductance_nh:g} nH: {mode['frequency_hz'] / 1e9:.4f} GHz")
+```
+
+What each run on a reused mesh needs and gives:
+
+- **Only R, L and C change.** The new plan must build what the first run
+  built: the same component, stack, Nets, vacuum region, lumped-element
+  sheets, Surface-EPR films and margins, and route. `reuse_mesh` compares the
+  plan with what the first run recorded and refuses any other change, naming
+  what differs. Change the values on the same plan, as the loop does: a
+  component built again under another cell name is another layout.
+- **The mesh is solved as it is.** `amr_max_passes=0` is required, so the run
+  neither meshes nor refines. Keep the first run's other numerical settings,
+  here `order=2`, so the runs differ only in the inductance.
+- **Each run is its own.** It has its own run folder, which must be empty and
+  outside the first run's, and its own status, convergence and cost.
+  `point_result.provenance.reused_mesh` records the first run, the pass, the
+  mesh and the values that changed. The first run's folder is only read.
+- **A pass the first run solved.** Pass 1 is the first mesh, and pass k the
+  mesh after k − 1 refinements. `reuse_mesh` checks Palace's records that the
+  saved mesh is the one that pass solved, and refuses a pass whose mesh was
+  not kept.
+
+The mesh was refined for the first run's inductance and is not refined again
+for the new one. For a large change of L, check the frequency against a run
+that refines by itself. Palace numbers the modes of each run by frequency; with
+several modes, match them by their participations, not by their numbers.
