@@ -93,7 +93,7 @@ srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 <span id="準備-solver-主機"></span>
 
-- **Palace：** Palace 0.18.1、你的執行設定用到的 MPI 或 Slurm，以及 `python3`：腳本會用一支自帶的小腳本檢查並記錄這次執行，只需要 Python 標準函式庫。它的第一項檢查在 `setup_commands` 之前，所以不靠這些命令也要找得到 `python3`。請見 [Palace 安裝說明](https://awslabs.github.io/palace/stable/install/)。那台電腦不需要安裝 SCGSim。
+- **Palace：** Palace 0.18.1、你的執行設定用到的 MPI 或 Slurm，以及 `python3`（Python 3.10 或更新）：腳本會用一支自帶的小腳本檢查並記錄這次執行，只需要 Python 標準函式庫。如果那台電腦自己的 `python3` 比較舊，可以加一條 setup command，把較新的 Python 放到 `PATH` 最前面，例如 `export PATH=/path/to/python/bin:$PATH`；在 Slurm 下，`sbatch` 也預設會帶上提交工作的 shell 的 `PATH`。請見 [Palace 安裝說明](https://awslabs.github.io/palace/stable/install/)。那台電腦不需要安裝 SCGSim。
 - **AEDT：** 準備時指定的 AEDT 版本（2023.2 或 2024.2）及其授權，以及裝有 SCGSim 與其 `aedt` extra 的 Python 環境；這個 extra 會帶入 PyAEDT 1.3.0（[安裝 SCGSim](../start/install.qmd#extras)）。
 
 ## 在另一台電腦執行 Palace {#move-a-run}
@@ -101,7 +101,7 @@ srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 以下步驟只適用於 Palace；AEDT 的步驟在 [AEDT 的執行](#aedt-execute-the-prepared-package-locally)。Palace 的 `prepare_handoff` 也會在執行資料夾旁邊寫出它的 `.tar.gz` 封存檔（`handoff.archive_path`）。執行資料夾裡有一個檔案不在封存檔中：這次執行的資源紀錄 `metadata/palace_resource_record.json`。它記錄封存檔的檢查碼，所以是在封存檔之後才寫出，要另外和封存檔一起帶走。要在別處執行：
 
 1. 在準備的電腦上保留 `handoff.handoff_id`，例如寫進執行資料夾以外的一個檔案。之後讀取結果時，會用它核對取回的資料夾（[收斂與報告](convergence-and-reports.qmd#palace-bind-the-independently-retained-preparation-id)）。
-2. 把封存檔和執行資料夾的 `metadata/palace_resource_record.json` 一起複製到求解器電腦。解開封存檔，把這份紀錄放進解開後資料夾的 `metadata/`，再在解開的資料夾內執行腳本（`bash run_palace.sh` 或 `sbatch run_palace.sbatch`）。以執行資料夾 `4de138d3f97d` 為例：
+2. 把封存檔和執行資料夾的 `metadata/palace_resource_record.json` 一起複製到求解器電腦。解開封存檔，把這份紀錄放進解開後資料夾的 `metadata/`，再在解開的資料夾內執行腳本（`bash run_palace.sh` 或 `sbatch run_palace.sbatch`）。腳本會在 setup commands 之後、Palace 開始之前檢查這份紀錄；缺少或是別次執行的紀錄時，腳本在 Palace 開始前停下，不寫收據。腳本用的 `python3` 要是 3.10 或更新；系統的比較舊時，請先把較新的放到 `PATH` 前面（見上方的求解器電腦需求）。以執行資料夾 `4de138d3f97d` 為例：
 
    ```bash
    # 在準備的電腦上，於包含 4de138d3f97d/ 的資料夾中：
