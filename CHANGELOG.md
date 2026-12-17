@@ -16,6 +16,19 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.1.0
+
+### Added
+
+- Palace Eigenmode: `EigenmodeSim.reuse_mesh(result, pass_number=...)` solves
+  a plan again on the mesh a completed Eigenmode run solved at one pass, in
+  place of `mesh()`, when the plan changes only the R, L and C of its lumped
+  elements: no meshing and no further refinement, so a sweep of an inductance
+  costs one solve per value. The new run folder records where its mesh comes
+  from, and `resolve_palace_result` reads it with its own status, convergence
+  and cost. A run reuses the meshes of a run meshed from this version on, which
+  saved them with `set_numerical(save_adapt_mesh=True)`. (#324)
+
 ## 4.0.0
 
 SCGSim is released continuously from 4.0.0: every fix and every new feature is
