@@ -86,7 +86,7 @@ python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" 
 ## 帶出、執行、帶回 {#handoff-lifecycle}
 
 1. 準備交接，並把它的 ID 記在執行資料夾以外：`handoff = sim.prepare_handoff(...)`，然後保存 `handoff.handoff_id`。
-2. 把整個執行資料夾複製到執行 Palace 的主機，或是把旁邊的 `.tar.gz` 連同執行資料夾的 `metadata/palace_resource_record.json` 一起複製過去，在那裡執行腳本。壓縮檔不含 resource record，因為這份紀錄記的是壓縮檔的 SHA-256：請把它放進解開後資料夾的 `metadata/`（[步驟](../../guides/run-elsewhere.qmd#move-a-run)）。腳本的第一步在設定命令之前，檢查這份紀錄存在，且它的 `handoff_id` 與交接相同；否則腳本在 Palace 啟動前以 2 結束，不寫收據。
+2. 把整個執行資料夾複製到執行 Palace 的主機，或是把旁邊的 `.tar.gz` 連同執行資料夾的 `metadata/palace_resource_record.json` 一起複製過去，在那裡執行腳本。壓縮檔不含 resource record，因為這份紀錄記的是壓縮檔的 SHA-256：請把它放進解開後資料夾的 `metadata/`（[步驟](../../guides/run-elsewhere.qmd#move-a-run)）。腳本在設定命令之後、Palace 啟動之前，檢查這份紀錄存在，且它的 `handoff_id` 與交接相同；否則腳本在 Palace 啟動前以 2 結束，不寫收據。腳本的 `python3` 要是 3.10 或更新；系統的比較舊時，可用設定命令把較新的放到 `PATH` 最前面。
 3. 把整個回傳的執行資料夾複製回來。
 4. 讀取：`resolve_palace_result(run_dir, expected_handoff_id=handoff.handoff_id)`。
 

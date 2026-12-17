@@ -89,6 +89,11 @@ def render_script(
     )
     lines.extend(_petsc_lines(execution.petsc_options))
     lines.extend(_setup_lines(execution.setup_commands))
+    # After the setup commands, which may put a newer ``python3`` on ``PATH``; still before Palace starts.
+    lines.append(_RESOURCE_RECORD_CHECK)
+    lines.extend(
+        _cleanup_lines(execution.profile, convergence_declared=convergence_declared)
+    )
     lines.extend(
         _compatibility_lines(
             profile=execution.profile,
@@ -215,6 +220,10 @@ def _compatibility_probe(config_schema: str) -> str:
     )
 
 
+_RESOURCE_RECORD_CHECK = f'python3 {RECORDER} check-resource-record "$(pwd)" || exit 2'
+"""The first recorder call: it runs after the setup commands and before anything is removed or Palace starts."""
+
+
 def _script_start_lines(
     execution: ExecutionSettings,
     directives: Sequence[str],
@@ -222,12 +231,7 @@ def _script_start_lines(
     *,
     convergence_declared: bool,
 ) -> list[str]:
-    """Check the run folder, then set run-directory, cleanup, and solver variables in the generated script.
-
-    The resource-record check runs before the script changes anything, so a refused run folder is left as
-    it came, with no receipt.
-    """
-    profile = execution.profile
+    """Check the run folder, then set run-directory, cleanup, and solver variables in the generated script."""
     return [
         "#!/usr/bin/env bash",
         *directives,
@@ -245,14 +249,7 @@ def _script_start_lines(
         _require_file_line(f"$RUN_DIR/{MESH_MANIFEST}", "canonical mesh manifest"),
         _require_file_line(f"$RUN_DIR/{INDEX_MAP}", "canonical index map"),
         'cd "$RUN_DIR" || exit 2',
-        f'python3 {RECORDER} check-resource-record "$(pwd)" || exit 2',
         f"mkdir -p {LOGS_DIR} {OUTPUT_DIR} {METADATA_DIR}",
-        f"rm -f {RETURNED_RECEIPT}",
-        *([f"rm -f {CONVERGENCE_DECISION}"] if convergence_declared else []),
-        f"rm -f {RUNTIME_COMPATIBILITY}",
-        *([f"rm -f {solver_log('*')}"] if profile == "direct-local" else []),
-        f"rm -rf {OUTPUT_DIR}",
-        f"mkdir -p {OUTPUT_DIR}",
         f'PALACE_CONFIG="{CONFIG}"',
         f'PALACE_MESH="{MESH}"',
         f"PALACE_EXECUTABLE={shlex.quote(execution.executable)}",
@@ -264,6 +261,18 @@ def _script_start_lines(
         f'PALACE_RUNTIME_COMPATIBILITY="{RUNTIME_COMPATIBILITY}"',
         '[[ -f "$PALACE_CONFIG" ]] || { echo "missing $PALACE_CONFIG" >&2; exit 2; }',
         '[[ -f "$PALACE_MESH" ]] || { echo "missing $PALACE_MESH" >&2; exit 2; }',
+    ]
+
+
+def _cleanup_lines(profile: str, *, convergence_declared: bool) -> list[str]:
+    """Remove the earlier run's outputs; they come after the record check, so a refused folder keeps them."""
+    return [
+        f"rm -f {RETURNED_RECEIPT}",
+        *([f"rm -f {CONVERGENCE_DECISION}"] if convergence_declared else []),
+        f"rm -f {RUNTIME_COMPATIBILITY}",
+        *([f"rm -f {solver_log('*')}"] if profile == "direct-local" else []),
+        f"rm -rf {OUTPUT_DIR}",
+        f"mkdir -p {OUTPUT_DIR}",
     ]
 
 
