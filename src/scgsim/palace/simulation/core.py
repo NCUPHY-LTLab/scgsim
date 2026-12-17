@@ -70,7 +70,7 @@ from ..source.workflow import (
 from .drc import SimulationDrcReport, check_meshing_stage, run_stages
 from .lifecycle import CALLS, Call, Stage
 
-_WHERE_MESH_AGAIN = "the run folder: call mesh() again"
+_WHERE_MESH_AGAIN = "the run folder: call mesh() or reuse_mesh() again"
 _WHERE_NUMERICAL_ARG = "the numerical argument of the simulation"
 _WHERE_SET_CONVERGENCE = "the call to set_convergence"
 
@@ -181,7 +181,7 @@ class PalaceSimulation(ABC):
         self._stage = Stage.BOUND
 
     def set_output_dir(self, path: str | Path) -> None:
-        """Select the run folder ``mesh()`` writes into; it must be empty when ``mesh()`` runs.
+        """Select the run folder ``mesh()`` (or ``EigenmodeSim.reuse_mesh``) writes into; it must be empty then.
 
         Raises:
             TypeError: ``path`` is not a string or ``Path``.
@@ -380,21 +380,33 @@ class PalaceSimulation(ABC):
         """
         self._fall_back("mesh")
         plan = self._require("mesh", self._plan)
+        output_dir = self._output_dir_for("mesh()")
+        request = self._geometry_request(plan)
+        geometry = build_route_geometry(request.source, output_dir=output_dir)
+        check_meshing_stage(geometry, self._lumped_element_report(plan))
+        return self._meshed(request, mesh_route_geometry(geometry, self.mesh_controls))
+
+    def _output_dir_for(self, call: str) -> Path:
+        """The output folder ``call`` writes the run folder into; refused when none is set."""
         if self.output_dir is None:
             raise ValueError(
                 Declared(
                     "No output folder to mesh into", _WHERE_SET_OUTPUT_DIR
-                ).refusal("call set_output_dir() before mesh()")
+                ).refusal(f"call set_output_dir() before {call}")
             )
-        request = self._geometry_request(plan)
+        return self.output_dir
+
+    def _meshed(self, request: LayoutGeometryRequest, mesh: MeshBuildResult) -> Path:
+        """Hold ``mesh`` with the resolved ports and materials of ``request``: the ``MESHED`` stage ``mesh()`` reaches.
+
+        ``EigenmodeSim.reuse_mesh`` reaches the same stage with a reused mesh.  Returns the mesh input's path.
+        """
         if request.materials is not None:
             self._materials = request.materials
-        geometry = build_route_geometry(request.source, output_dir=self.output_dir)
-        check_meshing_stage(geometry, self._lumped_element_report(plan))
-        self._mesh_result = mesh_route_geometry(geometry, self.mesh_controls)
+        self._mesh_result = mesh
         self._resolved_ports = request.ports
         self._stage = Stage.MESHED
-        return self._mesh_result.mesh_path
+        return mesh.mesh_path
 
     @classmethod
     def simulation_drc(
@@ -536,6 +548,8 @@ class PalaceSimulation(ABC):
         mesh = self._require("write_config", self._mesh_result)
         materials = self._require("write_config", self._materials)
         _check_mesh_files(mesh)
+        if mesh.reused_mesh_record is not None:
+            _require_no_refinement(self.numerical)
         if self.convergence is not None:
             self.convergence.check_numerical(
                 self.numerical, amr_tolerance_stated=self._amr_tolerance_stated
@@ -649,20 +663,39 @@ class PalaceSimulation(ABC):
 
 
 def _check_mesh_files(mesh: MeshBuildResult) -> None:
-    """Refuse a mesh whose ``palace.msh`` or mesh manifest is gone from the run folder or no longer reads.
+    """Refuse a mesh whose mesh input, mesh manifest or reused-mesh record is gone from the run folder or no longer reads.
 
     The config is written beside the mesh and the handoff seals both with the manifest, so a run folder
-    changed after ``mesh()`` is refused before anything is written into it.
+    changed after ``mesh()`` or ``reuse_mesh()`` is refused before anything is written into it.
     """
-    for path in (mesh.mesh_path, mesh.mesh_manifest_path):
+    paths = (mesh.mesh_path, mesh.mesh_manifest_path, mesh.reused_mesh_record)
+    for path in (path for path in paths if path is not None):
         if not path.is_file():
             raise FileNotFoundError(
                 Declared(f"The current {path.name}", _WHERE_MESH_AGAIN).refusal(
-                    f"is missing from {mesh.output_dir}: call mesh() again"
+                    f"is missing from {mesh.output_dir}: call mesh() or reuse_mesh() again"
                 )
             )
     # Only a check: parsing refuses a manifest that no longer reads as JSON; its content is not needed here.
     json.loads(mesh.mesh_manifest_path.read_text(encoding="utf-8"))
+
+
+def _require_no_refinement(numerical: NumericalControls) -> None:
+    """Refuse a refinement on a reused mesh: it is solved as it was saved, so ``amr_max_passes`` must be 0.
+
+    A refined reused mesh would be a mesh no returned run solved, and its passes would not be the ones the
+    reused-mesh record names.
+    """
+    if numerical.amr_max_passes != 0:
+        raise ValueError(
+            Declared(
+                "amr_max_passes",
+                "the call to set_numerical on a simulation that reuses a mesh",
+            ).refusal(
+                f"is {numerical.amr_max_passes!r}: a reused mesh is solved as it is, so call "
+                "set_numerical(..., amr_max_passes=0)"
+            )
+        )
 
 
 def index_map(entries: Sequence[IndexEntry], **extra: Any) -> dict[str, Any]:

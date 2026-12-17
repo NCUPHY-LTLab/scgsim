@@ -19,10 +19,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from scgsim.contracts.palace_run_folder import BUILD_INPUT_SCHEMA
 from scgsim.geometry.models.input import GeometryBuildInput
 from scgsim.geometry.models.representation import RepresentationContext
 from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
+from scgsim.geometry.source.port_sheets import with_port_sheet_metadata
 from scgsim.refusal import Declared, found_text
+from scgsim.semantics.snapshot import canonical_sha256
 
 from .ports import LayoutPortBinding, RequestedPort
 from .surface_epr import SurfaceEprSpecs
@@ -49,6 +52,27 @@ class GeometryBuildRequest:
     geometry_input: GeometryBuildInput
     representation: RepresentationContext
     surface_epr_specs: Mapping[str, Mapping[str, Any]] | None
+
+    def written_stack(self) -> Mapping[str, Any]:
+        """The prepared stack as the run folder holds it (``geometry/design.stack.json``), its port sheets a list."""
+        return with_port_sheet_metadata(self.stack, ())
+
+    def identity(self) -> dict[str, Any]:
+        """What the build reads, as the mesh manifest records it (``build_input``): the route and two SHA-256.
+
+        The prepared stack holds the layout's GDS digest, the layers and their materials, the Nets, the vacuum
+        region, the port sheets and the approximation profile; the Surface-EPR specs hold the films and their
+        inset margins.  The lumped elements' R, L and C are in neither, so a plan that changes only those
+        values has the identity of the plan its mesh was built from (``EigenmodeSim.reuse_mesh``).
+        """
+        return {
+            "schema": BUILD_INPUT_SCHEMA,
+            "route": self.route,
+            "stack_sha256": canonical_sha256(self.written_stack()),
+            "surface_epr_specs_sha256": None
+            if self.surface_epr_specs is None
+            else canonical_sha256(self.surface_epr_specs),
+        }
 
 
 @dataclass(frozen=True)

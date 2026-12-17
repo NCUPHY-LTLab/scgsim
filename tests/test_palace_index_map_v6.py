@@ -20,7 +20,7 @@ from palace_sgb_support import (
 )
 
 from scgsim.contracts.palace_convergence import ConvergenceCheck
-from scgsim.contracts.palace_run_folder import read_json
+from scgsim.contracts.palace_run_folder import BUILD_INPUT_SCHEMA, read_json
 from scgsim.geometry.source.surface_epr_specs import normalize_surface_epr_specs
 from scgsim.geometry.surface_epr.insets import inset_requests
 from scgsim.palace import EigenmodeSim, ElectrostaticSim, resolve_palace_result
@@ -107,6 +107,13 @@ class Run:
             mesh_name="palace.msh",
             route=route,
             route_a_thin_film=thin_film,
+            # Stands for the identity of a build; these readers do not compare it.
+            build_input={
+                "schema": BUILD_INPUT_SCHEMA,
+                "route": route,
+                "stack_sha256": "0" * 64,
+                "surface_epr_specs_sha256": None,
+            },
             meshing=MESHING,
         )
         files = {

@@ -17,7 +17,7 @@ implements.
 | Calculation | Solver | You give | You get | Guide |
 |---|---|---|---|---|
 | Capacitance | Palace Electrostatic | A `GeometryPlan`, terminal and ground Nets | The capacitance matrix, in terminal order | [Capacitance with Palace](../guides/capacitance-palace.qmd) |
-| Resonant modes | Palace Eigenmode | A `GeometryPlan`, with its lumped elements if it has any | Mode frequency and Q, energies; EPR when requested | [Modes with Palace](../guides/modes-palace.qmd) |
+| Resonant modes | Palace Eigenmode | A `GeometryPlan`, with its lumped elements if it has any; to solve again with other lumped R, L and C, also a completed Eigenmode result and one of its passes (`reuse_mesh`) | Mode frequency and Q, energies; EPR when requested | [Modes with Palace](../guides/modes-palace.qmd) |
 | Resonant modes | HFSS Eigenmode | A `GeometryPlan`, with its lumped elements if it has any, `modeling` | Mode frequency and Q; EPR when requested | [Modes with HFSS](../guides/modes-hfss.qmd) |
 | S-parameters | Palace Driven | A `GeometryPlan` with its `LumpedPort`s | Complex S-parameters versus frequency, in the plan's port order, and a Touchstone file; Surface EPR per port and frequency | [S-parameters with Palace](../guides/s-parameters-palace.qmd) |
 | S-parameters | HFSS Driven Terminal | A `GeometryPlan` with two `LumpedPort`s, `modeling` | Complex S-parameters, CSV and Touchstone | [S-parameters with HFSS](../guides/s-parameters-hfss.qmd) |

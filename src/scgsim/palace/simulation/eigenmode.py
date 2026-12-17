@@ -2,7 +2,8 @@
 
 Everything else (the plan with its vacuum, Surface EPR and lumped elements, route, mesh controls, ``mesh()``,
 ``simulation_drc``, the summaries and the handoff) is ``PalaceSimulation`` in ``core``; this file shows only what
-the Eigenmode problem adds.
+the Eigenmode problem adds, ``reuse_mesh()`` among it: a returned run's mesh in place of ``mesh()``, to solve
+again with other lumped R, L and C (``reuse``).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from scgsim.contracts.palace_run_folder import (
     PORT_INFORMATION,
 )
 from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
+from scgsim.palace.reports.resolved_result import ResolvedPalaceResult
 
 from ..config.config import build_eigenmode_config
 from ..config.config_records import EigenmodeSettings, PortConfigBuildResult
@@ -34,6 +36,7 @@ from ..source.lumped_elements import (
 )
 from ..source.ports import RequestedPort
 from .core import PalaceSimulation, index_map
+from .reuse import reused_pass_mesh
 
 
 @dataclass
@@ -179,6 +182,41 @@ class EigenmodeSim(PalaceSimulation):
             )
         )
 
+    def reuse_mesh(self, source: ResolvedPalaceResult, *, pass_number: int) -> Path:
+        """Use the mesh ``source`` solved at pass ``pass_number`` in place of ``mesh()``, to solve it again.
+
+        ``source`` is ``resolve_palace_result(...)`` of a completed Eigenmode run.  The bound plan may differ from
+        that run's only in the R, L and C of its lumped elements: the same layout, stack, materials, Nets,
+        vacuum region, lumped-element sheets, Surface-EPR specs and route.  Nothing is built or meshed and no
+        Gmsh runs: the output folder, which must be empty and outside the returned run, gets the returned run's
+        geometry and mesh records and the chosen mesh, ``palace.msh`` for pass 1 and the adapted mesh Palace
+        saved for a later pass (``palace.meshgz``), with ``metadata/reused_mesh.json``: the returned run's
+        handoff id, the pass, the mesh's SHA-256, the Palace that wrote it and each lumped value that changed.
+
+        A pass after the first needs a returned run that saved its meshes, with
+        ``set_numerical(save_adapt_mesh=True)``, and ``save_adapt_iterations=True`` for a pass before its last;
+        its refinement must be the default nonconforming one.  The mesh is solved as it is: ``write_config()``
+        refuses ``amr_max_passes`` other than 0.  The new run reports its own status, convergence and cost.
+
+        Returns:
+            The path of the mesh input in the output folder.
+
+        Raises:
+            TypeError: ``source`` is not a resolved result, or ``pass_number`` is not an integer.
+            ValueError: no plan is bound or no output folder is set; ``source`` is not a completed Eigenmode
+                run; the pass is not one it solved or it saved no mesh of it; the saved mesh disagrees with
+                the pass's ``palace.json``; the plan builds other geometry; the returned run's ``Model.L0`` is
+                not this SCGSim's; or the output folder is not empty or overlaps the returned run.
+        """
+        self._fall_back("reuse_mesh")
+        plan = self._require("reuse_mesh", self._plan)
+        output_dir = self._output_dir_for("reuse_mesh()")
+        request = self._geometry_request(plan)
+        mesh = reused_pass_mesh(
+            source, pass_number, request=request, output_dir=output_dir
+        )
+        return self._meshed(request, mesh)
+
     def write_config(self) -> Path:
         """Write ``config.json`` and its metadata for the current mesh, ports and Eigenmode settings.
 
@@ -186,8 +224,9 @@ class EigenmodeSim(PalaceSimulation):
             The path of the written ``config.json``.
 
         Raises:
-            ValueError: ``mesh()`` has not built the current mesh, AMR is left open, the config refuses the
-                bindings, or the EPR request names a binding the config does not have.
+            ValueError: ``mesh()`` has not built the current mesh, AMR is left open (or, on a reused mesh, set
+                to refine), the config refuses the bindings, or the EPR request names a binding the config does
+                not have.
             FileNotFoundError: a file of the current mesh is gone from the run folder.
         """
         common = self._start_config()

@@ -328,6 +328,7 @@ def test_eigenmode_epr_request_is_checked_against_the_rows_of_the_index(case, tm
         mesh_path=tmp_path / "palace.msh",
         output_dir=tmp_path,
         mesh_manifest_path=manifest,
+        reused_mesh_record=None,
     )
     sim._stage = Stage.MESHED  # noqa: SLF001 -- stands for set_plan() and mesh()
     # Stands for set_plan() of a plan prepared with an MA spec.

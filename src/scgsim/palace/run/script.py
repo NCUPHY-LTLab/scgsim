@@ -14,7 +14,6 @@ from scgsim.contracts.palace_run_folder import (
     HANDOFF_METADATA,
     INDEX_MAP,
     LOGS_DIR,
-    MESH,
     MESH_MANIFEST,
     METADATA_DIR,
     OUTPUT_DIR,
@@ -64,9 +63,16 @@ class ExecutionSettings:
 
 
 def render_script(
-    execution: ExecutionSettings, *, config_schema: str, convergence_declared: bool
+    execution: ExecutionSettings,
+    *,
+    config_schema: str,
+    convergence_declared: bool,
+    mesh: str,
 ) -> str:
     """Render a dependency-free script for a manual Palace handoff whose config has ``config_schema``.
+
+    ``mesh`` is the run folder's mesh input (``palace.msh``, or the mesh a reused-mesh run copied), which the
+    script requires beside the config before anything else.
 
     With ``convergence_declared`` the script starts the solver command through the convergence runner, which
     stops the solver once the declared criteria have converged, and exits with the receipt's verdict, since a
@@ -86,6 +92,7 @@ def render_script(
         directives,
         _run_folder_lines(execution.profile),
         convergence_declared=convergence_declared,
+        mesh=single_line(mesh, "mesh input"),
     )
     lines.extend(_petsc_lines(execution.petsc_options))
     lines.extend(_setup_lines(execution.setup_commands))
@@ -230,6 +237,7 @@ def _script_start_lines(
     run_directory_lines: Sequence[str],
     *,
     convergence_declared: bool,
+    mesh: str,
 ) -> list[str]:
     """Check the run folder, then set run-directory, cleanup, and solver variables in the generated script."""
     return [
@@ -240,7 +248,7 @@ def _script_start_lines(
         *run_directory_lines,
         *(
             _require_file_line(f"$RUN_DIR/{name}", f"$RUN_DIR/{name}")
-            for name in (CONFIG, MESH)
+            for name in (CONFIG, mesh)
         ),
         _require_file_line(
             f"$RUN_DIR/{HANDOFF_METADATA}", "canonical handoff metadata"
@@ -251,7 +259,7 @@ def _script_start_lines(
         'cd "$RUN_DIR" || exit 2',
         f"mkdir -p {LOGS_DIR} {OUTPUT_DIR} {METADATA_DIR}",
         f'PALACE_CONFIG="{CONFIG}"',
-        f'PALACE_MESH="{MESH}"',
+        f'PALACE_MESH="{mesh}"',
         f"PALACE_EXECUTABLE={shlex.quote(execution.executable)}",
         f"PALACE_PROCESSES={execution.processes()}",
         f"PALACE_THREADS={execution.threads()}",

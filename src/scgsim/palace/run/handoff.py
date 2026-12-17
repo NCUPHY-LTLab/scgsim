@@ -284,6 +284,7 @@ def _prepare_artifacts(
             execution,
             config_schema=CONFIG_SCHEMA,
             convergence_declared=paths.convergence_declared,
+            mesh=paths.mesh.name,
         )
         + "\n",
         encoding="utf-8",
@@ -437,7 +438,7 @@ def _read_back(
     members: Sequence[Mapping[str, str | int]],
     paths: _HandoffPaths,
 ) -> dict[str, Any]:
-    """Read the archive back and require every recorded file, ``palace.msh`` among them, to be in it as recorded.
+    """Read the archive back and require every recorded file, the mesh input among them, to be in it as recorded.
 
     The recorded files are the archive manifest's members and the sealed inputs; a sealed input's hash is
     the one taken before the archive was written.  An archive that does not match is removed, so no handoff

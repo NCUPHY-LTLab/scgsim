@@ -1,7 +1,8 @@
 """The stages of a Palace simulation, which call needs which stage, and how far each call falls back.
 
-A simulation moves forward one stage per call: ``set_plan`` binds a plan, ``mesh()`` writes ``palace.msh``,
-``write_config()`` writes ``config.json`` and ``prepare_handoff()`` writes the run script and archive.
+A simulation moves forward one stage per call: ``set_plan`` binds a plan, ``mesh()`` writes ``palace.msh``
+(or, for Eigenmode, ``reuse_mesh()`` copies a returned run's mesh in its place), ``write_config()`` writes
+``config.json`` and ``prepare_handoff()`` writes the run script and archive.
 Each stage holds the outputs of the stages before it.  A setter that changes what a stage was built from
 falls back to the last stage it leaves valid, so the outputs it changes are never read stale:
 
@@ -13,6 +14,7 @@ geometry setters       nothing                ``BOUND``
 problem setters        nothing                ``MESHED``
 ``input_summary``      ``BOUND``              nothing is discarded
 ``mesh``               ``BOUND``              ``BOUND``
+``reuse_mesh``         ``BOUND``              ``BOUND``
 ``mesh_summary``       ``MESHED``             nothing is discarded
 ``write_config``       ``MESHED``             ``MESHED``
 ``prepare_handoff``    ``CONFIG_WRITTEN``     nothing is discarded
@@ -38,7 +40,7 @@ class Stage(IntEnum):
 
     UNBOUND = 0
     BOUND = 1  # set_plan(): the plan and its materials
-    MESHED = 2  # mesh(): palace.msh, its physical groups and the resolved ports
+    MESHED = 2  # mesh() or reuse_mesh(): the mesh input, its physical groups and the resolved ports
     CONFIG_WRITTEN = 3  # write_config(): config.json and its metadata
     HANDED_OFF = 4  # prepare_handoff(): the run script, receipt recorder and archive
 
@@ -58,6 +60,7 @@ Call = Literal[
     "set_convergence",
     "input_summary",
     "mesh",
+    "reuse_mesh",
     "mesh_summary",
     "write_config",
     "prepare_handoff",
@@ -109,6 +112,13 @@ CALLS: dict[Call, CallRule] = {
         needs=Stage.BOUND,
         falls_back_to=Stage.BOUND,
         refusal=_out_of_order("has no plan to mesh", "set_plan() before mesh()"),
+    ),
+    "reuse_mesh": CallRule(
+        needs=Stage.BOUND,
+        falls_back_to=Stage.BOUND,
+        refusal=_out_of_order(
+            "has no plan to reuse a mesh for", "set_plan() before reuse_mesh()"
+        ),
     ),
     "mesh_summary": CallRule(
         needs=Stage.MESHED,

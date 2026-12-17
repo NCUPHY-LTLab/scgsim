@@ -34,7 +34,6 @@ from scgsim.diagnostics import diagnostic_stage
 from scgsim.geometry.models.grid import geometry_grid_context
 from scgsim.geometry.models.input import GeometryBuildInput
 from scgsim.geometry.sgb import SgbArtifacts
-from scgsim.geometry.source.port_sheets import with_port_sheet_metadata
 from scgsim.geometry.surface_epr.build import build_banded_geometry
 from scgsim.meshing import (
     FineStructureLimits,
@@ -58,7 +57,12 @@ _WHERE_SURFACE_EPR = "the call to GeometryPlan.set_surface_epr"
 
 @dataclass(frozen=True)
 class MeshBuildResult:
-    """Result of SGB-backed mesh generation."""
+    """The mesh stage of one run folder: its mesh input, the physical groups and the records written with it.
+
+    ``mesh()`` builds and meshes the geometry into it; ``EigenmodeSim.reuse_mesh`` copies a returned run's
+    records into it with one solved pass's mesh as the mesh input, and ``reused_mesh_record`` is then the record
+    of where that mesh comes from (``REUSED_MESH_RECORD``), None for a mesh this run folder built.
+    """
 
     output_dir: Path
     mesh_path: Path
@@ -69,6 +73,7 @@ class MeshBuildResult:
     xao_path: Path
     sidecar_path: Path
     quality_report_path: Path
+    reused_mesh_record: Path | None = None
 
 
 @diagnostic_stage("palace.mesh.prepare")
@@ -111,6 +116,7 @@ def mesh_route_geometry(
         mesh_name=paths.mesh_path.name,
         route=built.route,
         route_a_thin_film=built.route_a_thin_film,
+        build_input=built.build_input,
         meshing=_meshing_record(meshed, observed, paths),
     )
     write_json(paths.manifest_path, manifest)
@@ -148,13 +154,18 @@ class BuildPaths:
 
 @dataclass(frozen=True)
 class RouteGeometry:
-    """The SGB geometry of one run folder, before any meshing."""
+    """The SGB geometry of one run folder, before any meshing.
+
+    ``build_input`` is the identity of what the build read (``GeometryBuildRequest.identity``), which the mesh
+    manifest records.
+    """
 
     paths: BuildPaths
     artifacts: SgbArtifacts
     route: str
     top_cell: str
     route_a_thin_film: dict[str, Any] | None
+    build_input: dict[str, Any]
 
 
 @diagnostic_stage("palace.mesh.geometry")
@@ -184,10 +195,8 @@ def build_route_geometry(
         request.surface_epr_specs, request.geometry_input
     )
     thin_film = route_a_thin_film_provenance(request.stack, route)
-    # The source stage attached the port sheets; this copies the stack with its port-sheet records as a list.
-    stack = with_port_sheet_metadata(request.stack, ())
     paths = _prepare_paths(output_dir, route)
-    top_cell = _write_sources(stack, request.gds_bytes, paths)
+    top_cell = _write_sources(request.written_stack(), request.gds_bytes, paths)
     artifacts = build_banded_geometry(
         request.geometry_input,
         request.representation,
@@ -195,7 +204,9 @@ def build_route_geometry(
         surface_epr_specs=request.surface_epr_specs,
         output_dir=paths.geometry_dir,
     )
-    return RouteGeometry(paths, artifacts, route, top_cell, thin_film)
+    return RouteGeometry(
+        paths, artifacts, route, top_cell, thin_film, request.identity()
+    )
 
 
 def _refuse_bands_narrower_than_a_face(
@@ -254,18 +265,26 @@ def _margin_lists(
     return lists
 
 
-def _prepare_paths(output_dir: str | Path, route: str) -> BuildPaths:
+def new_run_folder(output_dir: str | Path) -> Path:
+    """Create the run folder ``output_dir`` and its folders; a folder that holds anything is refused.
+
+    ``mesh()`` and ``reuse_mesh()`` start a run folder here, so no file of an earlier run is read as this one's.
+    """
     run_dir = Path(output_dir).expanduser().resolve()
     if run_dir.exists() and any(run_dir.iterdir()):
         raise ValueError(
             Declared("output_dir", _WHERE_OUTPUT_FOLDER).refusal(
-                f"must be empty before mesh: {run_dir}"
+                f"must be empty before mesh() or reuse_mesh() writes into it: {run_dir}"
             )
         )
     run_dir.mkdir(parents=True, exist_ok=True)
     for folder in (GEOMETRY_DIR, MESH_DIR, METADATA_DIR, LOGS_DIR, OUTPUT_DIR):
         (run_dir / folder).mkdir(parents=True, exist_ok=True)
+    return run_dir
 
+
+def _prepare_paths(output_dir: str | Path, route: str) -> BuildPaths:
+    run_dir = new_run_folder(output_dir)
     return BuildPaths(
         run_dir=run_dir,
         geometry_dir=run_dir / GEOMETRY_DIR,

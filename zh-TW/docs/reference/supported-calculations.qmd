@@ -16,7 +16,7 @@ aliases:
 | 計算 | 求解器 | 你提供 | 你得到 | 指南 |
 |---|---|---|---|---|
 | 電容 | Palace Electrostatic | `GeometryPlan`、端子與接地 Net | 依端子順序的電容矩陣 | [以 Palace 計算電容](../guides/capacitance-palace.qmd) |
-| 共振模態 | Palace Eigenmode | `GeometryPlan`，連同其上的集總元件（若有） | 模態頻率與 Q、能量；要求時另有 EPR | [以 Palace 計算模態](../guides/modes-palace.qmd) |
+| 共振模態 | Palace Eigenmode | `GeometryPlan`，連同其上的集總元件（若有）；若要以其他集總 R、L、C 再求解，另加一個已完成的 Eigenmode 結果與它的一輪（`reuse_mesh`） | 模態頻率與 Q、能量；要求時另有 EPR | [以 Palace 計算模態](../guides/modes-palace.qmd) |
 | 共振模態 | HFSS Eigenmode | `GeometryPlan`，連同其上的集總元件（若有）、`modeling` | 模態頻率與 Q；要求時另有 EPR | [以 HFSS 計算模態](../guides/modes-hfss.qmd) |
 | S 參數 | Palace Driven | 帶有 `LumpedPort` 的 `GeometryPlan` | 依規劃中埠順序、隨頻率變化的複數 S 參數，以及 Touchstone 檔；每個埠與頻率的 Surface EPR | [以 Palace 計算 S 參數](../guides/s-parameters-palace.qmd) |
 | S 參數 | HFSS Driven Terminal | 帶兩個 `LumpedPort` 的 `GeometryPlan`、`modeling` | 複數 S 參數，CSV 與 Touchstone | [以 HFSS 計算 S 參數](../guides/s-parameters-hfss.qmd) |
