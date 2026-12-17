@@ -1,9 +1,11 @@
-# long-file: the publisher is one standalone script: the Pages workflow runs it with a bare Python, and tests load it with runpy, so it imports nothing beside it.
-"""Render immutable documentation sources into one versioned Pages publication.
+"""Render the latest release and the preview of the documentation into one Pages publication.
 
-Published content comes from frozen Git archives. An explicit clean export is
-supported for unpublished development previews, with its own inventory identity.
-Historical bodies remain original; only publisher-owned presentation is overlaid.
+The site holds two versions, each from a frozen Git archive: the latest release,
+``main``, at ``v<version>/``, and the preview, ``develop``, at ``preview/``. Each
+installed package carries its own version's pages, so no earlier version is kept;
+the missing page sends a link into an earlier version's root to the same page of
+the latest release. An explicit clean export is supported for unpublished
+previews, with its own inventory identity.
 """
 
 from __future__ import annotations
@@ -33,6 +35,11 @@ QUARTO_VERSION = "1.10.18"
 ASKR_COMMIT = "ab12c10b61d590c00ce1316f700ed56227027d71"
 # The Quarto projects of one version: English at its root, Traditional Chinese below it.
 LANGUAGE_PROJECTS = ("", "zh-TW/")
+DEVELOPMENT_REF = "develop"
+STABLE_REF = "main"
+PREVIEW_SLUG = "preview"
+# The preview's label in the version menu of each language project.
+PREVIEW_LABELS = {"": "Preview", "zh-TW/": "預覽"}
 GOOGLE_VERIFICATION_FILE = (
     Path(__file__).resolve().parents[1]
     / ".github/pages-assets/google76ef899619e30d2a.html"
@@ -45,20 +52,6 @@ class SourceSelection:
 
     candidate_source: Path | None = None
     presentation_commit: str | None = None
-
-
-class _HistoricalVersion(TypedDict):
-    version: str
-    commit: str
-
-
-class _VersionPolicy(TypedDict):
-    development_ref: str
-    stable_ref: str
-    historical: list[_HistoricalVersion]
-    # Release lines whose development root (``v<line>-dev/``) is no longer published.  Installed
-    # prereleases of such a line still link there, so each root stays as an alias of the development site.
-    retired_development_lines: list[str]
 
 
 class _SourceIdentity(TypedDict, total=False):
@@ -108,14 +101,11 @@ def build(
     output: Path,
     quarto: str = "quarto",
     *,
-    catalog: Path | None = None,
     source_selection: SourceSelection | None = None,
 ) -> None:
-    """Stage every immutable version before exposing the combined publication."""
+    """Stage both versions before exposing the combined publication."""
     _check_quarto_version(quarto)
     source_selection = source_selection or SourceSelection()
-    catalog = catalog or Path(__file__).with_name("pages_versions.json")
-    policy = cast(_VersionPolicy, json.loads(catalog.read_text()))
     if output.exists():
         raise FileExistsError(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -135,7 +125,7 @@ def build(
         prefix="scgsim-pages-", dir=output.parent
     ) as temporary:
         work = Path(temporary)
-        sources = _SourceCatalog(branches, policy, work, source_selection)
+        sources = _SourceCatalog(branches, work, source_selection)
         sources.collect()
         site = _stage_publication(sources, work, quarto)
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -144,7 +134,7 @@ def build(
 
 
 def _check_quarto_version(quarto: str) -> None:
-    """Require the pinned renderer before reading policy or staging any sources."""
+    """Require the pinned renderer before staging any sources."""
     actual = subprocess.run(
         [quarto, "--version"], check=True, capture_output=True, text=True
     )
@@ -175,8 +165,9 @@ def resolve_branches() -> dict[str, str]:
         ):
             raise ValueError("remote returned an invalid commit identity")
         branches[ref.removeprefix("refs/heads/")] = sha
-    if "develop" not in branches:
-        raise RuntimeError("remote develop branch is missing")
+    for name in (DEVELOPMENT_REF, STABLE_REF):
+        if name not in branches:
+            raise RuntimeError(f"remote {name} branch is missing")
     return branches
 
 
@@ -223,90 +214,11 @@ def package_version(source: Path) -> str:
     return tomllib.loads((source / "pyproject.toml").read_text())["project"]["version"]
 
 
-def version_line(version: str) -> str:
-    """Resolve the release line used by development version roots."""
-    match = re.fullmatch(r"(\d+\.\d+\.\d+)(?:\.dev\d+|rc\d+)?", version)
-    if match is None:
+def release_slug(version: str) -> str:
+    """The root of release ``version`` below the site, ``v<version>``; only a ``MAJOR.MINOR.PATCH`` is one."""
+    if re.fullmatch(r"\d+\.\d+\.\d+", version) is None:
         raise ValueError(f"unsupported documentation package version: {version!r}")
-    return match[1]
-
-
-def presentation_blocks(config: str) -> dict[str, str]:
-    """Select the two existing top-level Quarto presentation mappings."""
-    starts = list(re.finditer(r"(?m)^([A-Za-z][\w-]*):", config))
-    blocks = {}
-    for index, match in enumerate(starts):
-        end = starts[index + 1].start() if index + 1 < len(starts) else len(config)
-        blocks[match[1]] = config[match.start() : end]
-    return {name: blocks[name] for name in ("website", "format")}
-
-
-def historical_website(website: str, source: Path, presentation: Path) -> str:
-    """Apply the publisher menu only to pages owned by this historical source."""
-    website = _older_pages(website, source, presentation)
-    # Area landings follow the first available entry in that same current sidebar.
-    # The publisher configuration remains the sole maintained navigation authority.
-    sidebars = list(re.finditer(r"(?m)^[ ]+- id: ([^\n]+)\n", website))
-    landings = {}
-    empty_areas = []
-    for index, match in enumerate(sidebars):
-        end = sidebars[index + 1].start() if index + 1 < len(sidebars) else len(website)
-        pages = re.findall(r"(?m)^\s+- (\S+\.qmd)\s*$", website[match.end() : end])
-        destination = next((page for page in pages if (source / page).is_file()), None)
-        landings[match[1]] = destination
-        if destination is None:
-            empty_areas.append((match.start(), end))
-        for page in pages:
-            landings[page] = destination
-
-    # New Areas have no content in older releases; keep them out of those menus.
-    for start, end in reversed(empty_areas):
-        website = website[:start] + website[end:]
-
-    def landing(match: re.Match[str]) -> str:
-        area, page = match["label"].strip("\"' "), match["page"]
-        if (source / page).is_file():
-            return match[0]
-        replacement = landings.get(page, landings.get(area.lower()))
-        if replacement is None:
-            if page in landings or area.lower() in landings:
-                return ""
-            raise RuntimeError(f"historical source has no page for the {area} Area")
-        return match[0].replace(page, replacement)
-
-    website = re.sub(
-        r"(?m)^(?P<indent>[ ]+)- text: (?P<label>[^\n]+)\n(?P=indent)  href: (?P<page>\S+\.qmd)[ ]*$",
-        landing,
-        website,
-    )
-    return "".join(
-        line
-        for line in website.splitlines(keepends=True)
-        if not (match := re.fullmatch(r"\s+- (\S+\.qmd)\s*", line))
-        or (source / match[1]).is_file()
-    )
-
-
-def _older_pages(website: str, source: Path, presentation: Path) -> str:
-    """Name each moved page of the menu by the path an older release has it at.
-
-    A page that moved keeps its old URL as a Quarto alias, and the older release has that page under the
-    old URL, so the current menu still reaches the older release's own page.
-    """
-
-    def older(match: re.Match[str]) -> str:
-        page = match["page"]
-        if (source / page).is_file():
-            return match[0]
-        for alias in _aliases(presentation / page):
-            old = posixpath.normpath(posixpath.join(posixpath.dirname(page), alias))
-            old = old.removesuffix(".html") + ".qmd"
-            if (source / old).is_file():
-                return match["lead"] + old
-        return match[0]
-
-    menu_page = r"(?m)^(?P<lead>[ ]+(?:- |href: ))(?P<page>\S+\.qmd)(?=[ ]*$)"
-    return re.sub(menu_page, older, website)
+    return "v" + version
 
 
 def _aliases(page: Path) -> list[str]:
@@ -362,23 +274,6 @@ def _moved_folder_routes(sources: _SourceCatalog) -> dict[str, str]:
     return routes
 
 
-def overlay_presentation(source: Path, presentation: Path) -> None:
-    """Replace publisher-owned navigation and theme while retaining historical bodies."""
-    current = presentation_blocks((presentation / "_quarto.yml").read_text())
-    current["website"] = historical_website(current["website"], source, presentation)
-    original = (source / "_quarto.yml").read_text()
-    blocks = presentation_blocks(original)
-    for name in ("website", "format"):
-        original = original.replace(blocks[name], current[name], 1)
-    (source / "_quarto.yml").write_text(original)
-    # Native Askr presentation supersedes the historical consumer stylesheet.
-    (source / "docs/styles.css").unlink(missing_ok=True)
-    vendor = source / "_extensions/arfiligol/askr"
-    if vendor.exists():
-        shutil.rmtree(vendor)
-    shutil.copytree(presentation / "_extensions/arfiligol/askr", vendor)
-
-
 def redirect_page(destination: str) -> str:
     """Build a redirect that retains the browser query and fragment."""
     safe = html.escape(destination, quote=True)
@@ -416,10 +311,21 @@ def sitemap_index(site: Path, roots: list[str]) -> str:
 
 
 def missing_page(roots: list[str], aliases: dict[str, str], latest: str) -> str:
-    """Route known aliases and version roots without inventing missing pages."""
-    routes = json.dumps({"roots": roots, "aliases": aliases, "latest": latest}).replace(
-        "<", "\\u003c"
-    )
+    """Route known aliases and version roots without inventing missing pages.
+
+    A path below the root of a version the site no longer (or not yet) publishes, such as an earlier
+    release or a development line, goes to the same path below the latest release: an installed
+    package links to its own version's root.
+    """
+    unpublished = "^" + re.escape(PREFIX) + r"v\d+\.\d+\.\d+[^/]*(?:/|$)"
+    routes = json.dumps(
+        {
+            "roots": roots,
+            "aliases": aliases,
+            "latest": latest,
+            "unpublished": unpublished,
+        }
+    ).replace("<", "\\u003c")
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -439,7 +345,9 @@ if (alias) {
   location.replace(routes.aliases[alias] + rest + location.search + location.hash);
 } else {
   const root = routes.roots.find(within);
+  const version = path.match(new RegExp(routes.unpublished));
   if (root) location.replace(root + location.search + location.hash);
+  else if (version) location.replace(routes.latest + path.slice(version[0].length) + location.search + location.hash);
 }
 </script></body></html>"""
     )
@@ -454,10 +362,9 @@ def display_identity(value: str) -> str:
 
 @dataclass
 class _SourceCatalog:
-    """Carry acquired sources, identities and ordered version roots together."""
+    """Carry the acquired sources, their identities and roots together: the preview first, then the latest release."""
 
     branches: dict[str, str]
-    policy: _VersionPolicy
     work: Path
     selection: SourceSelection
     entries: list[_VersionEntry] = field(default_factory=list, init=False)
@@ -466,16 +373,12 @@ class _SourceCatalog:
     presentation_identity: _SourceIdentity = field(init=False)
 
     def collect(self) -> None:
-        """Acquire development, stable and historical versions in catalog order."""
+        """Acquire the preview, then the latest release."""
         development, identity = self.prepare_development()
         self.add(
-            development,
-            package_version(development),
-            identity,
-            self.policy["development_ref"],
+            development, PREVIEW_SLUG, PREVIEW_LABELS[""], identity, DEVELOPMENT_REF
         )
         self.include_stable()
-        self.include_historical()
 
     def prepare_development(self) -> tuple[Path, _SourceIdentity]:
         """Bind either the clean preview inventory or immutable source archives."""
@@ -495,35 +398,30 @@ class _SourceCatalog:
             }
         else:
             development = snapshot(
-                self.branches[self.policy["development_ref"]], self.work / "development"
+                self.branches[DEVELOPMENT_REF], self.work / "development"
             )
             presentation_commit = cast(str, self.selection.presentation_commit)
             self.presentation = snapshot(
                 presentation_commit, self.work / "presentation"
             )
             self.presentation_identity = {"presentation_commit": presentation_commit}
-            development_identity = {
-                "content_commit": self.branches[self.policy["development_ref"]]
-            }
+            development_identity = {"content_commit": self.branches[DEVELOPMENT_REF]}
         return development, development_identity
 
     def add(
-        self, source: Path, version: str, identity: _SourceIdentity, branch: str
+        self,
+        source: Path,
+        slug: str,
+        label: str,
+        identity: _SourceIdentity,
+        branch: str,
     ) -> None:
-        """Deduplicate matching roots while retaining every source branch label."""
-        prerelease = branch == self.policy["development_ref"]
-        slug = "v" + version_line(version) + "-dev" if prerelease else "v" + version
-        existing = next((item for item in self.entries if item["slug"] == slug), None)
-        if existing:
-            if existing.get("content_commit") != identity.get("content_commit"):
-                raise ValueError("one version root has conflicting content commits")
-            existing["branches"].append(branch)
-            return
+        """Record one version of the site under its root."""
         entry: _VersionEntry = {
             "slug": slug,
             "root": PREFIX + slug + "/",
-            "package_version": version,
-            "label": version_line(version) + " dev" if prerelease else version,
+            "package_version": package_version(source),
+            "label": label,
             "branches": [branch],
             **identity,
         }
@@ -531,70 +429,29 @@ class _SourceCatalog:
         self.sources[slug] = source
 
     def include_stable(self) -> None:
-        """Include the current stable branch only when its source is a release."""
-        stable_ref = self.policy["stable_ref"]
-        if stable_ref in self.branches:
-            stable = snapshot(self.branches[stable_ref], self.work / "stable")
-            version = package_version(stable)
-            if version != version_line(version):
-                raise ValueError("current stable source has prerelease metadata")
-            self.add(
-                stable,
-                version,
-                {"content_commit": self.branches[stable_ref]},
-                stable_ref,
-            )
-
-    def include_historical(self) -> None:
-        """Check pinned versions against original bodies without downloading duplicates."""
-        for pinned in self.policy["historical"]:
-            existing = next(
-                (
-                    item
-                    for item in self.entries
-                    if item.get("content_commit") == pinned["commit"]
-                    and item["package_version"] == pinned["version"]
-                ),
-                None,
-            )
-            if existing:
-                existing["branches"].append("historical")
-                continue
-            historical = snapshot(
-                pinned["commit"], self.work / ("history-" + pinned["version"])
-            )
-            if package_version(historical) != pinned["version"]:
-                raise ValueError(
-                    "historical content version differs from the catalogue"
-                )
-            self.add(
-                historical,
-                pinned["version"],
-                {"content_commit": pinned["commit"]},
-                "historical",
-            )
-
-    def latest_stable(self) -> _VersionEntry:
-        """Select the latest numeric release after all required sources are present."""
-        stable_entries = [
-            item
-            for item in self.entries
-            if self.policy["development_ref"] not in item["branches"]
-        ]
-        return max(
-            stable_entries,
-            key=lambda item: tuple(map(int, item["package_version"].split("."))),
+        """Include ``main``, which must hold a release, under its version's root."""
+        stable = snapshot(self.branches[STABLE_REF], self.work / "stable")
+        version = package_version(stable)
+        self.add(
+            stable,
+            release_slug(version),
+            version,
+            {"content_commit": self.branches[STABLE_REF]},
+            STABLE_REF,
         )
+
+    @property
+    def latest(self) -> _VersionEntry:
+        """The latest release, built from ``main``."""
+        return self.entries[1]
 
 
 def _stage_publication(sources: _SourceCatalog, work: Path, quarto: str) -> Path:
     """Render the ordered catalog and write publication routes into one staging tree."""
-    latest = sources.latest_stable()
-    development = sources.entries[0]["root"]
+    latest = sources.latest
     aliases = {
-        PREFIX + "develop/": development,
+        PREFIX + "develop/": sources.entries[0]["root"],
         PREFIX + "main/": latest["root"],
-        **_retired_development_aliases(sources, development),
     }
     folders = _moved_folder_routes(sources)
     menus = {
@@ -634,7 +491,9 @@ def version_menu(
             cast(
                 _MenuEntry,
                 {
-                    "label": item["label"],
+                    "label": PREVIEW_LABELS[language]
+                    if item["slug"] == PREVIEW_SLUG
+                    else item["label"],
                     "root": root(item),
                     **({"latest": True} if item is latest else {}),
                 },
@@ -642,26 +501,6 @@ def version_menu(
             for item in sources.entries
         ],
     }
-
-
-def _retired_development_aliases(
-    sources: _SourceCatalog, development: str
-) -> dict[str, str]:
-    """Lead each retired development root to the development site, where its pages went.
-
-    A development root always showed the newest development pages, so an alias keeps what a link from an
-    installed prerelease did before its line was retired.
-    """
-    roots = {item["root"] for item in sources.entries}
-    aliases = {}
-    for line in sources.policy["retired_development_lines"]:
-        retired = PREFIX + "v" + line + "-dev/"
-        if retired in roots:
-            raise ValueError(
-                f"development line {line} is published at {retired} and cannot be retired"
-            )
-        aliases[retired] = development
-    return aliases
 
 
 def _render_versions(
@@ -674,12 +513,7 @@ def _render_versions(
     for entry in sources.entries:
         source = sources.sources[entry["slug"]]
         actual_presentation: _SourceIdentity
-        # A stable release can already be pinned for retention ahead of the next promotion.
-        branches = entry["branches"]
-        if "historical" in branches and sources.policy["stable_ref"] not in branches:
-            overlay_presentation(source, sources.presentation)
-            actual_presentation = sources.presentation_identity
-        elif "content_commit" in entry:
+        if "content_commit" in entry:
             actual_presentation = {"presentation_commit": entry["content_commit"]}
         else:
             actual_presentation = {
@@ -894,7 +728,6 @@ def main() -> None:
     """Resolve remote heads and run the requested immutable publication build."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--catalog", type=Path)
     parser.add_argument("--quarto", default="quarto")
     parser.add_argument(
         "--candidate-source",
@@ -907,7 +740,6 @@ def main() -> None:
         resolve_branches(),
         arguments.output,
         arguments.quarto,
-        catalog=arguments.catalog,
         source_selection=SourceSelection(
             arguments.candidate_source, arguments.presentation_commit
         ),

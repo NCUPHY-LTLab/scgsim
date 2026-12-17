@@ -246,7 +246,7 @@ with this example's left metal. Every rule of the model is in the
 
 ::: {.callout-note collapse="true" title="Where the example comes from"}
 The example is the public test fixture `physical_fixture()` in
-[`tests/test_rectangular_junction_geometry.py`](https://github.com/NCUPHY-LTLab/scgsim/blob/v3.0.0rc4/tests/test_rectangular_junction_geometry.py#L252),
+[`tests/test_rectangular_junction_geometry.py`](https://github.com/NCUPHY-LTLab/scgsim/blob/847d18bb3969801857943adc5941608e1cc55c60/tests/test_rectangular_junction_geometry.py#L252),
 with a 1 µm square hole added to the left metal for these figures. The
 [case index](../images/sgb-concept/public-case-binding.json) records its
 units, profile and which figure shows which step.

@@ -14,14 +14,16 @@
 
 SCGSim 會把超導晶片的版圖、層堆疊與材料，連同你指定的導體，建成一個 3D 模型，再寫出你選擇的求解器的輸入：開源的 Palace，或 Ansys AEDT（HFSS、Q3D、Q2D）。執行結束後，SCGSim 會讀回附有單位的結果：電容矩陣、共振模態的頻率、Q 值與能量參與率、S 參數，以及單位長度的線路參數。
 
+> SCGSim 從 4.0.0 起改為持續發版：每次修正或新增功能都發正式版，不再有 release candidate。為了更穩定地維護接下來的發展，我們重新整理了整個發版流程，並移除了 4.0.0 以前的版本與文件。[Releases](https://github.com/NCUPHY-LTLab/scgsim/releases) 列出每個版本改了什麼；[升級 SCGSim](docs/guides/upgrade.qmd) 說明某個版本不相容時，你的程式要怎麼改。
+
 ## 安裝
 
-先安裝 [uv](https://docs.astral.sh/uv/getting-started/installation/) 與 Git，再建立研究專案，加入 SCGSim `3.0.0rc6` 與 OrcaPen SC PDK（範例用來繪製版圖的元件庫）；兩者都固定到明確的修訂版本：
+先安裝 [uv](https://docs.astral.sh/uv/getting-started/installation/) 與 Git，再建立研究專案，加入 SCGSim `4.0.0` 與 OrcaPen SC PDK（範例用來繪製版圖的元件庫）；兩者都固定到明確的修訂版本：
 
 ```bash
 uv init --python 3.12 scgsim-study
 cd scgsim-study
-uv add 'scgsim[palace] @ git+https://github.com/NCUPHY-LTLab/scgsim.git@v3.0.0rc6' \
+uv add 'scgsim[palace] @ git+https://github.com/NCUPHY-LTLab/scgsim.git@v4.0.0' \
   'orcapen-sc-pdk @ git+https://github.com/NCUPHY-LTLab/orcapen-sc-pdk.git@49e539fd59f3224ecda965d777c7ec3aadcc3b85'
 ```
 

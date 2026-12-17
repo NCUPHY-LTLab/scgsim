@@ -54,7 +54,7 @@ still be correct and current.
 | Code map stage tables | The package folders' docstrings; regenerate through `scripts/generate_code_map.py` ([MAINTAINING.md](MAINTAINING.md#generated-code-map)) |
 | Public component models and executable notebooks | OrcaPen SC PDK; link its source rather than copying it |
 | API index and signatures | Public Python declarations and authored usage Markdown; regenerate through `scripts/generate_knowledge_reference.py` |
-| Navigation and rendering | Root and `zh-TW/_quarto.yml`; `scripts/build_docs_site.py` owns versioned publication |
+| Navigation and rendering | Root and `zh-TW/_quarto.yml`; `scripts/build_docs_site.py` publishes the latest release and the preview |
 
 Preparation, execution and analysis may need different instructions because
 they use different inputs and environments. Choose page boundaries for the

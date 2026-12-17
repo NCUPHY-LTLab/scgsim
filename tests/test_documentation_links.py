@@ -23,45 +23,36 @@ SITE_BUILD = runpy.run_path(str(ROOT / "scripts" / "build_docs_site.py"))
 
 
 def published_root(package_version: str) -> str:
-    """The root the site build publishes ``package_version`` under, by its own rule.
+    """The root the site build publishes release ``package_version`` under, by its own rule.
 
-    ``develop`` publishes ``v<version_line>-dev``, and ``main``, whose version must be a release, publishes
-    ``v<version>``; ``version_line`` refuses a version the site cannot publish.
+    ``main``, whose version must be a release, publishes ``v<version>``; ``release_slug`` refuses a version the
+    site cannot publish.
     """
-    line = SITE_BUILD["version_line"](package_version)
-    slug = f"v{line}-dev" if line != package_version else f"v{package_version}"
-    return SITE_BUILD["SITE_URL"] + slug + "/"
+    return SITE_BUILD["SITE_URL"] + SITE_BUILD["release_slug"](package_version) + "/"
 
 
 def test_the_package_version_has_a_published_root():
-    """A version bump the site cannot publish fails here, as the documentation build would fail on it."""
+    """A version the site cannot publish fails here, as the documentation build would fail on it."""
     assert documentation_root(version("scgsim")) == published_root(version("scgsim"))
 
 
-@pytest.mark.parametrize(
-    ("package_version", "root"),
-    [
-        ("3.0.0rc6", "v3.0.0-dev/"),
-        ("2.0.0rc15", "v2.0.0-dev/"),
-        ("2.1.0.dev3", "v2.1.0-dev/"),
-        ("2.0.0", "v2.0.0/"),
-        ("1.1.0", "v1.1.0/"),
-    ],
-)
-def test_a_version_links_to_the_root_the_site_publishes_it_under(package_version, root):
-    """A prerelease is published from ``develop`` under its release line's ``-dev`` root, a release under its own."""
-    assert published_root(package_version) == SITE_URL + root
-    assert documentation_root(package_version) == SITE_URL + root
+@pytest.mark.parametrize("package_version", ["4.0.0", "4.1.0", "10.2.3"])
+def test_a_release_links_to_the_root_the_site_publishes_it_under(package_version):
+    """A release is published from ``main`` under ``v<version>/``."""
+    root = SITE_URL + "v" + package_version + "/"
+    assert published_root(package_version) == root
+    assert documentation_root(package_version) == root
     assert SITE_URL == SITE_BUILD["SITE_URL"]
 
 
 @pytest.mark.parametrize(
-    "package_version", ["2.0", "2.1.0a1", "2.0.0.post1", "2.0.0+local"]
+    "package_version",
+    ["3.0.0rc6", "2.1.0.dev3", "2.0", "2.1.0a1", "2.0.0.post1", "2.0.0+local"],
 )
 def test_a_version_the_site_cannot_publish_has_no_root(package_version):
     """The site build refuses these versions, so they have no root and no link is made for them."""
     with pytest.raises(ValueError, match="unsupported documentation package version"):
-        SITE_BUILD["version_line"](package_version)
+        SITE_BUILD["release_slug"](package_version)
     assert documentation_root(package_version) is None
 
 
