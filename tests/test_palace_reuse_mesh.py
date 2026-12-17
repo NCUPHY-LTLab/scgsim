@@ -416,7 +416,7 @@ def test_a_saved_mesh_that_is_not_the_one_the_pass_solved_is_refused(
 @pytest.mark.parametrize(
     ("change", "named"),
     [
-        ({"gap_um": 12.0}, "the layout, the layer stack"),
+        ({"gap_um": 12.0}, r"the layout \(its GDS, cell names included\)"),
         ({"specs": {"MA": FILM}}, "the Surface-EPR specs"),
     ],
     ids=["layout", "surface-epr"],

@@ -29,6 +29,7 @@ from scgsim.contracts.palace_run_folder import (
 )
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.result_folder import output_record, receipt_bound_file
+from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared, found_text
 
 _WHERE_PASS = "the pass_number given to reuse_mesh"
@@ -109,7 +110,7 @@ def _input_mesh(run: ResolvedRunData) -> PassMesh:
     ):
         raise ValueError(
             Declared(
-                f"the mesh input {relative} of {run.run_dir}", _WHERE_RETURNED_RUN
+                f"the mesh input {relative} of {run.run_dir}", RETURNED_RUN_FOLDER
             ).refusal("is missing or changed since the handoff sealed it")
         )
     first = _first_pass_record(run)
@@ -173,7 +174,7 @@ def _pass_record(
         or type(problem.get("MeshElements")) is not int
     ):
         raise ValueError(
-            Declared(relative, _WHERE_RETURNED_RUN).refusal(
+            Declared(relative, RETURNED_RUN_FOLDER).refusal(
                 f"does not record pass {pass_number} and its cells: "
                 + found_text(problem)
             )

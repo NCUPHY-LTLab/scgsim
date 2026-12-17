@@ -44,8 +44,8 @@ _IDENTITY_PARTS = {
     "schema": "the record of what the geometry was built from",
     "route": "the route (set_route)",
     "stack_sha256": (
-        "the layout, the layer stack and its materials, the Nets, the vacuum region, the sheets of the lumped "
-        "elements or the approximation profile"
+        "the layout (its GDS, cell names included), the layer stack and its materials, the Nets, the vacuum "
+        "region, the sheets of the lumped elements or the approximation profile"
     ),
     "surface_epr_specs_sha256": "the Surface-EPR specs (their films or inset margins)",
 }
@@ -124,9 +124,7 @@ def _require_same_build_input(
         )
     current = request.identity()
     differing = [
-        part
-        for part, text in _IDENTITY_PARTS.items()
-        if recorded.get(part) != current[part]
+        part for part in _IDENTITY_PARTS if recorded.get(part) != current[part]
     ]
     if differing:
         raise ValueError(
