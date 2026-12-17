@@ -464,8 +464,12 @@ def _numbers(declared: Declared) -> str:
 
 
 def shipped_paths(root: Path, fork: str) -> list[str]:
-    """The tracked paths changed since ``fork`` that ship to users, pyproject.toml when its package tables changed."""
-    changed = _git(root, "diff", "--name-only", "-z", fork).split("\0")
+    """The tracked paths changed since ``fork`` that ship to users, pyproject.toml when its package tables changed.
+
+    Renames count as a removal and an addition, so a shipped file moved out of what ships
+    still counts as changed where it was.
+    """
+    changed = _git(root, "diff", "--no-renames", "--name-only", "-z", fork).split("\0")
     paths = [
         path
         for path in changed

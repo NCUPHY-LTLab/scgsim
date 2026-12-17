@@ -204,6 +204,26 @@ def test_tests_ci_and_contributor_pages_need_no_new_version(repository, path):
     assert repository.problems() == []
 
 
+@pytest.mark.parametrize(
+    ("source", "destination"),
+    [
+        ("src/scgsim/contracts.py", "tests/contracts.py"),
+        ("docs/guide.qmd", "docs/contribute/guide.qmd"),
+    ],
+)
+def test_moving_a_shipped_file_out_of_what_ships_is_a_release(
+    repository, source, destination
+):
+    """The installed package loses the file, so the move ships even though its new place does not."""
+    repository.git("mv", source, destination)
+    problems = repository.problems()
+    assert len(problems) == 1
+    assert problems[0].startswith(
+        f"pyproject.toml:6: version 4.0.0 must be above 4.0.0, the version of develop, "
+        f"because it changes {source}, which ships"
+    )
+
+
 def test_a_development_setting_of_pyproject_needs_no_new_version(repository):
     """A dependency group configures development only."""
     text = (repository.root / "pyproject.toml").read_text(encoding="utf-8")

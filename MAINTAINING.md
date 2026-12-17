@@ -166,7 +166,7 @@ user pages (`docs/` and `zh-TW/docs/`, except `contribute/`); the READMEs, the
 home pages and `_variables.yml`; the package build inputs (`build_backend.py`,
 `MANIFEST.in` and the licence files); and the `[build-system]`, `[project]`
 and `[tool.setuptools]` tables of `pyproject.toml`. `SHIPPED` in the script is
-that list. A pull request that changes only tests, CI, tooling, contributor
+that list; moving a file out of it changes what ships too. A pull request that changes only tests, CI, tooling, contributor
 pages or development settings is not a release; its change goes out with the
 next one.
 
