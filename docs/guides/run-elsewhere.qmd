@@ -120,9 +120,12 @@ The rules behind the table:
 ## What the solver computer needs {#prepare-the-solver-host}
 
 - **Palace:** Palace 0.18.1, the MPI or Slurm installation your profile uses,
-  and `python3`: the script checks and records the run with a small script of
-  its own, which needs only Python's standard library. Its first check comes
-  before the `setup_commands`, so `python3` must be found without them. See the
+  and `python3` (Python 3.10 or later): the script checks and records the run
+  with a small script of its own, which needs only Python's standard library.
+  If the computer's own `python3` is older, add a setup command that puts a
+  newer one first on `PATH`, such as `export PATH=/path/to/python/bin:$PATH`;
+  under Slurm, `sbatch` also passes on the `PATH` of the shell that submits
+  the job. See the
   [Palace installation guide](https://awslabs.github.io/palace/stable/install/).
   SCGSim itself is not needed there.
 - **AEDT:** the AEDT release the run was prepared for (2023.2 or 2024.2), its
@@ -158,10 +161,13 @@ elsewhere:
    cd 4de138d3f97d && bash run_palace.sh
    ```
 
-   The script checks the record first. If it is missing, or is another run's
-   record, the script stops before Palace starts and says where the record is
-   and where it goes (under Slurm, in the job's log in `logs/`). Nothing was
-   run, so copy the record and start the script again.
+   The script checks the record after its setup commands and before Palace
+   starts. If it is missing, or is another run's record, the script stops
+   before Palace starts and says where the record is and where it goes (under
+   Slurm, in the job's log in `logs/`). No receipt is written, so copy the
+   record and start the script again. The script's `python3` must be 3.10 or
+   later; if the computer's is older, put a newer one on `PATH` first, as
+   described under [what the solver computer needs](#prepare-the-solver-host).
 3. Wait for the run to end. Under Slurm, `sbatch` returns as soon as the job
    is queued; the run has ended when the job has, and
    `metadata/palace_returned_run_receipt.json` then records how it ended.

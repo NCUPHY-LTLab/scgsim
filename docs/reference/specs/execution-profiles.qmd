@@ -141,10 +141,11 @@ node.
    `metadata/palace_resource_record.json`, and run the script there. The
    archive leaves the resource record out, because the record holds the
    archive's SHA-256: put it into the extracted folder's `metadata/`
-   ([steps](../../guides/run-elsewhere.qmd#move-a-run)). The script's first
-   step, before the setup commands, checks that the record is there and has
-   the handoff's `handoff_id`; otherwise it exits 2 before Palace starts and
-   writes no receipt.
+   ([steps](../../guides/run-elsewhere.qmd#move-a-run)). After its setup
+   commands and before Palace starts, the script checks that the record is
+   there and has the handoff's `handoff_id`; otherwise it exits 2 before
+   Palace starts and writes no receipt. Its `python3` must be 3.10 or later; a
+   setup command can put a newer one first on `PATH` when the system's is older.
 3. Copy the whole returned run folder back.
 4. Read it: `resolve_palace_result(run_dir, expected_handoff_id=handoff.handoff_id)`.
 
