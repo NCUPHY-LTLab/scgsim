@@ -303,3 +303,30 @@ def test_a_missing_record_still_stops_before_palace_when_setup_changes_python(tm
     assert "too old" not in completed.stderr
     assert not palace_calls.exists()
     assert not (moved / layout.RETURNED_RECEIPT).exists()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
+def test_a_refused_run_folder_keeps_its_earlier_outputs(tmp_path):
+    """Record missing: the script exits 2 and the receipt, logs and results already in the folder stay."""
+    plan = _prepared_run(tmp_path)
+    moved = _extracted(plan, tmp_path / "solver-host")
+    kept = {
+        moved / layout.RETURNED_RECEIPT: "receipt",
+        moved / layout.OUTPUT_DIR / "earlier.csv": "table",
+        moved / layout.RUNTIME_COMPATIBILITY: "compatibility",
+        moved / layout.LOGS_DIR / "palace-earlier.log": "log",
+    }
+    for path, text in kept.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    palace_calls = tmp_path / "palace-calls"
+    completed = _run_script(
+        moved / plan.script_path.name,
+        _isolated_python(tmp_path / "bin"),
+        FAKE_PALACE_CALLS=str(palace_calls),
+    )
+    assert completed.returncode == 2, completed.stdout + completed.stderr
+    assert not palace_calls.exists()
+    assert {path: path.read_text() for path in kept} == kept
