@@ -220,10 +220,10 @@ def test_a_run_carried_as_its_archive_and_resource_record_completes(tmp_path):
     ],
     ids=["missing", "another-handoffs"],
 )
-def test_a_carried_run_without_its_resource_record_stops_before_anything_runs(
+def test_a_carried_run_without_its_resource_record_stops_before_palace_starts(
     tmp_path, record, problem
 ):
-    """Missing or another handoff's: the script exits 2 before its setup commands and Palace, writing no receipt.
+    """Missing or another handoff's: the script exits 2 after its setup commands and before Palace, writing no receipt.
 
     The message names the file, where it is on the computer that prepared the run and where it goes here.
     """
@@ -250,6 +250,83 @@ def test_a_carried_run_without_its_resource_record_stops_before_anything_runs(
     )
     assert f"to {moved.resolve() / layout.RESOURCE_RECORD}," in message
     assert "Traceback" not in message
-    assert not setup_ran.exists()
+    assert setup_ran.exists()
     assert not palace_calls.exists()
     assert not (moved / layout.RETURNED_RECEIPT).exists()
+
+
+def _unusable_python(directory: Path) -> Path:
+    """A ``python3`` on PATH that stands for a computer's system Python being too old: it always fails."""
+    directory.mkdir()
+    stub = directory / "python3"
+    stub.write_text("#!/bin/sh\necho 'python3 is too old' >&2\nexit 1\n")
+    stub.chmod(0o755)
+    return directory
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
+def test_a_setup_command_can_put_a_usable_python_before_the_record_check(tmp_path):
+    """The system ``python3`` is unusable and a setup command puts a usable one first: the run completes."""
+    usable = _isolated_python(tmp_path / "usable")
+    plan = _prepared_run(tmp_path, setup_commands=(f'export PATH="{usable}:$PATH"',))
+    moved = _extracted(plan, tmp_path / "solver-host")
+    shutil.copy2(plan.resource_record_path, moved / layout.RESOURCE_RECORD)
+    completed = _run_script(
+        moved / plan.script_path.name, _unusable_python(tmp_path / "old")
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "too old" not in completed.stderr
+    assert (
+        json.loads((moved / layout.RETURNED_RECEIPT).read_text())["status"]
+        == "completed"
+    )
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
+def test_a_missing_record_still_stops_before_palace_when_setup_changes_python(tmp_path):
+    """Under the same setup, a run without its record exits 2 with the record's message, Palace not started."""
+    usable = _isolated_python(tmp_path / "usable")
+    plan = _prepared_run(tmp_path, setup_commands=(f'export PATH="{usable}:$PATH"',))
+    moved = _extracted(plan, tmp_path / "solver-host")
+    palace_calls = tmp_path / "palace-calls"
+    completed = _run_script(
+        moved / plan.script_path.name,
+        _unusable_python(tmp_path / "old"),
+        FAKE_PALACE_CALLS=str(palace_calls),
+    )
+    assert completed.returncode == 2, completed.stdout + completed.stderr
+    assert "Palace was not started" in completed.stderr
+    assert "too old" not in completed.stderr
+    assert not palace_calls.exists()
+    assert not (moved / layout.RETURNED_RECEIPT).exists()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
+def test_a_refused_run_folder_keeps_its_earlier_outputs(tmp_path):
+    """Record missing: the script exits 2 and the receipt, logs and results already in the folder stay."""
+    plan = _prepared_run(tmp_path)
+    moved = _extracted(plan, tmp_path / "solver-host")
+    kept = {
+        moved / layout.RETURNED_RECEIPT: "receipt",
+        moved / layout.OUTPUT_DIR / "earlier.csv": "table",
+        moved / layout.RUNTIME_COMPATIBILITY: "compatibility",
+        moved / layout.LOGS_DIR / "palace-earlier.log": "log",
+    }
+    for path, text in kept.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    palace_calls = tmp_path / "palace-calls"
+    completed = _run_script(
+        moved / plan.script_path.name,
+        _isolated_python(tmp_path / "bin"),
+        FAKE_PALACE_CALLS=str(palace_calls),
+    )
+    assert completed.returncode == 2, completed.stdout + completed.stderr
+    assert not palace_calls.exists()
+    assert {path: path.read_text() for path in kept} == kept
