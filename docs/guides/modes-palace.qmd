@@ -290,7 +290,12 @@ To see how the mode moves with the inductor, solve the same layout again with
 each new value on the mesh the first run refined, rather than meshing and
 refining from the start. `reuse_mesh(result, pass_number=...)` takes the place
 of `mesh()`: it copies the mesh Palace solved at that pass into a new run
-folder, and the new run solves it once, as it is. @@NATIVE_SENTENCE@@
+folder, and the new run solves it once, as it is. On this pad, solved with
+two modes, `order=2` and three passes on 8 MPI processes, a run on the third
+pass's mesh of 192,237 tetrahedra took 263 s, against 376 s for the first
+run's three passes. With the same 10 nH it gave the first run's third-pass
+frequency to within 2 × 10⁻¹⁰; with 11 nH the frequency moved by −4.63 %,
+where an ideal LC circuit moves by −4.65 %.
 
 The first run has to keep its meshes. Add `save_adapt_mesh=True` to its
 `set_numerical` in section 4; its convergence declaration already keeps every
