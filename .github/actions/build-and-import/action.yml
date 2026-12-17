@@ -1,7 +1,7 @@
 name: Build and import SCGSim
 description: >-
-  Check the version contract, import the editable source, build the wheel and
-  import it in a clean environment, for one Python version. Two named CI jobs
+  Import the editable source, build the wheel and import it in a clean
+  environment, for one Python version. Two named CI jobs
   call this instead of a matrix, because a matrix job skipped by its `if:`
   never reports its per-version check names and would leave them pending.
 
@@ -22,27 +22,6 @@ runs:
     - name: Sync editable environment
       shell: bash
       run: uv sync --locked
-
-    - name: Verify package version contract
-      shell: bash
-      env:
-        TARGET_LINE: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
-        EVENT_NAME: ${{ github.event_name }}
-        PR_HEAD_BRANCH: ${{ github.head_ref }}
-        PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
-      run: |
-        # A same-repository develop -> main promotion reviews prerelease source.
-        # The resulting main push must still satisfy the stable version policy.
-        if [ "$EVENT_NAME" = pull_request ] && [ "$TARGET_LINE" = main ] &&
-           [ "$PR_HEAD_BRANCH" = develop ] && [ "$PR_HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ]; then
-          TARGET_LINE=develop
-        fi
-        case "$TARGET_LINE" in
-          develop|main) line="$TARGET_LINE" ;;
-          *) line=any ;;
-        esac
-        uv run --locked python scripts/check_version.py --line "$line"
-        uv run --locked python -m unittest discover -s tests -p 'test_version_policy.py'
 
     - name: Verify editable import from src
       shell: bash

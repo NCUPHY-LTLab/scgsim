@@ -1,0 +1,127 @@
+name: Release
+
+# A push to main whose version has no tag yet is a release: the wheel is built
+# from that commit, installed in a clean environment and checked, then the tag
+# v<version> and its GitHub Release, with the version's CHANGELOG.md section as
+# its notes, are made. A push whose version already has its tag does nothing.
+# A manual run, or a pull request that changes this workflow or the release
+# check, runs every step except the tag and the Release.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/check_release.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scgsim-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up UV and Python
+        uses: astral-sh/setup-uv@ae62891fec2bb8e7d6c99fc78c9fec3a63790f8d # v10.0.0
+        with:
+          version: "0.12.4"
+          python-version: "3.12"
+      - name: Decide whether this commit is a release
+        id: version
+        run: |
+          version="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse --quiet --verify "refs/tags/v$version" > /dev/null; then
+            echo "v$version exists"
+            tagged=true
+          else
+            tagged=false
+          fi
+          # Only a push to main publishes; any other run is a dry run that builds and checks.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$tagged" = true ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$tagged" = false ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check the version copies and CHANGELOG.md
+        if: steps.version.outputs.build == 'true'
+        run: python scripts/check_release.py
+      - name: Build the wheel from this commit
+        if: steps.version.outputs.build == 'true'
+        run: uv build --wheel --no-sources --out-dir "$RUNNER_TEMP/dist"
+      - name: Install the wheel in a clean environment and check what it states
+        if: steps.version.outputs.build == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/clean"
+          uv pip install --python "$RUNNER_TEMP/clean/bin/python" "$RUNNER_TEMP/dist/scgsim-$VERSION-py3-none-any.whl"
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/clean/bin/python" -I - <<'PY'
+          import json
+          import os
+          from importlib.metadata import version
+          from importlib.resources import files
+
+          import scgsim
+          from scgsim.geometry import GeometryPlan
+
+          expected = os.environ["VERSION"]
+          if not scgsim.__version__ == version("scgsim") == expected:
+              raise SystemExit(f"installed {scgsim.__version__}, metadata {version('scgsim')}, expected {expected}")
+          bundle = files("scgsim") / "_agent_knowledge"
+          manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+          if manifest["distribution_version"] != expected:
+              raise SystemExit(f"the packaged documentation is {manifest['distribution_version']}, not {expected}")
+          for page in ("README.md", "docs/start/install.qmd"):
+              if f"scgsim.git@v{expected}" not in (bundle / page).read_text(encoding="utf-8"):
+                  raise SystemExit(f"the packaged {page} does not install v{expected}")
+          print(f"scgsim {expected} imports from {scgsim.__file__} ({GeometryPlan.__name__}); "
+                f"its packaged documentation ({len(manifest['resources'])} resources) is {expected}'s")
+          PY
+      - name: Write the Release notes
+        if: steps.version.outputs.build == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python scripts/check_release.py --notes "$VERSION" | tee "$RUNNER_TEMP/notes.md"
+
+  publish:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Tag this commit and publish its Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          python scripts/check_release.py --notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "SCGSim $VERSION" --notes-file "$RUNNER_TEMP/notes.md"

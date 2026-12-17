@@ -98,7 +98,7 @@ scgsim-id: "docs/start/why-scgsim"
 - 必須安裝 `gdsfactoryplus`：GSim 把它列為必要相依套件（[`pyproject.toml`][gs-pyproject]），而 PyPI 標示它為專有授權（[PyPI][gdsfp-pypi]）。`import gsim` 就會載入它，因為套件會匯入它的雲端模組，而雲端模組匯入 `gdsfactoryplus`（[`__init__.py`][gs-init]、[`gcloud.py`][gs-gcloud]）；
 - 必須跟著一個已經搬家的原始碼：`github.com/gdsfactory/gsim` 現在會轉址到 [`doplaydo/gsim-legacy`][gs-tag]。
 
-**SCGSim 怎麼做。** SCGSim 既不匯入 GSim，也不匯入 `gdsfactoryplus`，並且不承諾與 GSim 的 API 相容；它的來源只留作紀錄。SCGSim 採用 Apache-2.0 授權，必要相依套件只有 NumPy 與 Plotly；各求解器需要的套件以 extra 提供，其中一些固定到確切版本，例如 PyAEDT 1.3.0。每個版本都是一個 Git 標籤，研究專案以名稱安裝，所以只有專案改了標籤，研究才會換版本；升級指南列出從每個舊版本升級的步驟。
+**SCGSim 怎麼做。** SCGSim 既不匯入 GSim，也不匯入 `gdsfactoryplus`，並且不承諾與 GSim 的 API 相容；它的來源只留作紀錄。SCGSim 採用 Apache-2.0 授權，必要相依套件只有 NumPy 與 Plotly；各求解器需要的套件以 extra 提供，其中一些固定到確切版本，例如 PyAEDT 1.3.0。每個版本都是一個 Git 標籤，研究專案以名稱安裝，所以只有專案改了標籤，研究才會換版本；某個版本與程式或檔案不相容時，升級指南會說明該怎麼做。
 
 **證據。**
 

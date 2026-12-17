@@ -2,6 +2,8 @@
 
 README.md and Quarto pages own content and producer metadata. This build-only
 adapter writes package data without importing SCGSim or exposing a runtime API.
+An installed page is read without Quarto, so its version variable is resolved
+here, as the site resolves it when it renders the page.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ _PAGE_FIELDS = {
 
 
 _INCLUDE_SHORTCODE = re.compile(r"\{\{<\s*include\s+(\S+?)\s*>\}\}")
+_VARIABLE_SHORTCODE = re.compile(rb"\{\{<\s*var\s+(\S+?)\s*>\}\}")
 
 
 class _ProjectMetadata(TypedDict):
@@ -63,10 +66,10 @@ class _Resource:
     output_path: str
     content: bytes
     metadata: _ResourceMetadata
+    source_sha256: str
 
     def manifest_entry(self) -> _ManifestResource:
-        """Describe one source and its unchanged installed content."""
-        digest = hashlib.sha256(self.content).hexdigest()
+        """Describe one source and its installed content, which differs only by resolved variables."""
         return {
             "id": self.metadata.identifier,
             "kind": self.metadata.kind,
@@ -74,8 +77,11 @@ class _Resource:
             "summary": self.metadata.summary,
             "status": self.metadata.status,
             "path": self.output_path,
-            "content_sha256": digest,
-            "provenance": {"source_ref": self.source_ref, "source_sha256": digest},
+            "content_sha256": hashlib.sha256(self.content).hexdigest(),
+            "provenance": {
+                "source_ref": self.source_ref,
+                "source_sha256": self.source_sha256,
+            },
         }
 
 
@@ -88,7 +94,7 @@ def generate_knowledge() -> None:
     readme = _read_readme(root, project)
     outputs = {readme.output_path: readme.content}
     resources = [readme.manifest_entry()]
-    _collect_documentation(root, outputs, resources)
+    _collect_documentation(root, project["version"], outputs, resources)
     outputs["manifest.json"] = _manifest_bytes(project, resources)
     bundle = root / "src/scgsim/_agent_knowledge"
     _validate_destination(bundle, outputs)
@@ -118,11 +124,15 @@ def _read_readme(root: Path, project: _ProjectMetadata) -> _Resource:
             summary=project["description"],
             status="CONVERGING",
         ),
+        source_sha256=hashlib.sha256(content).hexdigest(),
     )
 
 
 def _collect_documentation(
-    root: Path, outputs: dict[str, bytes], resources: list[_ManifestResource]
+    root: Path,
+    version: str,
+    outputs: dict[str, bytes],
+    resources: list[_ManifestResource],
 ) -> None:
     docs = root / "docs"
     if docs.resolve() != docs or not docs.is_dir():
@@ -145,7 +155,7 @@ def _collect_documentation(
         resource = _Resource(
             source_ref=source_ref,
             output_path=source_ref,
-            content=content,
+            content=resolve_variables(content, version, source_ref),
             metadata=_ResourceMetadata(
                 identifier=metadata["id"],
                 kind=metadata["kind"],
@@ -153,6 +163,7 @@ def _collect_documentation(
                 summary=metadata["summary"],
                 status=metadata["status"],
             ),
+            source_sha256=hashlib.sha256(content).hexdigest(),
         )
         outputs[resource.output_path] = resource.content
         resources.append(resource.manifest_entry())
@@ -170,7 +181,28 @@ def _collect_documentation(
     for page, content in page_contents.items():
         for target in _include_targets(root, page, content):
             source_ref = target.relative_to(root).as_posix()
-            outputs[source_ref] = _source_bytes(target, source_ref)
+            outputs[source_ref] = resolve_variables(
+                _source_bytes(target, source_ref), version, source_ref
+            )
+
+
+def resolve_variables(content: bytes, version: str, source_ref: str) -> bytes:
+    """``content`` with each ``{{< var version >}}`` replaced by the package ``version``.
+
+    ``version`` is the one Quarto variable the pages use (``_variables.yml``, which
+    scripts/check_release.py keeps equal to pyproject.toml). Any other variable is
+    refused, so that no page installs with a shortcode in place of its value.
+    """
+
+    def value(match: re.Match[bytes]) -> bytes:
+        if match[1] != b"version":
+            raise ValueError(
+                f"Knowledge page {source_ref} uses the Quarto variable "
+                f"{match[1].decode()!r}, which the build cannot resolve"
+            )
+        return version.encode("utf-8")
+
+    return _VARIABLE_SHORTCODE.sub(value, content)
 
 
 def _include_targets(root: Path, page: Path, content: bytes) -> list[Path]:

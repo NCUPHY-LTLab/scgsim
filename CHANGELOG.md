@@ -1,0 +1,85 @@
+# Changelog
+
+What each SCGSim release changed. A release is the version in `pyproject.toml`
+and the Git tag `v<version>`; a study project installs it by that tag, as
+[Install SCGSim](docs/start/install.qmd) shows. The GitHub Release of each tag
+carries its section below.
+
+Each section lists its changes under up to three headings. The most severe
+heading decides which number of the version rises:
+
+- **Breaking**: code that used SCGSim must change, or a file an earlier
+  version wrote (a prepared model, a run folder, a saved result) is refused and
+  must be prepared, run or saved again. It raises the first number: 4.0.0 to
+  5.0.0. [Upgrade SCGSim](docs/guides/upgrade.qmd) says what to do.
+- **Added**: something new that leaves existing code and files working. It
+  raises the middle number: 4.0.0 to 4.1.0.
+- **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
+
+## 4.0.0
+
+SCGSim is released continuously from 4.0.0: every fix and every new feature is
+a release, with no release candidates. To maintain the work ahead more
+steadily, we reorganized the whole release process and removed the versions
+and documentation before 4.0.0.
+
+The changes since 3.0.0:
+
+### Breaking
+
+- Prepare models, Palace run folders and AEDT handoffs again. An SGB model is
+  now `scgsim.sgb.sidecar.v10` and a Palace index map `schema_version` 6;
+  SCGSim refuses ones prepared before, with an error that says to rebuild.
+- Save Palace EPR results and HFSS EPR results again: a detached Palace EPR
+  result is now `scgsim.palace.epr-result.v6` and an HFSS EPR result
+  `scgsim.aedt.epr-result.v3`; earlier ones are refused.
+- The substrate-air (SA) bands beside a lumped element's sheet (a port, a
+  junction, a resistor or a capacitor) are now measured from the sheet's two
+  long edges as well as from the metal edges, in Palace Electrostatic,
+  Eigenmode and Driven and in HFSS Eigenmode. SA band values near a lumped
+  element are not comparable with earlier ones. Palace Electrostatic and Q3D
+  cut each element's sheet to the same rectangle as Eigenmode and HFSS.
+  (#359, #361)
+- When a conductor's faces have Surface-EPR bands, its metal-air side walls on
+  no gap edge are the row `MA::<conductor>__sidewall__no_gap`;
+  `MA::<conductor>__sidewall` holds only the side walls along a gap edge.
+  (#336)
+
+### Added
+
+- Palace Driven: `DrivenSim` computes swept and adaptive S-parameters, writes
+  Touchstone files and reads them back with `driven_result()`, and can stop on
+  Maximum Delta S as HFSS does. (#187)
+- Palace Electrostatic results: the named Maxwell capacitance matrix, the
+  region Cp, terminal energies and participations (#273, #260), and, with
+  `save_fields="all"`, every terminal's field as a field basis that can be
+  compared with an Eigenmode field on a fixed sampling (#331).
+- Surface-EPR edge correction: `plan.set_surface_epr_correction(record)`
+  applies one factor per interface to the edge strips (Wang et al. 2015), and
+  the correction report lists each surface before and after. (#330)
+- `epr_result()` reads each Eigenmode mode's frequency and Q, and any adaptive
+  pass. (#329)
+- `plan.set_flux_trap_holes(True)` cuts the flux-trap holes a ground plane
+  draws on the layer its PDK names; without it the model does not change.
+  (#341)
+- Each adaptive (AMR) pass records its time and memory by Palace phase. (#353)
+- The documentation has a "Why SCGSim" page. (#350)
+
+### Fixed
+
+- A drawn outline that crosses itself, and touching polygons that split on the
+  grid, are refused where they are, with the fix, instead of an internal
+  error. (#338, #334)
+- A component's ports are read only where its `component_semantics` names
+  them, so display ports no longer change the model. (#342)
+- `mesh()` no longer stalls on a sliver above a thin metal wall. (#352)
+- `write_config()` refuses a config attribute that is not a mesh group, and
+  `prepare_handoff()` reads its archive back and checks every file. (#356)
+- An SA unit is left uncorrected when a conductor its bands are measured from
+  has another thickness than the correction record's. (#330)
+- Field cells of a very flat adaptive mesh are read instead of refused.
+  (#363)
+- A Palace run carried to another computer as its archive needs its resource
+  record copied beside it; the run script checks for the record after the
+  setup commands and before Palace starts, instead of failing after the solve,
+  and a refused run keeps the outputs of an earlier run. (#365)

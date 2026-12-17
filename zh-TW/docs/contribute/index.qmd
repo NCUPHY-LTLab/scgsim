@@ -52,11 +52,17 @@ quarto render --no-execute
 
 渲染會先把英文網站建到 `_site/`，再把中文網站建到 `_site/zh-TW/`。不會執行任何 Notebook 儲存格，也不會啟動求解器。
 
+改到 `src/`、使用者頁面或 README 的變更就是一次發版：在 `pyproject.toml` 升版號、執行 `uv lock`、在 `CHANGELOG.md` 加上該版本的段落，再用 `release-check` 工作的指令檢查（升哪一碼見 [MAINTAINING.md](https://github.com/NCUPHY-LTLab/scgsim/blob/develop/zh-TW/MAINTAINING.md#releases)）：
+
+```bash
+uv run --locked --no-sync python scripts/check_release.py --base origin/develop
+```
+
 ## 規則與交付 {#rules}
 
 - [`AGENTS.md`](https://github.com/NCUPHY-LTLab/scgsim/blob/develop/AGENTS.md)：儲存庫負責什麼、工作如何交付，以及 pull request 如何審查。
 - [`CODE_STYLE.md`](https://github.com/NCUPHY-LTLab/scgsim/blob/develop/CODE_STYLE.md)：SCGSim 的 Python 怎麼寫。
 - [`DOCS_STYLE.md`](https://github.com/NCUPHY-LTLab/scgsim/blob/develop/DOCS_STYLE.md)：文件怎麼寫、哪一頁由哪個來源負責，以及中文術語。
-- [`MAINTAINING.md`](https://github.com/NCUPHY-LTLab/scgsim/blob/develop/zh-TW/MAINTAINING.md)：維護者指南：每個 CI 工作檢查什麼、文件建置，以及產生的頁面。
+- [`MAINTAINING.md`](https://github.com/NCUPHY-LTLab/scgsim/blob/develop/zh-TW/MAINTAINING.md)：維護者指南：每個 CI 工作檢查什麼、發版、文件建置，以及產生的頁面。
 
 變更經由 pull request 進入 `develop`。pull request 的內文以 `Issue:` 一行開頭，寫明它回應的 Issue，格式見 [pull request 範本](https://github.com/NCUPHY-LTLab/scgsim/blob/develop/.github/PULL_REQUEST_TEMPLATE.md)。
