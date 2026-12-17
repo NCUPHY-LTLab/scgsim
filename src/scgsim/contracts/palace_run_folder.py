@@ -69,6 +69,8 @@ folder without it has none."""
 HANDOFF_METADATA = "metadata/palace_handoff_metadata.json"
 RUN_METADATA = "metadata/palace_run_metadata.json"
 RESOURCE_RECORD = "metadata/palace_resource_record.json"
+"""The handoff's resource record.  It holds the archive's SHA-256, so it is written after the archive and left out
+of it: a run carried as its archive needs the record copied beside it, and the run script checks for it first."""
 ARCHIVE_MANIFEST = "metadata/palace_handoff_archive_manifest.json"
 RECORDER = "metadata/record_palace_return.py"
 CONVERGENCE_RUNNER = "metadata/run_palace_until_converged.py"

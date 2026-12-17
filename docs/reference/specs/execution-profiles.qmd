@@ -136,8 +136,15 @@ node.
 
 1. Prepare the handoff and note its ID outside the run folder:
    `handoff = sim.prepare_handoff(...)`, then keep `handoff.handoff_id`.
-2. Copy the whole run folder (or the `.tar.gz` beside it) to the host that runs
-   Palace, and run the script there.
+2. Copy the whole run folder to the host that runs Palace, or the `.tar.gz`
+   beside it together with the run folder's
+   `metadata/palace_resource_record.json`, and run the script there. The
+   archive leaves the resource record out, because the record holds the
+   archive's SHA-256: put it into the extracted folder's `metadata/`
+   ([steps](../../guides/run-elsewhere.qmd#move-a-run)). The script's first
+   step, before the setup commands, checks that the record is there and has
+   the handoff's `handoff_id`; otherwise it exits 2 before Palace starts and
+   writes no receipt.
 3. Copy the whole returned run folder back.
 4. Read it: `resolve_palace_result(run_dir, expected_handoff_id=handoff.handoff_id)`.
 

@@ -1,9 +1,11 @@
-# long-file: the receipt, the ending it states and the dry run travel to the solver host as one standalone script.
+# long-file: the record check, the receipt, the ending it states and the dry run travel to the solver host as one standalone script.
 
 """The receipt recorder of a manual Palace run: it runs in the run folder with only a Python interpreter.
 
-The run script calls it twice: ``verify-config`` before the solve, which records Palace's dry run of
-``config.json``, and then with the solver's exit codes, which writes the returned-run receipt.  For a run with
+The run script calls it three times: ``check-resource-record`` first, which stops the script before anything
+runs unless the run folder holds its handoff's resource record; ``verify-config`` before the solve, which records
+Palace's dry run of ``config.json``; and then with the solver's exit codes, which writes the returned-run receipt
+and the run's status into that resource record and the run metadata.  For a run with
 a convergence plan the receipt states how the solver ended from the runner's decision record, which it binds by
 hash.  When the config saves fields, it first writes the field manifest of the ParaView files Palace saved and
 records that manifest, not the field files, among the outputs.  The paths, problems and helpers it imports are
@@ -74,10 +76,58 @@ _WHERE_RUN_SCRIPT = "the run script that calls the recorder: prepare the handoff
 
 
 def _script_main() -> None:
-    """Run the step the run script asks for: ``verify-config`` before the solve, the receipt after it."""
-    if sys.argv[1:2] == ["verify-config"]:
+    """Run the step the run script asks for: the resource-record check first, the dry run, then the receipt."""
+    step = sys.argv[1:2]
+    if step == ["check-resource-record"]:
+        raise SystemExit(_check_resource_record(sys.argv[2:]))
+    if step == ["verify-config"]:
         raise SystemExit(_verify_config(sys.argv[2:]))
     raise SystemExit(_record_return(_return_request(sys.argv[1:])))
+
+
+# ---- The resource record, before anything runs --------------------------------------------------------
+
+
+def _check_resource_record(argv: list[str]) -> int:
+    """Require the run folder to hold its own handoff's resource record; exit 2 and say where it is when not.
+
+    The run script calls this before its setup commands and the dry run, because the receipt step writes the
+    run's status into the record: without it, a run would end with no status recorded.  The archive cannot
+    carry the record, which holds the archive's SHA-256, so the record is copied beside it.
+    """
+    parser = argparse.ArgumentParser(
+        description="Check that the run folder holds its handoff's resource record before Palace starts.",
+    )
+    parser.add_argument("run_dir", type=Path, help="The run folder of the handoff.")
+    root = parser.parse_args(argv).run_dir.expanduser().resolve()
+    problem = _resource_record_problem(root)
+    if problem is None:
+        return 0
+    print(
+        f"{problem}, so Palace was not started. The archive does not hold this record: copy this run's "
+        f"record from the computer that prepared the run, where it is {root.name}/{RESOURCE_RECORD} in the "
+        f"run folder beside the archive, to {root / RESOURCE_RECORD}, and run the script again.",
+        file=sys.stderr,
+    )
+    return 2
+
+
+def _resource_record_problem(root: Path) -> str | None:
+    """Why the run folder's resource record cannot take this run's status; None when it can."""
+    path = root / RESOURCE_RECORD
+    if not path.is_file():
+        return f"{RESOURCE_RECORD} is missing from this run folder"
+    try:
+        recorded = read_json(path).get("handoff_id")
+    except (OSError, ValueError, TypeError) as error:
+        return f"{RESOURCE_RECORD} cannot be read ({error})"
+    expected = read_json(root / HANDOFF_METADATA).get("handoff_id")
+    if recorded != expected:
+        return (
+            f"{RESOURCE_RECORD} is the record of handoff {recorded!r}, and this run folder is handoff "
+            f"{expected!r} ({HANDOFF_METADATA})"
+        )
+    return None
 
 
 # ---- The returned-run receipt -------------------------------------------------------------------------
