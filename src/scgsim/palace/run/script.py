@@ -222,7 +222,11 @@ def _script_start_lines(
     *,
     convergence_declared: bool,
 ) -> list[str]:
-    """Set run-directory, cleanup, and solver variables in the generated script."""
+    """Check the run folder, then set run-directory, cleanup, and solver variables in the generated script.
+
+    The resource-record check runs before the script changes anything, so a refused run folder is left as
+    it came, with no receipt.
+    """
     profile = execution.profile
     return [
         "#!/usr/bin/env bash",
@@ -241,6 +245,7 @@ def _script_start_lines(
         _require_file_line(f"$RUN_DIR/{MESH_MANIFEST}", "canonical mesh manifest"),
         _require_file_line(f"$RUN_DIR/{INDEX_MAP}", "canonical index map"),
         'cd "$RUN_DIR" || exit 2',
+        f'python3 {RECORDER} check-resource-record "$(pwd)" || exit 2',
         f"mkdir -p {LOGS_DIR} {OUTPUT_DIR} {METADATA_DIR}",
         f"rm -f {RETURNED_RECEIPT}",
         *([f"rm -f {CONVERGENCE_DECISION}"] if convergence_declared else []),

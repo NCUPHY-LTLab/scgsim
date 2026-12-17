@@ -2,7 +2,8 @@
 
 The run script is executed for real with a stand-in ``palace`` executable and a ``python3`` that cannot import
 SCGSim (``-I -S``: no site packages), so the copy must carry the run-folder contract it imports in the package.
-No native Palace runs.
+A run carried to another computer is its archive extracted in another folder, with the resource record copied
+beside it as the guide says, or left out.  No native Palace runs.
 """
 
 from __future__ import annotations
@@ -10,8 +11,10 @@ from __future__ import annotations
 import ast
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tarfile
 import types
 from pathlib import Path
 
@@ -25,7 +28,8 @@ from scgsim.palace.run.standalone_copy import standalone_text
 
 _FAKE_PALACE = """#!/usr/bin/env bash
 # A stand-in for Palace: it reports the supported release, accepts the dry run and writes the tables of an
-# Eigenmode config with no lumped ports and no Surface-EPR rows.
+# Eigenmode config with no lumped ports and no Surface-EPR rows.  Each call is noted in $FAKE_PALACE_CALLS when set.
+if [ -n "${FAKE_PALACE_CALLS:-}" ]; then echo "$*" >> "$FAKE_PALACE_CALLS"; fi
 if [ "$1" = "--version" ]; then
   printf 'Palace version: 0.18.1\\nSchema version: 1-7-0\\n'
   exit 0
@@ -49,7 +53,30 @@ def _isolated_python(directory: Path) -> Path:
     return directory
 
 
-def _prepared_run(tmp_path: Path):
+def _run_script(script: Path, python: Path, **environment: str):
+    """Run the generated ``script`` with ``python`` first on PATH and ``environment`` added."""
+    return subprocess.run(
+        ["bash", str(script)],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "PATH": f"{python}{os.pathsep}{os.environ['PATH']}",
+            **environment,
+        },
+    )
+
+
+def _extracted(plan, solver_host: Path) -> Path:
+    """The run folder as the solver computer has it after extracting the handoff's archive alone."""
+    solver_host.mkdir()
+    with tarfile.open(plan.archive_path, "r:gz") as archive:
+        archive.extractall(solver_host, filter="data")
+    return solver_host / plan.run_dir.name
+
+
+def _prepared_run(tmp_path: Path, setup_commands: tuple[str, ...] = ()):
     """A direct-local handoff of opaque mesh records; only the files the handoff reads are real."""
     run_dir = tmp_path / "prepared"
     (run_dir / layout.METADATA_DIR).mkdir(parents=True)
@@ -90,6 +117,7 @@ def _prepared_run(tmp_path: Path):
         config_path=config,
         executable=str(executable),
         resources={"processes": 1, "threads": 1},
+        setup_commands=setup_commands,
         problem="Eigenmode",
     )
 
@@ -145,15 +173,7 @@ def test_the_run_script_and_the_copied_recorder_run_without_scgsim(tmp_path):
         returned_receipt
     )
     assert not (plan.run_dir / layout.CONVERGENCE_RUNNER).exists()
-    python = _isolated_python(tmp_path / "bin")
-    environment = {**os.environ, "PATH": f"{python}{os.pathsep}{os.environ['PATH']}"}
-    completed = subprocess.run(
-        ["bash", str(plan.script_path)],
-        check=False,
-        capture_output=True,
-        text=True,
-        env=environment,
-    )
+    completed = _run_script(plan.script_path, _isolated_python(tmp_path / "bin"))
     assert completed.returncode == 0, completed.stdout + completed.stderr
     receipt = json.loads(plan.returned_receipt_path.read_text())
     assert receipt["status"] == "completed"
@@ -166,3 +186,70 @@ def test_the_run_script_and_the_copied_recorder_run_without_scgsim(tmp_path):
         "logs/palace-manual.log",
         layout.RUNTIME_COMPATIBILITY,
     ]
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
+def test_a_run_carried_as_its_archive_and_resource_record_completes(tmp_path):
+    """The archive extracted elsewhere, with the record copied into its ``metadata/``, runs and records its status."""
+    plan = _prepared_run(tmp_path)
+    moved = _extracted(plan, tmp_path / "solver-host")
+    assert not (moved / layout.RESOURCE_RECORD).exists()
+    shutil.copy2(plan.resource_record_path, moved / layout.RESOURCE_RECORD)
+    completed = _run_script(
+        moved / plan.script_path.name, _isolated_python(tmp_path / "bin")
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    for record in (
+        layout.RETURNED_RECEIPT,
+        layout.RESOURCE_RECORD,
+        layout.RUN_METADATA,
+    ):
+        assert json.loads((moved / record).read_text())["status"] == "completed"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
+@pytest.mark.parametrize(
+    ("record", "problem"),
+    [
+        (None, "is missing from this run folder"),
+        ("another handoff's", f"is the record of handoff '{'0' * 64}'"),
+    ],
+    ids=["missing", "another-handoffs"],
+)
+def test_a_carried_run_without_its_resource_record_stops_before_anything_runs(
+    tmp_path, record, problem
+):
+    """Missing or another handoff's: the script exits 2 before its setup commands and Palace, writing no receipt.
+
+    The message names the file, where it is on the computer that prepared the run and where it goes here.
+    """
+    setup_ran = tmp_path / "setup-ran"
+    plan = _prepared_run(tmp_path, setup_commands=(f"touch {setup_ran}",))
+    moved = _extracted(plan, tmp_path / "solver-host")
+    if record is not None:
+        another = json.loads(plan.resource_record_path.read_text())
+        another["handoff_id"] = "0" * 64
+        (moved / layout.RESOURCE_RECORD).write_text(json.dumps(another))
+    palace_calls = tmp_path / "palace-calls"
+    completed = _run_script(
+        moved / plan.script_path.name,
+        _isolated_python(tmp_path / "bin"),
+        FAKE_PALACE_CALLS=str(palace_calls),
+    )
+    assert completed.returncode == 2, completed.stdout + completed.stderr
+    message = completed.stderr
+    assert f"{layout.RESOURCE_RECORD} {problem}" in message
+    assert "Palace was not started" in message
+    assert (
+        f"{moved.name}/{layout.RESOURCE_RECORD} in the run folder beside the archive"
+        in message
+    )
+    assert f"to {moved.resolve() / layout.RESOURCE_RECORD}," in message
+    assert "Traceback" not in message
+    assert not setup_ran.exists()
+    assert not palace_calls.exists()
+    assert not (moved / layout.RETURNED_RECEIPT).exists()
