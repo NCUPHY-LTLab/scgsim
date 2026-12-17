@@ -23,7 +23,6 @@ from scgsim.contracts.palace_run_folder import (
     REUSED_MESH_RECORD,
     REUSED_MESH_SCHEMA,
     read_json,
-    record_for_path,
     route_provenance,
     sha256,
     write_json,
@@ -74,7 +73,11 @@ def reuse_mesh_stage(source: MeshSource, output_dir: Path) -> MeshBuildResult:
         record_path,
         {
             "schema": REUSED_MESH_SCHEMA,
-            "mesh": record_for_path(run_dir, mesh_path.name),
+            "mesh": {
+                "path": mesh_path.name,
+                "bytes": mesh_path.stat().st_size,
+                "sha256": source.mesh_sha256,
+            },
             **source.record,
         },
     )
