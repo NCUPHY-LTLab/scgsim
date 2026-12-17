@@ -521,20 +521,29 @@ def contract_versions(sources: Mapping[str, str]) -> dict[str, Declared]:
     """Every contract the Python ``sources`` (path to text) declare, with the versions each states."""
     found: dict[str, dict[int, tuple[str, int]]] = {}
     for path, text in sorted(sources.items()):
-        for identity, number, line in _declarations(ast.parse(text, path)):
+        for identity, number, line in _declarations(path, ast.parse(text, path)):
             found.setdefault(identity, {}).setdefault(number, (path, line))
     return {identity: Declared(places) for identity, places in found.items()}
 
 
-def _declarations(tree: ast.Module) -> Iterator[tuple[str, int, int]]:
-    for node in ast.walk(tree):
+def _declarations(path: str, tree: ast.Module) -> Iterator[tuple[str, int, int]]:
+    """Each ``(contract, version, line)`` a module states, in the three forms of ``CONTRACT_STRING``'s comment.
+
+    A string names its contract and a module constant is named by itself. A dict entry has
+    no name of its own, so it is named by its file, the function or class that holds it and
+    its key: not by the dict's other keys, which change with the format it versions.
+    """
+    for node, scope in _scoped(tree, ""):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             match = CONTRACT_STRING.fullmatch(node.value)
             if match:
                 name = match["name"] or match["scgsim_name"]
                 yield name, int(match["number"] or match["scgsim_number"]), node.lineno
         elif isinstance(node, ast.Dict):
-            yield from _dict_declarations(node)
+            for key, value in zip(node.keys, node.values, strict=True):
+                text, number = _text(key), _integer(value)
+                if text and text.endswith("schema_version") and number is not None:
+                    yield f"{path}:{scope}[{text}]", number, value.lineno
     for statement in tree.body:
         target, value = _assignment(statement)
         number = _integer(value)
@@ -542,16 +551,14 @@ def _declarations(tree: ast.Module) -> Iterator[tuple[str, int, int]]:
             yield target, number, statement.lineno
 
 
-def _dict_declarations(node: ast.Dict) -> Iterator[tuple[str, int, int]]:
-    """Each ``"...schema_version": <N>`` entry, named by the other keys of its dict."""
-    keys = [_text(key) for key in node.keys]
-    for key, value in zip(keys, node.values, strict=True):
-        number = _integer(value)
-        if key and key.endswith("schema_version") and number is not None:
-            siblings = ",".join(
-                sorted(other for other in keys if other and other != key)
-            )
-            yield f"{{{siblings}}}[{key}]", number, value.lineno
+def _scoped(node: ast.AST, scope: str) -> Iterator[tuple[ast.AST, str]]:
+    """Every node below ``node`` with the dotted name of the function or class it is in."""
+    for child in ast.iter_child_nodes(node):
+        inner = scope
+        if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            inner = f"{scope}.{child.name}" if scope else child.name
+        yield child, scope
+        yield from _scoped(child, inner)
 
 
 def _assignment(statement: ast.stmt) -> tuple[str | None, ast.expr | None]:

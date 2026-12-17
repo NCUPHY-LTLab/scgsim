@@ -94,7 +94,7 @@ python scripts/generate_code_map.py --check
 
 SCGSim 持續發版：每次修正或新增功能都發正式版，不再有 release candidate。Human 授權 Lead 直接發版的常設授權寫在 [AGENTS.md](../AGENTS.md#releases)。
 
-**版號。** `pyproject.toml` 是唯一來源，格式為 `MAJOR.MINOR.PATCH`。`scripts/check_release.py` 會把其他每一處副本和它比較：`uv.lock` 中的 `scgsim` 項目（由 `uv lock` 更新）；`_variables.yml` 與 `zh-TW/_variables.yml` 的 `version`，Quarto 頁面以 `{{< var version >}}` 讀取；每份 README 中「SCGSim `<version>`」那一句；以及 `CHANGELOG.md` 以外、所有受版本控制的 Markdown、QMD 與 YAML 檔案中的安裝 tag `scgsim.git@v<version>`；必須安裝較早版本的頁面改為鎖定 commit。README 直接寫出版號，因為 GitHub 顯示它們時不經過 Quarto。
+**版號。** `pyproject.toml` 是唯一來源，格式為 `MAJOR.MINOR.PATCH`。`scripts/check_release.py` 會把其他每一處副本和它比較：`uv.lock` 中的 `scgsim` 項目（由 `uv lock` 更新）；`_variables.yml` 與 `zh-TW/_variables.yml` 的 `version`，Quarto 頁面以 `{{< var version >}}` 讀取；每份 README 中「SCGSim `<version>`」那一句；以及 `CHANGELOG.md` 以外、所有受版本控制的 Markdown、QMD 與 YAML 檔案中的安裝 tag `scgsim.git@v<version>`；必須安裝較早版本的頁面改為鎖定 commit。README 直接寫出版號，因為 GitHub 顯示它們時不經過 Quarto。套件建置（`build_backend.py`）會把版號寫進它安裝的頁面，因為這些頁面同樣不經過 Quarto 閱讀；其他 Quarto 變數一律拒絕。
 
 **哪些變更要發版。** 改到隨安裝檔附帶之內容的 pull request，要升版號，並在 `CHANGELOG.md` 加上它的段落。隨安裝檔附帶的內容包括：`src/`；使用者頁面（`docs/` 與 `zh-TW/docs/`，不含 `contribute/`）；各 README、首頁與 `_variables.yml`；套件建置的輸入（`build_backend.py`、`MANIFEST.in` 與授權檔案）；以及 `pyproject.toml` 的 `[build-system]`、`[project]` 與 `[tool.setuptools]` 表格。腳本中的 `SHIPPED` 就是這份清單。只改測試、CI、工具、貢獻者頁面或開發設定的 pull request 不發版，它的變更跟著下一次發版出去。
 

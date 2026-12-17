@@ -243,6 +243,25 @@ def test_a_contract_version_change_without_a_major_release_fails(
     assert problems[0].endswith("Breaking release: raise the first number above 4")
 
 
+def test_a_dict_contract_that_changes_its_fields_and_version_fails(repository):
+    """A format change that adds a field and raises its version is still the same contract."""
+    repository.release("4.0.1", "Fixed")
+    repository.write(
+        {
+            "src/scgsim/contracts.py": CONTRACT.replace(
+                '{"schema_version": 1, "ports": []}',
+                '{"schema_version": 2, "ports": [], "units": "um"}',
+            )
+        }
+    )
+    problems = repository.problems()
+    assert len(problems) == 1
+    assert problems[0].startswith(
+        "src/scgsim/contracts.py:5: contract src/scgsim/contracts.py:[schema_version] "
+        "goes from version 1 to 2; "
+    )
+
+
 def test_a_contract_version_change_in_a_major_release_passes(repository):
     """5.0.0 under Breaking may raise a contract version."""
     repository.release("5.0.0", "Breaking")

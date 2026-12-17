@@ -156,7 +156,9 @@ it: the `scgsim` entry of `uv.lock` (`uv lock` updates it); `version` in
 every install tag `scgsim.git@v<version>` in a tracked Markdown, QMD or YAML
 file except `CHANGELOG.md`; a page that must install an earlier version pins
 its commit instead. The READMEs state the version itself because GitHub shows
-them without Quarto.
+them without Quarto. The package build (`build_backend.py`) writes the version
+into the pages it installs, which are read without Quarto too, and refuses any
+other Quarto variable.
 
 **Which change is a release.** A pull request that changes what ships raises
 the version and adds its section to `CHANGELOG.md`. What ships is `src/`; the

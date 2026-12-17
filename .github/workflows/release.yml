@@ -91,8 +91,9 @@ jobs:
           manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
           if manifest["distribution_version"] != expected:
               raise SystemExit(f"the packaged documentation is {manifest['distribution_version']}, not {expected}")
-          if f"scgsim.git@v{expected}" not in (bundle / "README.md").read_text(encoding="utf-8"):
-              raise SystemExit(f"the packaged README does not install v{expected}")
+          for page in ("README.md", "docs/start/install.qmd"):
+              if f"scgsim.git@v{expected}" not in (bundle / page).read_text(encoding="utf-8"):
+                  raise SystemExit(f"the packaged {page} does not install v{expected}")
           print(f"scgsim {expected} imports from {scgsim.__file__} ({GeometryPlan.__name__}); "
                 f"its packaged documentation ({len(manifest['resources'])} resources) is {expected}'s")
           PY
