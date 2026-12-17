@@ -381,6 +381,7 @@ def _create_archive(
     """Create the archive and record its digest after all archived inputs settle."""
     run_dir = paths.run_dir
     archive_relative = sibling_run_archive_relative(run_dir)
+    # The resource record holds the archive's SHA-256, so it cannot be in the archive; it travels beside it.
     excluded = {paths.resource_record}
     members = _members(run_dir, exclude=excluded | {paths.archive_manifest})
     write_json(
