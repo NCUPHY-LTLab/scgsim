@@ -332,3 +332,55 @@ def test_include_target_outside_docs_is_refused(source_tree, backend):
     ):
         backend.generate_knowledge()
     assert _bundle_state(source_tree) == before
+
+
+def test_a_page_installs_with_its_version_variable_resolved(source_tree, backend):
+    """An installed page is read without Quarto, so it states the version the site renders."""
+    page = source_tree / "docs/start/choose-a-simulation.qmd"
+    source = page.read_text(encoding="utf-8") + (
+        "\nuv add 'scgsim @ git+https://github.com/NCUPHY-LTLab/scgsim.git"
+        "@v{{< var version >}}'\n"
+    )
+    page.write_text(source, encoding="utf-8")
+    backend.generate_knowledge()
+    bundle = source_tree / "src/scgsim/_agent_knowledge"
+    installed = (bundle / "docs/start/choose-a-simulation.qmd").read_bytes()
+    assert installed == source.replace("{{< var version >}}", "0.1").encode()
+    manifest = json.loads((bundle / "manifest.json").read_bytes())
+    (resource,) = [r for r in manifest["resources"] if r["id"] == "docs/examples"]
+    assert resource["content_sha256"] == hashlib.sha256(installed).hexdigest()
+    assert (
+        resource["provenance"]["source_sha256"]
+        == hashlib.sha256(source.encode()).hexdigest()
+    )
+
+
+def test_a_variable_the_build_cannot_resolve_is_refused(source_tree, backend):
+    """No page installs with a shortcode in place of its value."""
+    page = source_tree / "docs/contribute/architecture.qmd"
+    page.write_text(
+        page.read_text(encoding="utf-8") + "{{< var other >}}\n", encoding="utf-8"
+    )
+    before = _bundle_state(source_tree)
+    with pytest.raises(
+        ValueError, match=r"architecture\.qmd uses the Quarto variable 'other'"
+    ):
+        backend.generate_knowledge()
+    assert _bundle_state(source_tree) == before
+
+
+def test_every_page_resolves_its_variables():
+    """The repository's own pages use only the version variable, and the install page installs the tag."""
+    repository = Path(build_backend.__file__).parent
+    for page in sorted((repository / "docs").rglob("*.qmd")):
+        reference = page.relative_to(repository).as_posix()
+        installed = build_backend.resolve_variables(
+            page.read_bytes(), "4.0.0", reference
+        )
+        assert b"{{< var" not in installed, reference
+    install = build_backend.resolve_variables(
+        (repository / "docs/start/install.qmd").read_bytes(),
+        "4.0.0",
+        "docs/start/install.qmd",
+    )
+    assert b"scgsim.git@v4.0.0" in install
