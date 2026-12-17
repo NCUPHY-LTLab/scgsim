@@ -80,5 +80,6 @@ The changes since 3.0.0:
 - Field cells of a very flat adaptive mesh are read instead of refused.
   (#363)
 - A Palace run carried to another computer as its archive needs its resource
-  record copied beside it; the run script checks for the record before Palace
-  starts, instead of failing after the solve. (#365)
+  record copied beside it; the run script checks for the record after the
+  setup commands and before Palace starts, instead of failing after the solve,
+  and a refused run keeps the outputs of an earlier run. (#365)
