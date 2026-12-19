@@ -293,7 +293,11 @@ def test_the_profile_decides_unless_the_caller_does(
             "sha256": sha256(copy),
         }
         assert copy.is_file() and os.access(copy, os.X_OK)
-        assert "import scgsim" not in copy.read_text()
+        # The copy imports no SCGSim: the contracts' text stands in for their imports.
+        assert not any(
+            line.startswith(("from scgsim", "import scgsim"))
+            for line in copy.read_text().splitlines()
+        )
         assert NODE_CHECK_SCRIPT in archived
         assert f"{NODE_CHECK_SCRIPT} judge" in script
     else:
