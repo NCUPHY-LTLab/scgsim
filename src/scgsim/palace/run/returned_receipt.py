@@ -5,7 +5,9 @@
 The run script calls it three times: ``check-resource-record`` first, which stops the script before anything
 runs unless the run folder holds its handoff's resource record; ``verify-config`` before the solve, which records
 Palace's dry run of ``config.json``; and then with the solver's exit codes, which writes the returned-run receipt
-and the run's status into that resource record and the run metadata.  For a run with
+and the run's status into that resource record and the run metadata.  When a check before the solve fails (the
+node check or the dry run), the receipt is written after it instead, and the solver is not started.  The receipt
+summarizes the node check from the handoff's setting and the check's record.  For a run with
 a convergence plan the receipt states how the solver ended from the runner's decision record, which it binds by
 hash.  When the config saves fields, it first writes the field manifest of the ParaView files Palace saved and
 records that manifest, not the field files, among the outputs.  The paths, problems and helpers it imports are
@@ -23,7 +25,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from scgsim.contracts.palace_convergence import (
     ConvergenceDecision,
@@ -42,6 +44,7 @@ from scgsim.contracts.palace_run_folder import (
     HANDOFF_METADATA,
     NATIVE_METADATA,
     NATIVE_METADATA_NAME,
+    NODE_CHECK_RECORD,
     OUTPUT_DIR,
     RESOURCE_RECORD,
     RETURNED_RECEIPT,
@@ -51,8 +54,12 @@ from scgsim.contracts.palace_run_folder import (
     RUNTIME_COMPATIBILITY,
     RUNTIME_COMPATIBILITY_SCHEMA,
     WHERE_RUN_FOLDER,
+    ExecutionStage,
     FileRecord,
     JobIdentity,
+    NodeCheckDecider,
+    NodeCheckSetting,
+    NodeCheckSummary,
     ObservedIdentity,
     ReceiptStatus,
     ReturnedReceipt,
@@ -145,7 +152,7 @@ class _ReturnRequest:
     exit_code: int
     log_path: str
     job: JobIdentity
-    execution_stage: Literal["config_compatibility", "solver"]
+    execution_stage: ExecutionStage
     preflight_exit_code: int
     solver_exit_code: int | None
     tee_exit_code: int | None
@@ -197,7 +204,7 @@ def _return_request(argv: list[str]) -> _ReturnRequest:
     parser.add_argument("--job-name", default=None)
     parser.add_argument(
         "--execution-stage",
-        choices=("config_compatibility", "solver"),
+        choices=get_args(ExecutionStage),
         required=True,
     )
     parser.add_argument("--preflight-exit-code", type=int, required=True)
@@ -363,7 +370,64 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
         receipt["runtime_compatibility"] = runtime_compatibility
     if handoff.metadata.get("route_a_thin_film") is not None:
         receipt["route_a_thin_film"] = handoff.metadata["route_a_thin_film"]
+    if "node_check" in handoff.metadata:
+        receipt["node_check"] = _node_check_summary(root, handoff.metadata)
     return receipt
+
+
+def _node_check_summary(root: Path, metadata: dict[str, Any]) -> NodeCheckSummary:
+    """The handoff's node-check setting and, when the check is on, the verdict and failing hosts of its record.
+
+    A check that is on but left no readable record has not passed.
+    """
+    setting = _node_check_setting(metadata)
+    if not setting["enabled"]:
+        return {**setting, "passed": None, "failing_hosts": [], "record": None}
+    record = record_for_path(root, NODE_CHECK_RECORD)
+    try:
+        found = read_json(root / NODE_CHECK_RECORD) if record["present"] else {}
+    except (OSError, ValueError, TypeError):
+        found = {}
+    hosts = found.get("failing_hosts")
+    return {
+        **setting,
+        "passed": found.get("verdict") == "passed",
+        "failing_hosts": [str(host) for host in hosts]
+        if isinstance(hosts, list)
+        else [],
+        "record": record,
+    }
+
+
+def _node_check_setting(metadata: dict[str, Any]) -> NodeCheckSetting:
+    """The handoff metadata's ``node_check``, each field checked."""
+    setting = metadata["node_check"]
+    fields: dict[str, Any] = setting if isinstance(setting, dict) else {}
+    enabled = fields.get("enabled")
+    # The decider as its literal: the one value of ``NodeCheckDecider`` equal to the recorded one, if any.
+    decided_by = next(
+        (
+            name
+            for name in get_args(NodeCheckDecider)
+            if name == fields.get("decided_by")
+        ),
+        None,
+    )
+    limit = fields.get("slowdown_limit")
+    if (
+        not isinstance(enabled, bool)
+        or decided_by is None
+        or not (limit is None or isinstance(limit, float))
+    ):
+        raise TypeError(
+            refused(
+                f"{HANDOFF_METADATA} node_check",
+                "must be a JSON object of enabled (true or false), decided_by ('profile' or 'caller') and "
+                f"slowdown_limit (a number, or null), found {setting!r}",
+                WHERE_RUN_FOLDER,
+            )
+        )
+    return {"enabled": enabled, "decided_by": decided_by, "slowdown_limit": limit}
 
 
 def _write_field_manifest(request: _ReturnRequest, handoff: _Handoff) -> None:

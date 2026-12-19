@@ -160,6 +160,23 @@ If this preflight fails, the returned receipt records
 preflight and pipeline exit codes, and `solver_exit_code=null`. Receipts use
 `execution_stage="solver"` only after the solver command was actually invoked.
 
+### The node check {#palace-node-check}
+
+With the node check on, the script runs `metadata/node_check.py`, the
+standalone copy of `scgsim.palace.run.node_check` written as the recorder's is,
+after the cleanup and before the dry run. When it fails, the recorder writes
+the receipt with `execution_stage="node_check"`, `solver_invoked=false`,
+`preflight_exit_code` the check's exit code (3), `solver_exit_code=null` and
+`ending="not_started"`, and the script exits 3. The handoff metadata's
+`node_check` setting and the copy's path and SHA-256 (`node_check_script`) are
+part of the execution identity: the handoff ID binds them, and
+`resolve_palace_result()` refuses a changed copy. Every receipt of such a
+handoff summarizes the check under `node_check` and binds
+`metadata/node_check.json` by SHA-256. The failure diagnosis of a `node_check`
+receipt has the category `node_check` and carries that summary as evidence.
+The check's conditions and record are on
+[Execution profiles](../../reference/specs/execution-profiles.qmd#node-check).
+
 ### Staged state of a simulation {#staged-state}
 
 Configuration setters are atomic with respect to this staged state. Route,

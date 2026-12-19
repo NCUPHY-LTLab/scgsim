@@ -18,15 +18,18 @@ outputs from here.  A path is relative to the run folder, in POSIX form::
     metadata/palace_handoff_*.json ...  HANDOFF_METADATA, RUN_METADATA, RESOURCE_RECORD, ARCHIVE_MANIFEST (run)
     metadata/record_palace_return.py    RECORDER: the receipt recorder (run)
     metadata/run_palace_until_converged.py  CONVERGENCE_RUNNER (run), only when convergence is declared
+    metadata/node_check.py              NODE_CHECK_SCRIPT (run), only when the node check is on
     logs/palace-<job>.log               solver_log(job): the solver log the run script writes
+    metadata/node_check.json            NODE_CHECK_RECORD, written by the node check before the solve
     results/palace/                     OUTPUT_DIR: what Palace writes, see ``PalaceProblem``
     metadata/palace_convergence_decision.json  CONVERGENCE_DECISION, written by the runner during the solve
     metadata/palace_returned_run_receipt.json  RETURNED_RECEIPT, written by the recorder after the solve
     metadata/palace_field_manifest.json  FIELD_MANIFEST, written by the recorder when the config saves fields
 
-The receipt recorder (``scgsim.palace.run.returned_receipt``) and the convergence runner
-(``scgsim.palace.run.convergence_runner``) run in the run folder with only a Python interpreter.  When
-``prepare_handoff`` copies them there, the text of this module takes the place of their import of it
+The receipt recorder (``scgsim.palace.run.returned_receipt``), the convergence runner
+(``scgsim.palace.run.convergence_runner``) and the node check (``scgsim.palace.run.node_check``) run in the run
+folder with only a Python interpreter.  When ``prepare_handoff`` copies them there, the text of this module
+takes the place of their import of it
 (``scgsim.palace.run.standalone_copy``), so each copy carries the same layout, problems and helpers, and
 nothing in the run folder imports SCGSim.  For that reason this module imports only the
 standard library (``.importlinter``: ``contracts-import-nothing-else``) and has no ``__future__`` import,
@@ -83,6 +86,14 @@ CONVERGENCE_RUNNER = "metadata/run_palace_until_converged.py"
 """The convergence runner the run script starts the solver through; copied only when convergence is declared."""
 CONVERGENCE_DECISION = "metadata/palace_convergence_decision.json"
 """The runner's record of the passes it read, its verdict and how the solver ended."""
+NODE_CHECK_SCRIPT = "metadata/node_check.py"
+"""The node check the run script runs on every rank before the solve; copied only when the check is on."""
+NODE_CHECK_RECORD = "metadata/node_check.json"
+"""The node check's record (schema ``NODE_CHECK_SCHEMA``, ``NodeCheckRecord``): each rank's host, cores and
+times, the medians, the limit, and each rank's verdict and the check's."""
+NODE_CHECK_PROBES = "metadata/node_check_probes"
+"""The folder each rank writes its measurement in during the node check; the check removes it once it has read
+it, so only ``NODE_CHECK_RECORD`` stays."""
 RETURNED_RECEIPT = "metadata/palace_returned_run_receipt.json"
 FIELD_MANIFEST = "metadata/palace_field_manifest.json"
 """The recorder's record of the ParaView field files Palace saved (``scgsim.contracts.palace_field_manifest``)."""
@@ -199,6 +210,8 @@ BUILD_INPUT_SCHEMA = "scgsim.palace.build-input.v1"
 Surface-EPR specs the geometry was built from.  A manifest written before SCGSim recorded it has none."""
 REUSED_MESH_SCHEMA = "scgsim.palace.reused-mesh.v1"
 """The schema of ``REUSED_MESH_RECORD``."""
+NODE_CHECK_SCHEMA = "scgsim.palace.node-check.v1"
+"""The schema of ``NODE_CHECK_RECORD``."""
 
 
 def collects_adapted_meshes(palace_identity: Any) -> bool:
@@ -239,6 +252,12 @@ ReceiptStatus = Literal["completed", "failed", "diagnostic_unverified"]
 of the two ways a run completes (``COMPLETED_ENDINGS``); ``diagnostic_unverified`` for a receipt written after
 the fact, which ``resolve`` never accepts."""
 
+ExecutionStage = Literal["node_check", "config_compatibility", "solver"]
+"""The stage of the run script a receipt is written after.  ``node_check`` and ``config_compatibility`` are the
+checks before the solve, the node check (on a Slurm profile with the check on) and Palace's dry run of the
+config; the script writes a receipt after one only when it failed, and the solver is not started.  ``solver`` is
+the solve."""
+
 RunEnding = Literal[
     "not_started",
     "solver_ended",
@@ -249,7 +268,7 @@ RunEnding = Literal[
 ]
 """How the solver of a run ended, as the receipt states it.
 
-``not_started``: the run stopped before the solve (the config's dry run).  ``solver_ended``: the solver ended
+``not_started``: the run stopped before the solve (the node check or the config's dry run).  ``solver_ended``: the solver ended
 without a stop from SCGSim, by itself or ended by something else; its exit code says which, and only exit
 code 0 completes the run.  ``stopped_at_convergence``: the convergence runner stopped it with SIGTERM after a
 pass at which the declared criteria had converged, and it ended within the runner's wait; this completes the
@@ -287,7 +306,7 @@ class _ReceiptFields(TypedDict):
     problem: str
     status: ReceiptStatus
     exit_code: int
-    execution_stage: str
+    execution_stage: ExecutionStage
     solver_invoked: bool
     preflight_exit_code: int
     solver_exit_code: int | None
@@ -303,11 +322,86 @@ class _ReceiptFields(TypedDict):
     solver_identity: dict[str, Any]
 
 
+NodeCheckDecider = Literal["profile", "caller"]
+"""Who turned the node check on or off: ``profile`` when ``prepare_handoff`` was given no ``node_check`` and the
+profile's default holds (on for ``slurm-multi-node``, off otherwise), ``caller`` when it was given one."""
+
+
+class NodeCheckSetting(TypedDict):
+    """Whether the run script checks the nodes before the solve, who decided it, and the slowdown limit.
+
+    The handoff metadata and its execution identity record it as ``node_check``.  ``slowdown_limit`` is None
+    when the check is off.
+    """
+
+    enabled: bool
+    decided_by: NodeCheckDecider
+    slowdown_limit: float | None
+
+
+class NodeCheckSummary(NodeCheckSetting):
+    """The receipt's ``node_check``: the handoff's setting and, when the check is on, what it found.
+
+    ``passed`` is whether ``NODE_CHECK_RECORD`` records a check that passed, and ``failing_hosts`` the hosts of
+    the ranks it failed; ``record`` is that record's file record.  When the check is off, ``passed`` and
+    ``record`` are None and ``failing_hosts`` is empty.
+    """
+
+    passed: bool | None
+    failing_hosts: list[str]
+    record: FileRecord | None
+
+
 class ReturnedReceipt(_ReceiptFields, total=False):
-    """The returned-run receipt; the two fields at its end are written only when the handoff has them."""
+    """The returned-run receipt; the fields at its end are written only when the handoff has them."""
 
     runtime_compatibility: dict[str, Any]
     route_a_thin_film: Any
+    node_check: NodeCheckSummary
+
+
+NodeCheckVerdict = Literal["passed", "failed"]
+
+
+class NodeCheckRank(TypedDict):
+    """One rank in the node-check record: where it ran, what it measured, and its verdict.
+
+    ``rank`` is None when the launcher set no rank variable.  ``cores`` are the CPUs the rank may run on.
+    ``cpu_s`` is the time of the single-core loop and ``memory_s`` of the memory copies; ``late_s`` is how long
+    after the common start time the rank began.  ``reasons`` say why a failed rank failed.
+    """
+
+    rank: int | None
+    host: str
+    cores: list[int]
+    cpu_s: float
+    memory_s: float
+    late_s: float
+    verdict: NodeCheckVerdict
+    reasons: list[str]
+
+
+class NodeCheckRecord(TypedDict):
+    """The node-check record ``NODE_CHECK_RECORD``: the check's settings, the medians, every rank and the verdict.
+
+    ``work`` is what each rank measured (the loop's iterations, the copied MiB and the copies, the seconds of
+    each phase's slot).  ``problems`` are the reasons the check failed that belong to no one rank (a rank that
+    did not report).  ``failing_hosts`` are the hosts of the ranks that failed.
+    """
+
+    schema: str
+    verdict: NodeCheckVerdict
+    expected_ranks: int
+    cores_per_rank: int
+    slowdown_limit: float
+    launch_exit_code: int
+    work: dict[str, int | float]
+    median_cpu_s: float | None
+    median_memory_s: float | None
+    problems: list[str]
+    failing_hosts: list[str]
+    ranks: list[NodeCheckRank]
+    timestamp_utc: str
 
 
 class ObservedIdentity(TypedDict):

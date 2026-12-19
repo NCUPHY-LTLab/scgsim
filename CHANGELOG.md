@@ -16,6 +16,22 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.2.0
+
+### Added
+
+- Palace on Slurm: before the solve, the run script of a `slurm-multi-node`
+  job checks every rank's node, and stops the job with exit code 3 before
+  Palace starts when a rank is missing, does not have its own `cpus_per_task`
+  cores, or is more than 3 times slower than the median of all ranks at a
+  single-core loop or a memory copy. One slow node can otherwise keep a whole
+  job running to its time limit; the check takes about half a minute. Every
+  rank's measurements are kept in the run folder, and the returned receipt
+  records the check. `prepare_handoff(node_check=..., node_check_slowdown_limit=...)`
+  switches it on for `slurm-single-node`, off for `slurm-multi-node`, or
+  changes the limit; a check switched off is recorded as off.
+  ([#376](https://github.com/NCUPHY-LTLab/scgsim/issues/376))
+
 ## 4.1.0
 
 ### Added

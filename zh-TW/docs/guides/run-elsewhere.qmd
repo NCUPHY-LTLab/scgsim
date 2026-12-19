@@ -17,7 +17,7 @@ aliases:
 | 以 Slurm 執行 Palace（`slurm-single-node`、`slurm-multi-node`） | `sbatch run_palace.sbatch` |
 | AEDT（HFSS、Q3D、Q2D） | `bash run_aedt.sh` |
 
-腳本會先確認求解器接受這份輸入，再開始求解，並記錄執行如何結束。本頁列出各種 Palace 執行設定（profile）產生的命令列、求解器電腦需要什麼，以及如何把執行資料夾搬過去再搬回來。
+腳本會先確認求解器接受這份輸入，再開始求解，並記錄執行如何結束。在多個 Slurm 節點上，它還會先檢查節點。本頁列出各種 Palace 執行設定（profile）產生的命令列、求解器電腦需要什麼，以及如何把執行資料夾搬過去再搬回來。
 
 ## 一個例子 {#example}
 
@@ -89,11 +89,30 @@ srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 - `setup_commands` 依序在 Palace 之前執行；任一條失敗，腳本就停止。
 - 這些數字依你的電腦或配額決定，SCGSim 不給建議值。[執行設定參考](../reference/specs/execution-profiles.qmd)列出每個鍵，並說明哪些設定實際執行過。
 
+## 節點檢查 {#node-check}
+
+使用 `slurm-multi-node` 時，腳本會在 Palace 開始前檢查這個作業分到的節點。只要有一個節點很慢，整個作業就可能一路跑到時限，而檢查只需要約半分鐘。作業裡的每個 Palace 行程（rank）會在同一時間，在自己的節點上做一次簡短的量測：確認自己拿到專屬的 `cpus_per_task` 個核，並量一段簡短計算和一次記憶體複製的時間。只要有 rank 沒有啟動、沒拿到專屬的核，或比所有 rank 的中位數慢 3 倍以上，檢查就不通過。
+
+不通過時，Palace 不會開始，腳本以代碼 3 結束。`logs/` 裡的作業記錄檔會列出每個不通過的 rank、它所在的節點和原因；`metadata/node_check.json` 保存每個 rank 的量測值。要換到其他節點執行，可以重新提交同一支腳本並排除那個節點，例如 `sbatch --exclude=node17 run_palace.sbatch`。
+
+若要容許 rank 之間有更大的差距，或關閉檢查，請在準備時指定：
+
+```python
+handoff = sim.prepare_handoff(
+    profile="slurm-multi-node",
+    executable="palace-x86_64.bin",
+    resources={"nodes": 2, "ntasks": 32, "cpus_per_task": 1, "mem": "64G"},
+    node_check_slowdown_limit=5,  # 只有慢 5 倍以上的 rank 才不通過
+)
+```
+
+`node_check=False` 會關閉檢查，這次執行也會記下檢查是關閉的。`node_check=True` 可以在 `slurm-single-node` 上開啟檢查。檢查期間，每個 rank 會短暫用掉約 1 GiB 記憶體。檢查記錄的所有內容列在[執行設定參考](../reference/specs/execution-profiles.qmd#node-check)。
+
 ## 求解器電腦需要什麼 {#prepare-the-solver-host}
 
 <span id="準備-solver-主機"></span>
 
-- **Palace：** Palace 0.18.1、你的執行設定用到的 MPI 或 Slurm，以及 `python3`（Python 3.10 或更新）：腳本會用一支自帶的小腳本檢查並記錄這次執行，只需要 Python 標準函式庫。如果那台電腦自己的 `python3` 比較舊，可以加一條 setup command，把較新的 Python 放到 `PATH` 最前面，例如 `export PATH=/path/to/python/bin:$PATH`；在 Slurm 下，`sbatch` 也預設會帶上提交工作的 shell 的 `PATH`。請見 [Palace 安裝說明](https://awslabs.github.io/palace/stable/install/)。那台電腦不需要安裝 SCGSim。
+- **Palace：** Palace 0.18.1、你的執行設定用到的 MPI 或 Slurm，以及 `python3`（Python 3.10 或更新）：腳本會用一支自帶的小腳本檢查並記錄這次執行，只需要 Python 標準函式庫。使用[節點檢查](#node-check)時，作業的每個節點都會執行它。如果那台電腦自己的 `python3` 比較舊，可以加一條 setup command，把較新的 Python 放到 `PATH` 最前面，例如 `export PATH=/path/to/python/bin:$PATH`；在 Slurm 下，`sbatch` 也預設會帶上提交工作的 shell 的 `PATH`。請見 [Palace 安裝說明](https://awslabs.github.io/palace/stable/install/)。那台電腦不需要安裝 SCGSim。
 - **AEDT：** 準備時指定的 AEDT 版本（2023.2 或 2024.2）及其授權，以及裝有 SCGSim 與其 `aedt` extra 的 Python 環境；這個 extra 會帶入 PyAEDT 1.3.0（[安裝 SCGSim](../start/install.qmd#extras)）。
 
 ## 在另一台電腦執行 Palace {#move-a-run}

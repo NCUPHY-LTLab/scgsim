@@ -19,9 +19,10 @@ solver:
 | AEDT (HFSS, Q3D, Q2D) | `bash run_aedt.sh` |
 
 The script first checks that the solver accepts the input, then solves and
-records how the run ended. This page shows the command line the Palace script
-runs for each launch profile, what the solver computer needs, and how to move
-a run folder there and back.
+records how the run ended. On several Slurm nodes it also checks the nodes
+first. This page shows the command line the Palace script runs for each launch
+profile, what the solver computer needs, and how to move a run folder there
+and back.
 
 ## One example {#example}
 
@@ -117,11 +118,47 @@ The rules behind the table:
   [execution profiles reference](../reference/specs/execution-profiles.qmd)
   lists every key and says which profiles have been run.
 
+## The check of the nodes {#node-check}
+
+With `slurm-multi-node`, the script checks the nodes the job was given before
+Palace starts. One slow node can keep a whole job running until its time
+limit, and the check takes about half a minute. Every Palace process of the
+job (a rank) runs a short measurement on its node at the same moment: it
+checks that it has its own `cpus_per_task` cores, and times a short
+calculation and a memory copy. The check fails when a rank did not start, did
+not get its own cores, or was more than 3 times slower than the middle value
+of all ranks.
+
+If it fails, Palace does not start and the script ends with exit code 3. The
+job's log in `logs/` names each failing rank, its node and why, and
+`metadata/node_check.json` keeps every rank's measurements. To run on other
+nodes, submit the same script again and leave the named node out, for example
+`sbatch --exclude=node17 run_palace.sbatch`.
+
+To allow more spread between ranks, or to switch the check off, say so when
+you prepare the run:
+
+```python
+handoff = sim.prepare_handoff(
+    profile="slurm-multi-node",
+    executable="palace-x86_64.bin",
+    resources={"nodes": 2, "ntasks": 32, "cpus_per_task": 1, "mem": "64G"},
+    node_check_slowdown_limit=5,  # fail only a rank 5 times slower
+)
+```
+
+`node_check=False` switches the check off, and the run records that it was
+off. `node_check=True` switches it on for `slurm-single-node`. Each rank uses
+about 1 GiB of memory for a moment during the check. The
+[execution profiles reference](../reference/specs/execution-profiles.qmd#node-check)
+lists everything the check records.
+
 ## What the solver computer needs {#prepare-the-solver-host}
 
 - **Palace:** Palace 0.18.1, the MPI or Slurm installation your profile uses,
   and `python3` (Python 3.10 or later): the script checks and records the run
   with a small script of its own, which needs only Python's standard library.
+  With the [check of the nodes](#node-check), every node of the job runs it.
   If the computer's own `python3` is older, add a setup command that puts a
   newer one first on `PATH`, such as `export PATH=/path/to/python/bin:$PATH`;
   under Slurm, `sbatch` also passes on the `PATH` of the shell that submits
