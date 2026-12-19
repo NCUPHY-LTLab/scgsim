@@ -124,10 +124,11 @@ With `slurm-multi-node`, the script checks the nodes the job was given before
 Palace starts. One slow node can keep a whole job running until its time
 limit, and the check takes about half a minute. Every Palace process of the
 job (a rank) runs a short measurement on its node at the same moment: it
-checks that it has its own `cpus_per_task` cores, and times a short
-calculation and a memory copy. The check fails when a rank did not start, did
-not get its own cores, or was more than 3 times slower than the middle value
-of all ranks.
+checks that it has at least its `cpus_per_task` CPUs, shared with no other
+rank, and times a short calculation and a memory copy. The check fails when a
+rank did not start, got fewer CPUs than `cpus_per_task`, shares a CPU with
+another rank, or was more than 3 times slower than the middle value of all
+ranks.
 
 If it fails, Palace does not start and the script ends with exit code 3. The
 job's log in `logs/` names each failing rank, its node and why, and

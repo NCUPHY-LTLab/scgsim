@@ -14,7 +14,7 @@ and before Palace's dry run, through the copy of this module in the run folder (
 
 ``probe`` runs once per rank, started by the launcher the solver is started by (``srun`` unless the handoff
 names another), so each rank measures the node, the cores and the binding the solver's rank would get.  It
-records the rank's host, its rank number and the cores it may run on, then waits for ``<start>``, a time the
+records the rank's host, its rank number and the logical CPUs it may run on, then waits for ``<start>``, a time the
 script sets ``START_DELAY_S`` ahead so that every rank has started by then.  From that moment each rank times,
 in the same slots as every other rank, a single-core pure-Python loop and then copies of a memory buffer; it
 writes what it found into ``NODE_CHECK_PROBES``.
@@ -23,8 +23,9 @@ writes what it found into ``NODE_CHECK_PROBES``.
 
 1. the ranks that reported are not the job's ``N`` ranks: one is missing (it hung past the timeout, or did not
    start) or a rank number is reported twice or not at all;
-2. a rank may run on other than ``C`` cores, the job's ``cpus_per_task``;
-3. two ranks on one host may run on one core;
+2. a rank may run on fewer than ``C`` logical CPUs, the job's ``cpus_per_task``.  More is no failure: a rank
+   bound to whole cores of a node with two hardware threads per core may run on both threads of each;
+3. two ranks on one host may run on one logical CPU;
 4. a rank's loop or copy took more than ``L`` times the median of all ranks.
 
 It writes ``NODE_CHECK_RECORD``, removes the measurements, prints one line per failing rank and a last line with
@@ -338,21 +339,25 @@ def _rank_number_problems(
 def _check_cores(
     probes: Sequence[RankProbe], cores_per_rank: int, reasons: list[list[str]]
 ) -> None:
-    """Conditions 2 and 3: each rank may run on ``cores_per_rank`` cores, none of them another rank's on its host."""
+    """Conditions 2 and 3: each rank may run on at least ``cores_per_rank`` CPUs, none of them another rank's on its host.
+
+    The CPUs are logical CPUs, as the operating system numbers them.  A rank may have more than it asked for:
+    bound to whole cores, it may run on both hardware threads of each, which is not a rank short of CPUs.
+    """
     for probe, why in zip(probes, reasons, strict=True):
-        if len(probe["cores"]) != cores_per_rank:
+        if len(probe["cores"]) < cores_per_rank:
             why.append(
-                f"it may run on {_counted(len(probe['cores']), 'core')} ({_numbers(probe['cores'])}), "
-                f"expected {cores_per_rank}"
+                f"it may run on {_counted(len(probe['cores']), 'CPU')} ({_numbers(probe['cores'])}), "
+                f"fewer than its {cores_per_rank}"
             )
     for first, second in _pairs_on_one_host(probes):
         shared = sorted(set(probes[first]["cores"]) & set(probes[second]["cores"]))
         if shared:
             reasons[first].append(
-                f"it shares cores {_numbers(shared)} with rank {probes[second]['rank']}"
+                f"it shares CPUs {_numbers(shared)} with rank {probes[second]['rank']}"
             )
             reasons[second].append(
-                f"it shares cores {_numbers(shared)} with rank {probes[first]['rank']}"
+                f"it shares CPUs {_numbers(shared)} with rank {probes[first]['rank']}"
             )
 
 

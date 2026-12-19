@@ -351,8 +351,8 @@ def _node_check_lines(
 ) -> list[str]:
     """Check every rank's node under the solver's launcher; on a failure, record it and exit before the dry run.
 
-    The ranks expected are the job's ``ntasks``, each with its ``cpus_per_task`` cores: what Slurm allocates and
-    the launcher starts.  The launcher's exit code is the judge's to record, not the script's to act on: a rank
+    The ranks expected are the job's ``ntasks``, each with at least its ``cpus_per_task`` CPUs: what Slurm
+    allocates and the launcher starts, also when ``threads`` sets another count of OpenMP threads.  The launcher's exit code is the judge's to record, not the script's to act on: a rank
     it did not start is a missing rank.
     """
     resources = execution.resources

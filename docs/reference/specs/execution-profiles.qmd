@@ -133,7 +133,8 @@ NODE_CHECK_LAUNCH_EXIT=$?
 python3 metadata/node_check.py judge "$(pwd)" --ranks 64 --cores-per-rank 1 --slowdown-limit 3.0 --launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"
 ```
 
-Each rank records its node, its rank number and the cores it may run on. At
+Each rank records its node, its rank number and the logical CPUs it may run
+on. At
 the common start, 25 s after the launch so that every rank has started, all
 ranks time a single-core pure-Python loop of 15 million turns, and 10 s later
 four copies of a 512 MiB buffer; a rank holds about 1 GiB for that moment.
@@ -142,10 +143,18 @@ check fails when
 
 1. the ranks that reported are not the job's `ntasks` ranks: one is missing,
    or a rank number is reported twice or by no rank;
-2. a rank may run on other than `cpus_per_task` cores;
-3. two ranks on one node may run on the same core;
+2. a rank may run on fewer logical CPUs than `cpus_per_task`;
+3. two ranks on one node may run on the same logical CPU;
 4. a rank's loop or its copies take more than `node_check_slowdown_limit`
    times the median of all ranks, 3 unless you set it.
+
+The counts are the job's allocation, `ntasks` and `cpus_per_task`, also when
+you set `threads` or `processes`. A rank with more logical CPUs than
+`cpus_per_task` passes condition 2: bound to whole cores of a node with two
+hardware threads per core, a rank of `cpus_per_task=1` may run on both threads
+of its core, such as CPUs 0 and 32. A rank that may run on every CPU of the
+node, as an unbound one does, shares them with the other ranks there and fails
+condition 3.
 
 The limit is a limit on the machine's health, not a scientific threshold: the
 slow node above took 26 times the median, and in the run on one node below the

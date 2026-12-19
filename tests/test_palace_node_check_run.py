@@ -53,9 +53,9 @@ def test_a_checked_run_resolves_and_its_check_is_part_of_its_execution(tmp_path)
 
 
 def test_the_trust_report_of_a_failed_check_names_the_check(tmp_path):
-    """A rank given two cores of a job asking one: the run stops before Palace, and the report says why."""
+    """The job's one rank reported as rank 5: the run stops before Palace, and the report says why."""
     run = prepared_run(tmp_path, profile="slurm-single-node", node_check=True)
-    write_srun(run.python, [rank(0, "node0", [0, 1])])
+    write_srun(run.python, [rank(5, "node0", [0])])
     assert run_script(run) == 3, run.log
     report = inspect_run_trustworthiness(run.root)
     assert report.completeness != "complete"

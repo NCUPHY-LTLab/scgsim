@@ -388,8 +388,9 @@ def _failure_cause(
     if state.stage == "node_check":
         return _FailureCause(
             "node_check",
-            "The node check before the solve failed: a rank was missing, was not given its cores, shared them "
-            f"or was far slower than the others ({NODE_CHECK_RECORD} names it); the solver was not invoked.",
+            "The node check before the solve failed: a rank was missing, had fewer CPUs than allocated, shared "
+            f"one with another rank or was far slower than the others ({NODE_CHECK_RECORD} names it); the solver "
+            "was not invoked.",
         )
     if state.stage == "config_compatibility" and state.preflight_exit_code != 0:
         return _FailureCause(

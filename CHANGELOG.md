@@ -22,9 +22,9 @@ heading decides which number of the version rises:
 
 - Palace on Slurm: before the solve, the run script of a `slurm-multi-node`
   job checks every rank's node, and stops the job with exit code 3 before
-  Palace starts when a rank is missing, does not have its own `cpus_per_task`
-  cores, or is more than 3 times slower than the median of all ranks at a
-  single-core loop or a memory copy. One slow node can otherwise keep a whole
+  Palace starts when a rank is missing, has fewer CPUs than `cpus_per_task`,
+  shares a CPU with another rank, or is more than 3 times slower than the
+  median of all ranks at a single-core loop or a memory copy. One slow node can otherwise keep a whole
   job running to its time limit; the check takes about half a minute. Every
   rank's measurements are kept in the run folder, and the returned receipt
   records the check. `prepare_handoff(node_check=..., node_check_slowdown_limit=...)`

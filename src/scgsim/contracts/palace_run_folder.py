@@ -366,7 +366,7 @@ NodeCheckVerdict = Literal["passed", "failed"]
 class NodeCheckRank(TypedDict):
     """One rank in the node-check record: where it ran, what it measured, and its verdict.
 
-    ``rank`` is None when the launcher set no rank variable.  ``cores`` are the CPUs the rank may run on.
+    ``rank`` is None when the launcher set no rank variable.  ``cores`` are the logical CPUs the rank may run on.
     ``cpu_s`` is the time of the single-core loop and ``memory_s`` of the memory copies; ``late_s`` is how long
     after the common start time the rank began.  ``reasons`` say why a failed rank failed.
     """

@@ -124,29 +124,47 @@ def test_a_rank_out_of_the_jobs_range_fails():
     assert reasons_of(record, 4) == ["rank 4 is not one of the job's ranks 0 to 3"]
 
 
-def test_a_rank_not_given_its_cores_fails():
-    """Each rank asked for 2 cores; rank 1 may run on 1, rank 3 on the whole 16-core node."""
+def test_a_rank_with_fewer_cpus_than_allocated_fails():
+    """Each rank asked for 2 CPUs and rank 1 may run on 1: it is short; the others, on their own 2, are not."""
     probes = healthy(4, 2)
     probes[1]["cores"] = [2]
-    probes[3]["cores"] = list(range(16))
     record = judged(probes)
-    assert reasons_of(record, 1)[0] == "it may run on 1 core (2), expected 2"
-    assert reasons_of(record, 3)[0] == "it may run on 16 cores (0-15), expected 2"
-    # The whole node is every other rank's too.
-    assert reasons_of(record, 3)[1:] == [
-        "it shares cores 0-1 with rank 0",
-        "it shares cores 2 with rank 1",
-        "it shares cores 4-5 with rank 2",
-    ]
+    assert reasons_of(record, 1) == ["it may run on 1 CPU (2), fewer than its 2"]
+    assert [reasons_of(record, number) for number in (0, 2, 3)] == [[], [], []]
     assert record["failing_hosts"] == ["node0"]
 
 
+def test_a_rank_on_both_hardware_threads_of_its_core_passes():
+    """``cpus_per_task=1`` bound to whole cores of a two-thread node: each rank may run on a core's two threads.
+
+    Rank 0 on CPUs 0 and 32 and rank 1 on 1 and 33 have more CPUs than they asked for and share none: the
+    allocation is healthy, so the check passes.
+    """
+    probes = [rank(0, "a", [0, 32]), rank(1, "a", [1, 33])]
+    assert judged(probes, ranks=2, cores=1)["verdict"] == "passed"
+
+
+def test_ranks_overlapping_on_a_cpu_fail_however_many_cpus_they_have():
+    """More CPUs than asked are no failure, but CPU 32 in two ranks' sets is, as is a rank on the whole node."""
+    probes = [rank(0, "a", [0, 32]), rank(1, "a", [32, 64])]
+    record = judged(probes, ranks=2, cores=1)
+    assert reasons_of(record, 0) == ["it shares CPUs 32 with rank 1"]
+    assert reasons_of(record, 1) == ["it shares CPUs 32 with rank 0"]
+    unbound = healthy(4, 2)
+    unbound[3]["cores"] = list(range(16))
+    assert reasons_of(judged(unbound), 3) == [
+        "it shares CPUs 0-1 with rank 0",
+        "it shares CPUs 2-3 with rank 1",
+        "it shares CPUs 4-5 with rank 2",
+    ]
+
+
 def test_two_ranks_on_one_host_sharing_a_core_fail_and_on_two_hosts_do_not():
-    """Ranks 0 and 1 on one host both may run on core 1; ranks on different hosts may use the same numbers."""
+    """Ranks 0 and 1 on one host both may run on CPU 1; ranks on different hosts may use the same numbers."""
     probes = [rank(0, "a", [0, 1]), rank(1, "a", [1, 2]), rank(2, "b", [0, 1])]
     record = judged(probes, ranks=3)
-    assert reasons_of(record, 0) == ["it shares cores 1 with rank 1"]
-    assert reasons_of(record, 1) == ["it shares cores 1 with rank 0"]
+    assert reasons_of(record, 0) == ["it shares CPUs 1 with rank 1"]
+    assert reasons_of(record, 1) == ["it shares CPUs 1 with rank 0"]
     assert reasons_of(record, 2) == []
     assert record["failing_hosts"] == ["a"]
 
