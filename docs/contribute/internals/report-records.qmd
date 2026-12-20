@@ -171,9 +171,15 @@ the receipt with `execution_stage="node_check"`, `solver_invoked=false`,
 `node_check` setting and the copy's path and SHA-256 (`node_check_script`) are
 part of the execution identity: the handoff ID binds them, and
 `resolve_palace_result()` refuses a changed copy. Every receipt of such a
-handoff summarizes the check under `node_check` and binds
-`metadata/node_check.json` by SHA-256. The failure diagnosis of a `node_check`
-receipt has the category `node_check` and carries that summary as evidence.
+handoff, after the check or after a later stage, lists
+`metadata/node_check.json` among its `output_files` with the size and SHA-256
+every output has (`node_check_outputs` in the run-folder contract), so
+`resolve_palace_result()` requires it and both it and the trust report refuse
+a record that was lost or changed. The receipt's `node_check` summarizes the
+setting and the verdict and names the record's path; it carries no hash of its
+own. The failure diagnosis of a `node_check` receipt has the category
+`node_check`, and its evidence is read from the record only when the record is
+bound and matches the folder.
 The check's conditions and record are on
 [Execution profiles](../../reference/specs/execution-profiles.qmd#node-check).
 

@@ -18,6 +18,7 @@ from scgsim.contracts.palace_run_folder import (
     RUNTIME_COMPATIBILITY,
     collects_adapted_meshes,
     confined_path,
+    node_check_outputs,
     output_table,
     read_json,
 )
@@ -468,7 +469,7 @@ def _validate_probe_command(
 def _validate_returned_outputs(
     handoff_metadata: Any, problem: str, receipt_payload: Any, root: Path, ending: str
 ) -> Any:
-    """Verify required solver artifacts and every returned output size and hash.
+    """Verify required solver artifacts, the node check's record of a checked run, and every output's size and hash.
 
     A solver stopped at convergence left no final solve at the top level, so only its ``palace.json`` is
     required there; the tables of its last pass are required where result reading takes them from.
@@ -487,6 +488,9 @@ def _validate_returned_outputs(
         required_outputs += tuple(
             {"path": relative} for relative in adapted_mesh_output_paths(root, config)
         )
+    required_outputs += tuple(
+        {"path": relative} for relative in node_check_outputs(handoff_metadata)
+    )
     for expected in required_outputs:
         rel = expected["path"]
         if rel not in output_map:

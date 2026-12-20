@@ -58,7 +58,7 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 
 ### 節點檢查 {#palace-node-check}
 
-開啟節點檢查時，腳本在清除舊輸出之後、dry run 之前，執行 `metadata/node_check.py`；它是 `scgsim.palace.run.node_check` 的獨立副本，寫法與憑證記錄器相同。檢查失敗時，記錄器寫出的回傳憑證為 `execution_stage="node_check"`、`solver_invoked=false`、`preflight_exit_code` 為檢查的結束碼（3）、`solver_exit_code=null` 與 `ending="not_started"`，腳本以 3 結束。交接 metadata 的 `node_check` 設定，以及副本的路徑與 SHA-256（`node_check_script`），都屬於執行身分：交接 ID 綁定它們，`resolve_palace_result()` 會拒絕被改過的副本。這種交接的每份回傳憑證都在 `node_check` 下摘要這次檢查，並以 SHA-256 綁定 `metadata/node_check.json`。`node_check` 憑證的失敗診斷，類別為 `node_check`，並把這份摘要列為證據。檢查的條件與紀錄見[執行設定檔](../../reference/specs/execution-profiles.qmd#node-check)。
+開啟節點檢查時，腳本在清除舊輸出之後、dry run 之前，執行 `metadata/node_check.py`；它是 `scgsim.palace.run.node_check` 的獨立副本，寫法與憑證記錄器相同。檢查失敗時，記錄器寫出的回傳憑證為 `execution_stage="node_check"`、`solver_invoked=false`、`preflight_exit_code` 為檢查的結束碼（3）、`solver_exit_code=null` 與 `ending="not_started"`，腳本以 3 結束。交接 metadata 的 `node_check` 設定，以及副本的路徑與 SHA-256（`node_check_script`），都屬於執行身分：交接 ID 綁定它們，`resolve_palace_result()` 會拒絕被改過的副本。這種交接的每份回傳憑證，無論寫在檢查之後還是之後的階段，都把 `metadata/node_check.json` 和其他輸出一樣，連同大小與 SHA-256 列在 `output_files` 中（執行資料夾合約的 `node_check_outputs`）。因此 `resolve_palace_result()` 會要求它存在，它和信任報告也都會拒絕遺失或被改過的紀錄。憑證的 `node_check` 摘要這個設定與判定，並寫出紀錄的路徑，本身不另帶雜湊。`node_check` 憑證的失敗診斷，類別為 `node_check`；只有在紀錄已被綁定且與資料夾相符時，才從紀錄讀出證據。檢查的條件與紀錄見[執行設定檔](../../reference/specs/execution-profiles.qmd#node-check)。
 
 ### 模擬的分階段狀態 {#staged-state}
 

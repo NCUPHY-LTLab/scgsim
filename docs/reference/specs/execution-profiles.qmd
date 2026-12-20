@@ -173,8 +173,11 @@ temporary files in `metadata/node_check_probes/` are removed.
 The handoff metadata records the setting as `node_check`: `enabled`,
 `decided_by` (`profile` for the profile's default, `caller` when you passed
 `node_check`) and `slowdown_limit`. The receipt's `node_check` adds `passed`,
-`failing_hosts` and the `record` of `metadata/node_check.json` with its
-SHA-256. A check switched off is recorded in both as `"enabled": false`.
+`failing_hosts` and the path of the `record`, `metadata/node_check.json`,
+which the receipt lists among its output files with its size and SHA-256:
+result reading and `inspect_run_trustworthiness` refuse a run whose record was
+lost or changed. A check switched off is recorded in both as
+`"enabled": false`, and no record is listed.
 
 | `node_check=` | `direct-local` | `slurm-single-node` | `slurm-multi-node` |
 |---|---|---|---|

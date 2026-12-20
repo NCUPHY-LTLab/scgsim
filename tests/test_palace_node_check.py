@@ -391,6 +391,14 @@ def palace_calls(tmp_path: Path) -> list[list[str]]:
     )
 
 
+def bound_record(receipt):
+    """The receipt's ``output_files`` entry of the node check's record."""
+    (entry,) = (
+        entry for entry in receipt["output_files"] if entry["path"] == NODE_CHECK_RECORD
+    )
+    return entry
+
+
 def run_script(tmp_path, plan, ranks, *, launch_exit_code=0):
     """Run the plan's script as Slurm would, with the stand-ins first on ``PATH``; its exit code and log."""
     bin_dir = tmp_path / "bin"
@@ -435,7 +443,13 @@ def test_a_passed_check_goes_on_to_the_dry_run(tmp_path):
     assert receipt["execution_stage"] == "config_compatibility"
     summary = receipt["node_check"]
     assert summary["passed"] is True and summary["failing_hosts"] == []
-    assert summary["record"]["sha256"] == sha256(plan.run_dir / NODE_CHECK_RECORD)
+    assert summary["record"] == NODE_CHECK_RECORD
+    assert bound_record(receipt) == {
+        "path": NODE_CHECK_RECORD,
+        "bytes": (plan.run_dir / NODE_CHECK_RECORD).stat().st_size,
+        "sha256": sha256(plan.run_dir / NODE_CHECK_RECORD),
+        "present": True,
+    }
 
 
 def test_a_failed_check_exits_3_with_a_receipt_and_no_solver(tmp_path):
@@ -473,13 +487,16 @@ def test_a_failed_check_exits_3_with_a_receipt_and_no_solver(tmp_path):
     assert receipt["node_check"]["failing_hosts"] == ["node1"]
     for record in (plan.resource_record_path, plan.run_metadata_path):
         assert read_json(record)["status"] == "failed"
-    diagnosis = failure_diagnosis(plan.run_dir, receipt, frozenset())
-    assert diagnosis is not None
-    assert (diagnosis.category, diagnosis.execution_stage) == (
-        "node_check",
-        "node_check",
-    )
-    assert diagnosis.evidence[-1]["failing_hosts"] == ["node1"]
+    assert bound_record(receipt)["sha256"] == sha256(plan.run_dir / NODE_CHECK_RECORD)
+    # The diagnosis reads the record only when the receipt's outputs were checked against the folder.
+    verified = failure_diagnosis(plan.run_dir, receipt, frozenset({NODE_CHECK_RECORD}))
+    assert verified is not None
+    assert (verified.category, verified.execution_stage) == ("node_check", "node_check")
+    assert verified.evidence[-1]["source"] == "hash_verified_node_check"
+    assert verified.evidence[-1]["failing_hosts"] == ["node1"]
+    unverified = failure_diagnosis(plan.run_dir, receipt, frozenset())
+    assert unverified is not None and unverified.category == "node_check"
+    assert [item["source"] for item in unverified.evidence] == ["returned_receipt"]
 
 
 def test_a_launcher_that_starts_no_rank_fails_the_check(tmp_path):
@@ -546,3 +563,5 @@ def test_a_check_switched_off_is_recorded_in_the_receipt(tmp_path):
         "record": None,
     }
     assert read_json(plan.run_dir / HANDOFF_METADATA)["node_check"]["enabled"] is False
+    receipt = read_json(plan.run_dir / RETURNED_RECEIPT)
+    assert NODE_CHECK_RECORD not in {entry["path"] for entry in receipt["output_files"]}

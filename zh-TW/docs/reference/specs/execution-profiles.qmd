@@ -98,7 +98,7 @@ python3 metadata/node_check.py judge "$(pwd)" --ranks 64 --cores-per-rank 1 --sl
 
 檢查不通過時，腳本以 3 結束，Palace 不會啟動。作業記錄檔列出每個不通過的 rank、它的節點和原因，最後一行是結論。收據記錄 `execution_stage="node_check"`、`status="failed"` 與 `solver_invoked=false`，所以結果讀取會拒絕這個資料夾，`inspect_run_trustworthiness` 會把這次失敗標為 `node check`。每個 rank 的量測值、判定與原因、中位數、門檻，以及整體判定和不通過的節點，都記在 `metadata/node_check.json`；各 rank 暫存在 `metadata/node_check_probes/` 的檔案會刪除。
 
-交接 metadata 以 `node_check` 記錄這個設定：`enabled`、`decided_by`（採用設定檔預設時為 `profile`，你傳了 `node_check` 時為 `caller`）與 `slowdown_limit`。收據的 `node_check` 另外加上 `passed`、`failing_hosts`，以及 `metadata/node_check.json` 的 `record`（含 SHA-256）。關閉的檢查在兩處都記為 `"enabled": false`。
+交接 metadata 以 `node_check` 記錄這個設定：`enabled`、`decided_by`（採用設定檔預設時為 `profile`，你傳了 `node_check` 時為 `caller`）與 `slowdown_limit`。收據的 `node_check` 另外加上 `passed`、`failing_hosts`，以及紀錄 `metadata/node_check.json` 的路徑 `record`；收據把這份紀錄連同大小與 SHA-256 列在輸出檔案中，所以紀錄遺失或被改過時，結果讀取與 `inspect_run_trustworthiness` 都會拒絕這次執行。關閉的檢查在兩處都記為 `"enabled": false`，也不列出紀錄。
 
 | `node_check=` | `direct-local` | `slurm-single-node` | `slurm-multi-node` |
 |---|---|---|---|

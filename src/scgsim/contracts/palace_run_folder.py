@@ -147,6 +147,22 @@ def mesh_input(reused_mesh: Mapping[str, Any] | None) -> str:
     return name
 
 
+def node_check_outputs(handoff_metadata: Any) -> tuple[str, ...]:
+    """The node check's record among a run's outputs: ``NODE_CHECK_RECORD`` when the handoff's check is on.
+
+    ``handoff_metadata`` is the run's handoff metadata.  The recorder lists the record with the other outputs and
+    result reading requires it, so the record is bound by the size and SHA-256 every output has.  A handoff with
+    the check off, or from before it, has none.
+    """
+    setting = (
+        handoff_metadata.get("node_check")
+        if isinstance(handoff_metadata, Mapping)
+        else None
+    )
+    enabled = isinstance(setting, Mapping) and setting.get("enabled") is True
+    return (NODE_CHECK_RECORD,) if enabled else ()
+
+
 def route_provenance(route: str) -> str:
     """The provenance record of the mesh built on Surface-EPR representation ``route`` (``"A"`` or ``"B"``)."""
     return f"metadata/route_{route.lower()}_provenance.json"
@@ -343,13 +359,15 @@ class NodeCheckSummary(NodeCheckSetting):
     """The receipt's ``node_check``: the handoff's setting and, when the check is on, what it found.
 
     ``passed`` is whether ``NODE_CHECK_RECORD`` records a check that passed, and ``failing_hosts`` the hosts of
-    the ranks it failed; ``record`` is that record's file record.  When the check is off, ``passed`` and
-    ``record`` are None and ``failing_hosts`` is empty.
+    the ranks it failed; ``record`` is that record's path.  The receipt binds the record among its
+    ``output_files`` (``node_check_outputs``), as it binds every output, so a reader takes the check's findings
+    from the verified record, not from this summary.  When the check is off, ``passed`` and ``record`` are None
+    and ``failing_hosts`` is empty.
     """
 
     passed: bool | None
     failing_hosts: list[str]
-    record: FileRecord | None
+    record: str | None
 
 
 class ReturnedReceipt(_ReceiptFields, total=False):

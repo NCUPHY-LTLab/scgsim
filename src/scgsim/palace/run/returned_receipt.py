@@ -68,6 +68,7 @@ from scgsim.contracts.palace_run_folder import (
     collects_adapted_meshes,
     confined_path,
     iteration_number,
+    node_check_outputs,
     output_table,
     palace_problem,
     read_json,
@@ -383,9 +384,9 @@ def _node_check_summary(root: Path, metadata: dict[str, Any]) -> NodeCheckSummar
     setting = _node_check_setting(metadata)
     if not setting["enabled"]:
         return {**setting, "passed": None, "failing_hosts": [], "record": None}
-    record = record_for_path(root, NODE_CHECK_RECORD)
+    path = confined_path(root, NODE_CHECK_RECORD)
     try:
-        found = read_json(root / NODE_CHECK_RECORD) if record["present"] else {}
+        found = read_json(path) if path.is_file() else {}
     except (OSError, ValueError, TypeError):
         found = {}
     hosts = found.get("failing_hosts")
@@ -395,7 +396,7 @@ def _node_check_summary(root: Path, metadata: dict[str, Any]) -> NodeCheckSummar
         "failing_hosts": [str(host) for host in hosts]
         if isinstance(hosts, list)
         else [],
-        "record": record,
+        "record": NODE_CHECK_RECORD,
     }
 
 
@@ -597,9 +598,10 @@ def _output_paths(
     compatibility_schema: str | None,
     ended: _Ended,
 ) -> list[str]:
-    """Every output the receipt records: the tables, ``palace.json``, the log, the dry run, adapted meshes, fields.
+    """Every output the receipt records: tables, ``palace.json``, the log, the dry run, the node check, meshes, fields.
 
-    A run's result is its top-level tables, each required.  A solver the runner ended during its adaptive loop
+    The node check's record is among them when the handoff's check is on: every stage the script writes a
+    receipt after comes after the check.  A run's result is its top-level tables, each required.  A solver the runner ended during its adaptive loop
     left no solve of its own at the top level (links into its last pass, or a solve under way): those tables
     are recorded when present, and for a stop at convergence the tables of the last pass recorded are
     required instead.  The problem's optional tables, which only some Palace builds write, are recorded where
@@ -633,6 +635,7 @@ def _output_paths(
         ),
         *([RUNTIME_COMPATIBILITY] if compatibility_schema is not None else []),
         *([FIELD_MANIFEST] if writes_paraview_fields(config) else []),
+        *node_check_outputs(handoff.metadata),
     ]
     if collects_adapted_meshes(handoff.metadata.get("palace_identity")):
         paths.extend(adapted_mesh_output_paths(request.root, config))

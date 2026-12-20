@@ -12,6 +12,7 @@ from scgsim.contracts.palace_run_folder import (
     ExecutionStage,
     confined_path,
     palace_problem,
+    read_json,
     table_name,
 )
 from scgsim.palace.results.artifacts import (
@@ -348,8 +349,8 @@ def failure_diagnosis(
     cause = _failure_cause(state, oom_evidence is not None, receipt.get("ending"))
     if cause.category == "out_of_memory" and oom_evidence is not None:
         evidence.append(oom_evidence)
-    if cause.category == "node_check" and isinstance(receipt.get("node_check"), dict):
-        evidence.append({"source": "node_check", **receipt["node_check"]})
+    if cause.category == "node_check":
+        evidence.extend(_node_check_evidence(root, receipt, receipt_paths))
     return PalaceFailureDiagnosis(
         category=cause.category,
         exit_code=state.exit_code,
@@ -433,6 +434,34 @@ def _failure_cause(
     return _FailureCause(
         "unknown", "The returned receipt reports failure without a classified cause."
     )
+
+
+def _node_check_evidence(
+    root: Path, receipt: dict[str, Any], receipt_paths: frozenset[str]
+) -> list[dict[str, Any]]:
+    """What the node check found, read from its record only when the receipt binds it and the folder matches.
+
+    ``receipt_paths`` are the outputs checked against the folder; a record the receipt does not bind gives no
+    evidence, and the receipt's own summary of the check is never taken in its place.
+    """
+    if NODE_CHECK_RECORD not in receipt_paths:
+        return []
+    record = read_json(confined_path(root, NODE_CHECK_RECORD))
+    bound = next(
+        entry
+        for entry in receipt["output_files"]
+        if isinstance(entry, dict) and entry.get("path") == NODE_CHECK_RECORD
+    )
+    return [
+        {
+            "source": "hash_verified_node_check",
+            "path": NODE_CHECK_RECORD,
+            "sha256": bound.get("sha256"),
+            "verdict": record.get("verdict"),
+            "failing_hosts": record.get("failing_hosts"),
+            "problems": record.get("problems"),
+        }
+    ]
 
 
 def _slurm_oom_evidence(
