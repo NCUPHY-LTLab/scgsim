@@ -16,14 +16,20 @@ from scgsim.contracts.palace_run_folder import (
     LOGS_DIR,
     MESH_MANIFEST,
     METADATA_DIR,
+    NODE_CHECK_PROBES,
+    NODE_CHECK_RECORD,
+    NODE_CHECK_SCRIPT,
     OUTPUT_DIR,
     RECORDER,
     RETURNED_RECEIPT,
     RUN_METADATA,
     RUNTIME_COMPATIBILITY,
+    NodeCheckSetting,
     solver_log,
 )
 from scgsim.refusal import Declared, found_text
+
+from .node_check import FAILED_EXIT_CODE, LAUNCH_TIMEOUT_S, START_DELAY_S
 
 _WHERE_HANDOFF_CALL = "the call to prepare_handoff"
 
@@ -33,7 +39,7 @@ class ExecutionSettings:
     """How the run script starts Palace: the caller's profile, executable, resources and commands, checked.
 
     ``prepare_handoff`` builds it after checking each value; the script and the handoff's execution identity
-    are rendered from it.
+    are rendered from it.  ``node_check`` says whether the script checks the nodes before the solve.
     """
 
     profile: str
@@ -41,6 +47,7 @@ class ExecutionSettings:
     resources: Mapping[str, Any]
     setup_commands: tuple[str, ...]
     petsc_options: tuple[str, ...]
+    node_check: NodeCheckSetting
 
     @property
     def command_style(self) -> str:
@@ -77,7 +84,8 @@ def render_script(
     With ``convergence_declared`` the script starts the solver command through the convergence runner, which
     stops the solver once the declared criteria have converged, and exits with the receipt's verdict, since a
     stopped solver's non-zero exit code is kept in a completed run.  Without it the script is the one it has
-    always been.
+    always been.  With the node check on, the script checks the job's nodes after the cleanup and before the
+    dry run (``scgsim.palace.run.node_check``).
     """
     # The thread and process counts are refused before any line is rendered.
     execution.threads()
@@ -99,8 +107,22 @@ def render_script(
     # After the setup commands, which may put a newer ``python3`` on ``PATH``; still before Palace starts.
     lines.append(_RESOURCE_RECORD_CHECK)
     lines.extend(
-        _cleanup_lines(execution.profile, convergence_declared=convergence_declared)
+        _cleanup_lines(
+            execution.profile,
+            convergence_declared=convergence_declared,
+            node_check=execution.node_check["enabled"],
+        )
     )
+    if execution.node_check["enabled"]:
+        lines.extend(
+            _node_check_lines(
+                execution,
+                receipt_command=_receipt_command(
+                    "--execution-stage node_check "
+                    '--preflight-exit-code "$NODE_CHECK_EXIT" '
+                ),
+            )
+        )
     lines.extend(
         _compatibility_lines(
             profile=execution.profile,
@@ -162,22 +184,25 @@ def _slurm_directives(execution: ExecutionSettings) -> list[str]:
 
 def _solver_command(execution: ExecutionSettings) -> str:
     """The command line that starts Palace: the Slurm launcher, then the executable and the config."""
-    launcher = (
-        []
-        if execution.profile == "direct-local"
-        else launcher_tokens(execution.resources.get("launcher", ("srun",)))
-    )
-    if execution.profile != "direct-local" and not launcher:
+    arguments = ['"$PALACE_EXECUTABLE"']
+    if execution.command_style == "wrapper":
+        arguments.extend(["-np", '"$PALACE_PROCESSES"', "-nt", '"$PALACE_THREADS"'])
+    arguments.append('"$PALACE_CONFIG"')
+    return " ".join([*_launcher(execution), *arguments])
+
+
+def _launcher(execution: ExecutionSettings) -> list[str]:
+    """The quoted launcher tokens that start one process per rank: none for ``direct-local``, ``srun`` by default."""
+    if execution.profile == "direct-local":
+        return []
+    launcher = launcher_tokens(execution.resources.get("launcher", ("srun",)))
+    if not launcher:
         raise ValueError(
             Declared("Slurm profile launcher", _WHERE_HANDOFF_CALL).refusal(
                 f"must be non-empty: profile {execution.profile!r} got resources.launcher={execution.resources.get('launcher')!r}; pass a launcher such as ('srun',) or leave it out"
             )
         )
-    arguments = ['"$PALACE_EXECUTABLE"']
-    if execution.command_style == "wrapper":
-        arguments.extend(["-np", '"$PALACE_PROCESSES"', "-nt", '"$PALACE_THREADS"'])
-    arguments.append('"$PALACE_CONFIG"')
-    return " ".join([*(shlex.quote(item) for item in launcher), *arguments])
+    return [shlex.quote(item) for item in launcher]
 
 
 def _receipt_command(stage_arguments: str) -> str:
@@ -272,11 +297,18 @@ def _script_start_lines(
     ]
 
 
-def _cleanup_lines(profile: str, *, convergence_declared: bool) -> list[str]:
+def _cleanup_lines(
+    profile: str, *, convergence_declared: bool, node_check: bool
+) -> list[str]:
     """Remove the earlier run's outputs; they come after the record check, so a refused folder keeps them."""
     return [
         f"rm -f {RETURNED_RECEIPT}",
         *([f"rm -f {CONVERGENCE_DECISION}"] if convergence_declared else []),
+        *(
+            [f"rm -f {NODE_CHECK_RECORD}", f"rm -rf {NODE_CHECK_PROBES}"]
+            if node_check
+            else []
+        ),
         f"rm -f {RUNTIME_COMPATIBILITY}",
         *([f"rm -f {solver_log('*')}"] if profile == "direct-local" else []),
         f"rm -rf {OUTPUT_DIR}",
@@ -312,6 +344,48 @@ def _setup_lines(setup: Sequence[str]) -> list[str]:
             ]
         )
     return lines
+
+
+def _node_check_lines(
+    execution: ExecutionSettings, *, receipt_command: str
+) -> list[str]:
+    """Check every rank's node under the solver's launcher; on a failure, record it and exit before the dry run.
+
+    The ranks expected are the job's ``ntasks``, each with at least its ``cpus_per_task`` CPUs: what Slurm
+    allocates and the launcher starts, also when ``threads`` sets another count of OpenMP threads.  The launcher's exit code is the judge's to record, not the script's to act on: a rank
+    it did not start is a missing rank.
+    """
+    resources = execution.resources
+    setting = execution.node_check
+    probe = " ".join(
+        [
+            f"timeout {LAUNCH_TIMEOUT_S}",
+            *_launcher(execution),
+            f"python3 {NODE_CHECK_SCRIPT} probe {NODE_CHECK_PROBES}",
+            '"$NODE_CHECK_START"',
+        ]
+    )
+    judge = (
+        f'python3 {NODE_CHECK_SCRIPT} judge "$(pwd)" '
+        f"--ranks {positive_int(resources.get('ntasks'), 'resources.ntasks')} "
+        f"--cores-per-rank {positive_int(resources.get('cpus_per_task'), 'resources.cpus_per_task')} "
+        f"--slowdown-limit {setting['slowdown_limit']!r} "
+        '--launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"'
+    )
+    return [
+        f"mkdir -p {NODE_CHECK_PROBES}",
+        f"NODE_CHECK_START=$(( $(date +%s) + {START_DELAY_S} ))",
+        probe,
+        "NODE_CHECK_LAUNCH_EXIT=$?",
+        judge,
+        "NODE_CHECK_EXIT=$?",
+        'if [ "$NODE_CHECK_EXIT" -ne 0 ]; then',
+        "  TEE_EXIT_CODE=0",
+        f"  PIPELINE_EXIT_CODE={FAILED_EXIT_CODE}",
+        f"  {receipt_command}",
+        f"  exit {FAILED_EXIT_CODE}",
+        "fi",
+    ]
 
 
 def _compatibility_lines(

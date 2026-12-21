@@ -5,6 +5,7 @@ Portions adapted from gsim portable fixes, revision 8cf5fa79fa3abb176940dbfc520f
 
 from __future__ import annotations
 
+import math
 import shutil
 import tarfile
 from collections.abc import Mapping, Sequence
@@ -25,6 +26,9 @@ from scgsim.contracts.palace_run_folder import (
     INDEX_MAP,
     LOGS_DIR,
     METADATA_DIR,
+    NODE_CHECK_PROBES,
+    NODE_CHECK_RECORD,
+    NODE_CHECK_SCRIPT,
     OUTPUT_DIR,
     RECORDER,
     RESOURCE_RECORD,
@@ -35,6 +39,7 @@ from scgsim.contracts.palace_run_folder import (
     SEALED_WHEN_PRESENT,
     SLURM_SCRIPT,
     HandoffIdentity,
+    NodeCheckSetting,
     ProblemName,
     read_json,
     script_name,
@@ -46,13 +51,14 @@ from scgsim.refusal import ENVIRONMENT, Declared, found_text
 
 from ..mesh.build import MeshBuildResult
 from ..mesh.manifest import SGB_RUNTIME_AUTHORITY
-from . import convergence_runner, returned_receipt
+from . import convergence_runner, node_check, returned_receipt
 from .archive import (
     read_back_archive,
     run_archive_arcname,
     sibling_run_archive_path,
     sibling_run_archive_relative,
 )
+from .node_check import SLOWDOWN_LIMIT
 from .script import ExecutionSettings, positive_int, render_script, single_line
 from .standalone_copy import write_standalone
 
@@ -64,6 +70,9 @@ _WHERE_HANDOFF_CALL = "the call to prepare_handoff"
 
 HandoffProfile = Literal["direct-local", "slurm-single-node", "slurm-multi-node"]
 _PROFILES = {"direct-local", "slurm-single-node", "slurm-multi-node"}
+_NODE_CHECKED_PROFILES = {"slurm-multi-node"}
+"""The profiles whose script checks the nodes unless the caller says otherwise: a job of several nodes, where
+one bad node holds the whole job to its time limit."""
 PORTABLE_HANDOFF_SHA = "8cf5fa79fa3abb176940dbfc520ff34a44f4770e"
 
 
@@ -103,6 +112,7 @@ class _HandoffPaths:
     returned_receipt: Path
     recorder: Path
     runner: Path
+    node_check: Path
 
     @classmethod
     def of(
@@ -124,6 +134,7 @@ class _HandoffPaths:
             returned_receipt=run_dir / RETURNED_RECEIPT,
             recorder=run_dir / RECORDER,
             runner=run_dir / CONVERGENCE_RUNNER,
+            node_check=run_dir / NODE_CHECK_SCRIPT,
         )
 
     @property
@@ -163,10 +174,15 @@ def prepare_handoff(  # noqa: PLR0913 -- established public handoff API
     setup_commands: Sequence[str] = (),
     petsc_options: Sequence[str] = (),
     problem: ProblemName,
+    node_check: bool | None = None,
+    node_check_slowdown_limit: float = SLOWDOWN_LIMIT,
 ) -> HandoffPlan:
     """Write the run script, metadata, receipt recorder and archive; the caller names the executable and the resources.
 
-    Nothing here starts Palace.
+    ``node_check`` turns on the check of the job's nodes before the solve (``scgsim.palace.run.node_check``);
+    None leaves it to the profile, on for ``slurm-multi-node`` and off otherwise.  A rank fails it when its
+    loop or memory copy takes more than ``node_check_slowdown_limit`` times the median of all ranks.  Nothing
+    here starts Palace.
     """
     if profile not in _PROFILES:
         raise ValueError(
@@ -189,6 +205,7 @@ def prepare_handoff(  # noqa: PLR0913 -- established public handoff API
         resources=_validate_resources(profile, resources),
         setup_commands=setup,
         petsc_options=petsc,
+        node_check=_node_check_setting(profile, node_check, node_check_slowdown_limit),
     )
     paths = _HandoffPaths.of(mesh_result, config_path, profile)
     _prepare_run_folder(paths)
@@ -227,6 +244,8 @@ def _prepare_run_folder(paths: _HandoffPaths) -> None:
     paths.returned_receipt.unlink(missing_ok=True)
     (run_dir / RUNTIME_COMPATIBILITY).unlink(missing_ok=True)
     (run_dir / CONVERGENCE_DECISION).unlink(missing_ok=True)
+    (run_dir / NODE_CHECK_RECORD).unlink(missing_ok=True)
+    shutil.rmtree(run_dir / NODE_CHECK_PROBES, ignore_errors=True)
     results_path = run_dir / OUTPUT_DIR
     if results_path.exists():
         shutil.rmtree(results_path)
@@ -279,6 +298,10 @@ def _prepare_artifacts(
         write_standalone(convergence_runner, paths.runner)
     else:
         paths.runner.unlink(missing_ok=True)
+    if execution.node_check["enabled"]:
+        write_standalone(node_check, paths.node_check)
+    else:
+        paths.node_check.unlink(missing_ok=True)
     paths.script.write_text(
         render_script(
             execution,
@@ -338,6 +361,12 @@ def _write_handoff_metadata(
             **(
                 {"convergence_runner": paths.relative(paths.runner)}
                 if paths.convergence_declared
+                else {}
+            ),
+            "node_check": execution.node_check,
+            **(
+                {"node_check_script": paths.relative(paths.node_check)}
+                if execution.node_check["enabled"]
                 else {}
             ),
             "palace_identity": artifacts.palace_identity,
@@ -520,6 +549,47 @@ def _validate_resources(
     return result
 
 
+def _node_check_setting(
+    profile: str, requested: Any, slowdown_limit: Any
+) -> NodeCheckSetting:
+    """Whether the script checks the nodes, who decided it, and the limit; a check that cannot run is refused.
+
+    The limit is a ratio to the median of all ranks, so a limit of 1 or less fails about half the ranks of any
+    job, however healthy: it must be more than 1.
+    """
+    if requested is not None and not isinstance(requested, bool):
+        raise TypeError(
+            Declared("node_check", _WHERE_HANDOFF_CALL).refusal(
+                f"must be True, False or None (the profile's default), {found_text(requested)}"
+            )
+        )
+    if (
+        isinstance(slowdown_limit, bool)
+        or not isinstance(slowdown_limit, (int, float))
+        or not math.isfinite(slowdown_limit)
+        or slowdown_limit <= 1
+    ):
+        raise ValueError(
+            Declared("node_check_slowdown_limit", _WHERE_HANDOFF_CALL).refusal(
+                "must be a number more than 1: a rank fails when it is that many times slower than the median "
+                f"of all ranks, so at 1 or less half the ranks fail, {found_text(slowdown_limit)}"
+            )
+        )
+    if requested and profile == "direct-local":
+        raise ValueError(
+            Declared("node_check=True", _WHERE_HANDOFF_CALL).refusal(
+                "needs a Slurm profile: direct-local starts Palace with no launcher to start one check per "
+                "rank; pass profile='slurm-single-node' or 'slurm-multi-node', or leave node_check out"
+            )
+        )
+    enabled = profile in _NODE_CHECKED_PROFILES if requested is None else requested
+    return {
+        "enabled": enabled,
+        "decided_by": "profile" if requested is None else "caller",
+        "slowdown_limit": float(slowdown_limit) if enabled else None,
+    }
+
+
 def _redacted_command(execution: ExecutionSettings) -> dict[str, Any]:
     """The solver command as the records show it: the script, the executable's name, the launcher."""
     profile = execution.profile
@@ -574,6 +644,17 @@ def _execution_identity(
                 }
             }
             if paths.convergence_declared
+            else {}
+        ),
+        "node_check": execution.node_check,
+        **(
+            {
+                "node_check_script": {
+                    "path": NODE_CHECK_SCRIPT,
+                    "sha256": sha256(paths.node_check),
+                }
+            }
+            if execution.node_check["enabled"]
             else {}
         ),
     }

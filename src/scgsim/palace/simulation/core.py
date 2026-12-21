@@ -55,6 +55,7 @@ from ..mesh.build import (
 from ..mesh.controls import MeshControls
 from ..mesh.summary import MeshSummary, summary_from_files
 from ..run.handoff import HandoffPlan, prepare_handoff
+from ..run.node_check import SLOWDOWN_LIMIT
 from ..source.inputs import stack_materials
 from ..source.layout_ports import LayoutGeometryRequest, layout_geometry_request
 from ..source.ports import LayoutPortBinding, RequestedPort
@@ -605,7 +606,7 @@ class PalaceSimulation(ABC):
         self._stage = Stage.CONFIG_WRITTEN
         return config_path
 
-    def prepare_handoff(
+    def prepare_handoff(  # noqa: PLR0913 -- established public handoff API
         self,
         *,
         profile: str,
@@ -613,8 +614,14 @@ class PalaceSimulation(ABC):
         resources: Mapping[str, Any] | None = None,
         setup_commands: tuple[str, ...] = (),
         petsc_options: tuple[str, ...] = (),
+        node_check: bool | None = None,
+        node_check_slowdown_limit: float = SLOWDOWN_LIMIT,
     ) -> HandoffPlan:
         """Write the run script, metadata and ``.tar.gz`` archive that hand the run folder to a manual Palace run.
+
+        ``node_check`` turns on the check of the job's nodes before the solve; None leaves it to the profile, on
+        for ``slurm-multi-node`` only.  A rank fails it when it is more than ``node_check_slowdown_limit`` times
+        slower than the median of all ranks.
 
         Raises:
             ValueError: ``write_config()`` has not written the config of the current mesh, or a handoff
@@ -632,6 +639,8 @@ class PalaceSimulation(ABC):
             setup_commands=setup_commands,
             petsc_options=petsc_options,
             problem=self.problem,
+            node_check=node_check,
+            node_check_slowdown_limit=node_check_slowdown_limit,
         )
         self._stage = Stage.HANDED_OFF
         return self.handoff_plan
