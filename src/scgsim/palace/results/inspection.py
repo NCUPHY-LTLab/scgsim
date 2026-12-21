@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, get_args
 
 from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA_NAME,
+    NODE_CHECK_RECORD,
+    ExecutionStage,
     confined_path,
     palace_problem,
+    read_json,
     table_name,
 )
 from scgsim.palace.results.artifacts import (
@@ -193,7 +196,7 @@ def _receipt_exit_code(receipt: dict[str, Any], field: str) -> int:
 class _ExecutionState:
     """Which stage a returned run reached and the exit codes the receipt records for it."""
 
-    stage: Literal["config_compatibility", "solver"] | None
+    stage: ExecutionStage | None
     solver_invoked: bool | None
     preflight_exit_code: int | None
     solver_exit_code: int | None
@@ -215,10 +218,10 @@ def _receipt_execution_state(receipt: dict[str, Any]) -> _ExecutionState:
             exit_code,
             tee_exit_code,
         )
-    if stage not in {"config_compatibility", "solver"}:
+    if stage not in get_args(ExecutionStage):
         raise ValueError(
             Declared("returned receipt execution_stage", RETURNED_RUN_FOLDER).refusal(
-                f"is invalid: {stage!r}; the recorder writes 'config_compatibility' or 'solver'"
+                f"is invalid: {stage!r}; the recorder writes one of {list(get_args(ExecutionStage))}"
             )
         )
     solver_invoked = receipt.get("solver_invoked")
@@ -230,10 +233,12 @@ def _receipt_execution_state(receipt: dict[str, Any]) -> _ExecutionState:
         )
     preflight_exit_code = _receipt_exit_code(receipt, "preflight_exit_code")
     solver_exit_code = receipt.get("solver_exit_code")
-    if stage == "config_compatibility":
+    if stage != "solver":
         if solver_invoked or solver_exit_code is not None:
             raise ValueError(
-                Declared("config compatibility failure", RETURNED_RUN_FOLDER).refusal(
+                Declared(
+                    f"{stage.replace('_', ' ')} failure", RETURNED_RUN_FOLDER
+                ).refusal(
                     f"must record solver not invoked: the receipt records solver_invoked={solver_invoked!r}, solver_exit_code={solver_exit_code!r}"
                 )
             )
@@ -337,13 +342,15 @@ def failure_diagnosis(
         }
     ]
     oom_evidence = (
-        None
-        if state.stage == "config_compatibility"
-        else _slurm_oom_evidence(root, receipt, receipt_paths)
+        _slurm_oom_evidence(root, receipt, receipt_paths)
+        if state.stage in ("solver", None)
+        else None
     )
     cause = _failure_cause(state, oom_evidence is not None, receipt.get("ending"))
     if cause.category == "out_of_memory" and oom_evidence is not None:
         evidence.append(oom_evidence)
+    if cause.category == "node_check":
+        evidence.extend(_node_check_evidence(root, receipt, receipt_paths))
     return PalaceFailureDiagnosis(
         category=cause.category,
         exit_code=state.exit_code,
@@ -378,7 +385,14 @@ _STOP_FAILURES = {
 def _failure_cause(
     state: _ExecutionState, scheduler_oom: bool, ending: Any = None
 ) -> _FailureCause:
-    """Classify a failure: the preflight, scheduler memory, the convergence runner, a kill, the solver, the capture."""
+    """Classify a failure: the checks before the solve, scheduler memory, the convergence runner, a kill, the solver, the capture."""
+    if state.stage == "node_check":
+        return _FailureCause(
+            "node_check",
+            "The node check before the solve failed: a rank was missing, had fewer CPUs than allocated, shared "
+            f"one with another rank or was far slower than the others ({NODE_CHECK_RECORD} names it); the solver "
+            "was not invoked.",
+        )
     if state.stage == "config_compatibility" and state.preflight_exit_code != 0:
         return _FailureCause(
             "config_compatibility",
@@ -420,6 +434,34 @@ def _failure_cause(
     return _FailureCause(
         "unknown", "The returned receipt reports failure without a classified cause."
     )
+
+
+def _node_check_evidence(
+    root: Path, receipt: dict[str, Any], receipt_paths: frozenset[str]
+) -> list[dict[str, Any]]:
+    """What the node check found, read from its record only when the receipt binds it and the folder matches.
+
+    ``receipt_paths`` are the outputs checked against the folder; a record the receipt does not bind gives no
+    evidence, and the receipt's own summary of the check is never taken in its place.
+    """
+    if NODE_CHECK_RECORD not in receipt_paths:
+        return []
+    record = read_json(confined_path(root, NODE_CHECK_RECORD))
+    bound = next(
+        entry
+        for entry in receipt["output_files"]
+        if isinstance(entry, dict) and entry.get("path") == NODE_CHECK_RECORD
+    )
+    return [
+        {
+            "source": "hash_verified_node_check",
+            "path": NODE_CHECK_RECORD,
+            "sha256": bound.get("sha256"),
+            "verdict": record.get("verdict"),
+            "failing_hosts": record.get("failing_hosts"),
+            "problems": record.get("problems"),
+        }
+    ]
 
 
 def _slurm_oom_evidence(

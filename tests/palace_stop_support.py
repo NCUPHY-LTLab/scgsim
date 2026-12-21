@@ -118,6 +118,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     logs: list[str] | None = None,
     save_fields: int | str = 0,
     correction=None,
+    node_check: bool | None = None,
 ) -> SimpleNamespace:
     """Write the config and handoff of a six-pass run with its stand-in Palace; nothing runs yet.
 
@@ -125,7 +126,8 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     Delta S compares full solves.  ``logs`` is the text each pass prints as its solve starts.  ``save_fields``
     is an Electrostatic run's ``set_electrostatic(save_fields=...)`` and an Eigenmode run's
     ``set_eigenmode(save=...)``; an Eigenmode run has as many modes as each pass of ``values`` has frequencies.
-    ``correction`` is an Electrostatic plan's sealed Surface-EPR correction record, or None.
+    ``correction`` is an Electrostatic plan's sealed Surface-EPR correction record, or None.  ``node_check`` is
+    ``prepare_handoff``'s.
     """
     if problem == "Electrostatic":
         sim = electrostatic(tmp_path / "model", correction=correction)
@@ -200,7 +202,10 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
         else {"ntasks": 1, "cpus_per_task": 1, "nodes": 1}
     )
     plan = sim.prepare_handoff(
-        profile=profile, executable=str(palace), resources=resources
+        profile=profile,
+        executable=str(palace),
+        resources=resources,
+        node_check=node_check,
     )
     return SimpleNamespace(
         root=plan.run_dir,

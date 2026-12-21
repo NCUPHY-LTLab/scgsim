@@ -203,6 +203,17 @@ def validate_execution_identity(root: Path, handoff_metadata: dict[str, Any]) ->
             if "convergence_runner" in handoff_metadata
             else {}
         ),
+        # A handoff from before the node check records no setting; the check's script only when it is on.
+        **(
+            {"node_check": handoff_metadata["node_check"]}
+            if "node_check" in handoff_metadata
+            else {}
+        ),
+        **(
+            {"node_check_script": execution.get("node_check_script")}
+            if "node_check_script" in handoff_metadata
+            else {}
+        ),
     }
     if execution != recorded:
         raise ValueError(
@@ -218,6 +229,13 @@ def validate_execution_identity(root: Path, handoff_metadata: dict[str, Any]) ->
     if "convergence_runner" in handoff_metadata:
         files.append(
             ("runner", expect_scalar(handoff_metadata, "convergence_runner", str))
+        )
+    if "node_check_script" in handoff_metadata:
+        files.append(
+            (
+                "node_check_script",
+                expect_scalar(handoff_metadata, "node_check_script", str),
+            )
         )
     for field, relative in files:
         _validate_execution_file(root, execution, field, relative)

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from scgsim.contracts.palace_convergence import SetAside
+from scgsim.contracts.palace_run_folder import ExecutionStage
 
 
 def pass_number(pass_index: int) -> int:
@@ -217,6 +218,7 @@ class PalaceResultSelection:
 
 
 FailureCategory = Literal[
+    "node_check",
     "config_compatibility",
     "out_of_memory",
     "signal_killed",
@@ -234,7 +236,7 @@ class PalaceFailureDiagnosis:
 
     category: FailureCategory
     exit_code: int | None
-    execution_stage: Literal["config_compatibility", "solver"] | None
+    execution_stage: ExecutionStage | None
     solver_invoked: bool | None
     preflight_exit_code: int | None
     solver_exit_code: int | None
