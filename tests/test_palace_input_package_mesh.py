@@ -69,6 +69,23 @@ BUILT_CONTENTS = MeshContents(4, 1, {(2, 1): FACE, (3, 2): VOLUME})
         ("1 2 3\n2 4 2", "1 2 3 2 4 2"),
         ("2 4 2 2 9 1 2 3 4", "2 4 2 2 9 1 2 3 4 5"),
         ("2 4 2 2 9 1 2 3 4", "2 5 2 2 9 1 2 3 4 1 2 3 4"),
+        # A node without its number and three finite coordinates, or with the number of another.
+        ("2 1 0 0\n", "2 1 0\n"),
+        ("2 1 0 0\n", "2 1 0 0 0\n"),
+        ("2 1 0 0\n", "2 1 0 0.0.0\n"),
+        ("2 1 0 0\n", "2 1 0 e\n"),
+        ("2 1 0 0\n", "2 1 0 nan\n"),
+        ("2 1 0 0\n", "2 1 0 -inf\n"),
+        ("2 1 0 0\n", "2 1 0 1e999\n"),
+        ("2 1 0 0\n", "\n"),
+        ("2 1 0 0\n", "x 1 0 0\n"),
+        ("2 1 0 0\n", "3 1 0 0\n"),
+        ("4 0 0 1\n", "5 0 0 1\n"),
+        # An element that names a node the file does not have.
+        ("1 2 2 1 7 1 2 3\n", "1 2 2 1 7 1 2 5\n"),
+        ("2 4 2 2 9 1 2 3 4\n", "2 4 2 2 9 1 2 3 5\n"),
+        ("2 4 2 2 9 1 2 3 4\n", "2 4 2 2 9 0 2 3 4\n"),
+        ("2 4 2 2 9 1 2 3 4\n", "2 4 2 2 9 1 2 3 40\n"),
         ("$EndElements\n", "$EndElements\n$Elements\n0\n$EndElements\n"),
         ("$EndNodes\n", "$EndNodes\nmore\n"),
         ("$EndElements\n", "$EndElements"),
@@ -106,6 +123,33 @@ def test_a_group_has_the_elements_and_entities_of_its_dimension_and_attribute():
         (2, 5): MeshGroup(0, "empty"),
         (3, 2): VOLUME,
     }
+
+
+def test_a_coordinate_is_any_finite_number():
+    """Gmsh writes the shortest text of each: whole numbers, fractions and powers of ten, of either sign."""
+    text = BUILT.replace("2 1 0 0\n", "2 -1.5e-3 +2. .5E2\n")
+    assert mesh_contents("palace.msh", blocks(text.encode(), 100)) == BUILT_CONTENTS
+
+
+@pytest.mark.parametrize("nodes", [7, 10, 199, 1000])
+def test_an_element_names_nodes_up_to_the_last_one(nodes):
+    """The number of nodes has any digits, and each node from 1 to the last one can be a corner."""
+    rows = "".join(f"{number} {number} 0 0\n" for number in range(1, nodes + 1))
+    text = BUILT.replace(
+        "$Nodes\n4\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 0 0 1\n", f"$Nodes\n{nodes}\n{rows}"
+    )
+    corners = [f"{number} 1 2 3" for number in range(1, nodes + 1)]
+    elements = "".join(
+        f"{number} 4 2 2 9 {each}\n" for number, each in enumerate(corners, 1)
+    )
+    start = text.index("$Elements\n")
+    whole = f"{text[:start]}$Elements\n{nodes}\n{elements}$EndElements\n"
+    found = mesh_contents("palace.msh", blocks(whole.encode(), 100))
+    assert (found.nodes, found.tetrahedra) == (nodes, nodes)
+    for wrong in (nodes + 1, 10 * nodes, 0):
+        other = whole.replace(f" 9 {nodes} 1 2 3\n", f" 9 {wrong} 1 2 3\n")
+        with pytest.raises(ValueError, match="names a node it does not have"):
+            mesh_contents("palace.msh", blocks(other.encode(), 1 << 20))
 
 
 # ---- A mesh Palace saved --------------------------------------------------------------------------------
@@ -163,7 +207,20 @@ BOUNDARY = REFINED.index(b"# attr geom nodes")
         (b"vertex_parents\n1\n", b"vertex_parents\n2\n"),
         (b"\n3 0 1\n", b"\n3 0\n"),
         (b"VDim: 3", b"VDim: 2"),
+        (b"Ordering: 1", b"Ordering: 0"),
+        # A node without three finite coordinates.
         (b"\n0 0 1\n", b"\n0 0 one\n"),
+        (b"\n0 0 1\n", b"\n0 0\n"),
+        (b"\n0 0 1\n", b"\n0 0 1 0\n"),
+        (b"\n0 0 1\n", b"\n0 0 e\n"),
+        (b"\n0 0 1\n", b"\n0 0 1e999\n"),
+        # Fewer or more nodes than the elements have corners, and a surface or a node between two of another one.
+        (b"\n0 0 1\n", b"\n"),
+        (b"\n0 0 1\n", b"\n0 0 1\n1 1 1\n"),
+        (b"\n0 1 4 0 0 1 2 3\n", b"\n0 1 4 0 0 1 2 4\n"),
+        (b"\n0 1 4 0 0 1 2 3\n", b"\n0 1 4 0 0 1 2 9999999999\n"),
+        (b"\n2 2 0 1 2\n", b"\n2 2 0 1 4\n"),
+        (b"\n3 0 1\n", b"\n3 0 4\n"),
         (b"nodes\nFinite", b"coordinates\nFinite"),
         # The file is cut short, or does not end where the mesh does.
         (REFINED[BOUNDARY:], b""),
@@ -181,8 +238,20 @@ def test_a_saved_mesh_that_could_be_read_otherwise_is_refused(old, new):
     assert old in REFINED
     changed = REFINED.replace(old, new, 1)
     for size in (50, 1 << 20):
-        with pytest.raises(ValueError, match=r"^(does not|has|ends|states|refines)"):
+        with pytest.raises(
+            ValueError, match=r"^(does not|has|ends|states|refines|names)"
+        ):
             mesh_contents("palace.mesh", blocks(changed, size))
+
+
+def test_a_saved_mesh_of_second_order_has_more_nodes_than_corners():
+    """Its elements have nodes on their edges too, which only the list of nodes has."""
+    text = REFINED.replace(b"H1_3D_P1", b"H1_3D_P2")
+    more = text.replace(b"\n0 0 1\n", b"\n0 0 1\n0.5 0 0\n")
+    assert mesh_contents("palace.mesh", blocks(more, 100)).tetrahedra == 15
+    with pytest.raises(ValueError, match="has the coordinates of 3 nodes"):
+        fewer = text.replace(b"\n0 0 1\n", b"\n")
+        mesh_contents("palace.mesh", blocks(fewer, 100))
 
 
 def test_a_mesh_without_nodes_between_others_is_whole():
@@ -204,9 +273,10 @@ def test_a_mesh_without_a_tetrahedron_is_refused():
     surface = surface.replace("2 4 2 2 9 1 2 3 4\n", "").encode()
     elements = REFINED.index(b"17\n")
     unused = REFINED[:elements] + b"1\n0 1 -1\n\n" + REFINED[BOUNDARY:]
-    for name, text in (("palace.msh", surface), ("palace.mesh", unused)):
-        with pytest.raises(ValueError, match="holds no tetrahedron"):
-            mesh_contents(name, blocks(text, 1 << 20))
+    with pytest.raises(ValueError, match="holds no tetrahedron"):
+        mesh_contents("palace.msh", blocks(surface, 1 << 20))
+    with pytest.raises(ValueError, match="names a node that no element has"):
+        mesh_contents("palace.mesh", blocks(unused, 1 << 20))
 
 
 def test_a_compressed_mesh_is_read_to_the_end_of_its_compression():

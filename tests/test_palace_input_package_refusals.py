@@ -19,6 +19,7 @@ from palace_input_package_support import (
     change_json,
     drop,
     files_of,
+    gzipped,
     input_id_of,
     packed,
     put,
@@ -39,6 +40,7 @@ from scgsim.contracts.palace_run_folder import (
 )
 from scgsim.palace import InputPackageError, check_input_package
 from scgsim.palace.input_package import archive as archive_module
+from scgsim.palace.input_package.archive import GZIP_HEADER
 
 SIDECAR = "geometry/semantic_geometry_route_b.sidecar.json"
 SETTINGS = {
@@ -94,6 +96,26 @@ def test_a_file_that_does_not_belong_is_refused_by_name(
     """The record lists each changed file as it is, so only the check of names and content can refuse it."""
     package = repacked(packages["Electrostatic"], tmp_path, change)
     assert (path, code) in package.problems()
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (b"\n2 1 0 0\n", b"\n2 1 0 x\n"),
+        (b"\n2 1 0 0\n", b"\n2 1 0\n"),
+        (b"\n2 1 0 0\n", b"\n2 1 0 1e999\n"),
+        (b" 1 2 3 4\n", b" 1 2 3 9\n"),
+    ],
+)
+def test_a_mesh_palace_could_not_read_is_refused(packages, tmp_path, old, new):
+    """Every record still counts as many nodes and elements; the job would fail, or solve on another mesh."""
+
+    def change(files: dict) -> None:
+        assert old in files["palace.msh"]
+        files["palace.msh"] = files["palace.msh"].replace(old, new, 1)
+
+    package = repacked(packages["Driven"], tmp_path, change)
+    assert package.problems() == [("palace.msh", "not_a_mesh")]
 
 
 def test_a_file_that_is_not_as_listed_is_refused_by_name(packages, tmp_path):
@@ -180,14 +202,19 @@ def test_bytes_that_are_no_complete_archive_are_refused(packages, tmp_path):
     cases = {
         "unreadable_archive": [
             whole[:4000],
+            whole[:-1],
+            whole[:-8] + bytes(8),
             whole + b"more",
-            gzip.compress(text[:-1024]),
-            gzip.compress(text + b"more"),
-            gzip.compress(text[:padding] + b"x" + text[padding + 1 :]),
+            # Another gzip member, which a reader takes for more of the archive: with files, or with nothing.
+            whole + gzipped(text),
+            whole + gzipped(b""),
+            gzipped(text[:-1024]),
+            gzipped(text + b"more"),
+            gzipped(text[:padding] + b"x" + text[padding + 1 :]),
             b"text",
             b"",
         ],
-        "not_an_input_package": [gzip.compress(bytes(1024))],
+        "not_an_input_package": [gzipped(bytes(1024))],
     }
     archive = tmp_path / "package.tar.gz"
     for code, contents in cases.items():
@@ -195,6 +222,28 @@ def test_bytes_that_are_no_complete_archive_are_refused(packages, tmp_path):
             archive.write_bytes(content)
             found = Packed(archive, packages["Eigenmode"].input_id).problems()
             assert found[-1] == ("", code), content[:20]
+
+
+def test_a_gzip_header_that_says_more_is_refused(packages, tmp_path):
+    """A name, a comment, another field or a time would reach the reader with an id that does not cover it."""
+    whole = packages["Driven"].archive.read_bytes()
+    head, rest = whole[:10], whole[10:]
+    assert head == GZIP_HEADER
+    archive = tmp_path / "package.tar.gz"
+    for flag, field in {
+        0x04: b"\x04\0more",
+        0x08: b"/home/someone/study.tar\0",
+        0x10: b"a comment\0",
+    }.items():
+        archive.write_bytes(head[:3] + bytes([flag]) + head[4:] + field + rest)
+        assert gzip.decompress(archive.read_bytes()) == gzip.decompress(whole)
+        package = Packed(archive, packages["Driven"].input_id)
+        assert package.problems() == [("", "unreadable_archive")]
+    for place in (4, 8, 9):  # The time, the extra flags and the operating system.
+        archive.write_bytes(head[:place] + b"\x01" + head[place + 1 :] + rest)
+        assert package.problems() == [("", "unreadable_archive")]
+    archive.write_bytes(whole)
+    package.check()
 
 
 def test_the_archive_of_a_handoff_is_not_taken_and_says_what_to_write(tmp_path):
@@ -269,7 +318,7 @@ def test_a_field_no_program_reads_changes_the_input_id_and_nothing_else(
     package = repacked(
         packages["Driven"],
         tmp_path,
-        change_json(NUMERICAL_CONTROLS, lambda record: record.update(note=1)),
+        change_json(PORT_INFORMATION, lambda record: record.update(note=1)),
     )
     assert package.check().size == packages["Driven"].check().size
     assert package.input_id != packages["Driven"].input_id
