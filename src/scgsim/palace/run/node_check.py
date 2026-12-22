@@ -26,9 +26,10 @@ writes what it found into ``NODE_CHECK_PROBES``.
 2. a rank may run on fewer than ``C`` logical CPUs, the job's ``cpus_per_task``.  More is no failure: a rank
    bound to whole cores of a node with two hardware threads per core may run on both threads of each;
 3. two ranks on one host may run on one logical CPU;
-4. a rank's loop or copy took more than ``L`` times the reference time: the time that the fastest quarter of the
-   ranks stay within.  Slow ranks do not move it until they are more than three quarters of the job, so one
-   slow node of two is found; the median would be slow itself.
+4. a rank's loop or copy took more than ``L`` times its reference: the time that the fastest quarter of the ranks
+   stay within.  Slow ranks do not move it while a quarter of the ranks are healthy, so with as many ranks on
+   each node one slow node of two is found; the median would be slow itself.  Ranks on one node share its
+   memory, so a copy on a node with fewer ranks counts as longer, by the ratio of the two numbers of ranks.
 
 It writes ``NODE_CHECK_RECORD``, removes the measurements, prints one line per failing rank and a last line with
 the verdict, and exits 0 when the check passed and ``FAILED_EXIT_CODE`` when it failed.  ``L`` is a limit on the
@@ -51,6 +52,7 @@ import socket
 import statistics
 import sys
 import time
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import TypedDict, TypeGuard
@@ -67,7 +69,7 @@ from scgsim.contracts.palace_run_folder import (
 
 SLOWDOWN_LIMIT = 3.0
 """The default slowdown limit: a rank fails when its loop or its copy takes more than this many times the
-reference time (``_reference``).  The node found slow took 26 times the median of its job; the healthy ranks of a
+reference (``_references``).  The node found slow took 26 times the median of its job; the healthy ranks of a
 job on one node stayed within 1.02 times theirs."""
 FAILED_EXIT_CODE = 3
 """The exit code of a failed node check, the judge's and the run script's."""
@@ -235,21 +237,31 @@ def _read_probes(folder: Path) -> tuple[list[RankProbe], list[str]]:
 
 
 def _is_probe(payload: object) -> TypeGuard[RankProbe]:
-    """Whether ``payload`` has every field of a ``RankProbe``, each of its type."""
+    """Whether ``payload`` has every field of a ``RankProbe``, each of its type and each time a possible one."""
     if not isinstance(payload, dict):
         return False
     rank, cores = payload.get("rank"), payload.get("cores")
-    numbers = [payload.get(field) for field in ("late_s", "cpu_s", "memory_s")]
+    late = payload.get("late_s")
     return (
         (rank is None or _is_count(rank))
         and isinstance(payload.get("host"), str)
         and _is_count(payload.get("pid"))
         and isinstance(cores, list)
         and all(_is_count(core) for core in cores)
+        and _is_finite(late)
         and all(
-            isinstance(number, (int, float)) and not isinstance(number, bool)
-            for number in numbers
+            _is_finite(payload.get(field)) and payload[field] > 0
+            for field, _ in _PHASES
         )
+    )
+
+
+def _is_finite(value: object) -> bool:
+    """Whether ``value`` is a finite number and not a boolean."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
     )
 
 
@@ -277,14 +289,9 @@ def node_check_record(  # noqa: PLR0913 -- the check's settings, each one indepe
     problems.extend(f"measurement {name} could not be read" for name in unreadable)
     _check_cores(probes, cores_per_rank, reasons)
     medians = {field: _median(probe[field] for probe in probes) for field, _ in _PHASES}
-    references = {
-        field: _reference(probe[field] for probe in probes) for field, _ in _PHASES
-    }
+    references = _references(probes)
     _check_times(probes, references, slowdown_limit, reasons)
-    ranks = sorted(
-        (_rank_entry(probe, why) for probe, why in zip(probes, reasons, strict=True)),
-        key=_by_rank,
-    )
+    ranks = sorted(map(_rank_entry, probes, references, reasons), key=_by_rank)
     failed = [entry for entry in ranks if entry["verdict"] == "failed"]
     return {
         "schema": NODE_CHECK_SCHEMA,
@@ -301,8 +308,6 @@ def node_check_record(  # noqa: PLR0913 -- the check's settings, each one indepe
         },
         "median_cpu_s": medians["cpu_s"],
         "median_memory_s": medians["memory_s"],
-        "reference_cpu_s": references["cpu_s"],
-        "reference_memory_s": references["memory_s"],
         "problems": problems,
         "failing_hosts": sorted({entry["host"] for entry in failed}),
         "ranks": ranks,
@@ -380,25 +385,46 @@ def _pairs_on_one_host(probes: Sequence[RankProbe]) -> Iterable[tuple[int, int]]
 
 def _check_times(
     probes: Sequence[RankProbe],
-    references: dict[str, float | None],
+    references: Sequence[dict[str, float]],
     slowdown_limit: float,
     reasons: list[list[str]],
 ) -> None:
-    """Condition 4: no phase of a rank took more than ``slowdown_limit`` times the phase's reference time."""
-    for probe, why in zip(probes, reasons, strict=True):
+    """Condition 4: no phase of a rank took more than ``slowdown_limit`` times the rank's reference for it."""
+    for probe, expected, why in zip(probes, references, reasons, strict=True):
         for field, label in _PHASES:
-            value, reference = probe[field], references[field]
-            if reference and value > slowdown_limit * reference:
+            value, reference = probe[field], expected[field]
+            if value > slowdown_limit * reference:
                 why.append(
-                    f"its {label} took {value:.3f} s, {value / reference:.1f} times the {reference:.3f} s "
-                    f"of the job's fastest quarter (limit {slowdown_limit:g})"
+                    f"its {label} took {value:.3f} s, {value / reference:.1f} times the reference "
+                    f"{reference:.3f} s (limit {slowdown_limit:g})"
                 )
 
 
-def _reference(values: Iterable[float]) -> float | None:
-    """The time the fastest quarter of the ranks, rounded up, stay within; None when there are no ``values``."""
-    present = sorted(values)
-    return present[math.ceil(len(present) / 4) - 1] if present else None
+def _references(probes: Sequence[RankProbe]) -> list[dict[str, float]]:
+    """For each probe, the time of each phase it is held against: what the fastest quarter of the ranks stay within.
+
+    The copies of all ranks on a host share its memory, so each rank of a host with three times the ranks may
+    take three times as long, and be healthy.  For a rank on such a host the copies of the ranks on emptier
+    hosts count as that much longer.  The loop shares nothing.
+    """
+    ranks_on = Counter(probe["host"] for probe in probes)
+    by_ranks = {
+        ranks: {
+            "cpu_s": _fastest_quarter(probe["cpu_s"] for probe in probes),
+            "memory_s": _fastest_quarter(
+                probe["memory_s"] * max(1.0, ranks / ranks_on[probe["host"]])
+                for probe in probes
+            ),
+        }
+        for ranks in set(ranks_on.values())
+    }
+    return [by_ranks[ranks_on[probe["host"]]] for probe in probes]
+
+
+def _fastest_quarter(times: Iterable[float]) -> float:
+    """The time that the fastest quarter of the ranks, rounded up, stay within."""
+    ordered = sorted(times)
+    return ordered[math.ceil(len(ordered) / 4) - 1]
 
 
 def _median(values: Iterable[float]) -> float | None:
@@ -407,14 +433,18 @@ def _median(values: Iterable[float]) -> float | None:
     return statistics.median(present) if present else None
 
 
-def _rank_entry(probe: RankProbe, reasons: list[str]) -> NodeCheckRank:
-    """One rank as the record lists it, with its verdict."""
+def _rank_entry(
+    probe: RankProbe, reference: dict[str, float], reasons: list[str]
+) -> NodeCheckRank:
+    """One rank as the record lists it, with what it was held against and its verdict."""
     return {
         "rank": probe["rank"],
         "host": probe["host"],
         "cores": probe["cores"],
         "cpu_s": probe["cpu_s"],
         "memory_s": probe["memory_s"],
+        "reference_cpu_s": reference["cpu_s"],
+        "reference_memory_s": reference["memory_s"],
         "late_s": probe["late_s"],
         "verdict": "failed" if reasons else "passed",
         "reasons": reasons,

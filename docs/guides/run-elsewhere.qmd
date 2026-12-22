@@ -127,7 +127,7 @@ job (a rank) runs a short measurement on its node at the same moment: it
 checks that it has at least its `cpus_per_task` CPUs, shared with no other
 rank, and times a short calculation and a memory copy. The check fails when a
 rank did not start, got fewer CPUs than `cpus_per_task`, shares a CPU with
-another rank, or was more than 3 times slower than the fastest quarter of the
+another rank, or took more than 3 times as long as the fastest quarter of the
 ranks. The ranks are compared with one another, so a job whose nodes are all
 equally slow passes.
 

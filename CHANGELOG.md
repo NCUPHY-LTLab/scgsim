@@ -21,11 +21,14 @@ heading decides which number of the version rises:
 ### Fixed
 
 - Palace on Slurm: the check of the nodes finds a slow node in a job of two
-  nodes. It compared every rank with the median of all ranks, so when half the
-  ranks or more were slow, the median was slow too and the check passed,
-  however slow the node was: Palace then ran on the slow node, up to the job's
-  time limit. A rank is now compared with the fastest quarter of the ranks.
-  The limit is still 3 times, and `node_check_slowdown_limit` still changes it.
+  nodes with the same number of ranks. It compared every rank with the median
+  of all ranks, so when half the ranks or more were slow, the median was slow
+  too and the check passed, however slow the node was: Palace then ran on the
+  slow node, up to the job's time limit. A rank is now compared with the
+  fastest quarter of the ranks, and the copies also by how many ranks share
+  the node. The check still cannot find slow nodes when fewer than a quarter
+  of the ranks are healthy, or when all are equally slow. The limit is still 3
+  times, and `node_check_slowdown_limit` still changes it.
   Results of jobs that ran are not affected, only how long they took. Prepare a
   run again to get the new check; a run folder carries the check of the version
   that prepared it.

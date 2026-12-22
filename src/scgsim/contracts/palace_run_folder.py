@@ -386,7 +386,10 @@ class NodeCheckRank(TypedDict):
 
     ``rank`` is None when the launcher set no rank variable.  ``cores`` are the logical CPUs the rank may run on.
     ``cpu_s`` is the time of the single-core loop and ``memory_s`` of the memory copies; ``late_s`` is how long
-    after the common start time the rank began.  ``reasons`` say why a failed rank failed.
+    after the common start time the rank began.  ``reference_cpu_s`` and ``reference_memory_s`` are the times the
+    rank was held against: it failed when it took more than ``slowdown_limit`` times one of them.  The records of
+    SCGSim 4.2.0 and 4.2.1 do not have these two, and held every rank against the medians.  ``reasons`` say why a
+    failed rank failed.
     """
 
     rank: int | None
@@ -394,6 +397,8 @@ class NodeCheckRank(TypedDict):
     cores: list[int]
     cpu_s: float
     memory_s: float
+    reference_cpu_s: float
+    reference_memory_s: float
     late_s: float
     verdict: NodeCheckVerdict
     reasons: list[str]
@@ -404,10 +409,7 @@ class NodeCheckRecord(TypedDict):
 
     ``work`` is what each rank measured (the loop's iterations, the copied MiB and the copies, the seconds of
     each phase's slot).  ``problems`` are the reasons the check failed that belong to no one rank (a rank that
-    did not report).  ``failing_hosts`` are the hosts of the ranks that failed.  ``reference_cpu_s`` and
-    ``reference_memory_s`` are the times the fastest quarter of the ranks stay within: a rank failed when it took
-    more than ``slowdown_limit`` times one of them.  A record without them is of 4.2.0 or 4.2.1, which held the
-    limit against the medians.
+    did not report).  ``failing_hosts`` are the hosts of the ranks that failed.
     """
 
     schema: str
@@ -419,8 +421,6 @@ class NodeCheckRecord(TypedDict):
     work: dict[str, int | float]
     median_cpu_s: float | None
     median_memory_s: float | None
-    reference_cpu_s: float | None
-    reference_memory_s: float | None
     problems: list[str]
     failing_hosts: list[str]
     ranks: list[NodeCheckRank]

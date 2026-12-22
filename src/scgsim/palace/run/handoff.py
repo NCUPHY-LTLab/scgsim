@@ -554,8 +554,8 @@ def _node_check_setting(
 ) -> NodeCheckSetting:
     """Whether the script checks the nodes, who decided it, and the limit; a check that cannot run is refused.
 
-    The limit is a ratio to the median of all ranks, so a limit of 1 or less fails about half the ranks of any
-    job, however healthy: it must be more than 1.
+    The limit is a ratio to the time the fastest quarter of the ranks stay within, so at 1 or less healthy ranks
+    fail for the small differences between them: it must be more than 1.
     """
     if requested is not None and not isinstance(requested, bool):
         raise TypeError(
@@ -572,7 +572,7 @@ def _node_check_setting(
         raise ValueError(
             Declared("node_check_slowdown_limit", _WHERE_HANDOFF_CALL).refusal(
                 "must be a number more than 1: a rank fails when it is that many times slower than the fastest "
-                f"quarter of the ranks, so at 1 or less healthy ranks fail, {found_text(slowdown_limit)}"
+                f"quarter of the ranks, so at 1 or less healthy ranks fail too, {found_text(slowdown_limit)}"
             )
         )
     if requested and profile == "direct-local":
