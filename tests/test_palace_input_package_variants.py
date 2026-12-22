@@ -10,13 +10,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from palace_input_package_support import PROBLEMS, packed
 from palace_sgb_support import FILM, MATERIALS
 from test_palace_input_package_pairing import layout
-from test_simulation_drc import LAYER_STACK, two_pads
+from test_simulation_drc import LAYER_STACK, level, two_pads
 
 from scgsim.contracts.palace_run_folder import CONFIG, read_json
 from scgsim.geometry import GeometryPlan, LumpedElement, LumpedPort
@@ -57,12 +58,16 @@ PORT_2 = LumpedPort("chip/P2", reference_net="plane", impedance_ohm=75.0)
 
 @dataclass(frozen=True)
 class Model:
-    """Two pads, ``pad`` and ``plane``, with two port sheets between them, on which the plan declares ``elements``."""
+    """Two pads, ``pad`` and ``plane``, with two port sheets between them, on which the plan declares ``elements``.
+
+    The stack has a vacuum region of its own; ``air_permittivity`` fills it with a material ``air``.
+    """
 
     elements: tuple[LumpedElement | LumpedPort, ...] = ()
     surfaces: dict[str, Any] | None = field(default_factory=lambda: SURFACES)
     mesh: dict[str, Any] = field(default_factory=dict)
     sheets: bool = True
+    air_permittivity: float | None = None
 
 
 MODELS: dict[str, dict[str, Model]] = {
@@ -71,6 +76,7 @@ MODELS: dict[str, dict[str, Model]] = {
         "no port sheet in the layout": Model(sheets=False),
         "elements, which stay open": Model((JUNCTION, PORT_2)),
         "no Surface EPR": Model(surfaces=None),
+        "air in the vacuum region": Model(air_permittivity=1.0006),
     },
     "Eigenmode": {
         "no elements": Model(),
@@ -109,11 +115,20 @@ def meshed(problem: str, route: str, model: Model, directory: Path):
     """The simulation of ``model`` with the settings the problem cannot be without."""
     with pytest.MonkeyPatch.context() as patch:
         component = layout(10.0) if model.sheets else two_pads(patch, gap_um=10.0)
+    layers, materials = LAYER_STACK.layers, {**MATERIALS, "PEC": {"kind": "conductor"}}
+    if model.air_permittivity is not None:
+        region = level("VACUUM_REGION", "air", (-10, 12), "solution_region")
+        layers = {**layers, "VACUUM_REGION": region}
+        materials["air"] = {
+            "kind": "vacuum",
+            "permittivity": model.air_permittivity,
+            "loss_tangent": 0.0,
+        }
     plan = GeometryPlan(
         component,
         root_id="chip",
-        layer_stack=LAYER_STACK,
-        material_records={**MATERIALS, "PEC": {"kind": "conductor"}},
+        layer_stack=SimpleNamespace(layers=layers),
+        material_records=materials,
         coupon_padding_um=0.0,
     )
     plan.set_nets({"pad": ("chip/pad",), "plane": ("chip/electrode",)})

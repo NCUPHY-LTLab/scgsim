@@ -107,14 +107,14 @@ def altered(
 
 ONLY_IN_THE_CONFIG = {
     "Electrostatic": {
-        "Domains.Materials.LossTan",
-        "Domains.Materials.Permittivity",
+        "Domains.Materials.1.LossTan",
+        "Domains.Materials.1.Permittivity",
         "Solver.Electrostatic.Save",
     },
     "Eigenmode": {
         "Boundaries.LumpedPort.L",
-        "Domains.Materials.LossTan",
-        "Domains.Materials.Permittivity",
+        "Domains.Materials.1.LossTan",
+        "Domains.Materials.1.Permittivity",
         "Solver.Eigenmode.N",
         "Solver.Eigenmode.Save",
         "Solver.Eigenmode.Target",
@@ -122,8 +122,8 @@ ONLY_IN_THE_CONFIG = {
     },
     "Driven": {
         "Boundaries.LumpedPort.R",
-        "Domains.Materials.LossTan",
-        "Domains.Materials.Permittivity",
+        "Domains.Materials.1.LossTan",
+        "Domains.Materials.1.Permittivity",
         "Solver.Driven.AdaptiveMaxSamples",
         "Solver.Driven.AdaptiveTol",
         "Solver.Driven.Samples",
@@ -134,7 +134,10 @@ ONLY_IN_THE_CONFIG = {
         "Solver.Driven.Samples.NSample",
     },
 }
-"""The values no other file of a package without a convergence states, so another valid one is another calculation."""
+"""The values no other file of a package without a convergence states, so another valid one is another calculation.
+
+Each is one the caller sets.  The volumes are numbered: volume 0 is the vacuum, whose constants SCGSim sets.
+"""
 
 
 def places(value: object, place: tuple = ()) -> Iterator[tuple]:
@@ -144,6 +147,12 @@ def places(value: object, place: tuple = ()) -> Iterator[tuple]:
     items = value.items() if isinstance(value, dict) else ()
     for key, item in enumerate(value) if isinstance(value, list) else items:
         yield from places(item, (*place, key))
+
+
+def setting(place: tuple) -> str:
+    """The keys that lead to ``place``, with the number of the volume when it is of one."""
+    volume = place[:2] == ("Domains", "Materials")
+    return ".".join(str(key) for key in place if volume or isinstance(key, str))
 
 
 def other_values(value: Any) -> list[object]:
@@ -168,7 +177,7 @@ def test_a_changed_value_of_the_config_is_refused_unless_only_the_config_has_it(
 
     def note(place: tuple, change: Callable[[Any], object]) -> None:
         if accepts(altered(packages[problem], tmp_path, CONFIG, change)):
-            accepted.add(".".join(key for key in place if isinstance(key, str)))
+            accepted.add(setting(place))
 
     config = json.loads(files_of(packages[problem])[CONFIG])
     for place in places(config):
@@ -410,6 +419,16 @@ NEVER_WRITTEN = {
         "Driven",
         in_config("Domains", "Materials", 1, Permittivity=-1.0),
         "permittivity",
+    ),
+    "a vacuum with a permittivity": (
+        "Driven",
+        in_config("Domains", "Materials", 0, Permittivity=2.0),
+        "the material 'vacuum' of Domains.Materials",
+    ),
+    "a vacuum with a loss": (
+        "Eigenmode",
+        in_config("Domains", "Materials", 0, LossTan=1e-6),
+        "the material 'vacuum' of Domains.Materials",
     ),
     "a sweep that ends before it starts": (
         "Driven",

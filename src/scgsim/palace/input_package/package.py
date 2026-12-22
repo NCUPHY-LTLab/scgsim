@@ -57,7 +57,7 @@ class InputPackage:
         The settings are those of a simulation's ``prepare_handoff`` and all come from this call; the scripts come
         from the SCGSim installed here.  A package takes no PETSc options, which would change what is solved.
 
-        ``output_dir`` is a new or an empty folder.  A refused or failed call leaves nothing behind.  The new
+        ``output_dir`` must not exist yet.  A refused or failed call leaves nothing behind.  The new
         folder's ``metadata/source_input.json`` names the package, and ``resolve_palace_result`` reads it back as
         ``result.source_input``.
 
@@ -110,8 +110,10 @@ def _convergence_lines(declared: ConvergenceSummary | None) -> list[str]:
     for criterion in declared["criteria"]:
         change = criterion["measure"] == "change_from_previous_pass"
         unit = "" if criterion["unit"] == "1" else f" {criterion['unit']}"
+        # repr is the shortest decimal that reads back as the same number, the one input_package.json has.
+        limit = f"at most {criterion['limit']!r}{unit}"
         lines.append(
-            f"    {criterion['quantity']}: {'changes by ' if change else ''}at most {criterion['limit']:g}{unit}"
+            f"    {criterion['quantity']}: {'changes by ' if change else ''}{limit}"
         )
     return lines
 

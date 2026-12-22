@@ -112,6 +112,7 @@ def check_input_package(
     Raises:
         InputPackageError: the package is refused; ``problems`` lists the first ``max_problems`` problems, each
             with its ``path``, ``code``, ``message`` and ``ids``, and ``problem_count`` says how many there are.
+            Another input id than the expected one is the only problem listed: nothing more is read then.
         ValueError: ``expected_input_id`` or ``max_problems`` is not one.
         OSError: ``archive`` cannot be opened.
     """
@@ -146,7 +147,8 @@ def checked_package(
     with open_archive(archive, problems) as entries:
         record = read_record(entries, problems)
         if (found := package_id(record)) != expected_input_id:
-            problems.add(
+            # Not the package that was approved: nothing else in it matters, and no more of the file is read.
+            problems.stop(
                 "",
                 "input_id_mismatch",
                 f"has the input id {found}, not the expected {expected_input_id}",

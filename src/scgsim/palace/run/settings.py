@@ -7,7 +7,6 @@ through it.
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -16,7 +15,7 @@ from typing import Any, Literal, get_args
 from scgsim.contracts.palace_run_folder import NodeCheckSetting, PalacePin
 from scgsim.refusal import Declared, found_text
 
-from .node_check import SLOWDOWN_LIMIT
+from .node_check import SLOWDOWN_LIMIT, is_slowdown_limit
 
 WHERE_HANDOFF_CALL = "the call to prepare_handoff"
 """Where a refused setting is set right."""
@@ -180,8 +179,8 @@ def _node_check_setting(
 ) -> NodeCheckSetting:
     """Whether the script checks the nodes, who decided it, and the limit; a check that cannot run is refused.
 
-    The limit is a ratio to the median of all ranks, so a limit of 1 or less fails about half the ranks of any
-    job, however healthy: it must be more than 1.
+    The limit is a ratio to the time the fastest quarter of the ranks stay within, so at 1 or less healthy ranks
+    fail for the small differences between them: it must be more than 1.
     """
     if requested is not None and not isinstance(requested, bool):
         raise TypeError(
@@ -189,16 +188,11 @@ def _node_check_setting(
                 f"must be True, False or None (the profile's default), {found_text(requested)}"
             )
         )
-    if (
-        isinstance(slowdown_limit, bool)
-        or not isinstance(slowdown_limit, (int, float))
-        or not math.isfinite(slowdown_limit)
-        or slowdown_limit <= 1
-    ):
+    if not is_slowdown_limit(slowdown_limit):
         raise ValueError(
             Declared("node_check_slowdown_limit", WHERE_HANDOFF_CALL).refusal(
-                "must be a number more than 1: a rank fails when it is that many times slower than the median "
-                f"of all ranks, so at 1 or less half the ranks fail, {found_text(slowdown_limit)}"
+                "must be a number more than 1: a rank fails when it is that many times slower than the fastest "
+                f"quarter of the ranks, so at 1 or less healthy ranks fail too, {found_text(slowdown_limit)}"
             )
         )
     if requested and profile == "direct-local":

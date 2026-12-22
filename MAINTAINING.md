@@ -48,12 +48,22 @@ and its Askr adoption reference own site implementation and theme consumption.
 ## Native presentation
 
 The site uses the complete upstream Askr extension without local CSS or JS.
-The Askr revision and the Quarto version of the Pages build are the constants
-`ASKR_COMMIT` and `QUARTO_VERSION` of `scripts/build_docs_site.py`; the
-authoring copy in `_extensions/` is the same Askr release and states the
-Quarto range it supports. Use native Quarto structures for tables, callouts
-and navigation; keep source identity separate from generated presentation
-identity.
+The copy in `_extensions/` is an Askr release, unchanged; its `_extension.yml`
+states its version and the Quarto range it supports. The Quarto version of the
+Pages build is `QUARTO_VERSION` of `scripts/build_docs_site.py`. To move to
+another release:
+
+1. Run `quarto add arfiligol/askr@v<version> --no-prompt` at the repository root.
+2. Stage it with `git add --force _extensions`, so that no ignore rule leaves a
+   file out, and compare the staged files with the release's `_extensions/`. A
+   missing file can go unnoticed, because the site does not use every format.
+3. Look at the built site in both languages: navigation, the language menu and
+   the version menu.
+4. Write in the pull request which release it is, that the files are the same,
+   and the `docs-smoke` run that built the site.
+
+Use native Quarto structures for tables, callouts and navigation; keep source
+identity separate from generated presentation identity.
 
 ## Documentation builds
 
@@ -73,8 +83,26 @@ versions: the publisher writes it (`askr-versions.json`) for each language
 project, before rendering and beside the rendered pages, and each root in it is
 relative to that project's folder, as Askr reads it. The committed
 `askr-versions.json` files serve a local preview only. Package version, content
-revision, presentation revision, Askr revision and branch are separate fields
+revision, presentation revision, Askr version and branch are separate fields
 in the generated build records.
+
+`docs-smoke` builds a pull request before the merge, with the action Pages uses
+(`.github/actions/documentation-site`) and as Pages will build it afterwards:
+the merge commit GitHub made stands for the head of `develop`, so it becomes
+the `preview/`, and in a promotion for the head of `main`, so it becomes the new
+`v<version>/`. It does so for every pull request that is not a Draft, a change
+of prose only included; one into another branch counts as one into `develop`.
+The code cells of the pages are not executed; the render hook of `_quarto.yml`,
+`scripts/build_bilingual_docs.py`, is.
+
+The publisher downloads its sources from GitHub, so it builds only commits that
+are pushed: `python scripts/build_docs_site.py --merge develop <commit>
+--output <folder>` builds one of them as the preview. For local changes, render
+the project itself with `quarto preview`.
+
+A run checks a pull request together with its base as it was at that moment.
+When the base moves on, or the pull request gets another base, no check starts:
+push to it when the two may not fit together.
 
 The Documentation Pages workflow builds on pushes to `develop` and `main` and
 on manual dispatch; pull requests do not publish. Each deployment replaces the
@@ -289,7 +317,7 @@ and no bypass. Each CI job is its own check, so a failure names the job:
 `build-and-import (3.13)`, `fast-tests`, `quality`, `docs-smoke` and
 `pdk-tests` (`.github/workflows/ci.yml`). A job skipped by its condition (a Draft pull
 request, or the prose-only lane) reports success. A failed classification also
-skips the other jobs, so `change-scope` is itself a required check. Failed or
+skips the product jobs, so `change-scope` is itself a required check. Failed or
 cancelled jobs are failures.
 
 `change-scope` classifies the exact event comparison first. A Draft pull
@@ -304,9 +332,10 @@ product jobs, and so does a comparison that cannot be read.
 request, against its base, and on pushes to `develop` and `main` and manual
 dispatch, where it checks the version copies and `CHANGELOG.md` only. It does
 not wait for `change-scope`: a prose change to a README ships, so it is a
-release too.
+release too. `docs-smoke` does not wait for it either: the site is built from
+the prose files too.
 
-The product jobs run on a non-Draft pull request, on pushes to `develop` and
+The product jobs and `docs-smoke` run on a non-Draft pull request, on pushes to `develop` and
 `main` and on manual dispatch:
 
 | Job | What it checks |
@@ -314,7 +343,7 @@ The product jobs run on a non-Draft pull request, on pushes to `develop` and
 | `build-and-import (3.12)`, `(3.13)` | The distribution build, the editable import and an isolated wheel import, on Python 3.12 and 3.13. |
 | `fast-tests` | The public offline suite except the `slow`, `pdk` and `private_golden` tests. |
 | `quality` | `scripts/check_quality.py`: Ruff formatting and lint, the readable-style check, Pyright (standard mode, with the strict files listed in `pyproject.toml`) and the import-layer contracts of `.importlinter`. |
-| `docs-smoke` | The current source examples, through file-only preparation, with the pinned public PDK (`scripts/check_docs_examples.py`); it installs OCP at the version of the `aedt` extra, because the AEDT examples export a STEP. |
+| `docs-smoke` | The current source examples, through file-only preparation, with the pinned public PDK (`scripts/check_docs_examples.py`); it installs OCP at the version of the `aedt` extra, because the AEDT examples export a STEP. For a pull request it also builds the site [as Pages would](#documentation-builds) after the merge. |
 | `pdk-tests` | The `pdk`-marked tests against the public OrcaPen SC PDK at the commit `README.md` installs, from that PDK's frozen lock with the current SCGSim wheel; it installs OCP at the version of the `aedt` extra, because its HFSS and Q3D preparation tests export a STEP. |
 
 `fast-tests` and `quality` install the `dev` group, which includes `occt`, so

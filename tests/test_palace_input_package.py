@@ -1,20 +1,17 @@
-"""An input package: what it holds, the run folder prepared from it, and what a failure leaves behind: nothing.
+"""An input package: what it holds, and the run folder prepared from it.
 
 The packages are written by the three simulations of ``palace_convergence_support``; what the check refuses is in
-``test_palace_input_package_refusals``.  Where a script runs, it runs for real with a stand-in Palace; no native Palace runs here.
+``test_palace_input_package_refusals``, and what a failure leaves behind in ``test_palace_input_package_publish``.  Where a script runs, it runs for real with a stand-in Palace; no native Palace runs here.
 """
 
 from __future__ import annotations
 
-import errno
 import getpass
 import hashlib
 import inspect
 import json
-import os
 import shutil
 import socket
-import stat
 import subprocess
 import sys
 import tarfile
@@ -31,7 +28,6 @@ from palace_input_package_support import (
     files_of,
     packed,
     simulation,
-    tarred,
 )
 from palace_stop_support import (
     finish_script,
@@ -55,8 +51,12 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
     sha256,
 )
-from scgsim.palace import InputPackage, InputPackageError, resolve_palace_result
-from scgsim.palace.input_package import run_folder
+from scgsim.palace import (
+    Capacitance,
+    InputPackage,
+    InputPackageError,
+    resolve_palace_result,
+)
 
 SIDECAR = "geometry/semantic_geometry_route_b.sidecar.json"
 ROUTE = "metadata/route_b_provenance.json"
@@ -73,11 +73,6 @@ FILES = {
     "Electrostatic": {*COMMON, SIDECAR, CONVERGENCE_PLAN},
     "Eigenmode": {*COMMON, SIDECAR, PORT_INFORMATION},
     "Driven": {*COMMON, PORT_INFORMATION},
-}
-SETTINGS = {
-    "profile": "direct-local",
-    "executable": "palace",
-    "resources": {"processes": 2},
 }
 
 
@@ -121,8 +116,8 @@ def test_a_package_holds_exactly_the_files_of_its_problem(
         "config_schema": "1-7-0",
         "size": {
             "mesh_bytes": len(files["palace.msh"]),
-            "mesh_nodes": 4,
-            "mesh_tetrahedra": 2,
+            "mesh_nodes": 40,
+            "mesh_tetrahedra": 16,
             "finite_element_order": 2 if problem == "Driven" else 1,
             "max_refinement_passes": 3 if problem == "Electrostatic" else 0,
         },
@@ -183,11 +178,39 @@ def test_a_package_describes_the_calculation(packages):
         f"Input package {package.input_id}",
         "  problem: Electrostatic, Route B",
         f"  written with: SCGSim {version('scgsim')}",
-        f"  mesh: {record['size']['mesh_bytes']:,} bytes, 4 nodes, 2 tetrahedra",
+        f"  mesh: {record['size']['mesh_bytes']:,} bytes, 40 nodes, 16 tetrahedra",
         "  finite-element order: 1",
         "  refinement passes at most: 3",
         "  convergence: ends when these hold at 2 passes in a row",
-        "    C diagonal: changes by at most 1 %",
+        "    C diagonal: changes by at most 1.0 %",
+    ]
+
+
+def test_a_declaration_is_shown_with_every_name_and_digit(tmp_path):
+    """However long the names of the terminals are, and with the limit ``input_package.json`` has."""
+    sim = electrostatic(tmp_path / "model")
+    sim.terminals.clear()
+    pad = "the pad of the first transmon, which the port drives"
+    plane = "the ground plane around it, which the wirebonds hold"
+    sim.add_terminal(pad, net_id="P")
+    sim.add_terminal(plane, net_id="G")
+    limits = [0.123456789, 1 / 3]
+    pairs = [(pad, pad), (pad, plane), (plane, plane)]
+    sim.set_numerical(amr_max_passes=3)
+    sim.set_convergence(
+        Capacitance.elements(pairs).within(percent=limits[0]),
+        Capacitance.element(pad, plane).within(percent=limits[1]),
+        minimum_converged_passes=2,
+    )
+    sim.write_config()
+    package = packed(sim, tmp_path / "input.tar.gz")
+    declared = json.loads(files_of(package)[RECORD])["convergence"]["criteria"]
+    assert [criterion["limit"] for criterion in declared] == limits
+    names = ", ".join(f"C[{one}][{other}]" for one, other in pairs)
+    assert len(names) > 300
+    assert str(package.check()).splitlines()[-2:] == [
+        f"    C {names}: changes by at most 0.123456789 %",
+        f"    C[{pad}][{plane}]: changes by at most 0.3333333333333333 %",
     ]
 
 
@@ -401,205 +424,3 @@ print(plan.handoff_id)
         assert done.returncode == 0, done.stderr
         handoff = read_json(output / HANDOFF_METADATA)
         assert done.stdout.splitlines()[-1] == handoff["handoff_id"]
-
-
-# ---- Nothing is left behind -----------------------------------------------------------------------------
-
-
-def test_an_output_folder_that_is_not_free_is_refused(packages, tmp_path):
-    """The same folder twice, a folder inside a run folder, and one whose archive would replace a file."""
-    original = packages["Driven"]
-    package = original.check()
-    first = package.prepare_handoff(tmp_path / "job", **SETTINGS)
-    before = {path: path.stat().st_mtime_ns for path in tmp_path.rglob("*")}
-    with pytest.raises(ValueError, match="must be a new or an empty folder"):
-        package.prepare_handoff(tmp_path / "job", **SETTINGS)
-    with pytest.raises(ValueError, match="lies inside the run folder"):
-        package.prepare_handoff(first.run_dir / "results" / "again", **SETTINGS)
-    assert {path: path.stat().st_mtime_ns for path in tmp_path.rglob("*")} == before
-    shutil.copyfile(original.archive, tmp_path / "submitted.tar.gz")
-    with pytest.raises(ValueError, match="would write its archive over"):
-        package.prepare_handoff(tmp_path / "submitted", **SETTINGS)
-    assert sha256(tmp_path / "submitted.tar.gz") == sha256(original.archive)
-
-
-def test_a_package_that_changed_after_the_check_is_refused(packages, tmp_path):
-    """What is written is what was checked, not what the file holds now."""
-    archive = tmp_path / "package.tar.gz"
-    shutil.copyfile(packages["Driven"].archive, archive)
-    package = Packed(archive, packages["Driven"].input_id).check()
-    shutil.copyfile(packages["Eigenmode"].archive, archive)
-    with pytest.raises(InputPackageError, match="changed since it was checked"):
-        package.prepare_handoff(tmp_path / "new" / "job", **SETTINGS)
-    # The record as it was, and another mesh.
-    files = files_of(packages["Driven"])
-    files["palace.msh"] += b"\n"
-    tarred(archive, files)
-    with pytest.raises(InputPackageError, match=r"palace\.msh"):
-        package.prepare_handoff(tmp_path / "new" / "job", **SETTINGS)
-    assert not (tmp_path / "new").exists()
-
-
-def test_a_refused_setting_leaves_nothing_behind(packages, tmp_path):
-    """The settings are checked by the same code as a simulation's, before anything is written."""
-    package = packages["Driven"].check()
-    for changed, message in (
-        ({"profile": "cloud"}, "is not supported"),
-        ({"executable": "palace\nrm"}, "executable"),
-        ({"resources": {"processes": 0}}, "processes"),
-        ({"setup_commands": ["one\ntwo"]}, "setup command"),
-    ):
-        with pytest.raises((TypeError, ValueError), match=message):
-            package.prepare_handoff(tmp_path / "job", **{**SETTINGS, **changed})
-    assert list(tmp_path.iterdir()) == []
-
-
-FAILURES = {
-    "_extract": "the disk is full",
-    "write_handoff": "the disk is full",
-    "copy": "the disk is full",
-    "copy that is gone": "the disk is full",
-    "source of the copy": "No such file",
-}
-"""The step of ``prepare_handoff`` that fails, and the error it fails with, which is the one the caller must see."""
-
-
-@pytest.mark.parametrize(("step", "message"), FAILURES.items())
-@pytest.mark.parametrize("existing", [False, True])
-def test_a_handoff_that_fails_leaves_nothing_behind(  # noqa: PLR0913 -- two fixtures of pytest's own
-    packages, tmp_path, monkeypatch, step, message, existing
-):
-    """No folder, archive or temporary file, whichever step fails, an empty folder stays, and a new try works."""
-    package = packages["Driven"].check()
-    target = tmp_path / "jobs" / "job"
-    if existing:
-        target.mkdir(parents=True)
-    before = sorted(tmp_path.rglob("*"))
-    with monkeypatch.context() as patch:
-        if step in ("_extract", "write_handoff"):
-            original = getattr(run_folder, step)
-
-            def fail_after(*arguments, **options):
-                original(*arguments, **options)
-                raise OSError("the disk is full")
-
-            patch.setattr(run_folder, step, fail_after)
-        else:
-            fail_to_copy(patch, step)
-        with pytest.raises(OSError, match=message):
-            package.prepare_handoff(target, **SETTINGS)
-    assert sorted(tmp_path.rglob("*")) == before
-    assert package.prepare_handoff(target, **SETTINGS).archive_path.is_file()
-
-
-def fail_to_copy(patch: pytest.MonkeyPatch, step: str) -> None:
-    """The file system has no hard links, and the copy that takes their place fails at ``step``."""
-
-    def link_nothing(source, target) -> None:
-        if step == "source of the copy":
-            os.unlink(source)
-        no_hard_links(source, target)
-
-    def write_some(_content, copy) -> None:
-        copy.write(b"some")
-        if step == "copy that is gone":
-            os.unlink(copy.name)
-        raise OSError("the disk is full")
-
-    patch.setattr(os, "link", link_nothing)
-    patch.setattr(shutil, "copyfileobj", write_some)
-
-
-def no_hard_links(_source, _target) -> None:
-    """``os.link`` on a file system that has none, such as exFAT."""
-    raise OSError(errno.EPERM, "no hard links here")
-
-
-@pytest.mark.parametrize("hard_links", [True, False])
-def test_a_file_that_appears_at_the_last_moment_is_kept(
-    packages, simulations, tmp_path, monkeypatch, hard_links
-):
-    """Another process takes the name right before the finished file gets it: its file stays, ours goes.
-
-    The empty folder of the caller is not touched: it is the same one, with the mode it had.
-    """
-    package = packages["Driven"].check()
-    folder, taken = tmp_path / "job", tmp_path / "job.tar.gz"
-    folder.mkdir()
-    folder.chmod(0o700)
-    before = folder.stat()
-    link = os.link if hard_links else no_hard_links
-
-    def someone_writes_first(source, target) -> None:
-        taken.write_text("someone's")
-        link(source, target)
-
-    monkeypatch.setattr(os, "link", someone_writes_first)
-    with pytest.raises(FileExistsError, match="would write its archive over"):
-        package.prepare_handoff(folder, **SETTINGS)
-    assert taken.read_text() == "someone's"
-    assert (folder.stat().st_ino, folder.stat().st_mode) == (
-        before.st_ino,
-        before.st_mode,
-    )
-    assert sorted(tmp_path.rglob("*")) == [folder, taken]
-    taken.unlink()
-    folder.rmdir()
-
-    with pytest.raises(FileExistsError, match="is not replaced"):
-        simulations["Driven"].write_input_package(taken)
-    assert taken.read_text() == "someone's"
-    assert list(tmp_path.iterdir()) == [taken]
-
-
-@pytest.mark.parametrize("hard_links", [True, False])
-def test_a_folder_that_fills_at_the_last_moment_is_kept(
-    packages, tmp_path, monkeypatch, hard_links
-):
-    """Another process writes into the empty folder once the archive has its name: its file stays, ours go."""
-    folder = tmp_path / "job"
-    folder.mkdir()
-    replace = Path.replace
-
-    def someone_writes_first(path, target):
-        (folder / "notes.txt").write_text("someone's")
-        assert (tmp_path / "job.tar.gz").is_file()
-        return replace(path, target)
-
-    if not hard_links:
-        monkeypatch.setattr(os, "link", no_hard_links)
-    monkeypatch.setattr(Path, "replace", someone_writes_first)
-    with pytest.raises(OSError, match="not empty"):
-        packages["Driven"].check().prepare_handoff(folder, **SETTINGS)
-    assert sorted(tmp_path.rglob("*")) == [folder, folder / "notes.txt"]
-
-
-@pytest.mark.parametrize("mode", [0o700, 0o750])
-def test_an_empty_folder_keeps_its_mode(packages, tmp_path, mode):
-    """Whoever could not look into the folder of the caller cannot read the run either."""
-    folder = tmp_path / "job"
-    folder.mkdir()
-    folder.chmod(mode)
-    packages["Driven"].check().prepare_handoff(folder, **SETTINGS)
-    assert stat.S_IMODE(folder.stat().st_mode) == mode
-    assert (folder / CONFIG).is_file()
-
-
-def test_a_file_system_without_hard_links_gets_the_same_files(
-    simulations, packages, tmp_path, monkeypatch
-):
-    """The copy that takes their place is whole, for the package and for the archive of the run folder."""
-    original = packages["Driven"]
-    with_links = original.check().prepare_handoff(tmp_path / "one" / "job", **SETTINGS)
-    monkeypatch.setattr(os, "link", no_hard_links)
-    copied = packed(simulations["Driven"], tmp_path / "input.tar.gz")
-    assert sha256(copied.archive) == sha256(original.archive)
-    without = copied.check().prepare_handoff(tmp_path / "two" / "job", **SETTINGS)
-    assert without.handoff_id == with_links.handoff_id
-    with (
-        tarfile.open(without.archive_path) as copy,
-        tarfile.open(with_links.archive_path) as linked,
-    ):
-        assert copy.getnames() == linked.getnames()
-    assert {path.name for path in tmp_path.iterdir()} == {"one", "two", "input.tar.gz"}
-    assert {path.name for path in (tmp_path / "two").iterdir()} == {"job", "job.tar.gz"}

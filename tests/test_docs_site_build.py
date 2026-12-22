@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import os
@@ -19,10 +18,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-DEVELOP, STABLE, PRESENTATION = (letter * 40 for letter in "abc")
+DEVELOP, STABLE = (letter * 40 for letter in "ab")
 
 
-def _source_files(version, label):
+def _source_files(version, label, askr="0.14.0"):
     config = f"""project:
   type: website
   source-label: {label}
@@ -64,7 +63,7 @@ format:
         "docs/legacy.qmd": f"Original {label} legacy body.\n",
         "docs/current.qmd": f"Original {label} current body.\n",
         "docs/styles.css": f"original {label} consumer stylesheet",
-        "_extensions/arfiligol/askr/_extension.yml": "version: 0.14.0\n",
+        "_extensions/arfiligol/askr/_extension.yml": f"version: {askr}\n",
         "_extensions/arfiligol/askr/theme.txt": f"theme from {label}",
     }
 
@@ -93,15 +92,6 @@ class _BuildHarness:
     missing_home: bool = False
     quarto_version: str = "1.10.18"
     renders: int = 0
-
-    def source_export(self, files):
-        """Write a real clean export for preview identity and inventory checks."""
-        destination = self.root / "export"
-        for name, value in files.items():
-            path = destination / name
-            path.parent.mkdir(exist_ok=True, parents=True)
-            path.write_text(value)
-        return destination
 
     def open_archive(self, url, *, timeout):
         """Double only the network boundary with genuine tar archive responses."""
@@ -152,13 +142,6 @@ class _BuildHarness:
             stdout = ""
         return subprocess.CompletedProcess(args, 0, stdout=stdout, stderr="")
 
-    def current_commit(self, args, **kwargs):
-        """Double the one local Git identity lookup without changing the checkout."""
-        assert args == ["git", "rev-parse", "HEAD"]
-        assert kwargs == {"cwd": self.script.resolve().parents[1], "text": True}
-        self.calls.append(["presentation-head"])
-        return PRESENTATION + "\n"
-
     def invoke(self, *extra):
         """Run the actual CLI and serialize observations outside its operation catch."""
         output = self.root / "publication"
@@ -186,11 +169,7 @@ class _BuildHarness:
             }
         else:
             outcome = {"status": "success"}
-        files = {
-            path.relative_to(output).as_posix(): path.read_text()
-            for path in sorted(output.rglob("*"))
-            if path.is_file()
-        }
+        files = _files_of(output)
         if destination := os.environ.get("DOCS_SITE_EVIDENCE"):
             evidence = Path(destination)
             evidence.mkdir(exist_ok=True, parents=True)
@@ -218,11 +197,9 @@ def publisher(tmp_path, monkeypatch):
     harness.sources = {
         DEVELOP: _source_files("2.1.0", "development"),
         STABLE: _source_files("2.0.0", "stable"),
-        PRESENTATION: _source_files("2.1.0", "presentation"),
     }
     monkeypatch.setattr(urllib.request, "urlopen", harness.open_archive)
     monkeypatch.setattr(subprocess, "run", harness.run_command)
-    monkeypatch.setattr(subprocess, "check_output", harness.current_commit)
     monkeypatch.setattr(sys, "argv", [])
     rename = os.rename
 
@@ -248,12 +225,10 @@ def test_both_versions_render_from_their_own_sources_and_publish_after_all_rende
         ("preview", "Preview", ["develop"]),
         ("v2.0.0", "2.0.0", ["main"]),
     ]
-    assert build["preview"] is False
     verification = ROOT / ".github/pages-assets/google76ef899619e30d2a.html"
     assert (output / verification.name).read_bytes() == verification.read_bytes()
     assert [call[1] for call in publisher.calls if call[0] == "archive"] == [
         DEVELOP,
-        PRESENTATION,
         STABLE,
     ]
     assert publisher.calls[-1] == ["rename", "site", "publication"]
@@ -392,13 +367,12 @@ def test_a_moved_folder_routes_its_old_files_to_the_new_folder(publisher):
     moved = "---\ntitle: Moved\naliases:\n  - ../../old/moved.html\n---\n"
     merged = "---\ntitle: Merged\naliases:\n  - ../../old/merged-away.html\n---\n"
     renamed = "---\ntitle: Renamed\naliases:\n  - ../../kept/before.html\n---\n"
-    for commit in (DEVELOP, PRESENTATION):
-        publisher.sources[commit] |= {
-            "docs/area/new/moved.qmd": moved,
-            "docs/area/new/receiver.qmd": merged,
-            "docs/area/new/chart.html": "<p>chart</p>\n",
-            "docs/area/other/after.qmd": renamed,
-        }
+    publisher.sources[DEVELOP] |= {
+        "docs/area/new/moved.qmd": moved,
+        "docs/area/new/receiver.qmd": merged,
+        "docs/area/new/chart.html": "<p>chart</p>\n",
+        "docs/area/other/after.qmd": renamed,
+    }
 
     output = publisher.invoke()
     missing = (output / "404.html").read_text()
@@ -415,36 +389,75 @@ def test_a_moved_folder_routes_its_old_files_to_the_new_folder(publisher):
     assert not (output / "preview/docs/old").exists()
 
 
-def test_preview_binds_inventory_without_published_commit_attribution(publisher):
-    """A clean export has its own content and presentation inventory identity."""
-    source = publisher.source_export(_source_files("2.1.0", "candidate"))
-    inventory = {
-        path.relative_to(source).as_posix(): hashlib.sha256(
-            path.read_bytes()
-        ).hexdigest()
-        for path in sorted(source.rglob("*"))
+@pytest.mark.parametrize(
+    ("branch", "root"), [("develop", "preview"), ("main", "v2.1.0")]
+)
+def test_a_merge_is_built_before_it_is_made_as_pages_builds_it_after(
+    publisher, branch, root
+):
+    """A pull request into develop is the new preview, a promotion the new release: every file is the same."""
+    merge = "d" * 40
+    publisher.sources[merge] = _source_files("2.1.0", "merge")
+    before = publisher.invoke("--merge", branch, merge)
+    built = _files_of(before)
+    before.rename(publisher.root / "before")
+    publisher.branches[branch] = merge
+    assert built == _files_of(publisher.invoke())
+
+    observed = json.loads(built[root + "/render-observation.json"])
+    for project in ("", "zh-TW/"):
+        assert "Original merge" in observed[project + "index.qmd"]
+        website = json.loads(observed[project + "_quarto-pages.yml"])["website"]
+        assert website["repo-branch"] == merge
+        assert website["site-url"].endswith(f"/scgsim/{root}/{project}")
+        menu = json.loads(built[f"{root}/{project}askr-versions.json"])
+        assert len(menu["versions"]) == 2
+
+
+def test_a_promotion_takes_the_routes_of_moved_folders_from_develop(publisher):
+    """As Pages does, which has no other checkout to take them from: the release holds the page without its alias."""
+    merge = "d" * 40
+    page = "docs/new/moved.qmd"
+    publisher.sources[merge] = _source_files("2.1.0", "merge") | {page: "Moved.\n"}
+    alias = "---\ntitle: Moved\naliases:\n  - ../old/moved.html\n---\n"
+    publisher.sources[DEVELOP][page] = alias
+    output = publisher.invoke("--merge", "main", merge)
+    missing = (output / "404.html").read_text()
+    for root in ("/scgsim/v2.1.0/", "/scgsim/preview/"):
+        old, new = root + "docs/old/chart.html", root + "docs/new/chart.html"
+        assert _missing_page_route(missing, old) == new
+    build = json.loads((output / "build.json").read_text())
+    assert build["presentation_commit"] == DEVELOP
+
+
+def test_a_merge_into_a_branch_the_site_does_not_have_is_refused(publisher, capsys):
+    """The site is built from two branches; the commit of a third would be left out without a word."""
+    with pytest.raises(SystemExit, match="2"):
+        publisher.invoke("--merge", "topic", "d" * 40)
+    assert "develop and main" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("branch", ["develop", "main"])
+@pytest.mark.parametrize("value", ["", "develop", "d" * 7, "D" * 40, "d" * 40 + "\n"])
+def test_a_commit_is_named_in_full_or_nothing_is_built(publisher, branch, value):
+    """An empty value, as of a variable that is not set, or a branch, which can move while the site is built."""
+    sys.argv = [str(publisher.script)]
+    build = runpy.run_path(str(publisher.script))["build"]
+    output = publisher.root / "publication"
+    with pytest.raises(ValueError, match=f"{branch}: not a full commit SHA"):
+        build({**publisher.branches, branch: value}, output, "quarto-test")
+    with pytest.raises(ValueError, match=f"{branch}: not a full commit SHA"):
+        publisher.invoke("--merge", branch, value)
+    assert not [call for call in publisher.calls if call[0] == "archive"]
+    assert not output.exists()
+
+
+def _files_of(output):
+    return {
+        path.relative_to(output).as_posix(): path.read_text()
+        for path in sorted(output.rglob("*"))
         if path.is_file()
     }
-    digest = hashlib.sha256(
-        json.dumps(inventory, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
-    output = publisher.invoke(
-        "--candidate-source", source, "--presentation-commit", PRESENTATION
-    )
-    manifest = json.loads((output / "build.json").read_text())
-    assert manifest["preview"] is True
-    assert not (output / "google76ef899619e30d2a.html").exists()
-    assert manifest["presentation_export_sha256"] == digest
-    candidate = manifest["versions"][0]
-    assert candidate["candidate_inventory"] == inventory
-    assert candidate["candidate_export_sha256"] == digest
-    assert "content_commit" not in candidate
-    assert "presentation_commit" not in manifest
-    assert [call[1] for call in publisher.calls if call[0] == "archive"] == [STABLE]
-    observed = json.loads((output / "preview/render-observation.json").read_text())
-    assert "repo-actions: [issue]" in observed["_quarto.yml"]
-    assert "repo-branch" not in json.loads(observed["_quarto-pages.yml"])["website"]
-    assert not (source / "_quarto-pages.yml").exists()
 
 
 @pytest.mark.parametrize("failed_render", (0, 1))
@@ -467,19 +480,6 @@ def test_tool_and_output_failure_priority(publisher, first_error):
     expected = {"quarto": RuntimeError, "output": FileExistsError}
     with pytest.raises(expected[first_error]):
         publisher.invoke()
-    assert not any(call[0] == "archive" for call in publisher.calls)
-
-
-@pytest.mark.parametrize("forbidden", (".git", "_site", ".quarto", "symlink"))
-def test_candidate_must_be_a_clean_export(publisher, forbidden):
-    """Preview identity rejects checkout, render and symbolic-link source exports."""
-    source = publisher.source_export(_source_files("2.1.0", "candidate"))
-    if forbidden == "symlink":
-        (source / "linked").symlink_to(source / "index.qmd")
-    else:
-        (source / forbidden).mkdir()
-    with pytest.raises(ValueError, match="candidate"):
-        publisher.invoke("--candidate-source", source)
     assert not any(call[0] == "archive" for call in publisher.calls)
 
 
@@ -514,21 +514,24 @@ def test_missing_home_page_is_a_render_failure(publisher):
 @pytest.mark.parametrize("profile", ("_quarto-pages.yml", "zh-TW/_quarto-pages.yml"))
 def test_source_owned_pages_profile_remains_an_error(publisher, profile):
     """Publisher profiles must not replace an existing source-owned profile."""
-    source = publisher.source_export(
-        {**_source_files("2.1.0", "candidate"), profile: "original profile\n"}
-    )
+    publisher.sources[DEVELOP][profile] = "original profile\n"
     with pytest.raises(
         RuntimeError, match="source already owns the Pages profile name"
     ):
-        publisher.invoke("--candidate-source", source)
+        publisher.invoke()
     assert publisher.renders == 0
     assert not (publisher.root / "publication").exists()
 
 
-def test_build_metadata_records_verified_askr_commit(publisher):
-    """Publication metadata names the separately verified Askr 0.14.0 commit."""
+def test_build_metadata_records_the_askr_of_each_version(publisher):
+    """Each version renders with the copy of Askr it holds, so each has the version that copy states."""
+    publisher.sources = {
+        DEVELOP: _source_files("2.1.0", "development", askr="0.23.1"),
+        STABLE: _source_files("2.0.0", "stable", askr="0.14.0"),
+    }
     output = publisher.invoke()
-    assert (
-        json.loads((output / "build.json").read_text())["askr_commit"]
-        == "ab12c10b61d590c00ce1316f700ed56227027d71"
-    )
+    versions = json.loads((output / "build.json").read_text())["versions"]
+    assert {version["slug"]: version["askr_version"] for version in versions} == {
+        "preview": "0.23.1",
+        "v2.0.0": "0.14.0",
+    }

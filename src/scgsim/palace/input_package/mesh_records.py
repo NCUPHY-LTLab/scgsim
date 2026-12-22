@@ -3,8 +3,9 @@
 The mesh manifest states the physical groups Gmsh read back from the ``palace.msh`` it was made with: the name, the
 elements and the geometry entities of each.  Gmsh numbers the entities in an order made from the geometry, so two
 layouts of one study that share every name still differ here.  A mesh Palace refined from that ``palace.msh`` has
-its attributes and, in the elements it kept from before refinement, its volumes.  The reused-mesh record names the
-file that was reused and the values that were changed for this run.
+its attributes and, before the refinement the file states, as many elements in each.  Both have elements of the order
+``mesh()`` was asked for.  The reused-mesh record names the file that was reused and the values that were changed for
+this run.
 """
 
 from __future__ import annotations
@@ -36,6 +37,8 @@ def note_mesh_records(
     with problems.noted(MESH_MANIFEST):
         # It describes the mesh SCGSim built; a mesh Palace refined from it is named by the reused-mesh record.
         require_equal("mesh_file", manifest["mesh_file"], MESH)
+        stated_order = manifest["meshing"]["mesher"]["geometry_order"]
+        require_equal("meshing.mesher.geometry_order", stated_order, contents.order)
         if mesh == MESH:
             _require_built_mesh(manifest, contents)
         else:
@@ -78,10 +81,10 @@ def _require_built_mesh(manifest: Mapping[str, Any], contents: MeshContents) -> 
 
 
 def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -> None:
-    """The mesh has the attributes the manifest states, and was refined from volumes of as many elements.
+    """The mesh has the attributes the manifest states, and was refined from as many elements of each.
 
-    Before it refines, Palace splits some elements at a conductor sheet, an inner face with metal on both sides, so
-    on Route A a volume may have had more.
+    Before it refines, Palace opens the mesh at a conductor sheet, an inner face with metal on both sides, and
+    splits some elements there.  So on Route A a sheet has twice its triangles, and a group may have had more.
     """
     regions = _regions(manifest)
     require_equal(
@@ -95,10 +98,10 @@ def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -
             contents.groups[dimension, attribute].elements,
             region["element_count"],
         )
-        if dimension == 3 and not (found == stated or (sheets and found > stated)):
+        if not (found == stated or (sheets and found > stated)):
             raise ValueError(
-                f"does not describe the mesh Palace refined: volume {attribute} had {stated} elements before, "
-                f"and the mesh was refined from {found}"
+                f"does not describe the mesh Palace refined: its physical group {attribute} of dimension "
+                f"{dimension} had {stated} elements before, and the mesh was refined from {found}"
             )
 
 

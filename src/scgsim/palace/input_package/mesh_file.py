@@ -7,8 +7,12 @@ name ends in ``.meshgz``, in the one format of nonconforming refinement, the onl
 of.  That format lists the refined elements together with the ones they came from, so only the elements that are
 solved are counted.
 
-A file is read to its end, and one that is cut short or has a section Palace could not read is refused.  A row counts
-as a node only when it has three finite coordinates, and as an element only when it names nodes the file has.
+A file is read to its end, and nothing in it is passed over: a line is one that Gmsh or MFEM writes, in its place, and
+what it says is taken into ``MeshContents`` or compared with the rest of the file (``closed_mesh``, and
+``refined_mesh`` for one Palace saved).  A comment, a section, a value in a head or a row other than theirs is
+refused.  Two things are only read as numbers, because nothing in a package says what they must be: the coordinates
+of the nodes, but for what the refinement fixes in a mesh Palace saved, and the numbers Gmsh gives the elements,
+which Palace does not use.
 """
 
 from __future__ import annotations
@@ -16,16 +20,19 @@ from __future__ import annotations
 import re
 import zlib
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
+from math import comb
 from typing import NamedTuple
 
 import numpy as np
 
 from scgsim.contracts.palace_run_folder import MESH
 
+from .closed_mesh import ClosedMesh, require_different_nodes
+from .refined_mesh import ElementRows, RefinedMesh
+
 _LONGEST_LINE = 1 << 20
 _BLOCK = 1 << 20
-_MOST_MEMBERS = 16
 _MOST_GROUPS = 1 << 20
 """More physical groups, or pairs of a group and an entity, than a design has; a made-up mesh could have as many
 as elements, and the check would hold them all in memory."""
@@ -34,23 +41,23 @@ as elements, and the check would hold them all in memory."""
 class MeshGroup(NamedTuple):
     """One physical group of a mesh file.
 
-    ``elements`` of a volume in a mesh Palace refined are the ones it had before; it is None for a surface there,
-    and so is the ``name`` of either.  ``entities`` are the tags of the geometry its elements lie on, which only
-    ``palace.msh`` has.
+    ``elements`` in a mesh Palace refined are the ones it had before.  The ``name`` and the ``entities``, the tags
+    of the geometry its elements lie on, are only in ``palace.msh``.
     """
 
-    elements: int | None
+    elements: int
     name: str | None = None
     entities: frozenset[int] = frozenset()
 
 
 class MeshContents(NamedTuple):
-    """The nodes of a mesh file, None for one Palace saved, the tetrahedra that are solved, and its physical groups
-    by dimension and attribute."""
+    """The nodes of a mesh file, None for one Palace saved, the tetrahedra that are solved, its physical groups by
+    dimension and attribute, and the order of its elements: 1 for straight ones."""
 
     nodes: int | None
     tetrahedra: int
     groups: Mapping[tuple[int, int], MeshGroup]
+    order: int = 1
 
 
 def mesh_contents(name: str, blocks: Iterator[bytes]) -> MeshContents:
@@ -80,17 +87,32 @@ def _whole_lines(blocks: Iterator[bytes]) -> Iterator[bytes]:
         raise ValueError("ends in the middle of a line")
 
 
+_MEMBER_HEAD = re.compile(rb"\x1f\x8b\x08\x00{6}[\x03\x13]")
+"""The ten bytes at the start of a gzip member as zlib writes them for Palace: no file name, comment, extra field or
+time, and the system, 3 for Unix and 19 for macOS."""
+_MEMBER_HEAD_BYTES = 10
+_MOST_MEMBERS = 16
+
+
 def _unpacked(blocks: Iterator[bytes]) -> Iterator[bytes]:
     """The content of the gzip file ``blocks`` in small pieces, checked to the end of the last member.
 
     MFEM starts another member each time it flushes the file, so a whole mesh is in three: the text, its last line
     and nothing.
     """
-    member, members = zlib.decompressobj(zlib.MAX_WBITS | 16), 1
+    member, members, rest = None, 0, b""
     for block in blocks:
-        packed = block
+        packed, rest = rest + block, b""
         while packed:
-            if member.eof:
+            if member is None:
+                if len(packed) < _MEMBER_HEAD_BYTES:
+                    rest = packed
+                    break
+                if _MEMBER_HEAD.match(packed) is None:
+                    raise ValueError(
+                        "is not a gzip file as Palace writes one, which has no file name, time or comment in the "
+                        "header of any of its parts"
+                    )
                 member, members = zlib.decompressobj(zlib.MAX_WBITS | 16), members + 1
                 if members > _MOST_MEMBERS:
                     raise ValueError("is compressed in more pieces than a mesh is")
@@ -99,7 +121,9 @@ def _unpacked(blocks: Iterator[bytes]) -> Iterator[bytes]:
             except zlib.error as error:
                 raise ValueError(f"is not a gzip file: {error}") from error
             packed = member.unused_data if member.eof else member.unconsumed_tail
-    if not member.eof:
+            if member.eof:
+                member = None
+    if rest or member is not None or not members:
         raise ValueError("ends before its compressed mesh does")
 
 
@@ -112,55 +136,89 @@ def _numbers(rows: bytes, dtype: type = np.float64) -> np.ndarray:
     return np.fromstring(rows, dtype=dtype, sep=" ") if rows else np.empty(0, dtype)
 
 
-def _count(counter: Counter[bytes], found: Iterable[bytes]) -> None:
-    counter.update(found)
-    if len(counter) > _MOST_GROUPS:
-        raise ValueError("has more physical groups than a design has")
+_NUMBERS_END = 1 << 31
+"""MFEM reads the numbers of elements, nodes and attributes as 32-bit integers."""
+
+
+def _whole_numbers(rows: bytes, pattern: re.Pattern[bytes], what: str) -> np.ndarray:
+    """The numbers of ``rows``, once ``pattern`` matches each line; one it does not match is no ``what``."""
+    if len(pattern.findall(rows)) != rows.count(b"\n"):
+        raise ValueError(
+            f"has a row that is not {what} as such a file writes it, or fewer rows than it states"
+        )
+    numbers = _numbers(rows, np.int64)
+    if numbers.max() >= _NUMBERS_END:
+        raise ValueError("has a number larger than MFEM can read")
+    return numbers.astype(np.int32)
 
 
 # ---- A mesh Palace saved: MFEM text ------------------------------------------------------------------------
 
 _HEAD_BYTES = 1 << 12
-_NOTES = rb"(?:#.*\n|\n)*"
 _NUMBER = rb"[1-9][0-9]{0,9}"
-_ELEMENTS_HEAD = re.compile(
-    rb"MFEM NC mesh v1\.0\n"
-    + _NOTES
-    + rb"dimension\n3\n"
-    + _NOTES
-    + rb"rank\n0\n"
-    + _NOTES
-    + rb"elements\n("
-    + _NUMBER
-    + rb")\n"
+
+
+def _head(text: bytes, value: bytes = _NUMBER) -> re.Pattern[bytes]:
+    """The lines MFEM writes before the rows of a section: ``text``, comments included, and one ``value``."""
+    before, after = map(re.escape, text.split(b"?"))
+    return re.compile(before + b"(" + value + b")" + after)
+
+
+_ELEMENTS_HEAD = _head(
+    b"""MFEM NC mesh v1.0
+
+# NCMesh supported geometry types:
+# SEGMENT     = 1
+# TRIANGLE    = 2
+# SQUARE      = 3
+# TETRAHEDRON = 4
+# CUBE        = 5
+# PRISM       = 6
+# PYRAMID     = 7
+
+dimension
+3
+
+rank
+0
+
+# rank attr geom ref_type nodes/children
+elements
+?
+"""
 )
-"""The start of the file up to its first element: the format, comments, and the number of elements."""
-_BOUNDARY_HEAD = re.compile(_NOTES + rb"boundary\n(" + _NUMBER + rb")\n")
-_PARENTS_HEAD = re.compile(_NOTES + rb"vertex_parents\n(" + _NUMBER + rb")\n")
-_NODES_HEAD = re.compile(
-    _NOTES
-    + rb"nodes\nFiniteElementSpace\nFiniteElementCollection: ([A-Za-z0-9_@.-]+)\nVDim: 3\nOrdering: 1\n\n"
+_BOUNDARY_HEAD = _head(b"\n# attr geom nodes\nboundary\n?\n")
+_PARENTS_HEAD = _head(b"\n# vert_id p1 p2\nvertex_parents\n?\n")
+_NODES_HEAD = _head(
+    b"""
+# mesh curvature GridFunction
+nodes
+FiniteElementSpace
+FiniteElementCollection: H1_3D_P?
+VDim: 3
+Ordering: 1
+
+""",
+    rb"[1-9]|10",
 )
-_FIRST_ORDER = b"H1_3D_P1"
-"""The nodes of a mesh of straight elements, one for each corner; other elements have more nodes than corners."""
+"""The nodes of elements of one order from 1 to 10, the orders MFEM reads of ``palace.msh``.  It names any other kind
+of nodes otherwise, and Palace makes none of a mesh from ``mesh()``."""
 _END = re.compile(rb"\nmfem_mesh_end\n")
 
-_MOST_ROWS = (1 << 31) - 1
-"""MFEM numbers its elements and nodes with 32-bit integers."""
+_MOST_ELEMENTS = 1 << 25
+"""33 million, almost five times the largest mesh Palace has refined a design into; the check holds the elements in
+memory, about 200 bytes each, and a made-up file could state any number."""
 
 # The rows of each section, whole lines as MFEM writes them.  Geometry 2 is a triangle and 4 a tetrahedron.  An
-# element is one that is solved, one refined into eight others (refinement type 7, the only one of a tetrahedron),
-# or an unused place.  The group of each is its attribute.
-_LEAF_ROW = re.compile(
-    rb"^0 (" + _NUMBER + rb") 4 0((?: [0-9]{1,10}){4})$", re.MULTILINE
+# element is one that is solved, with its corners, or one refined into eight others (refinement type 7, the only one
+# of a tetrahedron), with those.  Its second number is its attribute.
+_ELEMENT_ROW = re.compile(
+    rb"^(?:0 " + _NUMBER + rb" 4 0(?: [0-9]{1,10}){4}"
+    rb"|-1 " + _NUMBER + rb" 4 7(?: [0-9]{1,10}){8})$",
+    re.MULTILINE,
 )
-_REFINED_ROW = re.compile(
-    rb"^-1 (" + _NUMBER + rb") 4 7((?: [0-9]{1,10}){8})$", re.MULTILINE
-)
-_UNUSED_ROW = re.compile(rb"^-?[0-9]+ [0-9]+ -1$", re.MULTILINE)
-_BOUNDARY_ROW = re.compile(
-    rb"^(" + _NUMBER + rb") 2((?: [0-9]{1,10}){3})$", re.MULTILINE
-)
+_SOLVED_COLUMNS, _REFINED_COLUMNS = 8, 12
+_BOUNDARY_ROW = re.compile(rb"^" + _NUMBER + rb" 2(?: [0-9]{1,10}){3}$", re.MULTILINE)
 _PARENTS_ROW = re.compile(rb"^[0-9]{1,10}(?: [0-9]{1,10}){2}$", re.MULTILINE)
 _PLACE_ROW = re.compile(rb"^" + _REAL + rb"(?: " + _REAL + rb"){2}$", re.MULTILINE)
 
@@ -222,149 +280,104 @@ def _saved_mesh(lines: _Lines) -> MeshContents:
     head = lines.take(_ELEMENTS_HEAD)
     if head is None:
         raise ValueError(
-            "does not start as a mesh Palace refined and saved: MFEM NC mesh v1.0, of dimension 3 and with a "
-            "number of elements"
+            "does not start as a mesh Palace refined and saved: MFEM NC mesh v1.0 of dimension 3, with the "
+            "comments MFEM writes and no other text, and a number of elements"
         )
-    elements = _refined_elements(lines, int(head[1]))
-    surfaces: Counter[bytes] = Counter()
+    mesh = RefinedMesh(_elements(lines, int(head[1])))
     boundary = lines.take(_BOUNDARY_HEAD)
     if boundary is None:
         raise ValueError(
             "does not hold as many elements as it states, and then its boundary"
         )
-    for rows in lines.rows(int(boundary[1])):
-        found = _BOUNDARY_ROW.findall(rows)
-        _require_all_rows(rows, len(found), "boundary element that is no triangle")
-        attributes, corners = zip(*found, strict=True)
-        _count(surfaces, attributes)
-        elements.require_corners(b"".join(corners))
-    if (parents := lines.take(_PARENTS_HEAD)) is not None:
-        for rows in lines.rows(int(parents[1])):
-            found = _PARENTS_ROW.findall(rows)
-            _require_all_rows(
-                rows, len(found), "node between two others that is not one"
-            )
-            elements.require_corners(rows)
-    _require_places(lines, elements.corners)
+    if int(boundary[1]) > min(4 * mesh.tetrahedra, _MOST_ELEMENTS):
+        raise ValueError("states more triangles than the surfaces of its elements have")
+    triangles = _rows(lines, _BOUNDARY_ROW, int(boundary[1]), "a triangle of a surface")
+    surfaces = mesh.surfaces(np.delete(triangles, 1, axis=1))
+    parents = lines.take(_PARENTS_HEAD)
+    _require_hanging_nodes(lines, 0 if parents is None else int(parents[1]), mesh)
+    order = _require_places(lines, mesh)
     if lines.take(_END) is None or not lines.at_end():
         raise ValueError("does not end where its nodes end")
     groups = {
-        (3, int(attribute)): MeshGroup(count)
-        for attribute, count in elements.before_refinement().items()
-    } | {(2, int(attribute)): MeshGroup(None) for attribute in surfaces}
-    return MeshContents(None, elements.solved.total(), groups)
+        (dimension, attribute): MeshGroup(count)
+        for dimension, counts in ((3, mesh.volumes()), (2, surfaces))
+        for attribute, count in counts.items()
+    }
+    return MeshContents(None, mesh.tetrahedra, groups, order)
 
 
-def _require_places(lines: _Lines, corners: int) -> None:
-    """The nodes of the mesh are three finite coordinates each, and the elements have ``corners`` of them as corners."""
+def _require_hanging_nodes(lines: _Lines, stated: int, mesh: RefinedMesh) -> None:
+    """The next ``stated`` rows are the nodes refinement made in ``mesh``, each with the two it lies between."""
+    if stated == len(mesh.hanging_nodes):
+        rows = _rows(lines, _PARENTS_ROW, stated, "a node between two others")
+        rows = rows[np.argsort(rows[:, 0])]
+        rows[:, 1:].sort(axis=1)
+        if (rows == mesh.hanging_nodes).all():
+            return
+    raise ValueError(
+        "does not state the nodes between two others that the refinement of its elements makes"
+    )
+
+
+def _require_places(lines: _Lines, mesh: RefinedMesh) -> int:
+    """The order of the elements of ``mesh``: it has as many nodes, of three finite coordinates each."""
     head = lines.take(_NODES_HEAD)
     if head is None:
-        raise ValueError("does not hold its nodes after its boundary")
-    nodes = 0
+        raise ValueError(
+            "does not hold its nodes after its boundary as Palace writes those of a mesh from mesh(): "
+            "H1_3D_P1 for straight elements, or of a higher order"
+        )
+    nodes, order = 0, int(head[1])
+    corners: list[np.ndarray] = []
     for rows in lines.rows_to_an_empty_line():
         found = len(_PLACE_ROW.findall(rows))
-        if found != rows.count(b"\n") or not np.isfinite(_numbers(rows)).all():
+        if (
+            found != rows.count(b"\n")
+            or not np.isfinite(places := _numbers(rows)).all()
+        ):
             raise ValueError("has a node without three finite coordinates")
+        if nodes < mesh.corner_nodes:
+            corners.append(places.reshape(-1, 3))
         nodes += found
-    if nodes < corners or (head[1] == _FIRST_ORDER and nodes > corners):
+    if nodes != (expected := mesh.node_count(order)):
         raise ValueError(
-            f"has the coordinates of {nodes} nodes, and its elements have {corners} corners"
+            f"has the coordinates of {nodes} nodes, and its elements, of order {order}, have {expected}"
         )
+    mesh.require_places(np.concatenate(corners), straight=order == 1)
+    return order
 
 
-def _refined_elements(lines: _Lines, stated: int) -> _Refinement:
-    if stated > _MOST_ROWS:
-        raise ValueError(f"states {stated} elements, more than MFEM can number")
-    elements = _Refinement(stated)
+def _elements(lines: _Lines, stated: int) -> ElementRows:
+    """The element section, of ``stated`` rows."""
+    if stated > _MOST_ELEMENTS:
+        raise ValueError(f"states {stated} elements, more than a refined mesh has")
+    pieces, first = [], 0
     for rows in lines.rows(stated):
-        elements.read(rows)
-    return elements
-
-
-def _require_all_rows(rows: bytes, found: int, other: str) -> None:
-    """Refuse ``rows`` unless all of them were ``found`` to be what the section holds, and none is the ``other``."""
-    if found != rows.count(b"\n"):
-        raise ValueError(
-            f"has a {other} as Palace writes one, or fewer rows than it states"
+        numbers = _whole_numbers(rows, _ELEMENT_ROW, "a tetrahedron")
+        text = np.frombuffer(rows, dtype=np.uint8)
+        ends = np.flatnonzero(text == ord("\n"))
+        refined = text[np.concatenate([[0], ends[:-1] + 1])] == ord("-")
+        columns = np.where(refined, _REFINED_COLUMNS, _SOLVED_COLUMNS)
+        starts = np.cumsum(columns) - columns
+        corners = np.zeros((len(ends), 4), dtype=np.int32)
+        corners[~refined] = numbers[starts[~refined][:, None] + np.arange(4, 8)]
+        children = numbers[starts[refined][:, None] + np.arange(4, 12)]
+        pieces.append(
+            (numbers[starts + 1], corners, first + np.flatnonzero(refined), children)
         )
+        first += len(ends)
+    return ElementRows(*map(np.concatenate, zip(*pieces, strict=True)))
 
 
-class _NumberSet:
-    """Whole numbers below ``limit``, one bit of memory each."""
-
-    def __init__(self, limit: int) -> None:
-        self._limit = limit
-        self._bits = np.zeros(limit // 8 + 1, dtype=np.uint8)
-
-    def add(self, numbers: np.ndarray) -> int:
-        """Add ``numbers``, all different, and return how many of them were new."""
-        new = numbers[~self.has(numbers)]
-        np.bitwise_or.at(self._bits, new >> 3, self._bit(new))
-        return len(new)
-
-    def has(self, numbers: np.ndarray) -> np.ndarray:
-        """Whether each of ``numbers`` is there; one that could not be is refused."""
-        if len(numbers) and numbers.max() >= self._limit:
-            raise ValueError("names an element or a node it does not have")
-        return (self._bits[numbers >> 3] & self._bit(numbers)) != 0
-
-    @staticmethod
-    def _bit(numbers: np.ndarray) -> np.ndarray:
-        return np.left_shift(1, numbers & 7).astype(np.uint8)
-
-
-class _Refinement:
-    """The elements of a nonconforming mesh: ``solved``, by attribute, and ``refined``, each replaced by eight others,
-    its children, and how many nodes the solved ones have as ``corners``.
-
-    MFEM solves an element once for every refined element that names it as a child, so a second one would hide
-    elements from the count.  It is refused: Palace writes each child under one element.  The count is therefore
-    never below what is solved.  It is above only for a made-up mesh with refined elements that are children of
-    each other: MFEM reaches none of these.
-    """
-
-    def __init__(self, elements: int) -> None:
-        self.solved: Counter[bytes] = Counter()
-        self.refined: Counter[bytes] = Counter()
-        self.corners = 0
-        self._children = _NumberSet(elements)
-        self._corners = _NumberSet(_MOST_ROWS)
-
-    def read(self, rows: bytes) -> None:
-        """Take the next ``rows`` of the element section."""
-        solved = _LEAF_ROW.findall(rows)
-        refined = _REFINED_ROW.findall(rows)
-        unused = len(_UNUSED_ROW.findall(rows))
-        _require_all_rows(
-            rows, len(solved) + len(refined) + unused, "element that is no tetrahedron"
-        )
-        if solved:
-            attributes, corners = zip(*solved, strict=True)
-            _count(self.solved, attributes)
-            named = np.unique(_numbers(b"".join(corners), np.int64))
-            self.corners += self._corners.add(named)
-        if refined:
-            attributes, children = zip(*refined, strict=True)
-            _count(self.refined, attributes)
-            replaced = _numbers(b"".join(children), np.int64)
-            different = np.unique(replaced)
-            if self._children.add(different) != len(replaced):
-                raise ValueError("refines two elements into the same one")
-
-    def require_corners(self, rows: bytes) -> None:
-        """Refuse ``rows`` of node numbers when one is no corner of an element that is solved."""
-        if not self._corners.has(_numbers(rows, np.int64)).all():
-            raise ValueError("names a node that no element has")
-
-    def before_refinement(self) -> dict[bytes, int]:
-        """How many elements of each attribute the mesh had before Palace refined it.
-
-        A child has the attribute of the element it replaces a part of.
-        """
-        return {
-            attribute: self.solved[attribute] - 7 * self.refined[attribute]
-            for attribute in self.solved | self.refined
-        }
+def _rows(
+    lines: _Lines, pattern: re.Pattern[bytes], stated: int, what: str
+) -> np.ndarray:
+    """The numbers of the next ``stated`` lines, each of them ``what`` and matched whole by ``pattern``."""
+    pieces = [
+        _whole_numbers(rows, pattern, what).reshape(rows.count(b"\n"), -1)
+        for rows in lines.rows(stated)
+    ]
+    return np.concatenate(pieces) if pieces else np.empty((0, 3), dtype=np.int32)
 
 
 # ---- palace.msh: MSH 2.2 text --------------------------------------------------------------------------------
@@ -376,6 +389,7 @@ _KEYWORD = re.compile(rb"^\$([A-Za-z]+)\n", re.MULTILINE)
 _VERSION = b"2.2 0 8"
 """MSH 2.2 as text, the one form ``mesh()`` writes."""
 _OTHER_SECTIONS = "does not have the sections of an MSH 2.2 text mesh"
+_ELEMENT = "a triangle or a tetrahedron, the triangles first and all of one order,"
 _NAME = re.compile(rb"^([23] " + _NUMBER + rb') "(.*)"$', re.MULTILINE)
 _NODE_ROW = re.compile(rb"^[0-9]{1,10}(?: " + _REAL + rb"){3}$", re.MULTILINE)
 
@@ -393,45 +407,26 @@ def _built_mesh(texts: Iterator[bytes]) -> MeshContents:
     return reader.contents()
 
 
-def _element_rows(nodes: int) -> dict[int, re.Pattern[bytes]]:
-    """The whole line of a surface and a volume element, by dimension, in a mesh of ``nodes`` nodes."""
-    return {
-        dimension: _element_row(codes, dimension, _up_to(nodes))
-        for dimension, codes in _CODES.items()
-    }
+_FIRST_CODE = re.compile(rb"[0-9]+ ([0-9]{1,2}) ")
+_TAGS, _FIRST_NODE = 3, 5
+"""The columns of an element row where its tags start, the attribute and the entity, and its nodes."""
 
 
-def _element_row(
-    codes: tuple[int, ...], dimension: int, node: str
-) -> re.Pattern[bytes]:
-    """The whole line of an element of these ``codes`` as Gmsh writes it: its number, code, two tags and nodes.
-
-    ``node`` matches the number of a node.  What the pattern gives of a line is the two tags, the attribute and the
-    entity.
-    """
-    rows = []
-    corners = nodes = dimension + 1
-    for order, code in enumerate(codes, start=1):
-        rows.append(rf"{code} 2(?: [0-9]+){{2}}(?: {node}){{{nodes}}}")
-        # The nodes of the simplex of the next order.
-        nodes = nodes * (order + corners) // (order + 1)
-    tags = r"(?=[0-9]+ 2 ([0-9]{1,10} [0-9]{1,10}) )"
-    return re.compile(rf"^[0-9]+ {tags}(?:{'|'.join(rows)})$".encode(), re.MULTILINE)
+def _order_of(rows: bytes) -> int:
+    """The order of the first element of ``rows``; Gmsh writes a mesh of one order."""
+    code = _FIRST_CODE.match(rows)
+    for codes in _CODES.values():
+        if code is not None and int(code[1]) in codes:
+            return codes.index(int(code[1])) + 1
+    raise ValueError(f"does not start its elements with {_ELEMENT} as mesh() does")
 
 
-def _up_to(most: int) -> str:
-    """A pattern of the whole numbers from 1 to ``most``, so that a search also compares each number it finds."""
-    digits = str(most + 1)
-    ranges = []
-    for place, digit in enumerate(map(int, digits)):
-        # The numbers that have the first digits of most + 1 and then a smaller one.
-        least = 0 if place else 1
-        if digit > least:
-            after = len(digits) - place - 1
-            ranges.append(f"{digits[:place]}[{least}-{digit - 1}]" + "[0-9]" * after)
-    if len(digits) > 1:
-        ranges.append(f"[1-9][0-9]{{0,{len(digits) - 2}}}")
-    return f"(?:{'|'.join(ranges)})" if ranges else "(?!)"
+def _element_row(dimension: int, order: int) -> re.Pattern[bytes]:
+    """The whole line of an element of this ``dimension`` as Gmsh writes it: its number, code, two tags and nodes."""
+    nodes = comb(order + dimension, dimension)
+    code = _CODES[dimension][order - 1]
+    row = rf"^[0-9]{{1,10}} {code} 2(?: [0-9]{{1,10}}){{{2 + nodes}}}$"
+    return re.compile(row.encode(), re.MULTILINE)
 
 
 class _MshReader:
@@ -442,8 +437,14 @@ class _MshReader:
         self._first: dict[bytes, bytes] = {}
         self._lines: Counter[bytes] = Counter()
         self._names: dict[bytes, bytes] = {}
-        self._elements: dict[int, Counter[bytes]] = {2: Counter(), 3: Counter()}
+        self._elements: dict[int, Counter[tuple[int, int]]] = {
+            2: Counter(),
+            3: Counter(),
+        }
+        self._order = 0
         self._element_rows: dict[int, re.Pattern[bytes]] = {}
+        self._mesh = ClosedMesh()
+        self._named = np.empty(0, dtype=bool)
 
     def read_lines(self, text: bytes) -> None:
         """Take the next whole lines of the file."""
@@ -465,21 +466,57 @@ class _MshReader:
         rows = text
         if section not in self._first:
             self._first[section], _, rows = text.partition(b"\n")
-            if section == _SECTIONS[0] and self._first[section] != _VERSION:
-                raise ValueError(_OTHER_SECTIONS)
+        if section == _SECTIONS[0] and (self._first[section] != _VERSION or rows):
+            raise ValueError(_OTHER_SECTIONS)
         if section == _NODES:
             self._require_nodes(rows)
-        elif section == _ELEMENTS:
-            self._element_rows = self._element_rows or _element_rows(
-                self._lines[_NODES]
-            )
-            for dimension, row in self._element_rows.items():
-                _count(self._elements[dimension], row.findall(rows))
+        elif section == _ELEMENTS and rows:
+            self._read_elements(rows)
         elif section == _NAMES:
             self._names.update(_NAME.findall(rows))
             if len(self._names) > _MOST_GROUPS:
                 raise ValueError("has more physical groups than a design has")
         self._lines[section] += rows.count(b"\n")
+
+    def _read_elements(self, rows: bytes) -> None:
+        """Take the next elements; Gmsh writes every triangle before the first tetrahedron."""
+        if not self._order:
+            self._order = _order_of(rows)
+            self._mesh = ClosedMesh(self._order)
+            self._named = np.zeros(self._lines[_NODES], dtype=bool)
+            self._element_rows = {
+                dimension: _element_row(dimension, self._order) for dimension in _CODES
+            }
+        start = 0
+        if not self._elements[3]:
+            first = self._element_rows[3].search(rows)
+            start = len(rows) if first is None else first.start()
+        if start:
+            self._mesh.add_triangles(self._nodes_of(2, rows[:start]))
+        if start < len(rows):
+            nodes = self._nodes_of(3, rows[start:])
+            self._mesh.add_tetrahedra(nodes)
+            self._named[nodes - 1] = True
+
+    def _nodes_of(self, dimension: int, rows: bytes) -> np.ndarray:
+        """The nodes of the elements ``rows``, all of ``dimension``, once they are nodes of the file; counts the
+        elements by their tags."""
+        row = self._element_rows[dimension]
+        numbers = _whole_numbers(rows, row, _ELEMENT).reshape(rows.count(b"\n"), -1)
+        nodes = numbers[:, _FIRST_NODE:]
+        if nodes.min() < 1 or nodes.max() > self._lines[_NODES]:
+            raise ValueError("has an element that names a node it does not have")
+        require_different_nodes(nodes)
+        attributes, entities = numbers[:, _TAGS:_FIRST_NODE].astype(np.int64).T
+        tags, counts = np.unique(
+            attributes * _NUMBERS_END + entities, return_counts=True
+        )
+        found = self._elements[dimension]
+        for tag, count in zip(tags.tolist(), counts.tolist(), strict=True):
+            found[divmod(tag, _NUMBERS_END)] += count
+        if len(found) > _MOST_GROUPS:
+            raise ValueError("has more physical groups than a design has")
+        return nodes
 
     def _require_nodes(self, rows: bytes) -> None:
         """Each row is a node: the next number, from 1 on, and three finite coordinates."""
@@ -497,25 +534,25 @@ class _MshReader:
         """The contents, once the file is whole and each section holds as many lines as it states."""
         if self._keywords != _KEYWORDS:
             raise ValueError(_OTHER_SECTIONS)
-        nodes, elements = self._stated(_NODES), self._stated(_ELEMENTS)
-        if elements != sum(found.total() for found in self._elements.values()):
-            raise ValueError(
-                "has an element that is no triangle or tetrahedron as mesh() writes one, or that names a node "
-                "it does not have"
-            )
+        self._stated(_ELEMENTS)
+        nodes = self._stated(_NODES)
         if self._stated(_NAMES) != len(self._names):
             raise ValueError("does not name each surface and volume group once")
         if not self._elements[3]:
             raise ValueError("holds no tetrahedron")
-        return MeshContents(nodes, self._elements[3].total(), self._groups())
+        self._mesh.require_closed()
+        # MFEM leaves such a node out.  Gmsh writes none, so the elements name another node in its place.
+        if not self._named.all():
+            raise ValueError("has a node that no tetrahedron names")
+        tetrahedra = self._elements[3].total()
+        return MeshContents(nodes, tetrahedra, self._groups(), self._order)
 
     def _groups(self) -> dict[tuple[int, int], MeshGroup]:
         """The physical groups that have elements or a name."""
         counts: Counter[tuple[int, int]] = Counter()
         entities: dict[tuple[int, int], set[int]] = {}
         for dimension, found in self._elements.items():
-            for tags, count in found.items():
-                attribute, entity = map(int, tags.split())
+            for (attribute, entity), count in found.items():
                 counts[dimension, attribute] += count
                 entities.setdefault((dimension, attribute), set()).add(entity)
         names = {

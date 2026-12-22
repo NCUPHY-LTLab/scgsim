@@ -196,7 +196,26 @@ mesh is read for its elements and physical groups in the same pass as for its
 hash, to the end of the file (`mesh_file.py`). A mesh Palace saved is MFEM
 text; the reader knows the one format Palace writes for the nonconforming
 refinement that `reuse_mesh` requires, and refuses any other, so an MFEM that
-writes a new one needs a change there.
+writes a new one, or another comment in it, needs a change there.
+
+Nothing in a mesh file is passed over. Each line has one form or is refused,
+and what it says is compared with a record or with the rest of the file.
+`refined_mesh.py` does the second for a mesh Palace saved: MFEM reads a wrong
+surface triangle or a wrong node between two others without a message, and
+Palace then solves another model. The elements fix both, and the number of
+nodes for each order, by the rules of MFEM's `NCMesh` and `H1_FECollection`.
+Only the numbers Gmsh gives the elements of `palace.msh`, and the coordinates,
+have nothing to be compared with. A mesh Palace saved is the exception: its
+elements must have had a positive volume before the refinement, because MFEM does
+not turn round one that is inside out in that format, and a node the refinement
+of straight elements made must be in the middle of the two it lies between.
+
+Rows that are each correct can together be no mesh. Where MFEM or Palace stops
+at such a file, the check has no rule for it. The rules in `closed_mesh.py` are
+for what they would solve as another model: an element that names a node twice,
+and a face that is on no surface and belongs to one tetrahedron only. The second
+holds because the geometry puts every outer face of a model in a group; a
+geometry that leaves one out would need a change there.
 
 The keys `config.json` may have are one table, `palace/config/config_keys.py`.
 `write_config()` refuses a key the config builders write and the table lacks,
@@ -208,7 +227,7 @@ have in these places.
 
 Two files that are each valid can still be of two models, so each record is
 compared with the file it describes. `mesh_records.py` compares the groups of
-the mesh with the mesh manifest, and `config_records.py` compares `config.json`
+the mesh and the order of its elements with the mesh manifest, and `config_records.py` compares `config.json`
 with the records of its materials and ports. Where a file was computed from
 another, the check computes it again by the functions that wrote it:
 `require_plan_of_config` in `palace/config/convergence_plan.py` for the values
