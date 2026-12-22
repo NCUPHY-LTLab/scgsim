@@ -373,6 +373,11 @@ NEVER_WRITTEN = {
         "amr_update_fraction",
     ),
     "no mode": ("Eigenmode", in_config("Solver", "Eigenmode", N=0), "num_modes"),
+    "no target": (
+        "Eigenmode",
+        {CONFIG: lambda config: config["Solver"]["Eigenmode"].pop("Target")},
+        "Target",
+    ),
     "a target that is no frequency": (
         "Eigenmode",
         in_config("Solver", "Eigenmode", Target=-5.0),

@@ -69,10 +69,12 @@ def _require_solver_settings(config: Mapping[str, Any], problem: str) -> None:
         saved = electrostatic.saved_field_count(terminals)
         require_equal("Solver.Electrostatic.Save", settings["Save"], saved)
     elif problem == EIGENMODE.name:
-        target = settings.get("Target")
-        if target is not None:
-            target = 1e9 * validate_positive_number(target, "Solver.Eigenmode.Target")
-        EigenmodeSettings(settings["N"], target, settings["Tol"], settings["Save"])
+        target_ghz = validate_positive_number(
+            settings["Target"], "Solver.Eigenmode.Target"
+        )
+        EigenmodeSettings(
+            settings["N"], 1e9 * target_ghz, settings["Tol"], settings["Save"]
+        )
     else:
         require_countable_sweep(config)
         require_equal(

@@ -23,7 +23,8 @@ heading decides which number of the version rises:
 - Palace Eigenmode: `write_config()` refuses a simulation without a target
   frequency and names the call that sets it, `set_eigenmode(target=...)` in
   hertz. Palace requires the target, so such a model was refused only on the
-  computer that was to solve it.
+  computer that was to solve it. `check_input_package()` refuses an input
+  package without one.
 
 ## 4.3.0
 
