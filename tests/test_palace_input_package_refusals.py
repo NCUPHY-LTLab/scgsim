@@ -178,6 +178,17 @@ def test_another_package_than_the_expected_one_is_refused(packages):
         packages["Driven"].check(max_problems=0)
 
 
+def test_nothing_more_is_read_of_another_package(packages, tmp_path):
+    """It is not the package that was approved, so what else is wrong with it is no answer to whoever sent it."""
+    original = packages["Driven"]
+    broken = tmp_path / "broken.tar.gz"
+    broken.write_bytes(original.archive.read_bytes()[:-100])
+    assert Packed(broken, original.input_id).problems() != []
+    another = Packed(broken, packages["Eigenmode"].input_id)
+    assert another.problems() == [("", "input_id_mismatch")]
+    assert another.refusal().problem_count == 1
+
+
 def member(name: str, **fields) -> tarfile.TarInfo:
     """One archive entry with ``fields`` that SCGSim does not write."""
     entry = tarfile.TarInfo(name)
@@ -488,7 +499,7 @@ def test_a_number_too_large_to_compute_with_is_a_problem_as_any_other(
 
 def test_the_name_of_a_criterion_can_be_shown(packages, tmp_path):
     """It is the sender's text, shown to the person who approves."""
-    for name in ("C\x1b[31m", "C" * 201, "C\u202e"):
+    for name in ("C\x1b[31m", "C\u202e"):
         package = repacked(
             packages["Electrostatic"],
             tmp_path,

@@ -44,7 +44,7 @@ def write_input_package(
     """Write the input package of the run folder ``run_dir`` of ``problem`` to the new file ``archive``.
 
     The finished package passes the check its reader makes before it gets its name, so a file that is there is
-    one ``check_input_package`` takes.
+    one ``check_input_package`` takes.  Getting its name is the last step that can fail.
 
     Raises:
         FileExistsError: ``archive`` is there already.
@@ -56,7 +56,7 @@ def write_input_package(
         raise FileExistsError(_in_the_way(target))
     try:
         with tempfile.TemporaryDirectory(
-            prefix=f".{target.name}.", dir=target.parent
+            prefix=f".{target.name}.", dir=target.parent, ignore_cleanup_errors=True
         ) as temporary:
             staged = Path(temporary) / target.name
             record, files = _package_files(run_dir, problem)

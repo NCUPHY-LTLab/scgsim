@@ -17,8 +17,6 @@ from scgsim.refusal import found_text
 
 from .mesh_file import MeshContents
 
-_NAME_CHARACTERS = 200
-
 
 @dataclass(frozen=True)
 class InputPackageSize:
@@ -92,10 +90,9 @@ def convergence_summary(plan: ConvergencePlan | None) -> ConvergenceSummary | No
 
 def _criterion_summary(criterion: PlannedCriterion) -> ConvergenceCriterionSummary:
     for text in (criterion.name, criterion.unit):
-        if not text.isprintable() or len(text) > _NAME_CHARACTERS:
+        if not text.isprintable():
             raise ValueError(
-                f"the name and the unit of a criterion must be printable and at most {_NAME_CHARACTERS} "
-                f"characters; {found_text(text)}"
+                f"the name and the unit of a criterion must be printable; {found_text(text)}"
             )
     return ConvergenceCriterionSummary(
         quantity=criterion.name,

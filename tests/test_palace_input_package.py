@@ -55,8 +55,14 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
     sha256,
 )
-from scgsim.palace import InputPackage, InputPackageError, resolve_palace_result
+from scgsim.palace import (
+    Capacitance,
+    InputPackage,
+    InputPackageError,
+    resolve_palace_result,
+)
 from scgsim.palace.input_package import run_folder
+from scgsim.palace.input_package.publish import publish
 
 SIDECAR = "geometry/semantic_geometry_route_b.sidecar.json"
 ROUTE = "metadata/route_b_provenance.json"
@@ -187,7 +193,35 @@ def test_a_package_describes_the_calculation(packages):
         "  finite-element order: 1",
         "  refinement passes at most: 3",
         "  convergence: ends when these hold at 2 passes in a row",
-        "    C diagonal: changes by at most 1 %",
+        "    C diagonal: changes by at most 1.0 %",
+    ]
+
+
+def test_a_declaration_is_shown_with_every_name_and_digit(tmp_path):
+    """However long the names of the terminals are, and with the limit ``input_package.json`` has."""
+    sim = electrostatic(tmp_path / "model")
+    sim.terminals.clear()
+    pad = "the pad of the first transmon, which the port drives"
+    plane = "the ground plane around it, which the wirebonds hold"
+    sim.add_terminal(pad, net_id="P")
+    sim.add_terminal(plane, net_id="G")
+    limits = [0.123456789, 1 / 3]
+    pairs = [(pad, pad), (pad, plane), (plane, plane)]
+    sim.set_numerical(amr_max_passes=3)
+    sim.set_convergence(
+        Capacitance.elements(pairs).within(percent=limits[0]),
+        Capacitance.element(pad, plane).within(percent=limits[1]),
+        minimum_converged_passes=2,
+    )
+    sim.write_config()
+    package = packed(sim, tmp_path / "input.tar.gz")
+    declared = json.loads(files_of(package)[RECORD])["convergence"]["criteria"]
+    assert [criterion["limit"] for criterion in declared] == limits
+    names = ", ".join(f"C[{one}][{other}]" for one, other in pairs)
+    assert len(names) > 300
+    assert str(package.check()).splitlines()[-2:] == [
+        f"    C {names}: changes by at most 0.123456789 %",
+        f"    C[{pad}][{plane}]: changes by at most 0.3333333333333333 %",
     ]
 
 
@@ -457,6 +491,8 @@ def test_a_refused_setting_leaves_nothing_behind(packages, tmp_path):
 FAILURES = {
     "_extract": "the disk is full",
     "write_handoff": "the disk is full",
+    "identity of the file": "the disk is full",
+    "identity of the copy": "the disk is full",
     "copy": "the disk is full",
     "copy that is gone": "the disk is full",
     "source of the copy": "No such file",
@@ -485,15 +521,62 @@ def test_a_handoff_that_fails_leaves_nothing_behind(  # noqa: PLR0913 -- two fix
 
             patch.setattr(run_folder, step, fail_after)
         else:
-            fail_to_copy(patch, step)
+            fail_to_publish(patch, step, tmp_path / "jobs" / "job.tar.gz")
         with pytest.raises(OSError, match=message):
             package.prepare_handoff(target, **SETTINGS)
     assert sorted(tmp_path.rglob("*")) == before
     assert package.prepare_handoff(target, **SETTINGS).archive_path.is_file()
 
 
-def fail_to_copy(patch: pytest.MonkeyPatch, step: str) -> None:
-    """The file system has no hard links, and the copy that takes their place fails at ``step``."""
+@pytest.mark.parametrize(
+    ("step", "message"),
+    [item for item in FAILURES.items() if item[0] not in ("_extract", "write_handoff")],
+)
+def test_a_package_that_cannot_get_its_name_leaves_nothing_behind(  # noqa: PLR0913 -- as above
+    simulations, packages, tmp_path, monkeypatch, step, message
+):
+    """As above, for the file ``write_input_package`` writes."""
+    archive = tmp_path / "input.tar.gz"
+    with monkeypatch.context() as patch:
+        fail_to_publish(patch, step, archive)
+        with pytest.raises(OSError, match=message):
+            simulations["Driven"].write_input_package(archive)
+    assert list(tmp_path.iterdir()) == []
+    assert (
+        packed(simulations["Driven"], archive).input_id == packages["Driven"].input_id
+    )
+
+
+def fail_to_publish(patch: pytest.MonkeyPatch, step: str, archive: Path) -> None:
+    """The finished file cannot get the name ``archive``, or the copy that takes its place fails, at ``step``."""
+    if step == "identity of the file":
+        fail_to_identify(patch, archive)
+    else:
+        fail_to_copy(patch, step, archive)
+
+
+def fail_to_identify(patch: pytest.MonkeyPatch, archive: Path) -> None:
+    """The finished file cannot be asked what it is once it is checked and closed."""
+    ask = Path.stat
+
+    def ask_nothing(path, **options):
+        caller = sys._getframe(1).f_globals["__name__"]  # noqa: SLF001 -- others may ask it before
+        if path.name == archive.name and caller == publish.__module__:
+            raise OSError("the disk is full")
+        return ask(path, **options)
+
+    patch.setattr(Path, "stat", ask_nothing)
+
+
+def fail_to_copy(patch: pytest.MonkeyPatch, step: str, archive: Path) -> None:
+    """The file system has no hard links, and the copy to ``archive`` that takes their place fails at ``step``."""
+    identify = os.fstat
+
+    def identify_nothing(file: int) -> os.stat_result:
+        found = identify(file)
+        if archive.exists() and os.path.samestat(found, archive.stat()):
+            raise OSError("the disk is full")
+        return found
 
     def link_nothing(source, target) -> None:
         if step == "source of the copy":
@@ -507,12 +590,34 @@ def fail_to_copy(patch: pytest.MonkeyPatch, step: str) -> None:
         raise OSError("the disk is full")
 
     patch.setattr(os, "link", link_nothing)
-    patch.setattr(shutil, "copyfileobj", write_some)
+    if step == "identity of the copy":
+        patch.setattr(os, "fstat", identify_nothing)
+    else:
+        patch.setattr(shutil, "copyfileobj", write_some)
 
 
 def no_hard_links(_source, _target) -> None:
     """``os.link`` on a file system that has none, such as exFAT."""
     raise OSError(errno.EPERM, "no hard links here")
+
+
+def test_what_has_its_name_is_not_failed_by_what_comes_after(
+    packages, simulations, tmp_path, monkeypatch
+):
+    """A temporary folder the file system does not let go of: the package and the run folder are finished."""
+    remove = os.rmdir
+
+    def keep_temporary(path, **options) -> None:
+        if Path(path).name.startswith("."):
+            raise OSError(errno.EBUSY, "in use")
+        remove(path, **options)
+
+    monkeypatch.setattr(os, "rmdir", keep_temporary)
+    package = packed(simulations["Driven"], tmp_path / "input.tar.gz").check()
+    assert package.input_id == packages["Driven"].input_id
+    plan = package.prepare_handoff(tmp_path / "job", **SETTINGS)
+    assert plan.archive_path.is_file()
+    assert plan.script_path.is_file()
 
 
 @pytest.mark.parametrize("hard_links", [True, False])
@@ -574,15 +679,59 @@ def test_a_folder_that_fills_at_the_last_moment_is_kept(
     assert sorted(tmp_path.rglob("*")) == [folder, folder / "notes.txt"]
 
 
-@pytest.mark.parametrize("mode", [0o700, 0o750])
-def test_an_empty_folder_keeps_its_mode(packages, tmp_path, mode):
-    """Whoever could not look into the folder of the caller cannot read the run either."""
-    folder = tmp_path / "job"
+@pytest.mark.parametrize("hard_links", [True, False])
+@pytest.mark.parametrize(
+    ("mode", "of_the_archive"), [(0o700, 0o600), (0o750, 0o640), (0o770, 0o660)]
+)
+def test_an_empty_folder_keeps_its_mode(  # noqa: PLR0913 -- two fixtures of pytest's own
+    packages, tmp_path, monkeypatch, mode, of_the_archive, hard_links
+):
+    """Whoever could not look into the folder of the caller cannot read the run, nor its archive at any moment."""
+    folder, archive = tmp_path / "job", tmp_path / "job.tar.gz"
     folder.mkdir()
     folder.chmod(mode)
-    packages["Driven"].check().prepare_handoff(folder, **SETTINGS)
-    assert stat.S_IMODE(folder.stat().st_mode) == mode
+    package = packages["Driven"].check()
+    link, copy = os.link if hard_links else no_hard_links, shutil.copyfileobj
+    seen = []
+
+    def link_and_look(source, target) -> None:
+        link(source, target)
+        seen.append(mode_of(target))
+
+    def look_and_copy(source, target, *length) -> None:
+        if archive.exists():
+            seen.append(mode_of(archive))
+        copy(source, target, *length)
+
+    monkeypatch.setattr(os, "link", link_and_look)
+    monkeypatch.setattr(shutil, "copyfileobj", look_and_copy)
+    assert package.prepare_handoff(folder, **SETTINGS).archive_path == archive
+    assert seen == [of_the_archive]
+    assert mode_of(folder) == mode
+    assert mode_of(archive) == of_the_archive
     assert (folder / CONFIG).is_file()
+
+
+@pytest.mark.parametrize("hard_links", [True, False])
+def test_the_umask_decides_who_may_read_a_new_folder(
+    packages, tmp_path, monkeypatch, hard_links
+):
+    """And its archive, as for any other file."""
+    if not hard_links:
+        monkeypatch.setattr(os, "link", no_hard_links)
+    package = packages["Driven"].check()
+    before = os.umask(0o027)
+    try:
+        plan = package.prepare_handoff(tmp_path / "job", **SETTINGS)
+    finally:
+        os.umask(before)
+    assert mode_of(plan.run_dir) == 0o750
+    assert mode_of(plan.archive_path) == 0o640
+
+
+def mode_of(path: Path) -> int:
+    """Who may do what with ``path``."""
+    return stat.S_IMODE(path.stat().st_mode)
 
 
 def test_a_file_system_without_hard_links_gets_the_same_files(

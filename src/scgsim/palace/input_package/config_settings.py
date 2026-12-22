@@ -3,7 +3,7 @@
 Some values stand in the config only, so no other record can tell a changed one: the constants of the materials, the
 circuits of the lumped elements, the modes, the saved fields and the sweep.  A simulation checks them when they are
 set or written, and the same checks are applied to them here, so that a package holds no calculation SCGSim would
-not have written.
+not have written.  Only one of them is not the caller's to choose: the constants of the vacuum around a model.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from scgsim.contracts.palace_run_folder import (
     INDEX_MAP,
 )
 from scgsim.geometry import LumpedElement
+from scgsim.geometry.source.vacuum import VACUUM_MATERIAL, VACUUM_MATERIAL_ID
 from scgsim.palace.config.config import (
     material_rows_of_volumes,
     refuse_ports_on_loss_groups,
@@ -39,6 +40,8 @@ _MOST_FREQUENCIES = 1 << 20
 """More frequencies than a run solves; the check lists them to compare them."""
 _IMPEDANCE = "resistance_ohm"
 """The one circuit value of an excited port, its reference impedance."""
+_VACUUM = {"material_id": VACUUM_MATERIAL_ID, "kind": VACUUM_MATERIAL["kind"]}
+"""The material of the automatic vacuum region, as the index map names it."""
 
 
 def note_config_settings(
@@ -95,7 +98,11 @@ def require_countable_sweep(config: Mapping[str, Any]) -> None:
 
 
 def _require_domains(domains: Mapping[str, Any], index_map: Mapping[str, Any]) -> None:
-    """Each volume has the constants of a dielectric or of vacuum, and volumes of one material have the same."""
+    """Each volume has the constants of a dielectric or of vacuum, and volumes of one material have the same.
+
+    ``GeometryPlan.set_vacuum_region`` gives the material ``vacuum`` its constants.  No record of a package tells such
+    a region from a stack's own, so that material has them in every package.
+    """
     rows = domains["Materials"]
     volumes = {
         entry["entry_name"]: entry
@@ -111,6 +118,12 @@ def _require_domains(domains: Mapping[str, Any], index_map: Mapping[str, Any]) -
             "permittivity": row["Permittivity"],
             "loss_tangent": row["LossTan"],
         }
+        if material == _VACUUM:
+            require_equal(
+                f"the material {VACUUM_MATERIAL_ID!r} of Domains.Materials",
+                constants,
+                dict(VACUUM_MATERIAL),
+            )
         materials.setdefault(material["material_id"], constants)
     require_equal(
         "Domains.Materials",

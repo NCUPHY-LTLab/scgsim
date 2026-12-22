@@ -281,7 +281,12 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 - **它的紀錄描述同一個模型，** 和[讀取結果](#handoff-lifecycle)對回傳執行的要求相同：網格 manifest 與幾何 sidecar 指名同一個模型和同一組 group，讀取結果時用到的表面在兩者裡都有，而且摘要符合這些檔案。網格檔裡的 group 就是它的 manifest 所列的 group，每個 group 的元素數目與元素的階數也都相同。Palace 細化過的網格，比較的是細化之前的元素；在 Route A，這些元素可能比 manifest 所寫的多，因為 Palace 會在導體 sheet 處把網格分開。材料與 port 的紀錄符合 `config.json`；宣告的收斂條件所顯示的每個名稱，讀取的都是這份 `config.json` 為它給出的數值。Palace 細化過的網格，它的紀錄若寫有四面體數，就必須和檔案裡的相同。
 - **`write_config()` 會寫出這份 `config.json`。** 用數值設定的紀錄重新產生的 `Problem`、`Model` 與 `Solver`，必須和它裡面的完全相同；只有問題自己的區塊除外，例如 `Solver.Eigenmode`。模擬會拒絕的設定，這裡也會拒絕，例如細化重用的網格、細化次數不足以達成的收斂條件、既不是 terminal 也沒有接地的導體，或 Palace 無法求解的掃頻。
 
-只有一個檔案寫明的內容無法比較：材料常數、元件值、模態、頻率與儲存的場都只在 `config.json` 裡。沒有任何模擬會接受的值，例如負的介電係數，會被檢查拒絕；至於其他的值，只有輸入 ID 能告訴你，它們就是你預期的那些。
+只有一個檔案寫明的內容無法比較：材料常數、元件值、模態、頻率與儲存的場都只在 `config.json` 裡。沒有任何模擬會接受的值，例如負的介電係數，會被檢查拒絕；至於其他的值，只有輸入 ID 能告訴你，它們就是你預期的那些。名為 `vacuum` 的材料，它的常數不能自選：相對介電係數是 1，沒有損耗，和 [`plan.set_vacuum_region()`](geometry-plan.qmd#vacuum-region) 的要求相同；常數不同的套件會被拒絕。
+
+`write_input_package` 會做同樣的檢查，所以可能拒絕 `write_config()` 接受的模擬。以下兩種情形就會被拒絕：
+
+- 疊層有自己的 `VACUUM_REGION`，而且它的材料 `vacuum` 用了其他常數。請為這個材料改用別的名稱，例如 `air`。
+- 宣告的收斂條件指名某個 terminal，而這個名稱含有無法列印的字元，例如換行或不換行空格。核准套件的人看不到這種字元。請為 terminal 改名。
 
 除了數值設定的紀錄之外，`metadata/` 的紀錄可以含有沒有程式會讀取的欄位。這種欄位不會被拒絕：它不改變求解或結果，而且輸入 ID 涵蓋它。
 
@@ -293,7 +298,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 
 ### 套件為什麼被拒絕 {#package-problems}
 
-被拒絕的套件會引發 `InputPackageError`，它是一種 `ValueError`。發現問題後，檢查會盡可能繼續，所以一次呼叫就能找出所有問題：`error.problems` 有前 20 項（可用 `max_problems` 更改），`error.problem_count` 是總數。每一項都是一個字典，寫成 JSON 最多 3,000 個位元組，不論套件裡有什麼，都只含可列印的 ASCII，所以可以直接儲存與顯示：
+被拒絕的套件會引發 `InputPackageError`，它是一種 `ValueError`。輸入 ID 不是預期的那一個時，你只會得到這一項問題：它是另一個套件，檔案的其餘部分不會再讀取。發現其他問題後，檢查會盡可能繼續，所以一次呼叫就能找出所有問題：`error.problems` 有前 20 項（可用 `max_problems` 更改），`error.problem_count` 是總數。每一項都是一個字典，寫成 JSON 最多 3,000 個位元組，不論套件裡有什麼，都只含可列印的 ASCII，所以可以直接儲存與顯示：
 
 | 鍵 | 內容 |
 |---|---|
@@ -335,7 +340,9 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 | 執行腳本、收據記錄器、收斂執行器、節點檢查 | 這裡安裝的 SCGSim |
 | 設定檔、執行檔、資源、設定命令、節點檢查、指定的 Palace | 這次呼叫 |
 
-`output_dir` 是新的或空的資料夾，不能位於其他執行資料夾內，它旁邊的 `.tar.gz` 也必須還不存在。資料夾完成後才移到定位，所以被拒絕或失敗的呼叫不會留下任何東西。原本就在那裡的空資料夾會保留它的權限。套件若在檢查之後改變，這個呼叫會拒絕它。
+`output_dir` 是新的或空的資料夾，不能位於其他執行資料夾內，它旁邊的 `.tar.gz` 也必須還不存在。資料夾完成後才移到定位，所以被拒絕或失敗的呼叫不會留下任何東西。套件若在檢查之後改變，這個呼叫會拒絕它。
+
+原本就在那裡的空資料夾會保留它的權限模式（mode），旁邊的 `.tar.gz` 也會得到相同的模式，但去掉執行位元：資料夾是 0700 時，封存檔是 0600，所以無法開啟資料夾的人也讀不到封存檔。沒有這樣的資料夾時，兩者的模式都由你的 umask 決定。資料夾的群組與存取控制清單（ACL）不會保留。
 
 新的資料夾是獨立的交接，有自己的交接 ID、封存檔與資源紀錄。這個 ID 由輸入、你的設定與 SCGSim 版本算出，所以相同的套件、設定與版本永遠得到相同的 ID：它不是第幾次嘗試的編號。`metadata/source_input.json` 指明套件：
 

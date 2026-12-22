@@ -354,8 +354,10 @@ class SurfaceEpr:
 
         ``inset 1 um`` is the part of the surfaces that lies 1 um or more from the gap edge.
         """
-        inset = "" if self.margin_um is None else f", inset {self.margin_um:g} um"
-        return f"Surface EPR{inset}"
+        if self.margin_um is None:
+            return "Surface EPR"
+        # Every digit: the name is all a person who approves a declaration sees of the margin.
+        return f"Surface EPR, inset {repr(self.margin_um).removesuffix('.0')} um"
 
     @property
     def label(self) -> str:

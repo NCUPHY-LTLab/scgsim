@@ -2,12 +2,13 @@
 
 The folder is built beside its final place under a temporary name: the package's files, read again and compared
 with the id the check read, the record of the package, and then the handoff itself, written by the code every
-handoff is written by (``run.handoff``).  Only a finished folder is moved into place, after its archive.
+handoff is written by (``run.handoff``).  Only a finished folder is moved into place, after its archive, and that is
+the last step that can fail.
 """
 
 from __future__ import annotations
 
-import shutil
+import stat
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -51,9 +52,10 @@ def write_run_folder(
     with _staging(target) as staged:
         _extract(archive, source["input_id"], staged)
         write_json(staged / SOURCE_INPUT_RECORD, source)
-        plan = write_handoff(staged, problem=problem, execution=execution)
+        written = write_handoff(staged, problem=problem, execution=execution)
+        plan = handoff_plan(target, execution.profile, written.handoff_id)
         _move_into_place(staged, target)
-    return handoff_plan(target, execution.profile, plan.handoff_id)
+    return plan
 
 
 def _new_folder(output_dir: str | Path) -> Path:
@@ -93,14 +95,15 @@ _RUN_FOLDER_RECORDS = (HANDOFF_METADATA, MESH_MANIFEST)
 def _staging(target: Path) -> Iterator[Path]:
     """A folder named like ``target`` in a temporary folder beside it, on the same file system.
 
-    The name matters: a run folder's archive holds it.  The temporary folder is always removed, and when the
-    work fails so are the parent folders of ``target`` that were created for it.
+    The name matters: a run folder's archive holds it.  The temporary folder is removed, and when the work fails
+    so are the parent folders of ``target`` that were created for it.  A temporary folder the file system does not
+    let go of hides neither the error of the work nor its success.
     """
     created = [parent for parent in target.parents if not parent.exists()]
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(
-            prefix=f".{target.name}.", dir=target.parent
+            prefix=f".{target.name}.", dir=target.parent, ignore_cleanup_errors=True
         ) as temporary:
             staged = Path(temporary) / target.name
             staged.mkdir()
@@ -140,16 +143,19 @@ def _move_into_place(staged: Path, target: Path) -> None:
 
     A name that is taken by then is found before the folder of the caller is touched.  The folder can be moved only
     while ``target`` is empty; when it cannot, the archive is removed, so the call leaves nothing behind.  An empty
-    ``target`` that was there keeps its mode, which says who may read the run.
+    ``target`` that was there keeps its mode, which says who may read the run: the archive holds the same files, so
+    it has that mode too before it gets its name, without the bits that let a folder be entered.
     """
-    archive = sibling_run_archive_path(target)
+    archive, staged_archive = map(sibling_run_archive_path, (target, staged))
+    if target.exists():
+        mode = stat.S_IMODE(target.stat().st_mode)
+        staged_archive.chmod(mode & 0o666)
+        staged.chmod(mode)
     try:
-        published = publish(sibling_run_archive_path(staged), archive)
+        published = publish(staged_archive, archive)
     except FileExistsError as error:
         raise FileExistsError(_archive_in_the_way(target, archive)) from error
     try:
-        if target.exists():
-            shutil.copymode(target, staged)
         staged.replace(target)
     except BaseException:
         remove_published(archive, published)

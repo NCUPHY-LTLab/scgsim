@@ -507,7 +507,19 @@ What only one file states cannot be compared: the material constants, the
 element values, the modes, the frequencies and the saved fields are in
 `config.json` alone. The check refuses a value no simulation takes, such as a
 negative permittivity; only the input ID tells you that the others are the ones
-you expect.
+you expect. The constants of the material named `vacuum` are not a choice: it
+has relative permittivity 1 and no loss, as
+[`plan.set_vacuum_region()`](geometry-plan.qmd#vacuum-region) requires, and a
+package with others is refused.
+
+`write_input_package` makes the same check, so it can refuse a simulation that
+`write_config()` accepts. It does in these two cases:
+
+- The stack has a `VACUUM_REGION` of its own, and its material `vacuum` has
+  other constants. Give that material another name, such as `air`.
+- A criterion of the declared convergence names a terminal, and that name has a
+  character that cannot be printed, such as a line break or a no-break space.
+  Whoever approves the package could not see it. Rename the terminal.
 
 A record in `metadata/` may have a field that no program reads, except the
 record of the numerical settings. It is not refused: it changes neither the
@@ -533,12 +545,13 @@ the file it was read from.
 
 ### Why a package is refused {#package-problems}
 
-A refused package raises `InputPackageError`, a `ValueError`. The check goes on
-after a problem where it can, so one call finds them all: `error.problems` holds
-the first 20 (`max_problems` changes that), and `error.problem_count` says how
-many there are. Each is a dictionary of at most 3,000 bytes as JSON, in
-printable ASCII, whatever the package holds, so it can be stored and shown as it
-is:
+A refused package raises `InputPackageError`, a `ValueError`. When the input ID
+is not the expected one, that is the only problem you get: it is another
+package, and no more of the file is read. After any other problem the check goes
+on where it can, so one call finds them all: `error.problems` holds the first 20
+(`max_problems` changes that), and `error.problem_count` says how many there
+are. Each is a dictionary of at most 3,000 bytes as JSON, in printable ASCII,
+whatever the package holds, so it can be stored and shown as it is:
 
 | Key | Content |
 |---|---|
@@ -595,9 +608,14 @@ of its own. The script of `sim.prepare_handoff()` does none of this.
 
 `output_dir` is a new or an empty folder, outside any other run folder, and
 the `.tar.gz` beside it must not exist yet. The folder is moved into place
-only when it is finished, so a refused or failed call leaves nothing behind. An
-empty folder that was there keeps its permissions.
+only when it is finished, so a refused or failed call leaves nothing behind.
 If the package changed since it was checked, the call refuses it.
+
+An empty folder that was there keeps its mode, and the `.tar.gz` beside it gets
+the same mode without the execute bits: a folder with mode 0700 gives an archive
+with mode 0600, so whoever cannot open your folder cannot read the archive
+either. Without such a folder, your umask decides both. The folder's group and
+access-control list are not kept.
 
 The new folder is a handoff of its own, with its own handoff ID, archive and
 resource record. The ID is computed from the inputs, your settings and the
