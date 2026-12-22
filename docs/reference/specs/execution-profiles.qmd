@@ -479,11 +479,11 @@ form is refused, also one with a key given twice.
   gives for each name it shows. The record of a mesh Palace refined must state
   the tetrahedra the file holds, when it states them.
 - **`write_config()` would write this `config.json`.** The numerical settings in
-  their record give exactly the `Problem`, `Model` and `Solver` blocks that are
-  in it. What a simulation refuses is refused here too, such as a refinement of
-  a reused mesh, a declared convergence that the refinement passes cannot reach,
-  a conductor that is neither a terminal nor ground, or a sweep Palace could not
-  solve.
+  their record give exactly what `Problem`, `Model` and `Solver` hold, apart from
+  the problem's own block, such as `Solver.Eigenmode`. What a simulation refuses
+  is refused here too, such as a refinement of a reused mesh, a declared
+  convergence that the refinement passes cannot reach, a conductor that is
+  neither a terminal nor ground, or a sweep Palace could not solve.
 
 What only one file states cannot be compared: the material constants, the
 element values, the modes, the frequencies and the saved fields are in

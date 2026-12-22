@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import contextlib
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
-from palace_convergence_support import driven, eigenmode, electrostatic
+from palace_convergence_support import driven, eigenmode, electrostatic, meshed
 from palace_input_package_support import (
     PROBLEMS,
     Files,
@@ -32,7 +32,8 @@ from scgsim.contracts.palace_run_folder import (
     INDEX_MAP,
     NUMERICAL_CONTROLS,
 )
-from scgsim.palace import InputPackageError, Linear, Log, Points
+from scgsim.palace import EigenmodeSim, InputPackageError, Linear, Log, Points
+from scgsim.palace.config.config_keys import Form, config_form
 
 EVERY_CONTROL = {
     "amr_max_passes": 2,
@@ -182,6 +183,73 @@ def test_a_changed_value_of_the_config_is_refused_unless_only_the_config_has_it(
 
             note(place, put)
     assert accepted == ONLY_IN_THE_CONFIG[problem]
+
+
+ONLY_IN_THE_CONFIG_WHEN_ADDED = {
+    "Electrostatic": set(),
+    "Eigenmode": {
+        "Boundaries.LumpedPort.C",
+        "Boundaries.LumpedPort.R",
+        "Solver.Eigenmode.Target",
+    },
+    "Driven": {"Solver.Driven.AdaptiveTol"},
+}
+
+
+def least_settings(problem: str, directory: Path) -> Packed:
+    """A package whose config leaves out every key the problem can be without."""
+    if problem == "Electrostatic":
+        sim = electrostatic(directory, surface_epr=False)
+    elif problem == "Eigenmode":
+        sim = meshed(EigenmodeSim(), directory, surface_epr=False)
+        sim.set_eigenmode(num_modes=1)
+        sim.set_numerical(amr_max_passes=0)
+    else:
+        sim = driven(directory)
+    sim.write_config()
+    return packed(sim, directory / "input.tar.gz")
+
+
+def absent_places(value: Any, form: Form, place: tuple = ()) -> Iterator[tuple]:
+    """The place of every key the table of keys has and ``value`` does not, with the form it has there."""
+    if isinstance(form, list):
+        for number, item in enumerate(value if form else ()):
+            yield from absent_places(item, form[0], (*place, number))
+    elif isinstance(form, Mapping):
+        for key, below in form.items():
+            if key in value:
+                yield from absent_places(value[key], below, (*place, key))
+            else:
+                yield (*place, key), below
+
+
+def filled(form: Form, value: object) -> object:
+    """A block of this ``form`` with ``value`` in every place."""
+    if isinstance(form, list):
+        return [filled(item, value) for item in form]
+    if isinstance(form, Mapping):
+        return {key: filled(below, value) for key, below in form.items()}
+    return value
+
+
+@pytest.mark.parametrize("problem", PROBLEMS)
+def test_a_key_the_simulation_left_out_is_refused_unless_only_the_config_has_it(
+    tmp_path, problem
+):
+    """Palace has a default for each, so a key that is added changes the solve and no other file says so."""
+    package = least_settings(problem, tmp_path / "package")
+    config = json.loads(files_of(package)[CONFIG])
+    accepted = set()
+    for place, form in absent_places(config, config_form(problem)):
+        for value in (True, False, 1, 0.5, "Default"):
+            added = filled(form, value)
+
+            def put(record, place=place, added=added):
+                at(record, place[:-1])[place[-1]] = added
+
+            if accepts(altered(package, tmp_path, CONFIG, put)):
+                accepted.add(".".join(key for key in place if isinstance(key, str)))
+    assert accepted == ONLY_IN_THE_CONFIG_WHEN_ADDED[problem]
 
 
 # ---- The record of the numerical controls -------------------------------------------------------------------

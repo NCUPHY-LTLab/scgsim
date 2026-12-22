@@ -33,6 +33,7 @@ from scgsim.refusal import found_text
 from .problems import Problems, require_equal
 
 _ABSENT = "no such field"
+_CRACKING = "CrackInternalBoundaryElements"
 
 
 def note_config_records(
@@ -119,8 +120,9 @@ def _require_solve_sections(
 ) -> None:
     """The config has the sections ``write_config()`` writes with these ``controls``."""
     model = dict(config["Model"])
-    # The Surface-EPR rows decide it, and the index map is compared with them.
-    model.pop("CrackInternalBoundaryElements", None)
+    # Written, as true, only for the rows of a conductor sheet; results.surface_contract compares it with them.
+    if model.get(_CRACKING) is True:
+        del model[_CRACKING]
     expected = solve_sections(
         controls,
         problem,
