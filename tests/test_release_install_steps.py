@@ -1,10 +1,10 @@
-"""The install steps MAINTAINING.md gives for the files of a GitHub Release, run as written.
+"""The steps that publish the files of a GitHub Release and those that install them, run as written.
 
-Most tests use stand-ins for pip and the environment that record their calls, and look
+MAINTAINING.md gives the install steps. Most tests use stand-ins for pip and the environment that record their calls, and look
 at the order: nothing is installed unless both files match the SHA-256 the host
-recorded and the environment is new, and an earlier install stays as it is. The last
-ones run the real pip on two small wheels, with settings of the host that change what
-it does.
+recorded and the environment is new, and an earlier install stays as it is. Others run
+the real pip on two small wheels, with settings of the host that change what it does.
+The last ones run the publish step of the Release workflow with a stand-in for gh.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 import zipfile
 from pathlib import Path
 
@@ -132,10 +133,13 @@ def _write_wheel(folder: Path, name: str) -> Path:
     return wheel
 
 
-def _run_real_steps(folder: Path, **settings: str) -> bool:
-    """Whether the documented steps, with the real pip and ``settings`` of the host, succeed."""
+def _run_real_steps(folder: Path, digest: str | None = None, **settings: str) -> bool:
+    """Whether the documented steps, with the real pip and ``settings`` of the host, succeed.
+
+    ``digest`` is what the list states for the dependency, by default its SHA-256.
+    """
     dependency = _write_wheel(folder, "dependency")
-    digest = hashlib.sha256(dependency.read_bytes()).hexdigest()
+    digest = digest or hashlib.sha256(dependency.read_bytes()).hexdigest()
     (folder / LOCKED).write_text(
         f"dependency @ {dependency.as_uri()} --hash=sha256:{digest}\n", encoding="utf-8"
     )
@@ -153,6 +157,19 @@ def _run_real_steps(folder: Path, **settings: str) -> bool:
         check=False,
     )
     return steps.returncode == 0
+
+
+def _installed(folder: Path) -> set[str]:
+    """The modules in the environment the documented steps made."""
+    modules = (folder / ENVIRONMENT).glob("lib/python*/site-packages/*.py")
+    return {path.stem for path in modules}
+
+
+def test_a_dependency_with_another_hash_stops_the_install(tmp_path):
+    """The list is the recorded one, but the dependency pip gets is not the one it locks."""
+    assert not _run_real_steps(tmp_path, digest="0" * 64)
+    assert (tmp_path / ENVIRONMENT).is_dir()
+    assert not _installed(tmp_path) & {"dependency", "scgsim"}
 
 
 def _earlier_install(folder: Path) -> Path:
@@ -180,7 +197,56 @@ def test_settings_of_the_host_do_not_send_the_install_elsewhere(tmp_path, source
         "configuration file": {"PIP_CONFIG_FILE": str(tmp_path / "pip.conf")},
     }[source]
     assert _run_real_steps(tmp_path, **settings)
-    installed = (tmp_path / ENVIRONMENT).glob("lib/python*/site-packages/*.py")
-    assert {path.stem for path in installed} >= {"dependency", "scgsim"}
+    assert _installed(tmp_path) >= {"dependency", "scgsim"}
     assert [path.name for path in earlier.iterdir()] == ["scgsim.py"]
     assert (earlier / "scgsim.py").read_text(encoding="utf-8") == "in use"
+
+
+def _published(folder: Path, sums: str) -> list[str]:
+    """The files the publish step gives to gh when the build left the wheel, the list and ``sums``."""
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    step = workflow.split("- name: Tag this commit and publish its Release", 1)[1]
+    script = textwrap.dedent(step.split("run: |\n", 1)[1])
+    files = folder / "dist"
+    files.mkdir()
+    for name in (WHEEL, LOCKED):
+        (files / name).write_text(name, encoding="utf-8")
+    (files / "SHA256SUMS").write_text(sums, encoding="utf-8")
+    commands = folder / "bin"
+    commands.mkdir()
+    for name, content in (("python", ""), ("gh", 'printf "%s\\n" "$@" > ../published')):
+        (commands / name).write_text(f"#!/bin/bash\n{content}\n", encoding="utf-8")
+        (commands / name).chmod(0o755)
+    subprocess.run(
+        ["bash", "-e", "-c", script],
+        cwd=folder,
+        env={
+            "PATH": f"{commands}{os.pathsep}{os.environ['PATH']}",
+            "RUNNER_TEMP": str(folder),
+            "VERSION": "9.9.9",
+        },
+        capture_output=True,
+        check=False,
+    )
+    published = folder / "published"
+    return published.read_text().splitlines()[-3:] if published.exists() else []
+
+
+@pytest.mark.parametrize("missing", [None, WHEEL, LOCKED])
+def test_only_files_the_build_listed_are_published(tmp_path, missing):
+    """Each of the two files must be in SHA256SUMS with its own hash, or no Release is made."""
+    sums = {
+        name: f"{hashlib.sha256(name.encode()).hexdigest()}  {name}\n"
+        for name in (WHEEL, LOCKED)
+        if name != missing
+    }
+    expected = [WHEEL, LOCKED, "SHA256SUMS"] if missing is None else []
+    assert _published(tmp_path, "".join(sums.values())) == expected
+
+
+def test_a_file_that_changed_after_the_build_is_not_published(tmp_path):
+    """The hash the build wrote is of another list."""
+    sums = (
+        f"{hashlib.sha256(WHEEL.encode()).hexdigest()}  {WHEEL}\n{'0' * 64}  {LOCKED}\n"
+    )
+    assert _published(tmp_path, sums) == []

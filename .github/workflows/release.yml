@@ -158,7 +158,8 @@ jobs:
         run: |
           python scripts/check_release.py --notes "$VERSION" > "$RUNNER_TEMP/notes.md"
           cd "$RUNNER_TEMP/dist"
-          sha256sum --check --strict SHA256SUMS
+          # Compared whole, so that a list without one of the two files stops here as well.
+          sha256sum "scgsim-$VERSION-py3-none-any.whl" "scgsim-$VERSION-requirements.txt" | diff SHA256SUMS -
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "SCGSim $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
             "scgsim-$VERSION-py3-none-any.whl" "scgsim-$VERSION-requirements.txt" SHA256SUMS

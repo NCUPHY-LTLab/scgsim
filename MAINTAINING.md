@@ -176,7 +176,7 @@ The most severe heading decides which number rises from the section below:
 Breaking the first, Added the middle, Fixed the last, and the numbers after it
 go to 0. The section, from its first line to its last item, is the notes of its
 GitHub Release, so write each link as `[text](https://...)`; the check refuses
-any other form, in code too. For a documentation page, link this version's:
+a link, an image or a bare address in any other form, in code too. For a documentation page, link this version's:
 `https://ncuphy-ltlab.github.io/scgsim/v<version>/docs/...`.
 
 **A changed contract is Breaking.** A result or run contract states its version
@@ -247,9 +247,8 @@ sha256sum --check --strict <<'RECORDED' &&
 RECORDED
 mkdir scgsim-<version> &&
 python3 -I -m venv scgsim-<version> &&
-export PIP_CONFIG_FILE=/dev/null &&
-scgsim-<version>/bin/python -I -m pip --isolated install --require-hashes -r scgsim-<version>-requirements.txt &&
-scgsim-<version>/bin/python -I -m pip --isolated install --no-deps scgsim-<version>-py3-none-any.whl &&
+PIP_CONFIG_FILE=/dev/null scgsim-<version>/bin/python -I -m pip --isolated install --require-hashes -r scgsim-<version>-requirements.txt &&
+PIP_CONFIG_FILE=/dev/null scgsim-<version>/bin/python -I -m pip --isolated install --no-deps scgsim-<version>-py3-none-any.whl &&
 scgsim-<version>/bin/python -I -c "import scgsim"
 ```
 
@@ -266,7 +265,9 @@ start a solver's application.
 
 The `publish` job uses the files the `build` job checked, which GitHub keeps for
 7 days. If `publish` fails, rerun it within that time; later, rerun all jobs of
-the run, which builds and checks the files again from the same commit.
+the run, which builds and checks the files again from the same commit. A job
+that was cut off while it uploaded can leave a draft of the Release, which has
+no tag yet: delete that draft on the Releases page before you rerun.
 
 <a id="engineering-convergence"></a>
 

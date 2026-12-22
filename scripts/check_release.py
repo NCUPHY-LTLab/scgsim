@@ -33,11 +33,12 @@ CHANGELOG = "CHANGELOG.md"
 
 # A CHANGELOG section is also the text of its GitHub Release, where a relative target
 # does not open and a definition elsewhere in the file is missing. So a section's
-# links are written `[text](https://...)`, never as HTML, and the file defines no
-# reference links. Markdown never splits `](`, `]:` or `<a` over two lines, so reading
-# single lines finds every one, however the text is wrapped; the rules hold in code too.
-LINK_TARGET = re.compile(r"\]\(<?(?P<url>[^\s)>]*)")
-HTML_LINK = re.compile(r"(?i)<a(?![\w-])")
+# links have one form, `[text](https://...)`: with those taken out, no part of another
+# link or image may be left, and the file defines no reference links. Markdown never
+# splits any of these parts over two lines, so reading single lines finds every one,
+# however the text is wrapped; the rules hold in code too.
+FULL_LINK = re.compile(r"\]\((?P<url>[A-Za-z0-9._~:/?#@!$&'*+,;=%-]+)\)")
+OTHER_LINK = re.compile(r"(?i)\]\(|://|www\.|<(?:a|img)(?![\w-])|<[a-z][a-z0-9+.-]*:")
 LINK_DEFINITION = re.compile(r"\]:")
 # A public host, and a port if there is one: at least two labels, the last one no number
 # as in an IP address, and none an encoded international name (`xn--`), which can be invalid.
@@ -328,7 +329,7 @@ def read_changelog(root: Path) -> tuple[list[Section], list[Problem]]:
         problems += [
             _refused_link(index)
             for index in range(start, end)
-            if not _links_open(lines[index])
+            if OTHER_LINK.search(FULL_LINK.sub(_without_full_url, lines[index]))
         ]
         if not categories:
             problems.append(
@@ -388,11 +389,9 @@ def _refused_link(index: int) -> Problem:
     )
 
 
-def _links_open(line: str) -> bool:
-    """Whether every link of ``line`` opens from a page outside the repository."""
-    return HTML_LINK.search(line) is None and all(
-        _is_full_url(link["url"]) for link in LINK_TARGET.finditer(line)
-    )
+def _without_full_url(link: re.Match[str]) -> str:
+    """The end of ``link`` taken out when it opens from any page, else left for ``OTHER_LINK`` to find."""
+    return "]" if _is_full_url(link["url"]) else link[0]
 
 
 def _is_full_url(text: str) -> bool:
