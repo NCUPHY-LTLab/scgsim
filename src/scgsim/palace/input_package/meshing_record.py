@@ -38,7 +38,7 @@ from .contents import is_sha256
 from .problems import require_equal
 
 _OWN_RECIPES = {
-    recipe.version: recipe
+    (recipe.name, recipe.version): recipe
     for recipe in (
         FeatureRecipe,
         GlobalSizeRecipe,
@@ -46,7 +46,10 @@ _OWN_RECIPES = {
         UniformBoundaryRecipe,
     )
 }
-"""SCGSim's recipes; any other is the user's own, with any parameters."""
+"""SCGSim's recipes.
+
+Any other is the user's own, also one that inherits the name or the version of one of these, and has any parameters.
+"""
 _GMSH_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)+[\w.+-]*")
 _BLOCK = (
     "budgets",
@@ -249,16 +252,26 @@ def _require_settings(meshing: Mapping[str, Any]) -> None:
 
 
 def _require_recipe(recipe: Mapping[str, Any]) -> None:
-    """A recipe of SCGSim's has the parameters of its version; one of the user's own has any."""
+    """A recipe of SCGSim's has the parameters its version has; one of the user's own has any."""
     for field in ("name", "version"):
         if not isinstance(recipe[field], str):
             found = found_text(recipe[field], "a text")
             raise ValueError(f"meshing.recipe.{field}: {found}")
-    own = _OWN_RECIPES.get(recipe["version"])
-    if own is None and recipe["name"] != GmshDefaultRecipe.name:
+    own = _own_recipe(recipe)
+    if own is None:
+        names, versions = zip(*_OWN_RECIPES, strict=True)
+        if recipe["name"] in names and recipe["version"] in versions:
+            raise ValueError(
+                f"meshing.recipe: the name of one recipe and the version of another; {found_text(recipe)}"
+            )
         return
-    own = own or GmshDefaultRecipe
     usual = asdict(own())
+    if recipe["parameters"].keys() != usual.keys():
+        found = found_text(sorted(recipe["parameters"]), sorted(usual))
+        raise ValueError(
+            f"meshing.recipe.parameters: {recipe['version']!r} is a recipe of SCGSim's, and these are not its "
+            f"parameters; {found}. Give a recipe of your own a name or a version of its own"
+        )
     for name, value in recipe["parameters"].items():
         flag = isinstance(usual.get(name), bool)
         if not (isinstance(value, bool) if flag else _is_number(value)):
@@ -269,7 +282,25 @@ def _require_recipe(recipe: Mapping[str, Any]) -> None:
     require_equal(
         "meshing.recipe",
         recipe,
-        recipe_record(own(**{**usual, **recipe["parameters"]})),
+        recipe_record(own(**recipe["parameters"])),
+    )
+
+
+def _own_recipe(recipe: Mapping[str, Any]) -> Any:
+    """The recipe of SCGSim's that this is, or ``None`` for one of the user's own."""
+    return _OWN_RECIPES.get((recipe["name"], recipe["version"]))
+
+
+def _reports_only(meshing: Mapping[str, Any]) -> bool:
+    """Whether the recipe is ``GmshDefaultRecipe`` or one derived from it: ``mesh()`` repairs no mesh of these.
+
+    What a recipe of the user's own is derived from shows in what it inherits, or in the reason to stop.
+    """
+    recipe = meshing["recipe"]
+    return (
+        recipe["name"] == GmshDefaultRecipe.name
+        or recipe["version"] == GmshDefaultRecipe.version
+        or (_own_recipe(recipe) is None and meshing["stop"] == STOP_REPORT_ONLY)
     )
 
 
@@ -296,10 +327,9 @@ def _require_linear_mesh(meshing: Mapping[str, Any]) -> None:
 def _require_outcome(meshing: Mapping[str, Any]) -> None:
     """The mesh is one ``mesh()`` delivers: every element reaches the threshold, unless the recipe only reports.
 
-    ``GmshDefaultRecipe`` is the one that only reports the quality: it meshes once and has elements below.
+    One that only reports the quality meshes once and can have elements below.
     """
-    stated, recipe = meshing["linear_mesh"], meshing["recipe"]
-    reports_only = recipe["name"] == GmshDefaultRecipe.name
+    stated, reports_only = meshing["linear_mesh"], _reports_only(meshing)
     clean = stated["min_quality"] >= meshing["threshold"]
     if not (clean or reports_only):
         found = found_text(stated["min_quality"], f"at least {meshing['threshold']}")
@@ -347,7 +377,7 @@ def _require_node_moves(meshing: Mapping[str, Any]) -> None:
         stated["bad_before_moves"] - stated["bad_count"],
         stated["moved_nodes"],
     )
-    none = raised == 0 or meshing["recipe"]["name"] == GmshDefaultRecipe.name
+    none = raised == 0 or _reports_only(meshing)
     if not (raised == moved == 0 if none else 1 <= moved <= raised):
         fields_of_moves = ("bad_before_moves", "bad_count", "moved_nodes")
         found = found_text({name: stated[name] for name in fields_of_moves})
@@ -357,10 +387,10 @@ def _require_node_moves(meshing: Mapping[str, Any]) -> None:
 def _require_sized_curves(meshing: Mapping[str, Any], curves: int) -> None:
     """The recipe gives each curve of the model one size or none."""
     least, most = {
-        GlobalSizeRecipe.version: (0, 0),
-        GmshDefaultRecipe.version: (0, 0),
-        UniformBoundaryRecipe.version: (curves, curves),
-    }.get(meshing["recipe"]["version"], (0, curves))
+        GlobalSizeRecipe: (0, 0),
+        GmshDefaultRecipe: (0, 0),
+        UniformBoundaryRecipe: (curves, curves),
+    }.get(_own_recipe(meshing["recipe"]), (0, curves))
     found = meshing["linear_mesh"]["sized_curves"]
     if type(found) is not int or not least <= found <= most:
         expected = f"a whole number from {least} to {most}"
