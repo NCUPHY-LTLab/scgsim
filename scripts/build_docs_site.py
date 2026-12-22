@@ -462,8 +462,7 @@ def _stage_publication(sources: _SourceCatalog, work: Path, quarto: str) -> Path
     _render_versions(sources, site, menus, quarto)
     _write_routes(site, sources.entries, latest, aliases, folders)
     _write_build_manifest(site, sources, latest)
-    if sources.selection.candidate_source is None:
-        shutil.copyfile(GOOGLE_VERIFICATION_FILE, site / GOOGLE_VERIFICATION_FILE.name)
+    shutil.copyfile(GOOGLE_VERIFICATION_FILE, site / GOOGLE_VERIFICATION_FILE.name)
     return site
 
 

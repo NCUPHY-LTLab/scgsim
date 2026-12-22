@@ -295,8 +295,6 @@ jobs:
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
       # The same PDK commit as .github/actions/pdk-environment (which pdk-tests
       # and the Nightly roster job use) and README.md, so the documented examples
       # run against the PDK a reader installs.
@@ -337,31 +335,14 @@ jobs:
         run: uv pip install --python .venv-docs/bin/python --no-deps cadquery-ocp-novtk==7.8.1.1.post1
       - name: Run installed SCGSim documentation through file-only preparation
         run: .venv-docs/bin/python -I -B scripts/check_docs_examples.py
-      # Pages and the Nightly render only see a change after its merge. One to Askr
-      # or to how the site is built is therefore rendered here first, with the
-      # Quarto of Pages. The checkout is the merge of the pull request into its
-      # first parent, the base. A promotion into main brings only what was
-      # rendered on its way into develop.
-      - name: See whether the pull request changes how the site is built
-        id: site
+      # Pages and the Nightly render see a change only after its merge, so each
+      # pull request into develop is built here first, as Pages will build it. A
+      # promotion into main brings only what was built on its way into develop.
+      - name: Build the site as Pages would after the merge
         if: github.event_name == 'pull_request' && github.base_ref == 'develop'
-        run: |
-          if git diff --quiet HEAD^1 HEAD -- _extensions '*_quarto*.yml' .github/pages-assets \
-            .github/actions/quarto .github/workflows/docs.yml \
-            scripts/build_docs_site.py scripts/build_bilingual_docs.py; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: ./.github/actions/quarto
-        if: steps.site.outputs.changed == 'true'
-      - name: Render the latest release and this change as Pages would after the merge
-        if: steps.site.outputs.changed == 'true'
-        run: |
-          mkdir "$RUNNER_TEMP/candidate"
-          git archive HEAD | tar -x -C "$RUNNER_TEMP/candidate"
-          python scripts/build_docs_site.py --candidate-source "$RUNNER_TEMP/candidate" \
-            --output "$RUNNER_TEMP/scgsim-pages"
+        uses: ./.github/actions/documentation-site
+        with:
+          preview: checkout
 
   # Tests marked `pdk` import the public OrcaPen SC PDK (`orcapen_sc_pdk`). They
   # run against the PDK's own frozen lock at the commit README.md installs, with

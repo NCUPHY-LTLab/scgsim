@@ -51,15 +51,14 @@ The site uses the complete upstream Askr extension without local CSS or JS.
 The copy in `_extensions/` is an Askr release, unchanged; its `_extension.yml`
 states its version and the Quarto range it supports. The Quarto version of the
 Pages build is `QUARTO_VERSION` of `scripts/build_docs_site.py`. To move to
-another release, run `quarto add arfiligol/askr@v<version> --no-prompt` at the
-repository root, then look at the built site in both languages: navigation, the
-language menu and the version menu.
+another release:
 
-A pull request into `develop` that changes Askr or how the site is built is
-rendered by `docs-smoke` before the merge, as Pages will publish it: the change
-at `preview/`, beside the latest release. A promotion into `main` is not
-rendered again. Pages renders the new release at its own `v<version>/` for the
-first time after the promotion, so open that version when the workflow ends.
+1. Run `quarto add arfiligol/askr@v<version> --no-prompt` at the repository root.
+2. Stage it with `git add --force _extensions`, so that no ignore rule leaves a
+   file out, and compare the staged files with the release's `_extensions/`. A
+   missing file can go unnoticed, because the site does not use every format.
+3. Look at the built site in both languages: navigation, the language menu and
+   the version menu.
 
 Use native Quarto structures for tables, callouts and navigation; keep source
 identity separate from generated presentation identity.
@@ -84,6 +83,12 @@ relative to that project's folder, as Askr reads it. The committed
 `askr-versions.json` files serve a local preview only. Package version, content
 revision, presentation revision, Askr version and branch are separate fields
 in the generated build records.
+
+`docs-smoke` builds each pull request into `develop` before the merge, with the
+action Pages uses (`.github/actions/documentation-site`): the change at
+`preview/`, beside the latest release. A promotion into `main` is not built
+again. Pages builds the new release at its own `v<version>/` for the first time
+after the promotion, so open that version when the workflow ends.
 
 The Documentation Pages workflow builds on pushes to `develop` and `main` and
 on manual dispatch; pull requests do not publish. Each deployment replaces the
@@ -323,7 +328,7 @@ The product jobs run on a non-Draft pull request, on pushes to `develop` and
 | `build-and-import (3.12)`, `(3.13)` | The distribution build, the editable import and an isolated wheel import, on Python 3.12 and 3.13. |
 | `fast-tests` | The public offline suite except the `slow`, `pdk` and `private_golden` tests. |
 | `quality` | `scripts/check_quality.py`: Ruff formatting and lint, the readable-style check, Pyright (standard mode, with the strict files listed in `pyproject.toml`) and the import-layer contracts of `.importlinter`. |
-| `docs-smoke` | The current source examples, through file-only preparation, with the pinned public PDK (`scripts/check_docs_examples.py`); it installs OCP at the version of the `aedt` extra, because the AEDT examples export a STEP. A pull request into `develop` that changes Askr, a Quarto configuration or a build script of the site is also rendered as Pages would, with the same Quarto. |
+| `docs-smoke` | The current source examples, through file-only preparation, with the pinned public PDK (`scripts/check_docs_examples.py`); it installs OCP at the version of the `aedt` extra, because the AEDT examples export a STEP. For a pull request into `develop` it also builds the site [as Pages would](#documentation-builds) after the merge. |
 | `pdk-tests` | The `pdk`-marked tests against the public OrcaPen SC PDK at the commit `README.md` installs, from that PDK's frozen lock with the current SCGSim wheel; it installs OCP at the version of the `aedt` extra, because its HFSS and Q3D preparation tests export a STEP. |
 
 `fast-tests` and `quality` install the `dev` group, which includes `occt`, so
