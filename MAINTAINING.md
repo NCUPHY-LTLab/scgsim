@@ -48,10 +48,11 @@ and its Askr adoption reference own site implementation and theme consumption.
 ## Native presentation
 
 The site uses the complete upstream Askr extension without local CSS or JS.
-The Askr revision and the Quarto version of the Pages build are the constants
-`ASKR_COMMIT` and `QUARTO_VERSION` of `scripts/build_docs_site.py`; the
-authoring copy in `_extensions/` is the same Askr release and states the
-Quarto range it supports. Use native Quarto structures for tables, callouts
+The copy in `_extensions/` is an Askr release, unchanged; its `_extension.yml`
+states its version and the Quarto range it supports. Once a week the Update
+Askr workflow opens a pull request when a newer release is out: look at the
+built site before you merge it. The Quarto version of the Pages build is
+`QUARTO_VERSION` of `scripts/build_docs_site.py`. Use native Quarto structures for tables, callouts
 and navigation; keep source identity separate from generated presentation
 identity.
 
@@ -73,7 +74,7 @@ versions: the publisher writes it (`askr-versions.json`) for each language
 project, before rendering and beside the rendered pages, and each root in it is
 relative to that project's folder, as Askr reads it. The committed
 `askr-versions.json` files serve a local preview only. Package version, content
-revision, presentation revision, Askr revision and branch are separate fields
+revision, presentation revision, Askr version and branch are separate fields
 in the generated build records.
 
 The Documentation Pages workflow builds on pushes to `develop` and `main` and

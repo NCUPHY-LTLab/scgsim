@@ -525,10 +525,8 @@ def test_source_owned_pages_profile_remains_an_error(publisher, profile):
     assert not (publisher.root / "publication").exists()
 
 
-def test_build_metadata_records_verified_askr_commit(publisher):
-    """Publication metadata names the separately verified Askr 0.14.0 commit."""
+def test_build_metadata_records_the_askr_of_each_version(publisher):
+    """Each version renders with the copy of Askr it holds, so each has the version that copy states."""
     output = publisher.invoke()
-    assert (
-        json.loads((output / "build.json").read_text())["askr_commit"]
-        == "ab12c10b61d590c00ce1316f700ed56227027d71"
-    )
+    versions = json.loads((output / "build.json").read_text())["versions"]
+    assert {version["askr_version"] for version in versions} == {"0.14.0"}

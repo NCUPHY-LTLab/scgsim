@@ -32,7 +32,6 @@ REPO_URL = f"https://github.com/{REPOSITORY}"
 SITE_URL = "https://ncuphy-ltlab.github.io/scgsim/"
 PREFIX = "/scgsim/"
 QUARTO_VERSION = "1.10.18"
-ASKR_COMMIT = "ab12c10b61d590c00ce1316f700ed56227027d71"
 # The Quarto projects of one version: English at its root, Traditional Chinese below it.
 LANGUAGE_PROJECTS = ("", "zh-TW/")
 DEVELOPMENT_REF = "develop"
@@ -581,7 +580,6 @@ def _write_build_manifest(
             {
                 "repository": REPOSITORY,
                 "quarto_version": QUARTO_VERSION,
-                "askr_commit": ASKR_COMMIT,
                 **sources.presentation_identity,
                 "branches": sources.branches,
                 "versions": sources.entries,
