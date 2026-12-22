@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import os
@@ -94,15 +93,6 @@ class _BuildHarness:
     quarto_version: str = "1.10.18"
     renders: int = 0
 
-    def source_export(self, files):
-        """Write a real clean export for preview identity and inventory checks."""
-        destination = self.root / "export"
-        for name, value in files.items():
-            path = destination / name
-            path.parent.mkdir(exist_ok=True, parents=True)
-            path.write_text(value)
-        return destination
-
     def open_archive(self, url, *, timeout):
         """Double only the network boundary with genuine tar archive responses."""
         commit = url.rsplit("/", 1)[1]
@@ -186,11 +176,7 @@ class _BuildHarness:
             }
         else:
             outcome = {"status": "success"}
-        files = {
-            path.relative_to(output).as_posix(): path.read_text()
-            for path in sorted(output.rglob("*"))
-            if path.is_file()
-        }
+        files = _files_of(output)
         if destination := os.environ.get("DOCS_SITE_EVIDENCE"):
             evidence = Path(destination)
             evidence.mkdir(exist_ok=True, parents=True)
@@ -248,7 +234,6 @@ def test_both_versions_render_from_their_own_sources_and_publish_after_all_rende
         ("preview", "Preview", ["develop"]),
         ("v2.0.0", "2.0.0", ["main"]),
     ]
-    assert build["preview"] is False
     verification = ROOT / ".github/pages-assets/google76ef899619e30d2a.html"
     assert (output / verification.name).read_bytes() == verification.read_bytes()
     assert [call[1] for call in publisher.calls if call[0] == "archive"] == [
@@ -415,36 +400,35 @@ def test_a_moved_folder_routes_its_old_files_to_the_new_folder(publisher):
     assert not (output / "preview/docs/old").exists()
 
 
-def test_preview_binds_inventory_without_published_commit_attribution(publisher):
-    """A clean export has its own content and presentation inventory identity."""
-    source = publisher.source_export(_source_files("2.1.0", "candidate"))
-    inventory = {
-        path.relative_to(source).as_posix(): hashlib.sha256(
-            path.read_bytes()
-        ).hexdigest()
-        for path in sorted(source.rglob("*"))
+def test_a_preview_of_another_commit_is_built_like_the_head_of_develop(publisher):
+    """The merge of a pull request, as the head of develop and as the named commit: only the branches differ."""
+    merge = "d" * 40
+    publisher.sources[merge] = _source_files("2.1.0", "merge")
+    named = publisher.invoke("--preview-commit", merge)
+    files = _files_of(named)
+    named.rename(publisher.root / "named")
+    publisher.branches["develop"] = merge
+    published = _files_of(publisher.invoke())
+    for build in (files, published):
+        build["build.json"] = json.loads(build["build.json"])
+    assert files["build.json"]["branches"].pop("develop") == DEVELOP
+    assert published["build.json"]["branches"].pop("develop") == merge
+    assert files["build.json"]["versions"][0].pop("branches") == []
+    assert published["build.json"]["versions"][0].pop("branches") == ["develop"]
+    assert files == published
+    for project in ("", "zh-TW/"):
+        observed = json.loads(files["preview/render-observation.json"])
+        assert "repo-actions: [source, issue]" in observed[project + "_quarto.yml"]
+        website = json.loads(observed[project + "_quarto-pages.yml"])["website"]
+        assert website["repo-branch"] == merge
+
+
+def _files_of(output):
+    return {
+        path.relative_to(output).as_posix(): path.read_text()
+        for path in sorted(output.rglob("*"))
         if path.is_file()
     }
-    digest = hashlib.sha256(
-        json.dumps(inventory, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
-    output = publisher.invoke(
-        "--candidate-source", source, "--presentation-commit", PRESENTATION
-    )
-    manifest = json.loads((output / "build.json").read_text())
-    assert manifest["preview"] is True
-    assert (output / "google76ef899619e30d2a.html").is_file()
-    assert manifest["presentation_export_sha256"] == digest
-    candidate = manifest["versions"][0]
-    assert candidate["candidate_inventory"] == inventory
-    assert candidate["candidate_export_sha256"] == digest
-    assert "content_commit" not in candidate
-    assert "presentation_commit" not in manifest
-    assert [call[1] for call in publisher.calls if call[0] == "archive"] == [STABLE]
-    observed = json.loads((output / "preview/render-observation.json").read_text())
-    assert "repo-actions: [issue]" in observed["_quarto.yml"]
-    assert "repo-branch" not in json.loads(observed["_quarto-pages.yml"])["website"]
-    assert not (source / "_quarto-pages.yml").exists()
 
 
 @pytest.mark.parametrize("failed_render", (0, 1))
@@ -467,19 +451,6 @@ def test_tool_and_output_failure_priority(publisher, first_error):
     expected = {"quarto": RuntimeError, "output": FileExistsError}
     with pytest.raises(expected[first_error]):
         publisher.invoke()
-    assert not any(call[0] == "archive" for call in publisher.calls)
-
-
-@pytest.mark.parametrize("forbidden", (".git", "_site", ".quarto", "symlink"))
-def test_candidate_must_be_a_clean_export(publisher, forbidden):
-    """Preview identity rejects checkout, render and symbolic-link source exports."""
-    source = publisher.source_export(_source_files("2.1.0", "candidate"))
-    if forbidden == "symlink":
-        (source / "linked").symlink_to(source / "index.qmd")
-    else:
-        (source / forbidden).mkdir()
-    with pytest.raises(ValueError, match="candidate"):
-        publisher.invoke("--candidate-source", source)
     assert not any(call[0] == "archive" for call in publisher.calls)
 
 
@@ -514,13 +485,11 @@ def test_missing_home_page_is_a_render_failure(publisher):
 @pytest.mark.parametrize("profile", ("_quarto-pages.yml", "zh-TW/_quarto-pages.yml"))
 def test_source_owned_pages_profile_remains_an_error(publisher, profile):
     """Publisher profiles must not replace an existing source-owned profile."""
-    source = publisher.source_export(
-        {**_source_files("2.1.0", "candidate"), profile: "original profile\n"}
-    )
+    publisher.sources[DEVELOP][profile] = "original profile\n"
     with pytest.raises(
         RuntimeError, match="source already owns the Pages profile name"
     ):
-        publisher.invoke("--candidate-source", source)
+        publisher.invoke()
     assert publisher.renders == 0
     assert not (publisher.root / "publication").exists()
 

@@ -5,8 +5,8 @@ description: >-
   project's own render hook is, which renders the other language. Pages, the Nightly render
   and the check of a pull request all call this, so a pull request is built the
   way Pages builds it after the merge. The preview is the head of `develop`; for
-  a pull request it is the commit checked out, the merge that `develop` would
-  get. Run it after checking out SCGSim.
+  a pull request it is the merge commit GitHub made of the two, the state
+  `develop` would get. Run it after checking out SCGSim.
 
 runs:
   using: composite
@@ -18,18 +18,17 @@ runs:
       id: publisher
       shell: bash
       run: |
-        version="$(sed -n 's/^QUARTO_VERSION = "\([0-9.]*\)"$/\1/p' scripts/build_docs_site.py)"
-        echo "quarto=${version:?scripts/build_docs_site.py states no QUARTO_VERSION}" >> "$GITHUB_OUTPUT"
+        version="$(python -c 'import runpy; print(runpy.run_path("scripts/build_docs_site.py")["QUARTO_VERSION"])')"
+        echo "quarto=$version" >> "$GITHUB_OUTPUT"
     - uses: quarto-dev/quarto-actions/setup@8a96df13519ee81fd526f2dfca5962811136661b # v2.2.0
       with:
         version: ${{ steps.publisher.outputs.quarto }}
     - name: Render the latest release and the preview without execution
       shell: bash
       run: |
-        source=()
+        preview=()
         if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-          mkdir "$RUNNER_TEMP/candidate"
-          git archive HEAD | tar -x -C "$RUNNER_TEMP/candidate"
-          source=(--candidate-source "$RUNNER_TEMP/candidate")
+          preview=(--preview-commit "$GITHUB_SHA")
         fi
-        python scripts/build_docs_site.py "${source[@]}" --output "$RUNNER_TEMP/scgsim-pages"
+        python scripts/build_docs_site.py "${preview[@]}" --output "$RUNNER_TEMP/scgsim-pages"
+        ls "$RUNNER_TEMP/scgsim-pages"
