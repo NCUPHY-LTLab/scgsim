@@ -89,6 +89,8 @@ def build(
     if output.exists():
         raise FileExistsError(output)
     output.parent.mkdir(parents=True, exist_ok=True)
+    if preview_commit is None:
+        preview_commit = branches[DEVELOPMENT_REF]
     if presentation_commit is None:
         presentation_commit = subprocess.check_output(
             ["git", "rev-parse", "HEAD"],
@@ -102,7 +104,7 @@ def build(
         sources = _SourceCatalog(
             branches,
             work,
-            preview_commit or branches[DEVELOPMENT_REF],
+            preview_commit,
             presentation_commit,
         )
         sources.collect()
@@ -603,6 +605,13 @@ def _bind_project(config_path: Path, root: str, content: str) -> None:
     config_path.write_text(config)
 
 
+def _commit(value: str) -> str:
+    """``value``, a full commit SHA; an empty one, as of a variable that was not set, or a branch is refused."""
+    if re.fullmatch(r"[0-9a-f]{40}", value) is None:
+        raise argparse.ArgumentTypeError(f"not a full commit SHA: {value!r}")
+    return value
+
+
 def main() -> None:
     """Resolve remote heads and run the requested immutable publication build."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -610,9 +619,10 @@ def main() -> None:
     parser.add_argument("--quarto", default="quarto")
     parser.add_argument(
         "--preview-commit",
+        type=_commit,
         help="the commit of this repository to build as the preview; by default the head of develop",
     )
-    parser.add_argument("--presentation-commit")
+    parser.add_argument("--presentation-commit", type=_commit)
     arguments = parser.parse_args()
     build(
         resolve_branches(),

@@ -423,6 +423,18 @@ def test_a_preview_of_another_commit_is_built_like_the_head_of_develop(publisher
         assert website["repo-branch"] == merge
 
 
+@pytest.mark.parametrize("option", ["--preview-commit", "--presentation-commit"])
+@pytest.mark.parametrize("value", ["", "develop", "d" * 7, "D" * 40, "d" * 40 + "\n"])
+def test_a_commit_is_named_in_full_or_nothing_is_built(
+    publisher, capsys, option, value
+):
+    """An empty value, as of a variable that is not set, does not mean the default: that would be another source."""
+    with pytest.raises(SystemExit, match="2"):
+        publisher.invoke(option, value)
+    assert "not a full commit SHA" in capsys.readouterr().err
+    assert publisher.calls == []
+
+
 def _files_of(output):
     return {
         path.relative_to(output).as_posix(): path.read_text()
