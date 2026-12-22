@@ -335,21 +335,31 @@ def test_a_prerelease_version_is_refused(repository):
     ]
 
 
-def test_a_relative_link_in_a_section_fails_at_its_line(repository):
+@pytest.mark.parametrize(
+    ("change", "refused_lines"),
+    [
+        ("- See [Upgrade](docs/guides/upgrade.qmd).", [0]),
+        ("- See\n  [Upgrade](docs/guides/upgrade.qmd).", [1]),
+        ("- See [Upgrade][guide].\n\n[guide]: docs/guides/upgrade.qmd", [0, 2]),
+        ("- See [Upgrade](https://example.org/upgrade.html).", []),
+        ("- See [Upgrade](<https://example.org/upgrade.html>).", []),
+        ("- Write `[Upgrade](upgrade.qmd)`, or\n\n  ```\n  a[0](b)\n  ```", []),
+    ],
+)
+def test_a_link_that_a_release_cannot_open_fails_at_its_line(
+    repository, change, refused_lines
+):
     """A section is also the text of its GitHub Release, where only a full URL opens."""
     repository.write({"src/scgsim/fix.py": '"""A fix."""\n'})
     repository.release("4.0.1", "Fixed")
     text = (repository.root / "CHANGELOG.md").read_text(encoding="utf-8")
-    link = "- A change, see [Upgrade](docs/guides/upgrade.qmd)."
-    repository.write({"CHANGELOG.md": text.replace("- A change.", link, 1)})
-    line = (repository.root / "CHANGELOG.md").read_text().splitlines().index(link) + 1
+    first = text[: text.index("- A change.")].count("\n") + 1
+    repository.write({"CHANGELOG.md": text.replace("- A change.", change, 1)})
     assert repository.problems() == [
-        f"CHANGELOG.md:{line}: link to 'docs/guides/upgrade.qmd' breaks in the GitHub "
-        "Release; write its full URL"
+        f"CHANGELOG.md:{first + line}: a link here must be written "
+        "[text](https://...), or it does not open in the GitHub Release"
+        for line in refused_lines
     ]
-    full = link.replace("docs/guides/upgrade.qmd", "https://example.org/upgrade.html")
-    repository.write({"CHANGELOG.md": text.replace("- A change.", full, 1)})
-    assert repository.problems() == []
 
 
 def test_release_notes_are_the_section_with_its_lines_joined(repository):

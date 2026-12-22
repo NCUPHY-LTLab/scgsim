@@ -30,8 +30,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CHANGELOG = "CHANGELOG.md"
 
-# A Markdown link to anything but a full URL; it breaks on the page of a GitHub Release.
-RELATIVE_LINK = re.compile(r"\]\((?!https?://)(?P<target>[^)\s]*)")
+# The one link form a CHANGELOG section may use is `[text](https://...)`: the section
+# is also the text of its GitHub Release, where a relative target, or a reference
+# whose definition is elsewhere in the file, does not open. Code is not a link.
+MARKDOWN_CODE = re.compile(r"```.*?```|`[^`]*`", re.DOTALL)
+OTHER_LINK = re.compile(r"\]\((?!<?https?://)|\]\[|^ {0,3}\[[^\]]+\]:", re.MULTILINE)
 
 # Each CHANGELOG category and the number of the version it raises; the most severe
 # category of a section decides. Breaking: code that used SCGSim must change, or
@@ -308,7 +311,7 @@ def read_changelog(root: Path) -> tuple[list[Section], list[Problem]]:
             continue
         categories, category_problems = _categories(lines, start, end)
         problems += category_problems
-        problems += _relative_links(lines, start, end)
+        problems += _links(lines, start, end)
         if not categories:
             problems.append(
                 Problem(
@@ -358,16 +361,18 @@ def _categories(
     return categories, problems
 
 
-def _relative_links(lines: list[str], start: int, end: int) -> list[Problem]:
-    """Each link of a section that is not a full URL: the section is also the text of its GitHub Release."""
+def _links(lines: list[str], start: int, end: int) -> list[Problem]:
+    """Each link of a section that does not open in its GitHub Release."""
+    section = "\n".join(lines[start:end])
+    prose = MARKDOWN_CODE.sub(lambda code: re.sub(r"[^\n]", " ", code[0]), section)
     return [
         Problem(
             CHANGELOG,
-            index + 1,
-            f"link to {match['target']!r} breaks in the GitHub Release; write its full URL",
+            start + _line_of(prose, match.start()),
+            "a link here must be written [text](https://...), "
+            "or it does not open in the GitHub Release",
         )
-        for index in range(start, end)
-        for match in RELATIVE_LINK.finditer(lines[index])
+        for match in OTHER_LINK.finditer(prose)
     ]
 
 
