@@ -91,7 +91,7 @@ srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 ## 節點檢查 {#node-check}
 
-使用 `slurm-multi-node` 時，腳本會在 Palace 開始前檢查這個作業分到的節點。只要有一個節點很慢，整個作業就可能一路跑到時限，而檢查只需要約半分鐘。作業裡的每個 Palace 行程（rank）會在同一時間，在自己的節點上做一次簡短的量測：確認自己至少拿到 `cpus_per_task` 個 CPU，而且不和其他 rank 共用，並量一段簡短計算和一次記憶體複製的時間。只要有 rank 沒有啟動、拿到的 CPU 少於 `cpus_per_task` 個、和其他 rank 共用 CPU，或花的時間超過最快的四分之一 rank 的 3 倍，檢查就不通過。rank 較多的節點有更多 rank 共用記憶體，所以它們的複製可以花比較久。比較的對象只有同一個作業裡的 rank，所以所有節點都一樣慢時仍會通過；每個節點放相同數目的 rank，比較最準確。
+使用 `slurm-multi-node` 時，腳本會在 Palace 開始前檢查這個作業分到的節點。只要有一個節點很慢，整個作業就可能一路跑到時限，而檢查只需要約半分鐘。作業裡的每個 Palace 行程（rank）會在同一時間，在自己的節點上做一次簡短的量測：確認自己至少拿到 `cpus_per_task` 個 CPU，而且不和其他 rank 共用，並量一段簡短計算和一次記憶體複製的時間。只要有 rank 沒有啟動、拿到的 CPU 少於 `cpus_per_task` 個、和其他 rank 共用 CPU，或花的時間超過基準時間的 3 倍，檢查就不通過。基準時間是最快的四分之一 rank 都能達到的時間；同一個節點上的 rank 共用記憶體，所以比較複製時間時，rank 較少的節點上的時間會先依 rank 數的比例放大。比較的對象只有同一個作業裡的 rank，所以所有節點都一樣慢時仍會通過。請在每個節點放相同數目的 rank；[數目不同時](../reference/specs/execution-profiles.qmd#node-check)，會比較晚才發現複製變慢。
 
 不通過時，Palace 不會開始，腳本以代碼 3 結束。`logs/` 裡的作業記錄檔會列出每個不通過的 rank、它所在的節點和原因；`metadata/node_check.json` 保存每個 rank 的量測值。要換到其他節點執行，可以重新提交同一支腳本並排除那個節點，例如 `sbatch --exclude=node17 run_palace.sbatch`。
 

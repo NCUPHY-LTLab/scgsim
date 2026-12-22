@@ -153,10 +153,15 @@ The ranks on one node share its memory, so on a node with more ranks each
 healthy rank copies more slowly. For the copies, the time of a rank on a node
 with fewer ranks therefore counts as longer, by the ratio of the two numbers
 of ranks: for a rank on a node with 48 ranks, 1 s on a node with 16 counts as
-3 s. Up to that ratio the check cannot tell a slow node from a full one. In
-this example, a node whose copies alone are slow is sure to be found only when
-they take more than 9 times their usual time: the ratio, 3, times the limit, 3.
-Put the same number of ranks on every node to find it at 3 times.
+3 s.
+
+With different numbers of ranks, the check therefore finds slow copies later.
+Take a node with 48 ranks where healthy copies take 4 s, and one with 16 ranks
+where they take 1 s. If the node with 16 becomes slow, its ranks are held
+against the 4 s of the full node: they fail above 12 s, and at 10 s, 10 times
+their usual time, they pass. If the node with 48 becomes slow, its ranks are
+held against 3 s and fail above 9 s. Put the same number of ranks on every node
+to avoid this. The short calculation shares nothing and is compared as it is.
 
 The check compares the ranks of one job with one another, so it needs healthy
 ones among them. With the same number of ranks on every node, it finds slow

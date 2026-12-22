@@ -127,11 +127,13 @@ job (a rank) runs a short measurement on its node at the same moment: it
 checks that it has at least its `cpus_per_task` CPUs, shared with no other
 rank, and times a short calculation and a memory copy. The check fails when a
 rank did not start, got fewer CPUs than `cpus_per_task`, shares a CPU with
-another rank, or took more than 3 times as long as the fastest quarter of the
-ranks. Ranks on a fuller node share its memory with more others, so they may
-take longer for the copy. The ranks are compared with one another, so a job
-whose nodes are all equally slow passes; put the same number of ranks on every
-node to compare them best.
+another rank, or took more than 3 times its reference: the time that the
+fastest quarter of the ranks stay within. The ranks on a node share its memory,
+so for the copy, the times on nodes with fewer ranks first count as longer, by
+the ratio of the numbers of ranks. The ranks are compared with one another, so
+a job whose nodes are all equally slow passes. Put the same number of ranks on
+every node: with [different numbers](../reference/specs/execution-profiles.qmd#node-check),
+slow copies are found later.
 
 If it fails, Palace does not start and the script ends with exit code 3. The
 job's log in `logs/` names each failing rank, its node and why, and

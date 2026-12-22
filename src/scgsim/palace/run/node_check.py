@@ -30,8 +30,8 @@ writes what it found into ``NODE_CHECK_PROBES``.
    stay within.  Slow ranks do not move it while a quarter of the ranks are healthy, so with as many ranks on
    each node one slow node of two is found; the median would be slow itself.  Ranks on one node share its
    memory, so a copy on a node with fewer ranks counts as longer, by the ratio of the two numbers of ranks.
-   Up to that ratio the check cannot tell a slow node from a full one: with 48 and 16 ranks and ``L`` = 3, a node
-   whose copies alone are slow is sure to be found when they take more than 9 times their usual time.
+   So a slow node with fewer ranks is held against the times of a full one: where healthy copies take 4 s on a
+   node with 48 ranks and 1 s on one with 16, the ranks of the latter fail above ``L`` times 4 s, not 1 s.
 
 It writes ``NODE_CHECK_RECORD``, removes the measurements, prints one line per failing rank and a last line with
 the verdict, and exits 0 when the check passed and ``FAILED_EXIT_CODE`` when it failed.  ``L`` is a limit on the

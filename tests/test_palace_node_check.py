@@ -201,9 +201,10 @@ def job_of_nodes(*nodes: tuple[int, float]) -> list[dict]:
     return probes
 
 
-@pytest.mark.parametrize("slowness", [4, 26, 1000])
+@pytest.mark.parametrize("slowness", [4, 10, 26, 1000])
 @pytest.mark.parametrize(
-    ("healthy_nodes", "slow_nodes"), [(1, 1), (2, 1), (1, 2), (2, 2), (9, 1), (3, 7)]
+    ("healthy_nodes", "slow_nodes"),
+    [(1, 1), (2, 1), (1, 2), (2, 2), (3, 1), (9, 1), (3, 7)],
 )
 def test_slow_nodes_are_found_until_they_are_most_of_the_job(
     healthy_nodes, slow_nodes, slowness
@@ -263,14 +264,11 @@ def full_and_empty_node(full: float, empty: float) -> list[dict]:
     [
         (4.0, 1.0, []),  # healthy: 48 ranks share the memory that 16 share elsewhere
         (1.0, 1.0, []),  # healthy: the memory is fast enough for all
-        (40.0, 1.0, ["node0"]),  # the full node is slow
-        (4.0, 13.0, ["node1"]),  # the emptier node is slow
-        (
-            4.0,
-            10.0,
-            [],
-        ),  # it is 10 times slow, which a full node could be too: the documented limit
-        (1.0, 10.0, ["node1"]),  # and it is found where the full node copies as fast
+        (8.9, 1.0, []),  # 1 s elsewhere counts as 3 s here, so the limit is 9 s
+        (9.1, 1.0, ["node0"]),
+        (4.0, 10.0, []),  # held against the 4 s of the full node, so the limit is 12 s
+        (4.0, 12.1, ["node1"]),
+        (1.0, 3.1, ["node1"]),  # and 3 s where the full node copies as fast
     ],
 )
 def test_ranks_that_share_a_node_with_more_ranks_may_copy_more_slowly(
