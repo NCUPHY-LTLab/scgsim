@@ -146,7 +146,15 @@ check fails when
 2. a rank may run on fewer logical CPUs than `cpus_per_task`;
 3. two ranks on one node may run on the same logical CPU;
 4. a rank's loop or its copies take more than `node_check_slowdown_limit`
-   times the median of all ranks, 3 unless you set it.
+   times the reference time, 3 unless you set it. The reference is the time
+   that the fastest quarter of the ranks stay within.
+
+The reference stays that of healthy ranks until more than three quarters of
+the ranks are slow, so the check finds one slow node of two. It compares the
+ranks of one job with one another only: when all of them are equally slow, as
+in a job on one slow node, it passes. To see that, compare `median_cpu_s` and
+`median_memory_s` in `metadata/node_check.json` with those of an earlier job on
+the same kind of node.
 
 The counts are the job's allocation, `ntasks` and `cpus_per_task`, also when
 you set `threads` or `processes`. A rank with more logical CPUs than
@@ -157,16 +165,19 @@ node, as an unbound one does, shares them with the other ranks there and fails
 condition 3.
 
 The limit is a limit on the machine's health, not a scientific threshold: the
-slow node above took 26 times the median, and in the run on one node below the
-slowest rank took 1.02 times it. It must be more than 1, because at 1 or less
-about half the ranks of any job are slower than the limit.
+slow node above took 26 times the median of its job, and in the run on one node
+below the slowest rank took 1.02 times the median. It must be more than 1,
+because at 1 or less most ranks of any job are slower than the limit. If your
+job puts many more ranks on one node than on another, the ranks of the full
+node share its memory and copy more slowly; raise the limit if they fail.
 
 When the check fails, the script exits 3 and Palace does not start. The job's
 log names each failing rank, its node and why, and ends with the verdict. The
 receipt records `execution_stage="node_check"`, `status="failed"` and
 `solver_invoked=false`, so result reading refuses the folder and
 `inspect_run_trustworthiness` names the failure `node check`. Every rank's
-measurements, its verdict and reasons, the medians, the limit and the check's
+measurements, its verdict and reasons, the medians, the reference times
+(`reference_cpu_s`, `reference_memory_s`), the limit and the check's
 verdict and failing nodes are in `metadata/node_check.json`; the ranks'
 temporary files in `metadata/node_check_probes/` are removed.
 

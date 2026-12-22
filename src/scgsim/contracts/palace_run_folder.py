@@ -404,7 +404,10 @@ class NodeCheckRecord(TypedDict):
 
     ``work`` is what each rank measured (the loop's iterations, the copied MiB and the copies, the seconds of
     each phase's slot).  ``problems`` are the reasons the check failed that belong to no one rank (a rank that
-    did not report).  ``failing_hosts`` are the hosts of the ranks that failed.
+    did not report).  ``failing_hosts`` are the hosts of the ranks that failed.  ``reference_cpu_s`` and
+    ``reference_memory_s`` are the times the fastest quarter of the ranks stay within: a rank failed when it took
+    more than ``slowdown_limit`` times one of them.  A record without them is of 4.2.0 or 4.2.1, which held the
+    limit against the medians.
     """
 
     schema: str
@@ -416,6 +419,8 @@ class NodeCheckRecord(TypedDict):
     work: dict[str, int | float]
     median_cpu_s: float | None
     median_memory_s: float | None
+    reference_cpu_s: float | None
+    reference_memory_s: float | None
     problems: list[str]
     failing_hosts: list[str]
     ranks: list[NodeCheckRank]

@@ -16,6 +16,21 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.2.2
+
+### Fixed
+
+- Palace on Slurm: the check of the nodes finds a slow node in a job of two
+  nodes. It compared every rank with the median of all ranks, so when half the
+  ranks or more were slow, the median was slow too and the check passed,
+  however slow the node was: Palace then ran on the slow node, up to the job's
+  time limit. A rank is now compared with the fastest quarter of the ranks.
+  The limit is still 3 times, and `node_check_slowdown_limit` still changes it.
+  Results of jobs that ran are not affected, only how long they took. Prepare a
+  run again to get the new check; a run folder carries the check of the version
+  that prepared it.
+  ([#398](https://github.com/NCUPHY-LTLab/scgsim/issues/398))
+
 ## 4.2.1
 
 ### Fixed

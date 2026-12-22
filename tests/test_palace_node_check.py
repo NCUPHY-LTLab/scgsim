@@ -169,19 +169,81 @@ def test_two_ranks_on_one_host_sharing_a_core_fail_and_on_two_hosts_do_not():
     assert record["failing_hosts"] == ["a"]
 
 
-def test_a_rank_slower_than_the_limit_times_the_median_fails():
-    """Rank 3's copies took 3.5 times the median: it fails at limit 3 and passes at a limit of 4."""
+def test_a_rank_slower_than_the_limit_times_the_reference_fails():
+    """Rank 3's copies took 3.5 times those of the others: it fails at limit 3 and passes at a limit of 4."""
     probes = healthy(4, 2, hosts=2)
     for probe in probes:
         probe["memory_s"] = 1.0
     probes[3]["memory_s"] = 3.5
     record = judged(probes)
-    assert record["median_memory_s"] == 1.0
+    assert record["median_memory_s"] == record["reference_memory_s"] == 1.0
     assert reasons_of(record, 3) == [
-        "its memory copy took 3.500 s, 3.5 times the median 1.000 s (limit 3)"
+        "its memory copy took 3.500 s, 3.5 times the 1.000 s of the job's fastest quarter (limit 3)"
     ]
     assert record["failing_hosts"] == ["node1"]
     assert judged(probes, limit=4.0)["verdict"] == "passed"
+
+
+def job_of_nodes(*nodes: tuple[int, float]) -> list[dict]:
+    """A job whose node ``k`` has the given number of ranks, each taking that many times a healthy rank's time.
+
+    Healthy ranks differ by up to 2 %.
+    """
+    probes = []
+    for node, (ranks, slowness) in enumerate(nodes):
+        for core in range(ranks):
+            time = slowness * (1.0 + 0.02 * core / ranks)
+            number = len(probes)
+            probes.append(
+                rank(number, f"node{node}", [core], cpu_s=time, memory_s=time)
+            )
+    return probes
+
+
+@pytest.mark.parametrize("slowness", [4, 26, 1000])
+@pytest.mark.parametrize(
+    ("healthy_nodes", "slow_nodes"), [(1, 1), (2, 1), (1, 2), (2, 2), (9, 1), (3, 7)]
+)
+def test_slow_nodes_are_found_until_they_are_most_of_the_job(
+    healthy_nodes, slow_nodes, slowness
+):
+    """One slow node of two is half the ranks and moves the median, however slow it is; the reference stays."""
+    probes = job_of_nodes(*[(8, 1)] * healthy_nodes, *[(8, slowness)] * slow_nodes)
+    record = judged(probes, ranks=len(probes), cores=1)
+    slow = [f"node{healthy_nodes + number}" for number in range(slow_nodes)]
+    assert record["verdict"] == "failed"
+    assert record["failing_hosts"] == sorted(slow)
+    assert all(
+        bool(entry["reasons"]) == (entry["host"] in slow) for entry in record["ranks"]
+    )
+
+
+def test_the_slow_half_of_one_node_is_found():
+    """``node_check=True`` on one node whose second processor is slow: its 8 ranks fail, the first 8 do not."""
+    probes = job_of_nodes((16, 1))
+    for probe in probes[8:]:
+        probe["memory_s"] *= 26
+    record = judged(probes, ranks=16, cores=1)
+    failed = [entry["rank"] for entry in record["ranks"] if entry["reasons"]]
+    assert failed == list(range(8, 16))
+
+
+@pytest.mark.parametrize(
+    "nodes",
+    [((1, 1),), ((2, 1),), ((1, 1), (1, 1)), ((3, 1), (2, 1)), ((64, 1), (1, 1))],
+    ids=str,
+)
+def test_a_healthy_job_of_any_size_passes(nodes):
+    """One rank, few ranks and nodes with different numbers of ranks: healthy ranks pass."""
+    probes = job_of_nodes(*nodes)
+    assert judged(probes, ranks=len(probes), cores=1)["verdict"] == "passed"
+
+
+def test_a_job_that_is_slow_as_a_whole_passes_and_its_medians_show_it():
+    """No rank is fast, so none stands out: the check cannot fail, and the medians are what a reader compares."""
+    record = judged(job_of_nodes((8, 10)), ranks=8, cores=1)
+    assert record["verdict"] == "passed"
+    assert record["median_memory_s"] == pytest.approx(10, rel=0.02)
 
 
 def test_a_slow_single_core_loop_fails_like_a_slow_copy():

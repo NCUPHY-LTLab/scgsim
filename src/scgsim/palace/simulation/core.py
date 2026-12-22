@@ -621,7 +621,7 @@ class PalaceSimulation(ABC):
 
         ``node_check`` turns on the check of the job's nodes before the solve; None leaves it to the profile, on
         for ``slurm-multi-node`` only.  A rank fails it when it is more than ``node_check_slowdown_limit`` times
-        slower than the median of all ranks.
+        slower than the fastest quarter of the ranks.
 
         Raises:
             ValueError: ``write_config()`` has not written the config of the current mesh, or a handoff

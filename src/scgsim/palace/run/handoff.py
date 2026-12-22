@@ -181,8 +181,8 @@ def prepare_handoff(  # noqa: PLR0913 -- established public handoff API
 
     ``node_check`` turns on the check of the job's nodes before the solve (``scgsim.palace.run.node_check``);
     None leaves it to the profile, on for ``slurm-multi-node`` and off otherwise.  A rank fails it when its
-    loop or memory copy takes more than ``node_check_slowdown_limit`` times the median of all ranks.  Nothing
-    here starts Palace.
+    loop or memory copy takes more than ``node_check_slowdown_limit`` times what the fastest quarter of the
+    ranks take.  Nothing here starts Palace.
     """
     if profile not in _PROFILES:
         raise ValueError(
@@ -571,8 +571,8 @@ def _node_check_setting(
     ):
         raise ValueError(
             Declared("node_check_slowdown_limit", _WHERE_HANDOFF_CALL).refusal(
-                "must be a number more than 1: a rank fails when it is that many times slower than the median "
-                f"of all ranks, so at 1 or less half the ranks fail, {found_text(slowdown_limit)}"
+                "must be a number more than 1: a rank fails when it is that many times slower than the fastest "
+                f"quarter of the ranks, so at 1 or less healthy ranks fail, {found_text(slowdown_limit)}"
             )
         )
     if requested and profile == "direct-local":

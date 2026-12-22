@@ -26,12 +26,15 @@ writes what it found into ``NODE_CHECK_PROBES``.
 2. a rank may run on fewer than ``C`` logical CPUs, the job's ``cpus_per_task``.  More is no failure: a rank
    bound to whole cores of a node with two hardware threads per core may run on both threads of each;
 3. two ranks on one host may run on one logical CPU;
-4. a rank's loop or copy took more than ``L`` times the median of all ranks.
+4. a rank's loop or copy took more than ``L`` times the reference time: the time that the fastest quarter of the
+   ranks stay within.  Slow ranks do not move it until they are more than three quarters of the job, so one
+   slow node of two is found; the median would be slow itself.
 
 It writes ``NODE_CHECK_RECORD``, removes the measurements, prints one line per failing rank and a last line with
 the verdict, and exits 0 when the check passed and ``FAILED_EXIT_CODE`` when it failed.  ``L`` is a limit on the
 machine's health, not a scientific threshold: it tells a node an order of magnitude slow from the few per cent by
-which healthy ranks differ.
+which healthy ranks differ.  The ranks are compared with one another only: when all of them are equally slow, as
+in a job on one slow node, the check passes.  Its medians, held against those of an earlier job, show that.
 
 Like the receipt recorder, the copy carries the contracts' text in place of their imports
 (``standalone_copy``), so it runs with only a Python interpreter, 3.10 or later.
@@ -41,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shutil
 import socket
@@ -62,9 +66,9 @@ from scgsim.contracts.palace_run_folder import (
 )
 
 SLOWDOWN_LIMIT = 3.0
-"""The default slowdown limit: a rank fails when its loop or its copy takes more than this many times the median
-of all ranks.  The node found slow took 26 times the median; the healthy ranks of a job on one node stayed within
-1.02 times it."""
+"""The default slowdown limit: a rank fails when its loop or its copy takes more than this many times the
+reference time (``_reference``).  The node found slow took 26 times the median of its job; the healthy ranks of a
+job on one node stayed within 1.02 times theirs."""
 FAILED_EXIT_CODE = 3
 """The exit code of a failed node check, the judge's and the run script's."""
 START_DELAY_S = 25
@@ -273,7 +277,10 @@ def node_check_record(  # noqa: PLR0913 -- the check's settings, each one indepe
     problems.extend(f"measurement {name} could not be read" for name in unreadable)
     _check_cores(probes, cores_per_rank, reasons)
     medians = {field: _median(probe[field] for probe in probes) for field, _ in _PHASES}
-    _check_times(probes, medians, slowdown_limit, reasons)
+    references = {
+        field: _reference(probe[field] for probe in probes) for field, _ in _PHASES
+    }
+    _check_times(probes, references, slowdown_limit, reasons)
     ranks = sorted(
         (_rank_entry(probe, why) for probe, why in zip(probes, reasons, strict=True)),
         key=_by_rank,
@@ -294,6 +301,8 @@ def node_check_record(  # noqa: PLR0913 -- the check's settings, each one indepe
         },
         "median_cpu_s": medians["cpu_s"],
         "median_memory_s": medians["memory_s"],
+        "reference_cpu_s": references["cpu_s"],
+        "reference_memory_s": references["memory_s"],
         "problems": problems,
         "failing_hosts": sorted({entry["host"] for entry in failed}),
         "ranks": ranks,
@@ -371,19 +380,25 @@ def _pairs_on_one_host(probes: Sequence[RankProbe]) -> Iterable[tuple[int, int]]
 
 def _check_times(
     probes: Sequence[RankProbe],
-    medians: dict[str, float | None],
+    references: dict[str, float | None],
     slowdown_limit: float,
     reasons: list[list[str]],
 ) -> None:
-    """Condition 4: no phase of a rank took more than ``slowdown_limit`` times its median over all ranks."""
+    """Condition 4: no phase of a rank took more than ``slowdown_limit`` times the phase's reference time."""
     for probe, why in zip(probes, reasons, strict=True):
         for field, label in _PHASES:
-            value, median = probe[field], medians[field]
-            if median and value > slowdown_limit * median:
+            value, reference = probe[field], references[field]
+            if reference and value > slowdown_limit * reference:
                 why.append(
-                    f"its {label} took {value:.3f} s, {value / median:.1f} times the median "
-                    f"{median:.3f} s (limit {slowdown_limit:g})"
+                    f"its {label} took {value:.3f} s, {value / reference:.1f} times the {reference:.3f} s "
+                    f"of the job's fastest quarter (limit {slowdown_limit:g})"
                 )
+
+
+def _reference(values: Iterable[float]) -> float | None:
+    """The time the fastest quarter of the ranks, rounded up, stay within; None when there are no ``values``."""
+    present = sorted(values)
+    return present[math.ceil(len(present) / 4) - 1] if present else None
 
 
 def _median(values: Iterable[float]) -> float | None:
