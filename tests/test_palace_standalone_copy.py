@@ -248,6 +248,47 @@ def test_a_carried_run_without_its_resource_record_stops_before_palace_starts(
 @pytest.mark.skipif(
     sys.platform == "win32", reason="the run script is a POSIX shell script"
 )
+@pytest.mark.parametrize("change", ["edited", "missing"])
+@pytest.mark.parametrize("program", ["the script", layout.RECORDER])
+def test_a_run_with_another_program_starts_nothing(tmp_path, program, change):
+    """The script stops before its setup commands when it or a file it starts is not the one the handoff wrote."""
+    if (program, change) == ("the script", "missing"):
+        pytest.skip("there would be nothing to run")
+    setup_ran = tmp_path / "setup-ran"
+    plan = _prepared_run(tmp_path, setup_commands=(f"touch {setup_ran}",))
+    path = plan.script_path if program == "the script" else plan.run_dir / program
+    if change == "edited":
+        path.write_text(path.read_text() + "\n# edited\n")
+    else:
+        path.unlink()
+    completed = _run_script(plan.script_path, _isolated_python(tmp_path / "bin"))
+    assert completed.returncode == 2, completed.stdout + completed.stderr
+    # One line, without what the shell says of a file it cannot open.
+    (message,) = completed.stderr.splitlines()
+    assert message.startswith(f"{path} is not the program this run was prepared with")
+    assert not setup_ran.exists()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
+def test_the_programs_are_compared_without_sha256sum(tmp_path):
+    """macOS has had ``shasum`` in its place, and without either nothing is started."""
+    plan = _prepared_run(tmp_path)
+    python = _isolated_python(tmp_path / "bin")
+    absent = "#!/bin/sh\nexit 127\n"
+    for name in ("sha256sum", "shasum"):
+        (python / name).write_text(absent)
+        (python / name).chmod(0o755)
+    assert _run_script(plan.script_path, python).returncode == 2
+    (python / "shasum").unlink()
+    completed = _run_script(plan.script_path, python)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
 @pytest.mark.parametrize("change", ["another-config", "another-mesh", "no-index-map"])
 def test_a_run_with_another_input_stops_before_palace_starts(tmp_path, change):
     """Each file the handoff sealed is compared before Palace starts, and before an earlier run's outputs go."""

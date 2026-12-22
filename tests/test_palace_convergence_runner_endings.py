@@ -41,6 +41,8 @@ from scgsim.palace import (
     inspect_run_trustworthiness,
     resolve_palace_result,
 )
+from scgsim.palace.run import convergence_runner, handoff
+from scgsim.palace.run.standalone_copy import write_standalone
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
@@ -85,16 +87,21 @@ def test_a_solver_killed_from_outside_is_failed_not_a_stop(tmp_path):
     assert wait_until_gone(pids) == []
 
 
-def test_a_solver_that_ignores_sigterm_is_killed_after_the_wait(tmp_path):
+def test_a_solver_that_ignores_sigterm_is_killed_after_the_wait(tmp_path, monkeypatch):
     """SIGTERM is ignored: after the wait the runner sends SIGKILL, records it, and the run is ``failed``."""
+
+    def with_a_short_wait(module, path):
+        """The real programs, the runner with its wait shortened, so the test does not wait the minute out."""
+        write_standalone(module, path)
+        wait = "\nSTOP_WAIT_S = 60.0\n"
+        text = path.read_text(encoding="utf-8")
+        assert (wait in text) == (module is convergence_runner)
+        path.write_text(text.replace(wait, "\nSTOP_WAIT_S = 1.0\n"), encoding="utf-8")
+
+    # Shortened while the run is prepared: the run script refuses a runner changed afterwards.
+    monkeypatch.setattr(handoff, "write_standalone", with_a_short_wait)
     run = prepared_run(
         tmp_path, ignore_sigterm=True, refine_s=[0.05, 0.05, 0.05, LONG_S, 0.05, 0.05]
-    )
-    runner = run.root / CONVERGENCE_RUNNER
-    # The real runner with its wait shortened, so the test does not wait the minute out.
-    runner.write_text(
-        runner.read_text().replace("\nSTOP_WAIT_S = 60.0\n", "\nSTOP_WAIT_S = 1.0\n"),
-        encoding="utf-8",
     )
     assert run_script(run) != 0
     decision = decision_of(run)

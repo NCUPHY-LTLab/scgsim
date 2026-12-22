@@ -40,9 +40,10 @@ heading decides which number of the version rises:
 ### Fixed
 
 - Palace: the run script stops before Palace starts when `config.json`, the mesh
-  or another input is not the one the run was prepared with, and names the file.
-  Before, Palace solved the other input, and only the receipt afterwards said
-  that the run had failed. Prepare a run again to get the new check.
+  or another input is not the one the run was prepared with, or when the script
+  itself was edited or belongs to another run, and names the file. Before, Palace
+  solved the other input or ran with the other settings, and only the receipt or
+  the reading of the result said so. Prepare a run again to get the new check.
   [The exit codes](https://ncuphy-ltlab.github.io/scgsim/v4.3.0/docs/reference/specs/execution-profiles.html#exit-codes)
   ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
 - Palace: two convergence criteria on different terminals no longer have the

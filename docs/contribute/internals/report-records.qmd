@@ -136,7 +136,11 @@ A run carried as its archive therefore carries the record beside it. The
 recorder writes the receipt's status into the record and into the run
 metadata, and `resolve_palace_result()` requires the receipt and both records
 to agree, so a run folder without the record could not end as a readable run.
-The generated script's first recorder call, after the setup commands (which
+Before its setup commands, the generated script compares itself and the files it
+starts from `metadata/` with the SHA-256 values of `execution_identity`, in the
+shell and without `python3`, which a setup command may have to provide; another
+handoff's script would bring its own executable, pin and setup commands. Its
+first recorder call, after the setup commands (which
 may put a newer `python3` on `PATH`) and before the dry run, is the recorder's
 `check-run-folder`. It requires the record to be in the run folder with the
 handoff metadata's `handoff_id`, and otherwise exits 2 with where the record is

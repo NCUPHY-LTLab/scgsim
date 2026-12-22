@@ -10,6 +10,7 @@ import getpass
 import hashlib
 import inspect
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -318,6 +319,51 @@ def test_the_job_of_one_package_does_not_solve_the_input_of_another(tmp_path):
     assert done.returncode == 2
     assert done.stderr.startswith(f"{CONFIG} in this run folder: not the input")
     assert not seen.exists()
+
+
+@pytest.mark.parametrize("profile", ["direct-local", "slurm-single-node"])
+def test_the_script_of_another_job_does_not_run_in_this_one(tmp_path, profile):
+    """Two jobs of one package: the first pins its Palace, and the script of the second starts another without a pin.
+
+    Locally the script is copied into the first folder; Slurm runs a copy of any script it is given, and says in
+    which folder it was submitted.  Neither the setup commands nor a Palace of either job is started.
+    """
+    direct = prepared_run(tmp_path, problem="Driven", profile=profile)
+    package = packed(direct.sim, tmp_path / "input.tar.gz").check()
+    settings = {
+        "profile": profile,
+        "resources": {"processes": 1}
+        if profile == "direct-local"
+        else {"nodes": 1, "ntasks": 1, "cpus_per_task": 1, "launcher": ("env",)},
+    }
+    seen, setup_ran = tmp_path / "seen.txt", tmp_path / "setup-ran"
+    pinned = watching(tmp_path / "bin" / "palace", seen)
+    first = package.prepare_handoff(
+        tmp_path / "first",
+        executable=str(pinned),
+        expected_palace={"executable_sha256": "0" * 64, "binary_sha256": "0" * 64},
+        **settings,
+    )
+    second = package.prepare_handoff(
+        tmp_path / "second",
+        executable=str(shutil.copy2(pinned, pinned.with_name("other-palace"))),
+        setup_commands=(f"touch {setup_ran}",),
+        **settings,
+    )
+    script = second.script_path
+    if profile == "direct-local":
+        script = shutil.copyfile(script, first.script_path)
+    done = subprocess.run(
+        ["bash", str(script)],
+        env={**os.environ, "SLURM_SUBMIT_DIR": str(first.run_dir)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 2
+    assert f"{script} is not the program this run was prepared with" in done.stderr
+    assert not seen.exists()
+    assert not setup_ran.exists()
 
 
 def test_one_input_gives_one_handoff_id_for_the_same_settings(packages, tmp_path):

@@ -72,7 +72,11 @@ def render_script(
         execution,
         directives,
         _run_folder_lines(execution.profile),
-        convergence_declared=convergence_declared,
+        programs=[
+            RECORDER,
+            *([CONVERGENCE_RUNNER] if convergence_declared else []),
+            *([NODE_CHECK_SCRIPT] if execution.node_check["enabled"] else []),
+        ],
         mesh=single_line(mesh, "mesh input"),
     )
     lines.extend(_petsc_lines(execution.petsc_options))
@@ -195,13 +199,18 @@ def _receipt_command(stage_arguments: str) -> str:
 
 
 def _run_folder_lines(profile: str) -> list[str]:
-    """Set ``RUN_DIR`` to the run folder: the script's own folder locally, the submit folder under Slurm."""
+    """Set ``RUN_DIR`` to the run folder: the script's own folder locally, the submit folder under Slurm.
+
+    ``SCRIPT_SOURCE`` is the file that runs, which under Slurm is the copy ``sbatch`` took of the script.
+    """
+    source = 'SCRIPT_SOURCE="${BASH_SOURCE[0]:-}"'
     if profile == "direct-local":
         return [
-            'SCRIPT_SOURCE="${BASH_SOURCE[0]}"',
+            source,
             'RUN_DIR="$(CDPATH= cd -- "$(dirname -- "$SCRIPT_SOURCE")" && pwd -P)" || exit 2',
         ]
     return [
+        source,
         '[[ -n "${SLURM_SUBMIT_DIR:-}" ]] || { echo "missing SLURM_SUBMIT_DIR" >&2; exit 2; }',
         'RUN_DIR="$(CDPATH= cd -- "$SLURM_SUBMIT_DIR" && pwd -P)" || exit 2',
     ]
@@ -275,10 +284,13 @@ def _script_start_lines(
     directives: Sequence[str],
     run_directory_lines: Sequence[str],
     *,
-    convergence_declared: bool,
+    programs: Sequence[str],
     mesh: str,
 ) -> list[str]:
-    """Check the run folder, then set run-directory, cleanup, and solver variables in the generated script."""
+    """Check the run folder, then set run-directory, cleanup, and solver variables in the generated script.
+
+    ``programs`` are the files of the run folder the script starts beside Palace.
+    """
     return [
         "#!/usr/bin/env bash",
         *directives,
@@ -295,6 +307,7 @@ def _script_start_lines(
         _require_file_line(f"$RUN_DIR/{RUN_METADATA}", "canonical run metadata"),
         _require_file_line(f"$RUN_DIR/{MESH_MANIFEST}", "canonical mesh manifest"),
         _require_file_line(f"$RUN_DIR/{INDEX_MAP}", "canonical index map"),
+        *_own_programs_lines(programs),
         'cd "$RUN_DIR" || exit 2',
         f"mkdir -p {LOGS_DIR} {OUTPUT_DIR} {METADATA_DIR}",
         f'PALACE_CONFIG="{CONFIG}"',
@@ -308,6 +321,28 @@ def _script_start_lines(
         f'PALACE_RUNTIME_COMPATIBILITY="{RUNTIME_COMPATIBILITY}"',
         '[[ -f "$PALACE_CONFIG" ]] || { echo "missing $PALACE_CONFIG" >&2; exit 2; }',
         '[[ -f "$PALACE_MESH" ]] || { echo "missing $PALACE_MESH" >&2; exit 2; }',
+    ]
+
+
+def _own_programs_lines(programs: Sequence[str]) -> list[str]:
+    """Stop unless the script that runs and the ``programs`` it starts are the ones this handoff wrote.
+
+    The script of another handoff has settings of its own, such as the Palace it starts, and would run here with
+    them.  The handoff metadata holds the SHA-256 of each file, so it is enough that it names the one found.  This
+    comes before the setup commands, which are settings too, and so cannot need the ``python3`` they may provide.
+    """
+    files = ['"$SCRIPT_SOURCE"', *(f'"$RUN_DIR/{name}"' for name in programs)]
+    return [
+        f'HANDOFF_METADATA="$(<"$RUN_DIR/{HANDOFF_METADATA}")"',
+        f"for PROGRAM in {' '.join(files)}; do",
+        '  PROGRAM_SHA256="$({ sha256sum || shasum -a 256; } 2>/dev/null <"$PROGRAM")"',
+        '  [[ -n "$PROGRAM_SHA256" && "$HANDOFF_METADATA" == *"\\"${PROGRAM_SHA256%% *}\\""* ]] || {',
+        '    echo "$PROGRAM is not the program this run was prepared with, so nothing was started. Take the run '
+        "folder from its archive again and start the script in it, or prepare another run with the settings you "
+        'want." >&2',
+        "    exit 2",
+        "  }",
+        "done",
     ]
 
 

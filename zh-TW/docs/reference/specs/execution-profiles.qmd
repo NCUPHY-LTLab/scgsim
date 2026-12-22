@@ -76,7 +76,7 @@ srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 | 結束代碼 | 發生什麼 | 收據 |
 |---|---|---|
 | 0 | 執行完成。 | `status="completed"` |
-| 2 | 執行資料夾不完整、資源紀錄缺少或屬於另一次執行、某個輸入檔不是準備這次執行時的那一份、某個設定命令失敗，或從輸入套件準備的執行遇到 [PETSc 選項檔](#package-petsc)。Palace 沒有啟動。 | 沒有 |
+| 2 | 執行資料夾不完整、資源紀錄缺少或屬於另一次執行、腳本、旁邊的輔助程式或某個輸入檔不是準備這次執行時的那一份、某個設定命令失敗，或從輸入套件準備的執行遇到 [PETSc 選項檔](#package-petsc)。Palace 沒有啟動。 | 沒有 |
 | 3 | [節點檢查](#node-check)不通過。Palace 沒有啟動。 | `execution_stage="node_check"` |
 | 3 | Palace 沒有回報錯誤就結束，但執行不完整：缺少某個輸出檔，或某個輸入在 Palace 執行期間改變。 | `execution_stage="solver"` |
 | 4 | 找到的 Palace 不是 [`expected_palace`](#expected-palace) 指定的那一份。沒有求解。 | `execution_stage="config_compatibility"` |
@@ -203,11 +203,21 @@ python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" 
 ## 帶出、執行、帶回 {#handoff-lifecycle}
 
 1. 準備交接，並把它的 ID 記在執行資料夾以外：`handoff = sim.prepare_handoff(...)`，然後保存 `handoff.handoff_id`。
-2. 把整個執行資料夾複製到執行 Palace 的主機，或是把旁邊的 `.tar.gz` 連同執行資料夾的 `metadata/palace_resource_record.json` 一起複製過去，在那裡執行腳本。壓縮檔不含 resource record，因為這份紀錄記的是壓縮檔的 SHA-256：請把它放進解開後資料夾的 `metadata/`（[步驟](../../guides/run-elsewhere.qmd#move-a-run)）。腳本在設定命令之後、Palace 啟動之前，檢查這份紀錄存在，且它的 `handoff_id` 與交接相同，並以 SHA-256 確認 `config.json`、網格和其他輸入仍是準備這次執行時的那一份；否則腳本在 Palace 啟動前以 2 結束，不寫收據。腳本的 `python3` 要是 3.10 或更新；系統的比較舊時，可用設定命令把較新的放到 `PATH` 最前面。
+2. 把整個執行資料夾複製到執行 Palace 的主機，或是把旁邊的 `.tar.gz` 連同執行資料夾的 `metadata/palace_resource_record.json` 一起複製過去，在那裡執行腳本。壓縮檔不含 resource record，因為這份紀錄記的是壓縮檔的 SHA-256：請把它放進解開後資料夾的 `metadata/`（[步驟](../../guides/run-elsewhere.qmd#move-a-run)）。如果資料夾[不是你準備的那一個](#script-checks)，腳本會在 Palace 啟動前停止。腳本的 `python3` 要是 3.10 或更新；系統的比較舊時，可用設定命令把較新的放到 `PATH` 最前面。
 3. 把整個回傳的執行資料夾複製回來。
 4. 讀取：`resolve_palace_result(run_dir, expected_handoff_id=handoff.handoff_id)`。
 
 這個 ID 用來確認你讀取的資料夾就是你準備的那一個：請從你自己的記錄取得它，絕不要從隨資料夾帶回的檔案取得。
+
+### 腳本在 Palace 啟動前檢查什麼 {#script-checks}
+
+以下任何一項不符，腳本就以 2 結束、指出是哪個檔案，而且不寫收據：
+
+- **程式屬於這次執行。** 腳本帶有自己那次執行的設定：要啟動的 Palace、資源和設定命令。在執行設定命令之前，它會用交接 metadata 裡的 SHA-256 核對自己，以及它會從 `metadata/` 啟動的 Python 檔。腳本若被修改過，或屬於另一次執行，就會停在這裡；要換設定，請重新準備一次執行。Slurm 執行的是腳本的副本，核對的也是這份副本，所以若叢集會改動收到的腳本，也會停在這裡。
+- **資源紀錄屬於這次執行。** 設定命令之後，這份紀錄必須存在，而且 `handoff_id` 與交接相同。
+- **輸入屬於這次執行。** `config.json`、網格和其他輸入的大小與 SHA-256 都沒有改變。
+
+三項都符合之後，才會清除資料夾裡前一次執行的輸出。
 
 ### 資料夾離開前 SCGSim 檢查什麼 {#handoff-checks}
 

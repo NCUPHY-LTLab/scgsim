@@ -118,7 +118,7 @@ only, [pin it](#expected-palace).
 | Exit code | What happened | Receipt |
 |---|---|---|
 | 0 | The run completed. | `status="completed"` |
-| 2 | The run folder is incomplete, its resource record is missing or another run's, an input is not the one the run was prepared with, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
+| 2 | The run folder is incomplete, its resource record is missing or another run's, the script, a program beside it or an input is not the one the run was prepared with, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
 | 3 | The [node check](#node-check) failed. Palace was not started. | `execution_stage="node_check"` |
 | 3 | Palace ended without an error, but the run is not complete: an output file is missing, or an input changed while Palace ran. | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |
@@ -364,18 +364,34 @@ node.
    `metadata/palace_resource_record.json`, and run the script there. The
    archive leaves the resource record out, because the record holds the
    archive's SHA-256: put it into the extracted folder's `metadata/`
-   ([steps](../../guides/run-elsewhere.qmd#move-a-run)). After its setup
-   commands and before Palace starts, the script checks that the record is
-   there and has the handoff's `handoff_id`, and that `config.json`, the mesh
-   and the other inputs are still the ones the run was prepared with, by their
-   SHA-256; otherwise it exits 2 before Palace starts and writes no receipt.
-   Its `python3` must be 3.10 or later; a
-   setup command can put a newer one first on `PATH` when the system's is older.
+   ([steps](../../guides/run-elsewhere.qmd#move-a-run)). The script stops before
+   Palace starts when the folder [is not the one you prepared](#script-checks).
+   Its `python3` must be 3.10 or later; a setup command can put a newer one first
+   on `PATH` when the system's is older.
 3. Copy the whole returned run folder back.
 4. Read it: `resolve_palace_result(run_dir, expected_handoff_id=handoff.handoff_id)`.
 
 The ID is your check that the folder you read is the one you prepared: take it
 from your own notes, never from files that came back with the folder.
+
+### What the script checks before Palace starts {#script-checks}
+
+The script exits 2, names the file, and writes no receipt when one of these does
+not hold:
+
+- **The programs are those of this run.** The script holds the settings of its own
+  run: the Palace it starts, the resources and the setup commands. Before these
+  commands it compares itself, and the Python files it starts from `metadata/`,
+  with the SHA-256 values in the handoff metadata. An edited script, or the one
+  of another run, stops here; for other settings, prepare another run. Slurm runs
+  a copy of the script, and this copy is compared, so a cluster that changes the
+  scripts it is given stops here too.
+- **The resource record is that of this run.** After the setup commands, the
+  record must be there and have the handoff's `handoff_id`.
+- **The inputs are those of this run.** `config.json`, the mesh and the other
+  inputs still have their size and SHA-256.
+
+An earlier run's outputs in the folder stay until all three hold.
 
 ### What SCGSim checks before the folder leaves {#handoff-checks}
 
