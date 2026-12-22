@@ -612,3 +612,29 @@ def test_a_compressed_mesh_comes_in_any_blocks(size):
     for system in (b"\x03", b"\x13"):
         data = compressed(REFINED).replace(MEMBER_HEAD, MEMBER_HEAD[:-1] + system)
         assert mesh_contents("palace.meshgz", blocks(data, size)).tetrahedra == 15
+
+
+# ---- Both -----------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        pytest.param("palace.msh", BUILT.encode(), id="built"),
+        pytest.param("palace.msh", second_order(), id="built, order 2"),
+        pytest.param("palace.mesh", REFINED, id="saved"),
+    ],
+)
+def test_no_line_of_a_mesh_can_be_left_out_or_be_there_twice(name, text):
+    """The version of the format is a line like the others, also when nothing stands in its place."""
+    lines = text.splitlines(keepends=True)
+    accepted = []
+    for number, line in enumerate(lines):
+        for instead in ([line], [], [line, line]):
+            changed = b"".join([*lines[:number], *instead, *lines[number + 1 :]])
+            try:
+                mesh_contents(name, iter([changed]))
+            except ValueError:
+                continue
+            accepted.append((number, instead))
+    assert accepted == [(number, [line]) for number, line in enumerate(lines)]

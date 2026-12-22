@@ -86,7 +86,7 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 
 因此，新增欄位時不必修改檢查，它就會被比較；產生函式若新增引數，就要多從套件取出一個值。但是，以後的 SCGSim 若為相同的輸入寫出不同的值，就會拒絕較早版本寫出的套件，所以這種變更需要新的套件版本。
 
-最後一列的做法是例外。這些數字原本由 Gmsh 得出（`palace/mesh/summary.py`），但檢查套件的人沒有 Gmsh，所以 `mesh_statistics.py` 不用 Gmsh 重新計算。統計若新增欄位，兩邊都要加；在那之前，檢查會拒絕所有套件。網格是怎麼做出來的，無法從網格得知，所以對 `meshing` 的其餘部分，檢查要求報告會讀取的欄位都在，做法是實際寫出報告的那一部分；它也要求這些數字屬於 `mesh()` 會交付的網格。
+最後一列的做法是例外。這些數字原本由 Gmsh 得出（`palace/mesh/summary.py`），但檢查套件的人沒有 Gmsh，所以 `mesh_statistics.py` 不用 Gmsh 重新計算。統計若新增欄位，兩邊都要加；在那之前，檢查會拒絕所有套件。網格是怎麼做出來的，無法從網格得知，所以對 `meshing` 的其餘部分，檢查要求報告會讀取的欄位都在，做法是實際寫出報告的那一部分；它也要求這些數字屬於 `mesh()` 會交付的網格。這些規則在 `meshing_record.py`，每一條都來自 `scgsim.meshing` 的程式：一輪失敗後改用哪一種演算法重試、什麼時候移動節點、哪一種配方有哪些參數。那裡若有改變，例如 `RepairPolicy` 的預設值不同，這裡也要跟著改。從較早的執行重用的網格會保留那次執行的紀錄，所以舊的值仍要接受。
 
 `write_config()` 和檢查共用「哪些內容可以寫出」的規則。`palace/config/controls_fit.py` 的 `check_controls_fit` 含有數值設定、宣告的收斂條件與重用的網格之間的規則。`config_settings.py` 把沒有其他檔案寫明的設定所受的規則套用到設定檔，其餘的由產生函式自己拒絕。`write_config()` 若有新的前提，請寫成兩邊都呼叫的函式。`tests/test_palace_input_package_settings.py` 會更改設定檔的每一個值，並列出只有設定檔才有的那些值；`tests/test_palace_input_package_every_value.py` 對其他每份紀錄做同樣的事。檢查若漏掉某個值，測試就會失敗。只寫一次的值仍可能彼此相關，因為 SCGSim 從同一個來源取得它們，例如使用同一材料的體積與薄膜，介電係數相同。這些情形在 `tests/test_palace_input_package_related_values.py`，新增的組合也加在那裡。
 

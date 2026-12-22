@@ -1,7 +1,9 @@
-"""Whether a text in the records of an input package is a path of a computer.
+"""Whether a text in the records of an input package has a path of a computer in it.
 
 A package goes to other people and computers, so it names no folder of the one it was written on.  SCGSim writes the
-files of a run folder by their place in it.  A name the user chose, such as that of a terminal, is looked at too.
+files of a run folder by their place in it.  What the user chose, such as the name of a terminal or a parameter of
+a recipe, is looked at too.  There ``chip/pad`` is a name as often as a file, so only the forms are refused that
+nothing but a path has.
 """
 
 from __future__ import annotations
@@ -14,18 +16,31 @@ from scgsim.refusal import found_text
 
 from .problems import Problems
 
-_START_OF_A_PATH = re.compile(r"\s*(?:/|~[^/\s]*/|\\\\|[A-Za-z]:[/\\]|file:)")
+_STARTS = (
+    r"/[^\s/]",  # /home/me
+    r"[~$%][^/\\\s]*[/\\]",  # ~/x, ~me/x, $HOME/x and %TEMP%\x
+    r"\.\.?[/\\]",  # ./x and ../x
+    r"[A-Za-z]:[/\\]",  # C:\x
+    r"\\\\",  # \\server\x
+    r"file:",
+)
+"""How a word that is a path starts."""
+_PATH = re.compile(
+    r"^\s*/"
+    rf"|(?:^|[\s\"'`=(\[{{<,;|])(?:{'|'.join(_STARTS)})"
+    r"|[/\\]\.\.(?:[/\\]|$)"  # Up a folder, inside a path.
+)
 
 
 def note_local_paths(records: Mapping[str, Any], problems: Problems) -> None:
-    """Note each text of the ``records`` that starts as a path of a computer does."""
+    """Note each text of the ``records`` with a path of a computer in it."""
     for path, record in records.items():
         for place, text in _texts(record, ""):
-            if _START_OF_A_PATH.match(text):
+            if _PATH.search(text):
                 problems.add(
                     f"{path}#{place}",
                     "not_allowed_value",
-                    f"a text must not start as a path of a computer does; {found_text(text)}",
+                    f"a text must not have a path of a computer in it; {found_text(text)}",
                 )
 
 

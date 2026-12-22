@@ -21,6 +21,7 @@ from scgsim.contracts.palace_run_folder import (
     MESH_MANIFEST,
     OUTPUT_DIR,
     REUSED_MESH_RECORD,
+    geometry_sidecar,
     iteration_number,
     mesh_input,
 )
@@ -51,7 +52,8 @@ def note_mesh_records(
     with problems.noted(MESH_MANIFEST):
         stated_order = manifest["meshing"]["mesher"]["geometry_order"]
         require_equal("meshing.mesher.geometry_order", stated_order, contents.order)
-        require_meshing_record(manifest["meshing"])
+        curves = len(records[geometry_sidecar(manifest["route"])]["edge"])
+        require_meshing_record(manifest["meshing"], curves)
         if mesh == MESH:
             _require_built_mesh(manifest, contents)
             _require_report_of_mesh(manifest)

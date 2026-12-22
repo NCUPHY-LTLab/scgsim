@@ -548,7 +548,7 @@ class _MshReader:
 
     def contents(self) -> MeshContents:
         """The contents, once the file is whole and each section holds as many lines as it states."""
-        if self._keywords != _KEYWORDS:
+        if self._keywords != _KEYWORDS or _SECTIONS[0] not in self._first:
             raise ValueError(_OTHER_SECTIONS)
         self._stated(_ELEMENTS)
         nodes = self._stated(_NODES)

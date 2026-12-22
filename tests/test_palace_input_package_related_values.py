@@ -7,6 +7,7 @@ material that a volume and a film share, the outcome of the meshing, the pass a 
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -15,6 +16,7 @@ from palace_input_package_support import (
     Files,
     Packed,
     change_json,
+    files_of,
     packed,
     repacked,
     simulation,
@@ -127,6 +129,7 @@ REPAIRED = {
     "linear_mesh.local_sizes": 3,
     "linear_mesh.smallest_local_size_um": 0.5,
 }
+MOVED = {"linear_mesh.bad_before_moves": 5, "linear_mesh.moved_nodes": 3}
 OTHER_ALGORITHM = {
     "linear_mesh.algorithm_3d": 10,
     "linear_mesh.fallback": "algorithm 1 made no mesh",
@@ -135,8 +138,21 @@ OTHER_ALGORITHM = {
 
 @pytest.mark.parametrize(
     "changed",
-    [OTHER_ALGORITHM, REPAIRED, {"budgets.max_rounds": 0}],
-    ids=["the other algorithm", "a repair", "no repair"],
+    [
+        OTHER_ALGORITHM,
+        {
+            "mesher.algorithm_3d": 10,
+            "linear_mesh.fallback": "algorithm 10 made no mesh",
+        },
+        {"mesher.algorithm_3d": 4, "linear_mesh.algorithm_3d": 4},
+        {"mesher.algorithm_2d": 6},
+        REPAIRED,
+        MOVED,
+        {"linear_mesh.bad_before_moves": 1, "linear_mesh.moved_nodes": 1},
+        {"budgets.max_rounds": 0},
+        {"gmsh_version": "4.16.0-git-1a2b3c"},
+    ],
+    ids=lambda changed: ", ".join(changed),
 )
 def test_the_record_of_a_mesh_that_is_delivered_is_accepted(package, tmp_path, changed):
     """``mesh()`` can record each of these."""
@@ -156,8 +172,38 @@ def test_the_record_of_a_mesh_that_is_delivered_is_accepted(package, tmp_path, c
         {"linear_mesh.algorithm_3d": 10},
         {"linear_mesh.fallback": "algorithm 1 made no mesh"},
         {**OTHER_ALGORITHM, "linear_mesh.fallback": None},
-        # What Gmsh said can name a folder.
-        {**OTHER_ALGORITHM, "linear_mesh.fallback": 'File "/home/user/a.py"'},
+        {**OTHER_ALGORITHM, "linear_mesh.fallback": "Segmentation fault"},
+        # A round is tried again with 10 in place of 1 or 1 in place of 10, and with no other.
+        {**OTHER_ALGORITHM, "linear_mesh.algorithm_3d": 4},
+        {
+            "mesher.algorithm_3d": 4,
+            "linear_mesh.fallback": "algorithm 4 made no mesh",
+        },
+        # A move is kept only when it leaves fewer elements below the threshold.
+        {"linear_mesh.bad_before_moves": 1},
+        {"linear_mesh.moved_nodes": 1},
+        {**MOVED, "linear_mesh.moved_nodes": 0},
+        {**MOVED, "linear_mesh.moved_nodes": 6},
+        {**MOVED, "linear_mesh.moved_nodes": 1.5},
+        {"linear_mesh.bad_before_moves": -1},
+        {"repair.edge_fraction": 0.25},
+        {"quality_report.sha256": "of the report"},
+        {"mesher.algorithm_2d": "6"},
+        {"mesher.algorithm_3d": "1", "linear_mesh.algorithm_3d": "1"},
+        {"mesher.high_order_optimize": "yes"},
+        {"threshold": True},
+        {"budgets.max_rounds": 1.5},
+        {"budgets.time_limit_seconds": 0},
+        # The recipe of that version has these parameters, and the model that many curves.
+        {"recipe.name": "my-sizes"},
+        {"recipe.name": 1, "recipe.version": "mine/1"},
+        {"recipe.parameters": {}},
+        {"recipe.parameters.gradation": "1.0"},
+        {"recipe.parameters.conductor_outline": 0},
+        {"recipe.parameters.band_mesh_size_multiple": -1.0},
+        {"linear_mesh.sized_curves": 10**6},
+        {"linear_mesh.sized_curves": -1},
+        {"linear_mesh.min_gamma": 0.0},
         {**REPAIRED, "budgets.max_rounds": 1},
         {**REPAIRED, "rounds": 0},
         {**REPAIRED, "linear_mesh.local_sizes": 0},
@@ -169,6 +215,7 @@ def test_the_record_of_a_mesh_that_is_delivered_is_accepted(package, tmp_path, c
         {"linear_mesh.min_quality": 1.5},
         {"linear_mesh.min_gamma": "good"},
         {"gmsh_version": 4.15},
+        {"gmsh_version": "of mine"},
         {"budgets.max_tetrahedra": 1},
         {"rounds": -1},
         {"quality_measure": "gamma"},
@@ -199,9 +246,17 @@ def reported(tmp_path_factory):
 def test_a_mesh_below_the_threshold_is_of_the_recipe_that_only_reports(
     reported, tmp_path
 ):
-    """``GmshDefaultRecipe`` meshes once, and counts the elements that are below."""
+    """``GmshDefaultRecipe`` sizes nothing, meshes once, moves no node, and counts the elements that are below."""
     reported.check()
+    stated = json.loads(files_of(reported)[MESH_MANIFEST])["meshing"]["linear_mesh"]
+    below = stated["bad_count"]
     for changed in (
+        {"linear_mesh.moved_nodes": 1},
+        {"linear_mesh.bad_before_moves": below + 1},
+        {"linear_mesh.bad_before_moves": below + 1, "linear_mesh.moved_nodes": 1},
+        {"linear_mesh.sized_curves": 1},
+        {"recipe.parameters": {"note": 1}},
+        {"recipe.version": "scgsim.meshing.gmsh-default/0"},
         {"recipe.name": "features"},
         {"stop": "clean"},
         REPAIRED,
@@ -289,7 +344,7 @@ def test_the_mesh_of_a_pass_is_where_a_run_has_it(
         (2, 1, "results/palace/iteration1/palace.meshgz"),
         (2, 1, "results/palace/palace.meshgz"),
         (2, 2, "elsewhere/iteration2/palace.meshgz"),
-        (2, 2, "../results/palace/iteration2/palace.meshgz"),
+        (2, 2, "other/results/palace/iteration2/palace.meshgz"),
     ],
 )
 def test_a_pass_no_run_has_that_mesh_of_is_refused(
