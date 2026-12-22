@@ -51,6 +51,7 @@ from scgsim.contracts.palace_run_folder import (
     INDEX_MAP,
     MESH,
     MESH_MANIFEST,
+    NUMERICAL_CONTROLS,
     REUSED_MESH_RECORD,
     REUSED_MESH_SCHEMA,
     canonical_json,
@@ -89,7 +90,7 @@ cp -R "{solve}"/. results/palace/
 
 
 def _plan(monkeypatch, *, inductance_h=1e-9, gap_um=10.0, specs=None):
-    """The two-pad plan with its port sheet as one lumped element of ``inductance_h``.
+    """The two-pad plan with its port sheet as one lumped element of ``inductance_h``, or with None as none.
 
     Each layout is built once and kept, as a PDK cell is: an unnamed component built again gets a new cell
     name, so its GDS, and the plan's identity, would differ.
@@ -107,7 +108,8 @@ def _plan(monkeypatch, *, inductance_h=1e-9, gap_um=10.0, specs=None):
     plan.set_nets({"pad": ("chip/pad",), "electrode": ("chip/electrode",)})
     if specs is not None:
         plan.set_surface_epr(specs)
-    plan.set_lumped_elements([LumpedElement(PORT, inductance_h=inductance_h)])
+    if inductance_h is not None:
+        plan.set_lumped_elements([LumpedElement(PORT, inductance_h=inductance_h)])
     return plan
 
 
@@ -254,12 +256,17 @@ def _one_pass(solve: Path, counts, manifest, *, iteration=1) -> None:
 
 
 def _returned(
-    monkeypatch, tmp_path: Path, *, package: Path | None = None, **solve
+    monkeypatch,
+    tmp_path: Path,
+    *,
+    package: Path | None = None,
+    inductance_h: float | None = 1e-9,
+    **solve,
 ) -> SimpleNamespace:
     """A returned three-pass Eigenmode run on the two-pad plan, which saved every pass's mesh."""
     _without_gmsh(monkeypatch)
     sim = EigenmodeSim()
-    sim.set_plan(_plan(monkeypatch).prepare())
+    sim.set_plan(_plan(monkeypatch, inductance_h=inductance_h).prepare())
     sim.set_output_dir(tmp_path / "parent")
     sim.set_eigenmode(num_modes=1, target=4e9)
     sim.set_numerical(
@@ -451,6 +458,53 @@ def test_a_package_carries_a_reused_mesh_and_a_run_from_a_package_gives_one(
     assert refusal(lambda files: files.update({MESH: built})) == [
         ("input_package.json#/files", "inconsistent_records")
     ]
+
+
+def test_a_package_carries_the_reused_mesh_of_a_model_without_elements(
+    monkeypatch, tmp_path
+):
+    """Its config has no lumped port and its record of the reused mesh no changed value."""
+    first = _returned(monkeypatch, tmp_path, inductance_h=None)
+    sim = _child(monkeypatch, tmp_path / "child", inductance_h=None)
+    sim.reuse_mesh(first.result, pass_number=2)
+    sim.write_config()
+    assert "LumpedPort" not in read_json(tmp_path / "child" / CONFIG)["Boundaries"]
+    package = packed(sim, tmp_path / "child.tar.gz")
+    assert package.check().size.mesh_tetrahedra == CELLS[2]
+
+
+@pytest.mark.parametrize(
+    ("pass_number", "mesh"), [(1, "palace.msh"), (2, "palace.meshgz")]
+)
+def test_a_package_that_would_refine_its_reused_mesh_is_refused(
+    parent, monkeypatch, tmp_path, pass_number, mesh
+):
+    """The result would name the reused mesh, and the solve would end on another one."""
+    sim = _child(monkeypatch, tmp_path / "child")
+    assert sim.reuse_mesh(parent.result, pass_number=pass_number).name == mesh
+    sim.write_config()
+    package = packed(sim, tmp_path / "child.tar.gz")
+    package.check()
+
+    def refine(files: dict) -> None:
+        refinement = {"MaxIts": 1, "Tol": 1e-3, "UpdateFraction": 0.7}
+        controls = {
+            "amr_max_passes": 1,
+            "amr_tolerance": 1e-3,
+            "amr_update_fraction": 0.7,
+        }
+        change_json(CONFIG, lambda c: c["Model"]["Refinement"].update(refinement))(
+            files
+        )
+        change_json(NUMERICAL_CONTROLS, lambda record: record.update(controls))(files)
+        state_contents(files)
+
+    (problem,) = repacked(package, tmp_path, refine).refusal().problems
+    assert (problem["path"], problem["code"]) == (
+        NUMERICAL_CONTROLS,
+        "inconsistent_records",
+    )
+    assert "a reused mesh is solved as it is" in problem["message"]
 
 
 @pytest.mark.parametrize("name", ["palace.meshgz", "palace.mesh"])

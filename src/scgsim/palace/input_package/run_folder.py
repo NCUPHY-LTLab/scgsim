@@ -2,11 +2,12 @@
 
 The folder is built beside its final place under a temporary name: the package's files, read again and compared
 with the id the check read, the record of the package, and then the handoff itself, written by the code every
-handoff is written by (``run.handoff``).  Only a finished folder is moved into place, with its archive.
+handoff is written by (``run.handoff``).  Only a finished folder is moved into place, after its archive.
 """
 
 from __future__ import annotations
 
+import shutil
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -27,7 +28,7 @@ from scgsim.refusal import Declared
 from .archive import listed_files, open_archive, read_record
 from .contents import package_id
 from .problems import Problems
-from .publish import publish
+from .publish import publish, remove_published
 
 
 def write_run_folder(
@@ -135,22 +136,23 @@ def _extract(archive: Path, input_id: str, folder: Path) -> None:
 
 
 def _move_into_place(staged: Path, target: Path) -> None:
-    """Move the finished folder, then its archive; neither replaces a file someone else made meanwhile.
+    """Give the archive its name, then the finished folder; neither replaces a file someone else made meanwhile.
 
-    Moving the folder fails when ``target`` is not empty any more.  When the archive's name was taken, the folder
-    is taken back, so the call leaves nothing behind.
+    A name that is taken by then is found before the folder of the caller is touched.  The folder can be moved only
+    while ``target`` is empty; when it cannot, the archive is removed, so the call leaves nothing behind.  An empty
+    ``target`` that was there keeps its mode, which says who may read the run.
     """
-    was_there = target.exists()
     archive = sibling_run_archive_path(target)
-    staged.replace(target)
     try:
-        publish(sibling_run_archive_path(staged), archive)
-    except BaseException as error:
-        target.replace(staged)
-        if was_there:
-            target.mkdir()
-        if isinstance(error, FileExistsError):
-            raise FileExistsError(_archive_in_the_way(target, archive)) from error
+        published = publish(sibling_run_archive_path(staged), archive)
+    except FileExistsError as error:
+        raise FileExistsError(_archive_in_the_way(target, archive)) from error
+    try:
+        if target.exists():
+            shutil.copymode(target, staged)
+        staged.replace(target)
+    except BaseException:
+        remove_published(archive, published)
         raise
 
 

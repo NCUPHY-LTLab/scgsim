@@ -26,7 +26,7 @@ from ..config.config import build_eigenmode_config
 from ..config.config_records import EigenmodeSettings, PortConfigBuildResult
 from ..config.files import MetadataFile
 from ..config.index import EprRequest, check_epr_request
-from ..config.numerical import ProblemDefaults
+from ..config.numerical import PROBLEM_DEFAULTS, ProblemDefaults
 from ..source.lumped_elements import (
     eigenmode_ports,
     eigenmode_realization,
@@ -68,10 +68,7 @@ class EigenmodeSim(PalaceSimulation):
     save_fields: int = 0
 
     problem = "Eigenmode"
-    # Nonconformal AMR, with the pass limit and its tolerance left for the user to choose.
-    numerical_defaults: ClassVar[ProblemDefaults] = ProblemDefaults(
-        order=1, amr_max_passes=None, amr_nonconformal=True, amr_tolerance=None
-    )
+    numerical_defaults: ClassVar[ProblemDefaults] = PROBLEM_DEFAULTS[problem]
 
     def set_epr_request(
         self,

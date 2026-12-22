@@ -489,8 +489,9 @@ The layout (GDS), the CAD files of the geometry (BREP, XAO, STEP), the mesh
 quality report and all logs stay with the preparer. The results, fields and
 reports of a run prepared from a package are those of one prepared directly.
 
-The archive holds plain files only, without an owner, a group or a time, so the
-same inputs give the same bytes. SCGSim takes an archive only in this form: one
+The archive holds plain files only, without an owner, a group or a time, and its
+gzip header has no file name and no time either, so the same files give the
+same bytes. SCGSim takes an archive only in this form, with nothing after it: one
 that was unpacked and packed again with another program is refused. An entry for
 a folder is refused too, because the list names files only, so the input ID
 would not cover it.
@@ -537,6 +538,12 @@ Palace, the processes or any other setting of a computer. The file has one
 form, compact JSON with sorted keys, in ASCII and without a line end; any other
 form is refused, also one with a key given twice.
 
+A package written again from the same meshed simulation, with the same settings
+and SCGSim version, has the same input ID. Meshing the same model again gives a
+new one, even when the mesh is the same: `metadata/mesh_manifest.json` holds the
+SHA-256 of the mesh quality report, and that report says how long the meshing
+took.
+
 ### What the check requires {#package-check}
 
 - **It is the package you expect:** its input ID is `expected_input_id`.
@@ -545,8 +552,9 @@ form is refused, also one with a key given twice.
   and a path with `..` are refused.
 - **Each file is what its name says.** A record is a JSON object of the version
   this SCGSim reads. A mesh is a whole mesh file, to its end, that holds as many
-  elements as it states, all of them tetrahedra and their surface triangles. A
-  script under one of these names is refused.
+  nodes and elements as it states: each node has three finite coordinates, and
+  each element is a tetrahedron or a surface triangle between nodes of the file.
+  A script under one of these names is refused.
 - **`config.json` has only what SCGSim writes.** Every key is one SCGSim writes
   for this problem, in the place where it writes it; each other key is named and
   refused, because Palace has keys that open a file, refine the mesh further or
@@ -558,18 +566,26 @@ form is refused, also one with a key given twice.
   requires of a returned run: the mesh manifest and the geometry sidecar name
   the same model and groups, the surfaces the result is read with are in both,
   and the summary is that of the files. The groups in the mesh file are those of
-  its manifest, the records of the materials, the ports and the numerical
-  settings are those of `config.json`, and a declared convergence reads the
-  numbers this `config.json` gives for each name it shows. The record of a mesh
-  Palace refined must state the tetrahedra the file holds, when it states them.
+  its manifest, the records of the materials and the ports are those of
+  `config.json`, and a declared convergence reads the numbers this `config.json`
+  gives for each name it shows. The record of a mesh Palace refined must state
+  the tetrahedra the file holds, when it states them.
+- **`write_config()` would write this `config.json`.** The numerical settings in
+  their record give exactly what `Problem`, `Model` and `Solver` hold, apart from
+  the problem's own block, such as `Solver.Eigenmode`. What a simulation refuses
+  is refused here too, such as a refinement of a reused mesh, a declared
+  convergence that the refinement passes cannot reach, a conductor that is
+  neither a terminal nor ground, or a sweep Palace could not solve.
 
 What only one file states cannot be compared: the material constants, the
-element values, the frequencies and most solver settings are in `config.json`
-alone. Only the input ID tells you that they are the ones you expect.
+element values, the modes, the frequencies and the saved fields are in
+`config.json` alone. The check refuses a value no simulation takes, such as a
+negative permittivity; only the input ID tells you that the others are the ones
+you expect.
 
-A record in `metadata/` may have a field that no program reads. It is not
-refused: it changes neither the solve nor the result, and the input ID covers
-it.
+A record in `metadata/` may have a field that no program reads, except the
+record of the numerical settings. It is not refused: it changes neither the
+solve nor the result, and the input ID covers it.
 
 The check does not judge the mesh or the physics, and Palace reads the mesh
 itself. A platform should run Palace for a package with no more rights than the
@@ -605,7 +621,7 @@ is:
 | `code` | Meaning |
 |---|---|
 | `not_an_input_package` | The archive does not start with `input_package.json`. An archive of `prepare_handoff()`, of any version, is refused with this code: it holds scripts |
-| `unreadable_archive` | The file is not a complete `.tar.gz`, or holds bytes that belong to no file |
+| `unreadable_archive` | The file is not a complete `.tar.gz`, holds bytes that belong to no file, or has a file name, a time or another field in its gzip header |
 | `invalid_record` | `input_package.json` lacks a field, has an unknown one or a value of another form, or is not in its one form |
 | `unsupported_version` | A record is of a version this SCGSim does not read |
 | `input_id_mismatch` | The input ID is not the expected one |
@@ -617,9 +633,9 @@ is:
 | `changed_file` | A file has another size or SHA-256 than the list says |
 | `too_large` | The JSON files, with `input_package.json`, are larger than the limit together |
 | `invalid_json` | A record is not a JSON object, or gives a key twice |
-| `not_a_mesh` | The mesh is not a mesh file as SCGSim or Palace writes it, or does not hold the elements it states |
+| `not_a_mesh` | The mesh is not a mesh file as SCGSim or Palace writes it, or does not hold the nodes and elements it states |
 | `not_allowed_value` | `config.json` has a key SCGSim does not write there, or a value that breaks the rules above |
-| `inconsistent_records` | Two files do not describe the same model |
+| `inconsistent_records` | Two files do not describe the same model, or `write_config()` would not write such a config |
 
 A wrong argument, such as an `expected_input_id` that is no SHA-256, is an
 ordinary `ValueError`.
@@ -650,7 +666,8 @@ of its own. The script of `sim.prepare_handoff()` does none of this.
 
 `output_dir` is a new or an empty folder, outside any other run folder, and
 the `.tar.gz` beside it must not exist yet. The folder is moved into place
-only when it is finished, so a refused or failed call leaves nothing behind.
+only when it is finished, so a refused or failed call leaves nothing behind. An
+empty folder that was there keeps its permissions.
 If the package changed since it was checked, the call refuses it.
 
 The new folder is a handoff of its own, with its own handoff ID, archive and

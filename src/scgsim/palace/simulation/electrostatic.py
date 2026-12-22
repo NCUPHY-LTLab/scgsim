@@ -32,6 +32,7 @@ from ..config.config_records import (
 from ..config.files import MetadataFile
 from ..config.numerical import (
     PROBLEM_DEFAULT,
+    PROBLEM_DEFAULTS,
     NumericalControls,
     ProblemDefault,
     ProblemDefaults,
@@ -79,10 +80,7 @@ class ElectrostaticSim(PalaceSimulation):
     exterior_boundary_policy: Literal["none", "ground"] = "none"
 
     problem = "Electrostatic"
-    # AMR off by default, conformal when enabled, with a tolerance of 0.01.
-    numerical_defaults: ClassVar[ProblemDefaults] = ProblemDefaults(
-        order=1, amr_max_passes=0, amr_nonconformal=False, amr_tolerance=1e-2
-    )
+    numerical_defaults: ClassVar[ProblemDefaults] = PROBLEM_DEFAULTS[problem]
 
     def add_terminal(self, name: str, *, net_id: str) -> None:
         """Bind one exact conductor net to a named Electrostatic terminal; a repeated name replaces it.

@@ -63,6 +63,7 @@ def meshed_by_gmsh(problem: str, output_dir: Path, monkeypatch, *, route: str = 
         plan.set_lumped_elements([LumpedElement("chip/P1", inductance_h=1e-9)])
         sim = EigenmodeSim()
         sim.set_plan(plan.prepare())
+        sim.set_eigenmode(target=5e9)
     else:
         plan.set_lumped_elements(
             [LumpedPort("chip/P1", reference_net="plane", impedance_ohm=50.0)]

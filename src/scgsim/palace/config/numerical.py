@@ -5,7 +5,7 @@ refinement (AMR) and the field outputs.  It checks its values when it is built. 
 ``build_refinement`` and ``build_output_formats`` lower it into ``Solver.Linear``, ``Model.Refinement`` and
 ``Problem.OutputFormats``.  Mesh controls are not numerical controls: ``set_mesh`` holds those.
 
-Four controls have a default that depends on the problem (``ProblemDefaults``), the FEM order and three AMR
+Four controls have a default that depends on the problem (``PROBLEM_DEFAULTS``), the FEM order and three AMR
 controls: a record leaves them at ``PROBLEM_DEFAULT`` until the simulation fills them with ``with_defaults``,
 which both the constructor and ``set_numerical`` go through.  A record with a control left at ``PROBLEM_DEFAULT`` is not written anywhere.
 """
@@ -28,6 +28,7 @@ from scgsim.contracts.palace_run_folder import (
 from scgsim.refusal import Declared, found_text
 
 _WHERE_NUMERICAL = "the call to set_numerical"
+_WHERE_SAVED_FIELDS = "the calls to set_electrostatic and set_numerical"
 
 _KSP_TYPES = {"Default", "CG", "MINRES", "GMRES", "FGMRES", "BiCGSTAB"}
 _SOLVER_TYPES = {"Default", "SuperLU", "STRUMPACK", "MUMPS"}
@@ -70,16 +71,33 @@ PROBLEM_DEFAULT = ProblemDefault.PROBLEM_DEFAULT
 class ProblemDefaults:
     """The defaults of the controls that differ by problem: the FEM order and the AMR pass limit, conformity and tolerance.
 
-    Eigenmode and Electrostatic solve with first-order elements, Driven with second-order ones.  Eigenmode
-    leaves the pass limit and tolerance to choose (None) and refines nonconformally; Electrostatic disables AMR
-    (0 passes), refines conformally and uses a tolerance of 0.01; Driven disables AMR (0 passes), refines
-    nonconformally when enabled, and leaves the tolerance to choose.
+    ``PROBLEM_DEFAULTS`` holds each problem's.  None leaves the control to choose.
     """
 
     order: int
     amr_max_passes: int | None
     amr_nonconformal: bool
     amr_tolerance: float | None
+
+
+PROBLEM_DEFAULTS: dict[str, ProblemDefaults] = {
+    # AMR off by default, conformal when enabled, with a tolerance of 0.01.
+    ELECTROSTATIC.name: ProblemDefaults(
+        order=1, amr_max_passes=0, amr_nonconformal=False, amr_tolerance=1e-2
+    ),
+    # Nonconformal AMR, with the pass limit and its tolerance left for the user to choose.
+    EIGENMODE.name: ProblemDefaults(
+        order=1, amr_max_passes=None, amr_nonconformal=True, amr_tolerance=None
+    ),
+    # Second-order elements and no AMR by default (both accepted on issue 187): the run solves on the mesh mesh()
+    # writes, where first-order elements make the phase of a through line's S21 about 7 % too large and
+    # second-order ones about 1 %.  Enabled AMR refines nonconformally, as Eigenmode does, with the tolerance
+    # left for the user to choose.
+    DRIVEN.name: ProblemDefaults(
+        order=2, amr_max_passes=0, amr_nonconformal=True, amr_tolerance=None
+    ),
+}
+"""The defaults of each problem, for every control a ``NumericalControls`` leaves to the problem."""
 
 
 @dataclass(frozen=True)
@@ -507,13 +525,34 @@ def build_refinement(
     return refinement
 
 
-def build_output_formats(numerical: NumericalControls) -> dict[str, Any]:
-    """Translate optional field-output switches into Palace's output block."""
+def build_output_formats(
+    numerical: NumericalControls, *, fields_saved: bool = False
+) -> dict[str, Any]:
+    """Translate optional field-output switches into Palace's output block.
+
+    With ``fields_saved``, an Electrostatic run that saves its fields, ``Paraview`` is written true: the field basis
+    reads Palace's ParaView files.
+
+    Raises:
+        ValueError: fields are saved and ``output_paraview`` is False.
+    """
     output_formats = {
         "Paraview": numerical.output_paraview,
         "GridFunction": numerical.output_grid_function,
     }
     outputs = {key: value for key, value in output_formats.items() if value is not None}
+    if fields_saved:
+        if numerical.output_paraview is False:
+            raise ValueError(
+                Declared(
+                    "saved fields need ParaView output: call set_numerical(output_paraview=True), or leave "
+                    "output_paraview out, or set_electrostatic(save_fields=0)",
+                    _WHERE_SAVED_FIELDS,
+                ).refusal(
+                    "output_paraview=False writes no ParaView file, and the field basis reads Palace's ParaView files"
+                )
+            )
+        outputs["Paraview"] = True
     if not outputs:
         return {}
     return {"OutputFormats": outputs}
@@ -522,6 +561,7 @@ def build_output_formats(numerical: NumericalControls) -> dict[str, Any]:
 __all__ = [
     "DECLARED_CONVERGENCE_TOL",
     "PROBLEM_DEFAULT",
+    "PROBLEM_DEFAULTS",
     "NumericalControls",
     "ProblemDefault",
     "ProblemDefaults",
