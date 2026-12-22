@@ -530,9 +530,11 @@ took.
   so none can be a path or a command.
 - **Its records have only the fields SCGSim writes.** Any other field is refused,
   except a parameter of a mesh recipe of your own. No text in a record has a
-  path of a computer in it, which is a word that starts with `/`, `~/`, `$HOME/`,
-  `./`, `../`, a drive letter or `file:`. A name such as `chip/pad` is not taken for
-  one, and neither is `sizes/fine.json`.
+  path of a computer in it: a slash or a backslash that starts a word, as in
+  `/data/chip.gds`, `~/`, `$HOME/`, `./` and `\\server\`, a drive letter, `../`, `file:`,
+  and the folder of a user, `/home/` or `\Users\`. A slash inside a word is part of
+  a name, so `chip/pad` is accepted, and so is `sizes/fine.json`. A web address is
+  accepted when it starts with `http://` or `https://`.
 - **Its records describe one model,** as [reading a result](#handoff-lifecycle)
   requires of a returned run: the mesh manifest and the geometry sidecar name
   the same model and groups, the surfaces the result is read with are in both,
@@ -576,7 +578,8 @@ has the permittivity of the volumes of that material. The mesh manifest states a
 mesh that `mesh()` delivers: within its budgets, with no element below the
 quality threshold unless the recipe only reports the quality, and with a second
 algorithm, local sizes and moved nodes only where the mesher would use them. A
-recipe of SCGSim's has the parameters of its version. The mesh of a
+recipe with the name and the version of one of SCGSim's has the parameters of that
+one. The mesh of a
 returned run is where a run folder has the mesh of the pass it states.
 
 `write_input_package` makes the same check, so it can refuse a simulation that
@@ -590,6 +593,8 @@ returned run is where a run folder has the mesh of the pass it states.
 - Something you chose has a path of a computer in it, such as the name of a
   terminal or a material, or a parameter of your own mesh recipe that names a
   file. Give it another name, or keep the content of the file in the recipe.
+- Your own mesh recipe is derived from one of SCGSim's and has other parameters,
+  but still the same `name` and `version`. Give it a name or a version of its own.
 - A Driven sweep has more than 1,048,576 frequencies. The points of all its
   ranges are added up, so a frequency in two ranges counts twice, and an
   adaptive sweep counts the frequencies it evaluates, not the ones it solves.

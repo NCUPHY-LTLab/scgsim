@@ -31,6 +31,8 @@ from scgsim.contracts.palace_run_folder import (
     MESH_MANIFEST,
     REUSED_MESH_RECORD,
 )
+from scgsim.meshing import GlobalSizeRecipe
+from scgsim.meshing.report import recipe_record
 
 OF_SILICON = {"film_thickness_m": 3e-9, "material_id": "Si"}
 
@@ -151,6 +153,7 @@ OTHER_ALGORITHM = {
         {"linear_mesh.bad_before_moves": 1, "linear_mesh.moved_nodes": 1},
         {"budgets.max_rounds": 0},
         {"gmsh_version": "4.16.0-git-1a2b3c"},
+        {"recipe.name": "my-sizes", "recipe.parameters": {"chip": 3}},
     ],
     ids=lambda changed: ", ".join(changed),
 )
@@ -195,7 +198,7 @@ def test_the_record_of_a_mesh_that_is_delivered_is_accepted(package, tmp_path, c
         {"budgets.max_rounds": 1.5},
         {"budgets.time_limit_seconds": 0},
         # The recipe of that version has these parameters, and the model that many curves.
-        {"recipe.name": "my-sizes"},
+        {"recipe.name": "gmsh-default"},
         {"recipe.name": 1, "recipe.version": "mine/1"},
         {"recipe.parameters": {}},
         {"recipe.parameters.gradation": "1.0"},
@@ -256,8 +259,12 @@ def test_a_mesh_below_the_threshold_is_of_the_recipe_that_only_reports(
         {"linear_mesh.bad_before_moves": below + 1, "linear_mesh.moved_nodes": 1},
         {"linear_mesh.sized_curves": 1},
         {"recipe.parameters": {"note": 1}},
-        {"recipe.version": "scgsim.meshing.gmsh-default/0"},
         {"recipe.name": "features"},
+        # Without a repair, but of a recipe that asks for one.
+        {
+            f"recipe.{field}": value
+            for field, value in recipe_record(GlobalSizeRecipe()).items()
+        },
         {"stop": "clean"},
         REPAIRED,
         *({"linear_mesh.bad_count": count} for count in (0, -1, 1.5, 10**9, True)),

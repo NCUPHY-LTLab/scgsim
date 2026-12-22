@@ -12,6 +12,7 @@ from typing import Any, ClassVar
 
 import pytest
 from palace_input_package_support import (
+    Packed,
     change_json,
     files_of,
     packed,
@@ -69,72 +70,135 @@ def own_sizes(tmp_path_factory):
     return packed(sim, directory / "input.tar.gz")
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "/home/user/chip.gds",
-        " /home",
-        "//server/chips",
-        "~/chip.gds",
-        "~user/chip.gds",
-        "$HOME/chip.gds",
-        "%TEMP%\\chip.gds",
-        "C:\\chip.gds",
-        "c:/chip.gds",
-        "\\\\server\\chips",
-        "file:chip.gds",
-        "../local/mesh-sizing.json",
-        "./mesh-sizing.json",
-        "..\\local\\mesh-sizing.json",
-        ".\\mesh-sizing.json",
-        "sizes/../../mesh-sizing.json",
-        "sizes from /home/user/chip.gds",
-        "sizes=../mesh-sizing.json",
-        'File "/home/user/chip.gds"',
-    ],
+PATHS = (
+    "/data/me/chip.gds",
+    "//server/chips",
+    "///data",
+    "\\data\\chip.gds",
+    "\\\\server\\chips",
+    "C:\\chip.gds",
+    "c:/chip.gds",
+    "D:\\",
+    "~/chip.gds",
+    "~me/chip.gds",
+    "$DATA/chip.gds",
+    "${DATA}/chip.gds",
+    "%TEMP%\\chip.gds",
+    "$env:TEMP\\chip.gds",
+    "./chip.gds",
+    "../local/chip.gds",
+    ".\\chip.gds",
+    "..\\chip.gds",
+    "file:chip.gds",
+    "FILE:///data/chip.gds",
 )
-def test_a_path_of_a_computer_is_refused_wherever_it_is(own_sizes, tmp_path, path):
-    """The place is named, also when it is a parameter of the user's own recipe."""
-
-    def as_value(manifest: Any) -> None:
-        manifest["meshing"]["recipe"]["parameters"]["sizes"] = [{"file": path}]
-
-    def as_name(manifest: Any) -> None:
-        manifest["meshing"]["recipe"]["parameters"][path] = 1.0
-
-    for change, place in ((as_value, "sizes/0/file"), (as_name, "")):
-        changed = repacked(own_sizes, tmp_path, change_json(MESH_MANIFEST, change))
-        (problem,) = changed.refusal().problems
-        assert problem["code"] == "not_allowed_value"
-        start = f"{MESH_MANIFEST}#/meshing/recipe/parameters/{place}"
-        assert problem["path"].startswith(start)
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "sizes/fine",
-        "chip/pad_0000",
-        "https://example.org/sizes",
-        "a ~ b",
-        "~air",
-        "1:2",
-        "1/um",
-        "a / b",
-        "x/",
-        "a: b",
-        "50 %",
-        "P1..P2",
-        "...",
-    ],
+"""Each form of a path that is not the place of a file in the run folder."""
+BEFORE = (
+    *(
+        "",
+        " ",
+        "sizes from ",
+        "sizes\n",
+        "sizes\t",
+        "sizes:",
+        "sizes=",
+        "sizes,",
+        "sizes;",
+    ),
+    *(
+        "(",
+        "[",
+        "{",
+        "<",
+        '"',
+        "'",
+        "`",
+        "|",
+        ")",
+        "]",
+        "}",
+        ">",
+        "-",
+        "+",
+        "*",
+        "&",
+        "@",
+        "#",
+    ),
+    *(
+        "sizes (",
+        'sizes "',
+        "sizes -",
+        "sizes |",
+        "sizes >",
+        "sizes @",
+        "\u2192",
+        "\u200b",
+    ),
 )
-def test_a_text_that_is_no_path_of_a_computer_is_accepted(own_sizes, tmp_path, text):
-    """An entity has a name such as ``chip/pad``, so a slash alone does not make a path."""
+"""What can stand before it: not a letter, a digit, or a symbol right after one, which would make it part of a name."""
+
+
+def with_texts(package: Packed, directory: Path, texts: list[str]) -> Packed:
+    """The package with these ``texts`` as a parameter of the user's own recipe."""
 
     def change(manifest: Any) -> None:
-        manifest["meshing"]["recipe"]["parameters"]["note"] = text
+        manifest["meshing"]["recipe"]["parameters"]["note"] = texts
 
-    repacked(own_sizes, tmp_path, change_json(MESH_MANIFEST, change)).check()
+    return repacked(package, directory, change_json(MESH_MANIFEST, change))
+
+
+def test_a_path_of_a_computer_is_refused_wherever_it_is(own_sizes, tmp_path):
+    """Every form of a path, after everything that can stand before it; the place of each is named."""
+    texts = [before + path for before in BEFORE for path in PATHS]
+    texts += ["sizes/../../chip.gds", "chips\\..\\..\\chip.gds", "chips/.."]
+    texts += ["-I/home/me/chips", "chips/Users/me/chip.gds"]
+    refusal = with_texts(own_sizes, tmp_path, texts).refusal(max_problems=len(texts))
+    assert {problem["code"] for problem in refusal.problems} == {"not_allowed_value"}
+    place = f"{MESH_MANIFEST}#/meshing/recipe/parameters/note/"
+    named = {problem["path"].removeprefix(place) for problem in refusal.problems}
+    assert [text for number, text in enumerate(texts) if str(number) not in named] == []
+
+
+def test_a_name_that_is_a_path_is_refused(own_sizes, tmp_path):
+    """A parameter can be a table by file."""
+
+    def change(manifest: Any) -> None:
+        manifest["meshing"]["recipe"]["parameters"]["/data/chip.gds"] = 1.0
+
+    changed = repacked(own_sizes, tmp_path, change_json(MESH_MANIFEST, change))
+    (problem,) = changed.refusal().problems
+    assert problem["code"] == "not_allowed_value"
+    assert problem["path"].startswith(f"{MESH_MANIFEST}#/meshing/recipe/parameters/")
+
+
+def test_a_text_that_is_no_path_of_a_computer_is_accepted(own_sizes, tmp_path):
+    """An entity has a name such as ``chip/pad``, so a slash alone does not make a path."""
+    texts = [
+        *(
+            "sizes/fine",
+            "sizes/fine.json",
+            "chip/pad_0000",
+            "chip\\pad",
+            "homes/x",
+            "users",
+        ),
+        *("https://example.org/sizes", "see http://example.org/a/b", "1:2", "a: b"),
+        *(
+            "1/um",
+            "5 %/K",
+            "10 \u00b0/mm",
+            "50 %",
+            "a / b",
+            "a \\ b",
+            "x/",
+            "1.0/2",
+            "a//b",
+        ),
+        *("|S11|/|S21|", "(a+b)/c", "C[a][b]/C[b][b]", "+/-5 %", "C'/C", "f(x))/2"),
+        *("a ~ b", "~air", "$x", "P1..P2", "...", ".../fine", "pad./plane"),
+    ]
+    with_texts(own_sizes, tmp_path, texts).check()
 
 
 def test_a_simulation_whose_recipe_names_a_file_writes_no_package(tmp_path):
