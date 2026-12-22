@@ -202,14 +202,14 @@ def test_settings_of_the_host_do_not_send_the_install_elsewhere(tmp_path, source
     assert (earlier / "scgsim.py").read_text(encoding="utf-8") == "in use"
 
 
-def _published(folder: Path, sums: str) -> list[str]:
-    """The files the publish step gives to gh when the build left the wheel, the list and ``sums``."""
+def _published(folder: Path, sums: str, *names: str) -> list[str]:
+    """The files the publish step gives to gh when the build left the files ``names`` and ``sums``."""
     workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
     step = workflow.split("- name: Tag this commit and publish its Release", 1)[1]
     script = textwrap.dedent(step.split("run: |\n", 1)[1])
     files = folder / "dist"
     files.mkdir()
-    for name in (WHEEL, LOCKED):
+    for name in names:
         (files / name).write_text(name, encoding="utf-8")
     (files / "SHA256SUMS").write_text(sums, encoding="utf-8")
     commands = folder / "bin"
@@ -232,21 +232,30 @@ def _published(folder: Path, sums: str) -> list[str]:
     return published.read_text().splitlines()[-3:] if published.exists() else []
 
 
-@pytest.mark.parametrize("missing", [None, WHEEL, LOCKED])
-def test_only_files_the_build_listed_are_published(tmp_path, missing):
-    """Each of the two files must be in SHA256SUMS with its own hash, or no Release is made."""
-    sums = {
-        name: f"{hashlib.sha256(name.encode()).hexdigest()}  {name}\n"
-        for name in (WHEEL, LOCKED)
-        if name != missing
-    }
-    expected = [WHEEL, LOCKED, "SHA256SUMS"] if missing is None else []
-    assert _published(tmp_path, "".join(sums.values())) == expected
-
-
-def test_a_file_that_changed_after_the_build_is_not_published(tmp_path):
-    """The hash the build wrote is of another list."""
-    sums = (
-        f"{hashlib.sha256(WHEEL.encode()).hexdigest()}  {WHEEL}\n{'0' * 64}  {LOCKED}\n"
+def _sums(*names: str) -> str:
+    """The SHA256SUMS of the files ``names``, each of which holds its own name."""
+    return "".join(
+        f"{hashlib.sha256(name.encode()).hexdigest()}  {name}\n" for name in names
     )
-    assert _published(tmp_path, sums) == []
+
+
+def test_the_files_the_build_listed_are_published(tmp_path):
+    """The wheel, the locked list and SHA256SUMS."""
+    published = _published(tmp_path, _sums(WHEEL, LOCKED), WHEEL, LOCKED)
+    assert published == [WHEEL, LOCKED, "SHA256SUMS"]
+
+
+@pytest.mark.parametrize("missing", [WHEEL, LOCKED])
+@pytest.mark.parametrize("missing_from", ["the list", "the folder", "both"])
+def test_a_missing_file_stops_the_release(tmp_path, missing, missing_from):
+    """Both files must be there and in SHA256SUMS; one that is in neither place is missed as well."""
+    rest = [name for name in (WHEEL, LOCKED) if name != missing]
+    listed = [WHEEL, LOCKED] if missing_from == "the folder" else rest
+    there = [WHEEL, LOCKED] if missing_from == "the list" else rest
+    assert _published(tmp_path, _sums(*listed), *there) == []
+
+
+def test_a_file_that_changed_after_the_build_stops_the_release(tmp_path):
+    """SHA256SUMS has the hash of another list."""
+    sums = f"{_sums(WHEEL)}{'0' * 64}  {LOCKED}\n"
+    assert _published(tmp_path, sums, WHEEL, LOCKED) == []

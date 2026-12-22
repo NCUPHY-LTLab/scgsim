@@ -175,8 +175,8 @@ to three headings, `### Breaking`, `### Added` and `### Fixed`, each a list.
 The most severe heading decides which number rises from the section below:
 Breaking the first, Added the middle, Fixed the last, and the numbers after it
 go to 0. The section, from its first line to its last item, is the notes of its
-GitHub Release, so write each link as `[text](https://...)`; the check refuses
-a link, an image or a bare address in any other form, in code too. For a documentation page, link this version's:
+GitHub Release, where a link to a path of the repository does not open: write
+the full address, `[text](https://...)`. The check refuses a path. For a documentation page, link this version's:
 `https://ncuphy-ltlab.github.io/scgsim/v<version>/docs/...`.
 
 **A changed contract is Breaking.** A result or run contract states its version

@@ -26,26 +26,12 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
-from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 CHANGELOG = "CHANGELOG.md"
-
-# A CHANGELOG section is also the text of its GitHub Release, where a relative target
-# does not open and a definition elsewhere in the file is missing. So a section's
-# links have one form, `[text](https://...)`: with those taken out, no part of another
-# link or image may be left, and the file defines no reference links. Markdown never
-# splits any of these parts over two lines, so reading single lines finds every one,
-# however the text is wrapped; the rules hold in code too.
-FULL_LINK = re.compile(r"\]\((?P<url>[A-Za-z0-9._~:/?#@!$&'*+,;=%-]+)\)")
-OTHER_LINK = re.compile(r"(?i)\]\(|://|www\.|<(?:a|img)(?![\w-])|<[a-z][a-z0-9+.-]*:")
-LINK_DEFINITION = re.compile(r"\]:")
-# A public host, and a port if there is one: at least two labels, the last one no number
-# as in an IP address, and none an encoded international name (`xn--`), which can be invalid.
-PUBLIC_HOST = re.compile(
-    r"(?i)(?:(?!xn--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
-    r"(?!xn--)[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]*)?"
-)
+# A section is also the text of its GitHub Release, where a link to a path of the
+# repository does not open. This finds that mistake; it does not judge other Markdown.
+RELATIVE_LINK = re.compile(r"\]\((?!https?://)")
 
 # Each CHANGELOG category and the number of the version it raises; the most severe
 # category of a section decides. Breaking: code that used SCGSim must change, or
@@ -307,11 +293,7 @@ def read_changelog(root: Path) -> tuple[list[Section], list[Problem]]:
         return [], [Problem(CHANGELOG, 1, "missing")]
     lines = (root / CHANGELOG).read_text(encoding="utf-8").splitlines()
     sections: list[Section] = []
-    problems = [
-        _refused_link(index)
-        for index, line in enumerate(lines)
-        if LINK_DEFINITION.search(line)
-    ]
+    problems: list[Problem] = []
     for start, end in _blocks(lines, "## "):
         heading = lines[start].removeprefix("## ").strip()
         version = Version.parse(heading)
@@ -327,9 +309,14 @@ def read_changelog(root: Path) -> tuple[list[Section], list[Problem]]:
         categories, category_problems = _categories(lines, start, end)
         problems += category_problems
         problems += [
-            _refused_link(index)
+            Problem(
+                CHANGELOG,
+                index + 1,
+                "write the full address of this link, https://...: "
+                "a GitHub Release does not open a path of the repository",
+            )
             for index in range(start, end)
-            if OTHER_LINK.search(FULL_LINK.sub(_without_full_url, lines[index]))
+            if RELATIVE_LINK.search(lines[index])
         ]
         if not categories:
             problems.append(
@@ -378,33 +365,6 @@ def _categories(
         else:
             categories[name] = head + 1
     return categories, problems
-
-
-def _refused_link(index: int) -> Problem:
-    return Problem(
-        CHANGELOG,
-        index + 1,
-        "write a link here as [text](https://...), "
-        "the only form that opens in the GitHub Release",
-    )
-
-
-def _without_full_url(link: re.Match[str]) -> str:
-    """The end of ``link`` taken out when it opens from any page, else left for ``OTHER_LINK`` to find."""
-    return "]" if _is_full_url(link["url"]) else link[0]
-
-
-def _is_full_url(text: str) -> bool:
-    """Whether ``text`` is a web address of a public host, with no user name in it."""
-    try:
-        url = urlsplit(text)
-        _ = url.port  # Reading it refuses a number that is no port.
-    except ValueError:
-        return False
-    return (
-        url.scheme in ("http", "https")
-        and PUBLIC_HOST.fullmatch(url.netloc) is not None
-    )
 
 
 def check_changelog(

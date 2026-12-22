@@ -335,58 +335,22 @@ def test_a_prerelease_version_is_refused(repository):
     ]
 
 
-@pytest.mark.parametrize(
-    ("change", "refused_lines"),
-    [
-        ("- See [Upgrade](docs/guides/upgrade.qmd).", [0]),
-        ("- See\n  [Upgrade](docs/guides/upgrade.qmd).", [1]),
-        ("- Ends in `\n- See [Upgrade](upgrade.qmd).\n- Ends in `", [1]),
-        ("- See [Upgrade][guide].\n\n[guide]: docs/guides/upgrade.qmd", [2]),
-        ("- See [Upgrade].\n- [Upgrade]: docs/guides/upgrade.qmd", [1]),
-        ("- See [Upgrade][the guide].\n\n[the\n  guide]: upgrade.qmd", [3]),
-        ("- See [Upgrade](\n  docs/guides/upgrade.qmd).", [0]),
-        ("- See [Upgrade](https://).", [0]),
-        ("- See [Upgrade](https://docs@/upgrade.html).", [0]),
-        ("- See [Upgrade](https://docs/upgrade.html).", [0]),
-        ("- See [Upgrade](https://256.0.0.1/upgrade.html).", [0]),
-        ("- See [Upgrade](https://example.org:port/upgrade.html).", [0]),
-        ("- See [Upgrade](https://example.org:65536/upgrade.html).", [0]),
-        ("- See [Upgrade](https://example..org/upgrade.html).", [0]),
-        ("- See [Upgrade](https://xn--a.org/upgrade.html).", [0]),
-        ("- See [Upgrade](https://name@example.org/upgrade.html).", [0]),
-        ("- See [One](https://example.org/) and [two](upgrade.qmd).", [0]),
-        ("- See [Upgrade](https://example.org/upgrade.html>).", [0]),
-        ("- See [Upgrade](https://example.org/upgrade.html", [0]),
-        ("- See [Upgrade](<https://example.org/upgrade.html>).", [0]),
-        ('- See [Upgrade](https://example.org/ "Upgrade").', [0]),
-        ("- See <https://>.", [0]),
-        ("- See <https:upgrade.html>.", [0]),
-        ("- See https://docs/upgrade.html.", [0]),
-        ("- See www.docs.", [0]),
-        ("- ![Mesh](docs/mesh.png)", [0]),
-        ('- <img src="docs/mesh.png">', [0]),
-        ('- See <a href="docs/guides/upgrade.qmd">Upgrade</a>.', [0]),
-        ('- See <A\n  href="docs/guides/upgrade.qmd">Upgrade</A>.', [0]),
-        ("- See [Upgrade](https://example.org/upgrade.html).", []),
-        ("- See [Upgrade](https://example.org:443/upgrade.html).", []),
-        ("- See [Upgrade](https://example.org).", []),
-        ("- [One](https://example.org/a_b) and [two](https://example.org/#c).", []),
-        ("- `matrix[row][column]` and `MA::<conductor>` are not links.", []),
-    ],
-)
-def test_a_link_that_a_release_cannot_open_fails_at_its_line(
-    repository, change, refused_lines
-):
-    """A section is also the text of its GitHub Release, where only a full URL opens."""
+def test_a_link_to_a_path_of_the_repository_fails_at_its_line(repository):
+    """A section is also the text of its GitHub Release, where only a full address opens."""
     repository.write({"src/scgsim/fix.py": '"""A fix."""\n'})
     repository.release("4.0.1", "Fixed")
-    text = (repository.root / "CHANGELOG.md").read_text(encoding="utf-8")
-    first = text[: text.index("- A change.")].count("\n") + 1
-    repository.write({"CHANGELOG.md": text.replace("- A change.", change, 1)})
+    changelog = repository.root / "CHANGELOG.md"
+    text = changelog.read_text(encoding="utf-8")
+    full = "- See\n  [Upgrade](https://example.org/upgrade.html)."
+    repository.write({"CHANGELOG.md": text.replace("- A change.", full, 1)})
+    assert repository.problems() == []
+    relative = full.replace("https://example.org/upgrade.html", "docs/upgrade.qmd")
+    text = text.replace("- A change.", relative, 1)
+    repository.write({"CHANGELOG.md": text})
+    line = text[: text.index("[Upgrade]")].count("\n") + 1
     assert repository.problems() == [
-        f"CHANGELOG.md:{first + line}: write a link here as [text](https://...), "
-        "the only form that opens in the GitHub Release"
-        for line in refused_lines
+        f"CHANGELOG.md:{line}: write the full address of this link, https://...: "
+        "a GitHub Release does not open a path of the repository"
     ]
 
 

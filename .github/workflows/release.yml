@@ -156,9 +156,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
+          set -o pipefail
           python scripts/check_release.py --notes "$VERSION" > "$RUNNER_TEMP/notes.md"
           cd "$RUNNER_TEMP/dist"
-          # Compared whole, so that a list without one of the two files stops here as well.
+          # Compared whole: a file that is missing, here or in the list, stops the job.
           sha256sum "scgsim-$VERSION-py3-none-any.whl" "scgsim-$VERSION-requirements.txt" | diff SHA256SUMS -
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "SCGSim $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
