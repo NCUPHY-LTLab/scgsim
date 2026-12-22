@@ -391,7 +391,7 @@ def test_a_config_that_names_another_file_or_hides_work_is_refused(
         (INDEX_MAP, lambda r: r["entries"].pop(), (INDEX_MAP, "inconsistent_records")),
         (
             CONVERGENCE_PLAN,
-            lambda r: r["criteria"][0]["values"][0].update(table="../../data.csv"),
+            lambda r: r["criteria"][0]["values"][0].update(table="data.csv"),
             (CONVERGENCE_PLAN, "inconsistent_records"),
         ),
         (SURFACE_EPR_CORRECTION, None, (f"{SURFACE_EPR_CORRECTION}#/schema_version", "unsupported_version")),

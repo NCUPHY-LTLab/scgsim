@@ -23,13 +23,12 @@ from scgsim.refusal import internal, refused
 from .errors import MeshingError
 from .findings import MeshAudit
 from .job import MeshJob
-from .mesher import DELAUNAY, HXT
+from .mesher import RETRY_WITH
 from .sizing import BoundingBox
 
 _WHERE_BUDGETS = "the Budgets of the meshing call"
 
 _STDERR_TAIL_CHARS = 400
-_OTHER_ALGORITHM = {HXT: DELAUNAY, DELAUNAY: HXT}
 
 
 @dataclass(frozen=True)
@@ -112,10 +111,10 @@ def run_round(
     if (
         attempt.audit is None
         and not attempt.timed_out
-        and job.mesher.algorithm_3d in _OTHER_ALGORITHM
+        and job.mesher.algorithm_3d in RETRY_WITH
     ):
         fallback = attempt.failure
-        other = _OTHER_ALGORITHM[job.mesher.algorithm_3d]
+        other = RETRY_WITH[job.mesher.algorithm_3d]
         job = replace(job, mesher=replace(job.mesher, algorithm_3d=other))
         attempt = _attempt(
             job, work_dir, _remaining(timeout_seconds, time.perf_counter() - started)

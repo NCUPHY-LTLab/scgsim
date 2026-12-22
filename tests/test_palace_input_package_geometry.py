@@ -239,11 +239,11 @@ def test_a_manifest_a_report_would_show_another_mesh_from_is_refused(
         *(
             (PROVENANCE, state(field, value=value))
             for field in ("stack_path", "xao_path")
-            for value in (None, "../../etc/passwd")
+            for value in (None, "geometry/another.file")
         ),
         *(
             (MESH_MANIFEST, state("meshing", "quality_report", "path", value=value))
-            for value in (None, "../../notes.json")
+            for value in (None, "mesh/notes.json")
         ),
         # What the sidecar gives of the manifest.
         (MESH_MANIFEST, state("mesh_file", value="another.msh")),

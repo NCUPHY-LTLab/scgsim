@@ -6,7 +6,9 @@ A package goes to other people, so what SCGSim writes about the computer it ran 
 from __future__ import annotations
 
 import json
-from typing import Any
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, ClassVar
 
 import pytest
 from palace_input_package_support import (
@@ -25,8 +27,8 @@ from scgsim.contracts.palace_run_folder import (
     NUMERICAL_CONTROLS,
     route_provenance,
 )
-from scgsim.meshing import driver
-from scgsim.palace import InputPackageError
+from scgsim.meshing import GlobalSizeRecipe, driver
+from scgsim.palace import EigenmodeSim, InputPackageError
 
 PROVENANCE = route_provenance("B")
 
@@ -40,21 +42,59 @@ def package(tmp_path_factory):
     return packed(sim, directory / "input.tar.gz")
 
 
+@dataclass(frozen=True)
+class OwnSizes(GlobalSizeRecipe):
+    """A recipe of the user's own: SCGSim cannot know what its parameters are."""
+
+    name: ClassVar[str] = "own-sizes"
+    version: ClassVar[str] = "own-sizes/1"
+
+    note: str = "sizes/fine"
+
+
+def with_own_sizes(directory: Path, note: str) -> EigenmodeSim:
+    """A simulation meshed with the user's own recipe, its config written."""
+    sim = meshed(
+        "Eigenmode", "B", Model(mesh={"recipe": OwnSizes(note=note)}), directory
+    )
+    sim.write_config()
+    return sim
+
+
+@pytest.fixture(scope="module")
+def own_sizes(tmp_path_factory):
+    """The package of such a simulation."""
+    directory = tmp_path_factory.mktemp("own")
+    sim = with_own_sizes(directory / "model", "sizes/fine")
+    return packed(sim, directory / "input.tar.gz")
+
+
 @pytest.mark.parametrize(
     "path",
     [
         "/home/user/chip.gds",
         " /home",
+        "//server/chips",
         "~/chip.gds",
         "~user/chip.gds",
+        "$HOME/chip.gds",
+        "%TEMP%\\chip.gds",
         "C:\\chip.gds",
         "c:/chip.gds",
         "\\\\server\\chips",
         "file:chip.gds",
+        "../local/mesh-sizing.json",
+        "./mesh-sizing.json",
+        "..\\local\\mesh-sizing.json",
+        ".\\mesh-sizing.json",
+        "sizes/../../mesh-sizing.json",
+        "sizes from /home/user/chip.gds",
+        "sizes=../mesh-sizing.json",
+        'File "/home/user/chip.gds"',
     ],
 )
-def test_a_path_of_a_computer_is_refused_wherever_it_is(package, tmp_path, path):
-    """The place is named, also when it is a parameter of a recipe, whose names the check does not know."""
+def test_a_path_of_a_computer_is_refused_wherever_it_is(own_sizes, tmp_path, path):
+    """The place is named, also when it is a parameter of the user's own recipe."""
 
     def as_value(manifest: Any) -> None:
         manifest["meshing"]["recipe"]["parameters"]["sizes"] = [{"file": path}]
@@ -63,21 +103,48 @@ def test_a_path_of_a_computer_is_refused_wherever_it_is(package, tmp_path, path)
         manifest["meshing"]["recipe"]["parameters"][path] = 1.0
 
     for change, place in ((as_value, "sizes/0/file"), (as_name, "")):
-        changed = repacked(package, tmp_path, change_json(MESH_MANIFEST, change))
+        changed = repacked(own_sizes, tmp_path, change_json(MESH_MANIFEST, change))
         (problem,) = changed.refusal().problems
         assert problem["code"] == "not_allowed_value"
         start = f"{MESH_MANIFEST}#/meshing/recipe/parameters/{place}"
         assert problem["path"].startswith(start)
 
 
-@pytest.mark.parametrize("text", ["sizes/fine", "a ~ b", "~air", "1:2", "x/", "a: b"])
-def test_a_text_that_is_no_path_of_a_computer_is_accepted(package, tmp_path, text):
-    """A recipe of the user has parameters of any name and value."""
+@pytest.mark.parametrize(
+    "text",
+    [
+        "sizes/fine",
+        "chip/pad_0000",
+        "https://example.org/sizes",
+        "a ~ b",
+        "~air",
+        "1:2",
+        "1/um",
+        "a / b",
+        "x/",
+        "a: b",
+        "50 %",
+        "P1..P2",
+        "...",
+    ],
+)
+def test_a_text_that_is_no_path_of_a_computer_is_accepted(own_sizes, tmp_path, text):
+    """An entity has a name such as ``chip/pad``, so a slash alone does not make a path."""
 
     def change(manifest: Any) -> None:
         manifest["meshing"]["recipe"]["parameters"]["note"] = text
 
-    repacked(package, tmp_path, change_json(MESH_MANIFEST, change)).check()
+    repacked(own_sizes, tmp_path, change_json(MESH_MANIFEST, change)).check()
+
+
+def test_a_simulation_whose_recipe_names_a_file_writes_no_package(tmp_path):
+    """The manifest has every parameter of the recipe; the message says which one to change."""
+    sim = with_own_sizes(tmp_path / "model", "../local/mesh-sizing.json")
+    with pytest.raises(InputPackageError, match="path of a computer") as refusal:
+        sim.write_input_package(tmp_path / "input.tar.gz")
+    (problem,) = refusal.value.problems
+    assert problem["path"] == f"{MESH_MANIFEST}#/meshing/recipe/parameters/note"
+    assert not (tmp_path / "input.tar.gz").exists()
 
 
 def test_the_cell_a_mesh_before_4_3_0_names_is_no_path(package, tmp_path):
@@ -92,18 +159,6 @@ def test_the_cell_a_mesh_before_4_3_0_names_is_no_path(package, tmp_path):
     with_cell("two_pads_G10$1").check()
     for name in ("chips/two_pads", "chips\\two_pads", 7, None):
         assert with_cell(name).problems() == [(PROVENANCE, "inconsistent_records")]
-
-
-def test_a_simulation_with_a_path_for_a_name_writes_no_package(tmp_path):
-    """The user chooses some of the names, such as that of a recipe's parameter."""
-    sim = simulation("Eigenmode", tmp_path / "model")
-    sim.write_config()
-    manifest = sim.output_dir / MESH_MANIFEST
-    text = manifest.read_text(encoding="utf-8")
-    manifest.write_text(text.replace('"features"', '"/home/user/recipe"'))
-    with pytest.raises(InputPackageError, match="path of a computer"):
-        sim.write_input_package(tmp_path / "input.tar.gz")
-    assert not (tmp_path / "input.tar.gz").exists()
 
 
 @pytest.mark.parametrize(

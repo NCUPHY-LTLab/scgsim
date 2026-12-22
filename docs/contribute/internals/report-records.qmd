@@ -258,7 +258,12 @@ no Gmsh, so `mesh_statistics.py` counts them again without it. A new field of th
 statistics is added to both; the check refuses every package until it is. How
 the mesh was made cannot be found in the mesh, so of the rest of `meshing` the
 check requires what a report reads, by writing that part of the report, and that
-the numbers are those of a mesh `mesh()` delivers.
+the numbers are those of a mesh `mesh()` delivers. `meshing_record.py` has these
+rules, each of which follows from the code of `scgsim.meshing`: which algorithm a
+round is tried again with, when a node is moved, which recipe has which
+parameters. A change there, such as another default of `RepairPolicy`, needs one
+here too. A mesh reused from an earlier run keeps the record of that run, so the
+old values stay allowed.
 
 `write_config()` and the check share the rules of what may be written.
 `check_controls_fit` in `palace/config/controls_fit.py` holds the ones between
