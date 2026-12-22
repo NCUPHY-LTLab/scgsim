@@ -3,7 +3,9 @@ name: Release
 # A push to main whose version has no tag yet is a release: the wheel is built
 # from that commit, installed in a clean environment and checked, then the tag
 # v<version> and its GitHub Release, with the version's CHANGELOG.md section as
-# its notes, are made. A push whose version already has its tag does nothing.
+# its notes, are made. The Release carries that same wheel, the base dependencies
+# locked with their hashes, and the SHA-256 of both files.
+# A push whose version already has its tag does nothing.
 # A manual run, or a pull request that changes this workflow or the release
 # check, runs every step except the tag and the Release.
 
@@ -67,13 +69,28 @@ jobs:
       - name: Build the wheel from this commit
         if: steps.version.outputs.build == 'true'
         run: uv build --wheel --no-sources --out-dir "$RUNNER_TEMP/dist"
+      - name: Lock the base dependencies and list the SHA-256 of both files
+        if: steps.version.outputs.build == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          uv export --locked --no-default-groups --no-emit-project --no-header --no-annotate \
+            --format requirements-txt --output-file "$RUNNER_TEMP/dist/scgsim-$VERSION-requirements.txt" > /dev/null
+          cd "$RUNNER_TEMP/dist"
+          sha256sum "scgsim-$VERSION-py3-none-any.whl" "scgsim-$VERSION-requirements.txt" > SHA256SUMS
+          cat SHA256SUMS "scgsim-$VERSION-requirements.txt"
+      # The steps MAINTAINING.md gives for installing a release by its files.
       - name: Install the wheel in a clean environment and check what it states
         if: steps.version.outputs.build == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          uv venv --python 3.12 "$RUNNER_TEMP/clean"
-          uv pip install --python "$RUNNER_TEMP/clean/bin/python" "$RUNNER_TEMP/dist/scgsim-$VERSION-py3-none-any.whl"
+          uv venv --seed --python 3.12 "$RUNNER_TEMP/clean"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum --check --strict SHA256SUMS
+          "$RUNNER_TEMP/clean/bin/python" -m pip install --require-hashes -r "scgsim-$VERSION-requirements.txt"
+          "$RUNNER_TEMP/clean/bin/python" -m pip install --no-deps "scgsim-$VERSION-py3-none-any.whl"
+          "$RUNNER_TEMP/clean/bin/python" -m pip check
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/clean/bin/python" -I - <<'PY'
           import json
@@ -102,6 +119,14 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: python scripts/check_release.py --notes "$VERSION" | tee "$RUNNER_TEMP/notes.md"
+      - name: Keep the checked files for the Release
+        if: steps.version.outputs.build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: error
+          retention-days: 7
 
   publish:
     needs: build
@@ -117,11 +142,19 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
+      - name: Get the files the build checked
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/dist
       - name: Tag this commit and publish its Release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           python scripts/check_release.py --notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum --check --strict SHA256SUMS
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "SCGSim $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+            --title "SCGSim $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+            "scgsim-$VERSION-py3-none-any.whl" "scgsim-$VERSION-requirements.txt" SHA256SUMS

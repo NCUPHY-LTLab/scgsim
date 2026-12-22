@@ -30,6 +30,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CHANGELOG = "CHANGELOG.md"
 
+# A Markdown link to anything but a full URL; it breaks on the page of a GitHub Release.
+RELATIVE_LINK = re.compile(r"\]\((?!https?://)(?P<target>[^)\s]*)")
+
 # Each CHANGELOG category and the number of the version it raises; the most severe
 # category of a section decides. Breaking: code that used SCGSim must change, or
 # files an earlier version wrote are refused. Added: new, and nothing breaks.
@@ -305,6 +308,7 @@ def read_changelog(root: Path) -> tuple[list[Section], list[Problem]]:
             continue
         categories, category_problems = _categories(lines, start, end)
         problems += category_problems
+        problems += _relative_links(lines, start, end)
         if not categories:
             problems.append(
                 Problem(
@@ -352,6 +356,19 @@ def _categories(
         else:
             categories[name] = head + 1
     return categories, problems
+
+
+def _relative_links(lines: list[str], start: int, end: int) -> list[Problem]:
+    """Each link of a section that is not a full URL: the section is also the text of its GitHub Release."""
+    return [
+        Problem(
+            CHANGELOG,
+            index + 1,
+            f"link to {match['target']!r} breaks in the GitHub Release; write its full URL",
+        )
+        for index in range(start, end)
+        for match in RELATIVE_LINK.finditer(lines[index])
+    ]
 
 
 def check_changelog(

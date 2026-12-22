@@ -335,6 +335,23 @@ def test_a_prerelease_version_is_refused(repository):
     ]
 
 
+def test_a_relative_link_in_a_section_fails_at_its_line(repository):
+    """A section is also the text of its GitHub Release, where only a full URL opens."""
+    repository.write({"src/scgsim/fix.py": '"""A fix."""\n'})
+    repository.release("4.0.1", "Fixed")
+    text = (repository.root / "CHANGELOG.md").read_text(encoding="utf-8")
+    link = "- A change, see [Upgrade](docs/guides/upgrade.qmd)."
+    repository.write({"CHANGELOG.md": text.replace("- A change.", link, 1)})
+    line = (repository.root / "CHANGELOG.md").read_text().splitlines().index(link) + 1
+    assert repository.problems() == [
+        f"CHANGELOG.md:{line}: link to 'docs/guides/upgrade.qmd' breaks in the GitHub "
+        "Release; write its full URL"
+    ]
+    full = link.replace("docs/guides/upgrade.qmd", "https://example.org/upgrade.html")
+    repository.write({"CHANGELOG.md": text.replace("- A change.", full, 1)})
+    assert repository.problems() == []
+
+
 def test_release_notes_are_the_section_with_its_lines_joined(repository):
     """A Release shows each line break, so a wrapped list item is joined."""
     repository.release("4.0.1", "Fixed")

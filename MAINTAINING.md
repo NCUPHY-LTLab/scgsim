@@ -175,7 +175,9 @@ to three headings, `### Breaking`, `### Added` and `### Fixed`, each a list.
 The most severe heading decides which number rises from the section below:
 Breaking the first, Added the middle, Fixed the last, and the numbers after it
 go to 0. The section, from its first line to its last item, is the notes of its
-GitHub Release, so write its links as full URLs.
+GitHub Release, so write its links as full URLs; the check refuses any other.
+For a documentation page, link this version's:
+`https://ncuphy-ltlab.github.io/scgsim/v<version>/docs/...`.
 
 **A changed contract is Breaking.** A result or run contract states its version
 in `src/` in one of three forms: a string `<name>.v<N>` (or
@@ -209,7 +211,8 @@ Without `--base` it checks only the copies and `CHANGELOG.md`.
    finds a version without its tag. It builds the wheel from the commit,
    installs it in a clean environment, imports it and checks that the packaged
    documentation is this version's; then it makes the tag `v<version>` and the
-   GitHub Release, whose notes come from `CHANGELOG.md`. A push whose version
+   GitHub Release, whose notes come from `CHANGELOG.md` and which carries the
+   [files that were checked](#install-from-the-release-files). A push whose version
    already has its tag does nothing. The Documentation Pages workflow publishes
    the release's pages from the same push.
 4. Downstream projects pin the tag.
@@ -218,6 +221,29 @@ When two releases merge into `develop` before one promotion, only the higher
 one gets a tag, and its Release notes carry the lower one's section as well. A
 manual run of the Release workflow, and a pull request that changes the
 workflow or the check, runs every step except the tag and the Release.
+
+### Install from the Release files
+
+From 4.3.0, each GitHub Release carries three files, for a host that installs
+only versions it has registered:
+
+| File | What it is |
+|---|---|
+| `scgsim-<version>-py3-none-any.whl` | the wheel the Release workflow built and checked |
+| `scgsim-<version>-requirements.txt` | the base dependencies, each locked to the version and the SHA-256 in `uv.lock` |
+| `SHA256SUMS` | the SHA-256 of the two files above |
+
+```bash
+sha256sum --check SHA256SUMS
+python -m pip install --require-hashes -r scgsim-<version>-requirements.txt
+python -m pip install --no-deps scgsim-<version>-py3-none-any.whl
+```
+
+`SHA256SUMS` comes from the same Release as the files, so it finds a damaged
+download, not a replaced one. The host records the SHA-256 of both files when
+it registers the version, and compares every later download with its own
+record. The list covers the base package only, without the extras that build
+a mesh or start a solver's application.
 
 <a id="engineering-convergence"></a>
 
