@@ -1,10 +1,16 @@
-"""Give a finished file its final name without ever replacing a file that is there."""
+"""Give a finished file or folder its final name without ever replacing what is there."""
 
 from __future__ import annotations
 
 import os
 import shutil
+from contextlib import suppress
 from pathlib import Path
+
+
+def is_taken(path: Path) -> bool:
+    """Whether something is at ``path``, a link that leads nowhere included."""
+    return os.path.lexists(path) or path.resolve().exists()
 
 
 def publish(staged: Path, target: Path) -> os.stat_result:
@@ -33,20 +39,18 @@ def publish(staged: Path, target: Path) -> os.stat_result:
 
 
 def _copy_to_new_file(source: Path, target: Path) -> os.stat_result:
-    # The source first: when it cannot be opened, nothing was created.
-    with source.open("rb") as content:
-        copy = target.open("xb")
-        created = None
-        try:
-            with copy:
-                created = os.fstat(copy.fileno())
-                shutil.copyfileobj(content, copy)
-        except BaseException:
-            if created is None:
-                target.unlink(missing_ok=True)
-            else:
-                remove_published(target, created)
-            raise
+    copy = target.open("xb")
+    created = None
+    try:
+        with copy, source.open("rb") as content:
+            created = os.fstat(copy.fileno())
+            shutil.copyfileobj(content, copy)
+    except BaseException:
+        if created is None:
+            target.unlink(missing_ok=True)
+        else:
+            remove_published(target, created)
+        raise
     return created
 
 
@@ -59,4 +63,23 @@ def remove_published(target: Path, published: os.stat_result) -> None:
         pass
 
 
-__all__ = ["publish", "remove_published"]
+def publish_folder(staged: Path, target: Path) -> None:
+    """Give the finished folder ``staged`` the new name ``target`` in the same file system.
+
+    A rename would take the place of an empty folder without a word.  So a new folder takes the name first, which
+    fails when anything has it, and the rename replaces that one.
+
+    Raises:
+        FileExistsError: something has the name ``target``; it is left as it is.
+        OSError: the folder cannot be moved; what someone else wrote to ``target`` by then stays.
+    """
+    target.mkdir()
+    try:
+        staged.replace(target)
+    except BaseException:
+        with suppress(OSError):  # It holds something, which is not ours.
+            target.rmdir()
+        raise
+
+
+__all__ = ["is_taken", "publish", "publish_folder", "remove_published"]

@@ -28,7 +28,7 @@ from scgsim.refusal import Declared
 from .archive import listed_files, open_archive, read_record
 from .contents import package_id
 from .problems import Problems
-from .publish import publish, remove_published
+from .publish import is_taken, publish, publish_folder, remove_published
 
 
 def write_run_folder(
@@ -45,7 +45,7 @@ def write_run_folder(
         InputPackageError: the package is not the one ``source`` names any more.
         ValueError: ``output_dir`` exists, lies inside another run folder or has an archive beside it
             already.
-        FileExistsError: the archive appeared while the handoff was prepared.
+        FileExistsError: the folder or the archive appeared while the handoff was prepared.
     """
     target = _new_folder(output_dir)
     with _staging(target) as staged:
@@ -59,12 +59,11 @@ def write_run_folder(
 
 def _new_folder(output_dir: str | Path) -> Path:
     """The resolved ``output_dir``, refused before anything is created when a file is or would be in the way."""
-    target = Path(output_dir).expanduser().resolve()
+    given = Path(output_dir).expanduser()
+    target = given.resolve()
     declared = _output_dir(target)
-    if target.exists():
-        raise ValueError(
-            declared.refusal("exists already; name a folder that does not")
-        )
+    if is_taken(given):
+        raise ValueError(_folder_in_the_way(given))
     for parent in target.parents:
         if any((parent / record).is_file() for record in _RUN_FOLDER_RECORDS):
             raise ValueError(
@@ -73,9 +72,13 @@ def _new_folder(output_dir: str | Path) -> Path:
                 )
             )
     archive = sibling_run_archive_path(target)
-    if archive.exists() or archive.is_symlink():
+    if is_taken(archive):
         raise ValueError(_archive_in_the_way(target, archive))
     return target
+
+
+def _folder_in_the_way(target: Path) -> str:
+    return _output_dir(target).refusal("exists already; name a folder that does not")
 
 
 def _archive_in_the_way(target: Path, archive: Path) -> str:
@@ -142,8 +145,7 @@ def _extract(archive: Path, input_id: str, folder: Path) -> None:
 def _move_into_place(staged: Path, target: Path) -> None:
     """Give the archive its name, then the finished folder; neither replaces a file someone else made meanwhile.
 
-    When the folder cannot be moved, since a file has its name or a folder that holds something, the archive is
-    removed, so the call leaves nothing behind.
+    When the folder does not get its name, the archive is removed, so the call leaves nothing behind.
     """
     archive = sibling_run_archive_path(target)
     try:
@@ -151,7 +153,10 @@ def _move_into_place(staged: Path, target: Path) -> None:
     except FileExistsError as error:
         raise FileExistsError(_archive_in_the_way(target, archive)) from error
     try:
-        staged.replace(target)
+        publish_folder(staged, target)
+    except FileExistsError as error:
+        remove_published(archive, published)
+        raise FileExistsError(_folder_in_the_way(target)) from error
     except BaseException:
         remove_published(archive, published)
         raise

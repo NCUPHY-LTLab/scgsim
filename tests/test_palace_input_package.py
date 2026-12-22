@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from contextlib import contextmanager
 from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
@@ -500,6 +501,7 @@ FAILURES = {
     "copy": "the disk is full",
     "copy that is gone": "the disk is full",
     "source of the copy": "No such file",
+    "end of the source": "the disk is full",
 }
 """The step of ``prepare_handoff`` that fails, and the error it fails with, which is the one the caller must see."""
 
@@ -590,10 +592,31 @@ def fail_to_copy(patch: pytest.MonkeyPatch, step: str, archive: Path) -> None:
         raise OSError("the disk is full")
 
     patch.setattr(os, "link", link_nothing)
-    if step == "identity of the copy":
+    if step == "end of the source":
+        fail_to_close(patch, archive.name)
+    elif step == "identity of the copy":
         patch.setattr(os, "fstat", identify_nothing)
     else:
         patch.setattr(shutil, "copyfileobj", write_some)
+
+
+def fail_to_close(patch: pytest.MonkeyPatch, name: str) -> None:
+    """A finished file ``name`` that ``publish`` opened to read reports an error when it is closed."""
+    open_file = Path.open
+
+    @contextmanager
+    def failing(path):
+        with open_file(path, "rb") as content:
+            yield content
+        raise OSError("the disk is full")
+
+    def open_failing(path, mode="r", *arguments, **options):
+        caller = sys._getframe(1).f_globals["__name__"]  # noqa: SLF001 -- others may read it before
+        if path.name == name and mode == "rb" and caller == publish.__module__:
+            return failing(path)
+        return open_file(path, mode, *arguments, **options)
+
+    patch.setattr(Path, "open", open_failing)
 
 
 def no_hard_links(_source, _target) -> None:
@@ -650,22 +673,58 @@ def test_a_file_that_appears_at_the_last_moment_is_kept(
 def test_a_folder_that_appears_at_the_last_moment_is_kept(
     packages, tmp_path, monkeypatch, hard_links
 ):
-    """Another process makes the folder once the archive has its name: its file stays, ours go."""
+    """Another process takes its name once the archive has its own, with an empty folder too: ours go."""
+    folder = tmp_path / "job"
+    if not hard_links:
+        monkeypatch.setattr(os, "link", no_hard_links)
+
+    def someone_is_first(staged, target):
+        published = publish(staged, target)
+        assert target.is_file()
+        if someone == "a link":
+            folder.symlink_to("nowhere")
+        else:
+            folder.mkdir()
+            folder.chmod(0o700)
+        return published
+
+    monkeypatch.setattr(run_folder, "publish", someone_is_first)
+    for someone in ("a folder", "a link"):
+        with pytest.raises(FileExistsError, match="exists already"):
+            packages["Driven"].check().prepare_handoff(folder, **SETTINGS)
+        assert list(tmp_path.rglob("*")) == [folder]
+        if someone == "a link":
+            assert folder.readlink() == Path("nowhere")
+        else:
+            assert mode_of(folder) == 0o700
+            folder.rmdir()
+
+
+def test_a_file_that_appears_in_the_folder_is_kept(packages, tmp_path, monkeypatch):
+    """Another process writes into the folder that holds the name for the finished one: its file stays, ours go."""
     folder = tmp_path / "job"
     replace = Path.replace
 
     def someone_writes_first(path, target):
-        folder.mkdir()
         (folder / "notes.txt").write_text("someone's")
-        assert (tmp_path / "job.tar.gz").is_file()
         return replace(path, target)
 
-    if not hard_links:
-        monkeypatch.setattr(os, "link", no_hard_links)
     monkeypatch.setattr(Path, "replace", someone_writes_first)
     with pytest.raises(OSError, match="not empty"):
         packages["Driven"].check().prepare_handoff(folder, **SETTINGS)
     assert sorted(tmp_path.rglob("*")) == [folder, folder / "notes.txt"]
+
+
+def test_a_link_that_leads_nowhere_is_not_a_free_name(packages, simulations, tmp_path):
+    """Neither writer follows it to make a file or a folder where it points."""
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(ValueError, match="exists already"):
+        packages["Driven"].check().prepare_handoff(link, **SETTINGS)
+    with pytest.raises(FileExistsError, match="is not replaced"):
+        simulations["Driven"].write_input_package(link)
+    assert link.readlink() == tmp_path / "elsewhere"
+    assert list(tmp_path.iterdir()) == [link]
 
 
 @pytest.mark.parametrize("hard_links", [True, False])
