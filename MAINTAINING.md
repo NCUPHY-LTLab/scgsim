@@ -176,7 +176,7 @@ The most severe heading decides which number rises from the section below:
 Breaking the first, Added the middle, Fixed the last, and the numbers after it
 go to 0. The section, from its first line to its last item, is the notes of its
 GitHub Release, so write each link as `[text](https://...)`; the check refuses
-any other form. For a documentation page, link this version's:
+any other form, in code too. For a documentation page, link this version's:
 `https://ncuphy-ltlab.github.io/scgsim/v<version>/docs/...`.
 
 **A changed contract is Breaking.** A result or run contract states its version
@@ -234,21 +234,25 @@ only versions it has registered:
 | `SHA256SUMS` | the SHA-256 of the two files above |
 
 When the host registers a version, it checks the download with `SHA256SUMS` and
-keeps that file in its own records as `registered.sha256`. Before each install
-it compares the files with its own record, and installs only when they match:
+writes the two SHA-256 values into its own records. It installs with those
+recorded values, never with a `SHA256SUMS` downloaded later: that file comes
+from the same Release as the files, so it finds a damaged download, not a
+replaced one.
 
 ```bash
-python3 -m venv --clear scgsim-env
-sha256sum --check --strict registered.sha256 &&
-  scgsim-env/bin/python -m pip install --require-hashes -r scgsim-<version>-requirements.txt &&
-  scgsim-env/bin/python -m pip install --no-deps scgsim-<version>-py3-none-any.whl
+python3 -m venv --clear scgsim-env &&
+sha256sum --check --strict <<'RECORDED' &&
+<recorded SHA-256 of the wheel>  scgsim-<version>-py3-none-any.whl
+<recorded SHA-256 of the list>  scgsim-<version>-requirements.txt
+RECORDED
+scgsim-env/bin/python -m pip install --require-hashes -r scgsim-<version>-requirements.txt &&
+scgsim-env/bin/python -m pip install --no-deps scgsim-<version>-py3-none-any.whl
 ```
 
-The record must be the host's own: `SHA256SUMS` comes from the same Release as
-the files, so it finds a damaged download, not a replaced one. The new
-environment matters too, because pip keeps a dependency that is already
-installed without checking its hash. The list covers the base package only,
-without the extras that build a mesh or start a solver's application.
+Each step runs only when the one before it succeeded. The environment is new
+because pip keeps a dependency that is already installed without checking its
+hash. The list covers the base package only, without the extras that build a
+mesh or start a solver's application.
 
 The `publish` job uses the files the `build` job checked, which GitHub keeps for
 7 days. If `publish` fails, rerun it within that time; later, rerun all jobs of

@@ -340,10 +340,12 @@ def test_a_prerelease_version_is_refused(repository):
     [
         ("- See [Upgrade](docs/guides/upgrade.qmd).", [0]),
         ("- See\n  [Upgrade](docs/guides/upgrade.qmd).", [1]),
-        ("- See [Upgrade][guide].\n\n[guide]: docs/guides/upgrade.qmd", [0, 2]),
+        ("- Ends in `\n- See [Upgrade](upgrade.qmd).\n- Ends in `", [1]),
+        ("- See [Upgrade][guide].\n\n[guide]: docs/guides/upgrade.qmd", [2]),
+        ("- See [Upgrade].\n- [Upgrade]: docs/guides/upgrade.qmd", [1]),
         ("- See [Upgrade](https://example.org/upgrade.html).", []),
         ("- See [Upgrade](<https://example.org/upgrade.html>).", []),
-        ("- Write `[Upgrade](upgrade.qmd)`, or\n\n  ```\n  a[0](b)\n  ```", []),
+        ("- `matrix[row][column]` and `names[0]` are not links.", []),
     ],
 )
 def test_a_link_that_a_release_cannot_open_fails_at_its_line(
@@ -356,8 +358,8 @@ def test_a_link_that_a_release_cannot_open_fails_at_its_line(
     first = text[: text.index("- A change.")].count("\n") + 1
     repository.write({"CHANGELOG.md": text.replace("- A change.", change, 1)})
     assert repository.problems() == [
-        f"CHANGELOG.md:{first + line}: a link here must be written "
-        "[text](https://...), or it does not open in the GitHub Release"
+        f"CHANGELOG.md:{first + line}: write a link here as [text](https://...), "
+        "the only form that opens in the GitHub Release"
         for line in refused_lines
     ]
 

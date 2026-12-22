@@ -30,11 +30,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CHANGELOG = "CHANGELOG.md"
 
-# The one link form a CHANGELOG section may use is `[text](https://...)`: the section
-# is also the text of its GitHub Release, where a relative target, or a reference
-# whose definition is elsewhere in the file, does not open. Code is not a link.
-MARKDOWN_CODE = re.compile(r"```.*?```|`[^`]*`", re.DOTALL)
-OTHER_LINK = re.compile(r"\]\((?!<?https?://)|\]\[|^ {0,3}\[[^\]]+\]:", re.MULTILINE)
+# A CHANGELOG section is also the text of its GitHub Release, where a relative target
+# does not open and a definition elsewhere in the file is missing. So a section's
+# links are written `[text](https://...)`, and the file defines no reference links.
+# Both rules read single lines and hold in code too, so no code can hide a link.
+LINK_WITHOUT_URL = re.compile(r"\]\((?!<?https?://)")
+LINK_DEFINITION = re.compile(r"^[\s>*+-]*\[[^\]]+\]:")
 
 # Each CHANGELOG category and the number of the version it raises; the most severe
 # category of a section decides. Breaking: code that used SCGSim must change, or
@@ -296,7 +297,7 @@ def read_changelog(root: Path) -> tuple[list[Section], list[Problem]]:
         return [], [Problem(CHANGELOG, 1, "missing")]
     lines = (root / CHANGELOG).read_text(encoding="utf-8").splitlines()
     sections: list[Section] = []
-    problems: list[Problem] = []
+    problems = _links(lines, LINK_DEFINITION, 0, len(lines))
     for start, end in _blocks(lines, "## "):
         heading = lines[start].removeprefix("## ").strip()
         version = Version.parse(heading)
@@ -311,7 +312,7 @@ def read_changelog(root: Path) -> tuple[list[Section], list[Problem]]:
             continue
         categories, category_problems = _categories(lines, start, end)
         problems += category_problems
-        problems += _links(lines, start, end)
+        problems += _links(lines, LINK_WITHOUT_URL, start, end)
         if not categories:
             problems.append(
                 Problem(
@@ -361,18 +362,19 @@ def _categories(
     return categories, problems
 
 
-def _links(lines: list[str], start: int, end: int) -> list[Problem]:
-    """Each link of a section that does not open in its GitHub Release."""
-    section = "\n".join(lines[start:end])
-    prose = MARKDOWN_CODE.sub(lambda code: re.sub(r"[^\n]", " ", code[0]), section)
+def _links(
+    lines: list[str], refused: re.Pattern[str], start: int, end: int
+) -> list[Problem]:
+    """Each line of ``lines[start:end]`` with a link that does not open in a GitHub Release."""
     return [
         Problem(
             CHANGELOG,
-            start + _line_of(prose, match.start()),
-            "a link here must be written [text](https://...), "
-            "or it does not open in the GitHub Release",
+            index + 1,
+            "write a link here as [text](https://...), "
+            "the only form that opens in the GitHub Release",
         )
-        for match in OTHER_LINK.finditer(prose)
+        for index in range(start, end)
+        if refused.search(lines[index])
     ]
 
 
