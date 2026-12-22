@@ -76,9 +76,9 @@ srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 | 結束代碼 | 發生什麼 | 收據 |
 |---|---|---|
 | 0 | 執行完成。 | `status="completed"` |
-| 2 | 執行資料夾不完整、資源紀錄缺少或屬於另一次執行、某個設定命令失敗，或從輸入套件準備的執行遇到 [PETSc 選項檔](#package-petsc)。Palace 沒有啟動。 | 沒有 |
+| 2 | 執行資料夾不完整、資源紀錄缺少或屬於另一次執行、某個輸入檔不是準備這次執行時的那一份、某個設定命令失敗，或從輸入套件準備的執行遇到 [PETSc 選項檔](#package-petsc)。Palace 沒有啟動。 | 沒有 |
 | 3 | [節點檢查](#node-check)不通過。Palace 沒有啟動。 | `execution_stage="node_check"` |
-| 3 | Palace 沒有回報錯誤就結束，但執行不完整：缺少某個輸出檔，或某個輸入已改變。 | `execution_stage="solver"` |
+| 3 | Palace 沒有回報錯誤就結束，但執行不完整：缺少某個輸出檔，或某個輸入在 Palace 執行期間改變。 | `execution_stage="solver"` |
 | 4 | 找到的 Palace 不是 [`expected_palace`](#expected-palace) 指定的那一份。沒有求解。 | `execution_stage="config_compatibility"` |
 | 78 | Palace 在 dry run 中不接受 `config.json`。沒有求解。 | `execution_stage="config_compatibility"` |
 | 其他 | 求解失敗。詳情見記錄檔與收據的 `solver_exit_code`。 | `execution_stage="solver"` |
@@ -136,7 +136,7 @@ SCGSim 本身不需要這樣指定：交接 ID 已經涵蓋準備它的 SCGSim �
 
 在 `slurm-multi-node` 上，腳本會在 Palace 啟動前檢查每個 rank 所在的節點；有節點不符配置，或比其他節點慢得多時，就停下這個作業。一個壞節點就可能讓整個作業一路跑到時限：曾經有一個節點，記憶體複製比相鄰節點慢 26 倍，而它的核配置、單核速度和網路都正常。檢查約需半分鐘。
 
-它在設定命令、resource record 檢查和清除前一次的輸出之後執行，在 dry run 之前。啟動 Palace 的啟動器（`srun`，或你設定的 `launcher`）會在每個 rank 上各啟動一次 `metadata/node_check.py`，所以每個 rank 量到的，正是 Palace 的 rank 會拿到的節點、核與綁定。以上面的 `slurm-multi-node` 例子，腳本執行
+它在設定命令、執行資料夾的檢查和清除前一次的輸出之後執行，在 dry run 之前。啟動 Palace 的啟動器（`srun`，或你設定的 `launcher`）會在每個 rank 上各啟動一次 `metadata/node_check.py`，所以每個 rank 量到的，正是 Palace 的 rank 會拿到的節點、核與綁定。以上面的 `slurm-multi-node` 例子，腳本執行
 
 ```sh
 mkdir -p metadata/node_check_probes
@@ -203,7 +203,7 @@ python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" 
 ## 帶出、執行、帶回 {#handoff-lifecycle}
 
 1. 準備交接，並把它的 ID 記在執行資料夾以外：`handoff = sim.prepare_handoff(...)`，然後保存 `handoff.handoff_id`。
-2. 把整個執行資料夾複製到執行 Palace 的主機，或是把旁邊的 `.tar.gz` 連同執行資料夾的 `metadata/palace_resource_record.json` 一起複製過去，在那裡執行腳本。壓縮檔不含 resource record，因為這份紀錄記的是壓縮檔的 SHA-256：請把它放進解開後資料夾的 `metadata/`（[步驟](../../guides/run-elsewhere.qmd#move-a-run)）。腳本在設定命令之後、Palace 啟動之前，檢查這份紀錄存在，且它的 `handoff_id` 與交接相同；否則腳本在 Palace 啟動前以 2 結束，不寫收據。腳本的 `python3` 要是 3.10 或更新；系統的比較舊時，可用設定命令把較新的放到 `PATH` 最前面。
+2. 把整個執行資料夾複製到執行 Palace 的主機，或是把旁邊的 `.tar.gz` 連同執行資料夾的 `metadata/palace_resource_record.json` 一起複製過去，在那裡執行腳本。壓縮檔不含 resource record，因為這份紀錄記的是壓縮檔的 SHA-256：請把它放進解開後資料夾的 `metadata/`（[步驟](../../guides/run-elsewhere.qmd#move-a-run)）。腳本在設定命令之後、Palace 啟動之前，檢查這份紀錄存在，且它的 `handoff_id` 與交接相同，並以 SHA-256 確認 `config.json`、網格和其他輸入仍是準備這次執行時的那一份；否則腳本在 Palace 啟動前以 2 結束，不寫收據。腳本的 `python3` 要是 3.10 或更新；系統的比較舊時，可用設定命令把較新的放到 `PATH` 最前面。
 3. 把整個回傳的執行資料夾複製回來。
 4. 讀取：`resolve_palace_result(run_dir, expected_handoff_id=handoff.handoff_id)`。
 
@@ -294,7 +294,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 - **Palace 細化過的網格前後一致。** 它的元素寫明自己取代了哪些元素，由此就能決定有哪些節點、表面可以有哪些三角形，以及哪些節點位於哪兩個節點之間。若有三角形不是任何元素的面，Palace 會略過它；若節點的關係寫錯，Palace 會把原本相連的元素分開；若有元素內外翻轉，Palace 會扣掉它的能量，而不是加上。這三種情況都不會顯示訊息。檢查會拒絕這樣的檔案。
 - **`config.json` 只有 SCGSim 會寫的內容。** 每個鍵都是 SCGSim 為這種問題寫出的鍵，也在它寫出的位置；其他的鍵都會被指名並拒絕，因為 Palace 有些鍵會開啟檔案、進一步細化網格，或增加摘要沒有顯示的工作。`Model.Mesh` 是套件的網格，`Problem.Output` 是 `results/palace`，`Model.Refinement.UniformLevels` 是 0。其他文字只能由字母、數字、空格、`_`、`+` 與 `-` 組成，所以都不可能是路徑或命令。
 - **它的紀錄只有 SCGSim 會寫的欄位。** 其他欄位都會被拒絕；只有你自己撰寫的網格配方，它的參數例外。紀錄裡的文字不能含有電腦上的路徑：開頭就是斜線或反斜線的字詞，例如 `/data/chip.gds`、`~/`、`$HOME/`、`./` 與 `\\server\`；磁碟機代號、`../`、`file:`；以及使用者的資料夾 `/home/` 或 `\Users\`。字詞中間的斜線是名稱的一部分，所以 `chip/pad` 可以接受，`sizes/fine.json` 也可以。以 `http://` 或 `https://` 開頭的網址也可以接受。這些是路徑的常見寫法；檢查無法把每一種路徑都和名稱或說明文字分開，所以你自己寫的文字，例如自訂網格配方的參數，請不要放路徑。
-- **它的紀錄描述同一個模型，** 和[讀取結果](#handoff-lifecycle)對回傳執行的要求相同：網格 manifest 與幾何 sidecar 指名同一個模型和同一組 group，讀取結果時用到的表面在兩者裡都有，而且摘要符合這些檔案。網格 manifest 與 index map 對 group 和 port 的記載，就是由 sidecar 得出的內容。port 的方向和 sheet 畫出時相同；只有 Driven 執行中被激發的 port 可以反向。網格檔裡的 group 就是它的 manifest 所列的 group，元素的階數也相同；manifest 對網格寫明的每個數字，例如四面體有幾條邊、邊長是多少，檢查都會從檔案重新計算。Palace 細化過的網格，比較的是細化之前的元素；在 Route A，這些元素可能比 manifest 所寫的多，因為 Palace 會在導體 sheet 處把網格分開。材料與 port 的紀錄符合 `config.json`；宣告的收斂條件所顯示的每個名稱，讀取的都是這份 `config.json` 為它給出的數值。Palace 細化過的網格，它的紀錄若寫有四面體數，就必須和檔案裡的相同。
+- **它的紀錄描述同一個模型，** 和[讀取結果](#handoff-lifecycle)對回傳執行的要求相同：網格 manifest 與幾何 sidecar 指名同一個模型和同一組 group，讀取結果時用到的表面在兩者裡都有，而且摘要符合這些檔案。網格 manifest 與 index map 對 group 和 port 的記載，就是由 sidecar 得出的內容。port 的方向和 sheet 畫出時相同；只有 Driven 執行中被激發的 port 可以反向。網格檔裡的 group 就是它的 manifest 所列的 group，元素的階數也相同；manifest 對網格寫明的每個數字，例如四面體有幾條邊、邊長是多少，檢查都會從檔案重新計算。Palace 細化過的網格，比較的是細化之前的元素和它們的邊長，所以形狀相同、尺寸不同的網格會被拒絕。在 Route A，這些元素可能比 manifest 所寫的多，因為 Palace 會在導體 sheet 處把網格分開；這時網格的外框也必須和幾何相同。材料與 port 的紀錄符合 `config.json`；宣告的收斂條件所顯示的每個名稱，讀取的都是這份 `config.json` 為它給出的數值。Palace 細化過的網格，它的紀錄若寫有四面體數，就必須和檔案裡的相同。
 - **`write_config()` 會寫出這份 `config.json`。** 用數值設定的紀錄重新產生的 `Problem`、`Model` 與 `Solver`，必須和它裡面的完全相同；只有問題自己的區塊除外，例如 `Solver.Eigenmode`。用幾何 sidecar，加上套件寫明的名稱、薄膜與常數重新產生的 `Boundaries` 與 `Domains`，也必須完全相同。模擬會拒絕的設定，這裡也會拒絕，例如細化重用的網格、細化次數不足以達成的收斂條件、既不是 terminal 也沒有接地的導體，或 Palace 無法求解的掃頻。
 
 只有一個檔案寫明的內容無法比較：材料常數、元件值、模態、頻率與儲存的場都只在 `config.json` 裡。沒有任何模擬會接受的值，例如負的介電係數，會被檢查拒絕；至於其他的值，只有輸入 ID 能告訴你，它們就是你預期的那些。每個檔案都寫得一致、但從網格看不出來的值也是如此，例如 Surface-EPR 薄膜的內縮邊距。名為 `vacuum` 的材料，它的常數不能自選：相對介電係數是 1，沒有損耗，和 [`plan.set_vacuum_region()`](geometry-plan.qmd#vacuum-region) 的要求相同；常數不同的套件會被拒絕。網格是怎麼做出來的，只寫在它的 manifest 裡：網格設定、做了幾輪、最差的元素品質，以及 Gmsh 的版本。重用的網格從哪裡來，也只寫在它自己的紀錄裡：回傳的執行、是第幾次求解的網格、寫出它的 Palace，以及元件改動前的值。結果會照這些紀錄所寫的顯示。

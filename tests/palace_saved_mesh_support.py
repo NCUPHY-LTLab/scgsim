@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import re
 import zlib
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from itertools import combinations, count, islice
 from typing import Any
 
+import numpy as np
 from palace_mesh_file_support import pairs
 
 _SAVED_HEAD = """MFEM NC mesh v1.0
@@ -94,14 +95,20 @@ _CHILDREN = (
 
 
 def refined_mesh(
-    tetrahedra: int, regions: list[dict[str, Any]] | None = None, *, order: int = 1
+    tetrahedra: int,
+    regions: list[dict[str, Any]] | None = None,
+    *,
+    order: int = 1,
+    scale: float = 1.0,
+    number_of: Callable[[int], int] = int,
 ) -> bytes:
     """The mesh of ``regions`` as Palace saves it once refinement has made ``tetrahedra`` elements of it.
 
     ``regions`` are the physical groups of the mesh manifest; without them it is one volume with one surface.  The
     first elements are refined, each into eight that follow, so ``tetrahedra`` is seven more for each of them; the
     last one there was before refinement stays as it is, unless it is the only one.  Of ``order`` 2, each of their
-    edges has a node too; these are all at one place, which the check does not compare.
+    edges has a node too; these are all at one place, which the check does not compare.  ``scale`` makes the mesh
+    larger, and ``number_of`` gives each node its number in the file, rising as they do.
     """
     elements = _unrefined(regions or _ONE_VOLUME)
     kept = len(elements) - 1 or None
@@ -122,27 +129,108 @@ def refined_mesh(
         elements += element.split(middle)
     solved = [element for element in elements if element.children is None]
     rows = [
-        f"0 {element.attribute} 4 0 {_words(element.corners)}"
+        f"0 {element.attribute} 4 0 {_words(map(number_of, element.corners))}"
         if element.children is None
         else f"-1 {element.attribute} 4 7 {_words(element.children)}"
         for element in elements
     ]
     surfaces = [
-        f"{attribute} 2 {_words(c for i, c in enumerate(element.corners) if i != face)}"
+        f"{attribute} 2 {_words(number_of(c) for i, c in enumerate(element.corners) if i != face)}"
         for element in solved
         for face, attribute in enumerate(element.faces)
         if attribute
     ]
-    parents = [f"{node} {_words(ends)}" for ends, node in middles.items()]
+    parents = [_words(map(number_of, (node, *ends))) for ends, node in middles.items()]
     edges = {frozenset(pair) for e in solved for pair in combinations(e.corners, 2)}
     for (one, other), node in middles.items():
         x, y, z = ((a + b) / 2 for a, b in zip(places[one], places[other], strict=True))
         places[node] = (x, y, z)
     written = [places[node] for node in _as_written(first, elements, nodes)]
     written += [(0, 0, 0)] * (len(edges) if order == 2 else 0)
+    return _saved(rows, surfaces, parents, np.multiply(written, scale), order)
+
+
+def opened_mesh(built: bytes, *, scale: float = 1.0, split: bool = False) -> bytes:
+    """``built``, a whole ``palace.msh`` of straight elements, as Palace saves it without refining it.
+
+    It is opened at every surface between two volumes, as at a conductor sheet: each volume has nodes of its own, and
+    such a surface has a triangle on both sides.  With ``split``, an edge of an element of every group is halved
+    before, with all elements that have it, as Palace does where two sheets are close.
+    """
+    lines = built.decode().splitlines()
+    nodes, elements = (
+        lines[lines.index(f"${name}") + 2 : lines.index(f"$End{name}")]
+        for name in ("Nodes", "Elements")
+    )
+    places = [tuple(map(float, row.split()[1:])) for row in nodes]
+    # Gmsh's row of an element: its number, its kind, two tags of which the first is the group, and its nodes.
+    rows = [tuple(map(int, row.split())) for row in elements]
+    groups = [((row[1], row[3]), row[5:]) for row in rows]
+    if split:
+        for group in dict(groups):
+            groups = _with_split_edge(groups, group, places)
+    surfaces = {
+        frozenset(corners): attribute
+        for (kind, attribute), corners in groups
+        if kind == _TRIANGLE
+    }
+    volumes = [
+        (attribute, corners)
+        for (kind, attribute), corners in groups
+        if kind == _TETRAHEDRON
+    ]
+    own = sorted({(node, volume) for volume, corners in volumes for node in corners})
+    numbers = {node: number for number, node in enumerate(own)}
+    triangles = [
+        f"{surfaces[face]} 2 {_words(numbers[node, volume] for node in face)}"
+        for volume, corners in volumes
+        for face in map(frozenset, combinations(corners, 3))
+        if face in surfaces
+    ]
+    tetrahedra = [
+        f"0 {volume} 4 0 {_words(numbers[node, volume] for node in corners)}"
+        for volume, corners in volumes
+    ]
+    opened = np.multiply([places[node - 1] for node, _ in own], scale)
+    return _saved(tetrahedra, triangles, [], opened, 1)
+
+
+_Elements = list[tuple[tuple[int, int], tuple[int, ...]]]
+
+
+def _with_split_edge(
+    elements: _Elements, group: tuple[int, int], places: list[tuple[float, ...]]
+) -> _Elements:
+    """The ``elements``, each a group and its nodes, with one edge of the first of ``group`` halved in all of them."""
+    one, other = next(corners for found, corners in elements if found == group)[:2]
+    ends = (places[one - 1], places[other - 1])
+    places.append(tuple(sum(axis) / 2 for axis in zip(*ends, strict=True)))
+    middle, halved = len(places), []
+    for found, corners in elements:
+        if one in corners and other in corners:
+            for end in (one, other):
+                half = tuple(middle if node == end else node for node in corners)
+                halved.append((found, half))
+        else:
+            halved.append((found, corners))
+    return halved
+
+
+_TRIANGLE, _TETRAHEDRON = 2, 4
+"""Gmsh's codes for straight elements."""
+
+
+def _saved(
+    elements: list[str],
+    surfaces: list[str],
+    parents: list[str],
+    places: np.ndarray,
+    order: int,
+) -> bytes:
+    """The file with these rows, and the coordinates with the 16 digits MFEM writes."""
     return (
         _SAVED_HEAD
-        + _counted_rows(rows)
+        + _counted_rows(elements)
         + "\n# attr geom nodes\nboundary\n"
         + _counted_rows(surfaces)
         + (
@@ -151,7 +239,7 @@ def refined_mesh(
             else ""
         )
         + _SAVED_NODES.replace("P1", f"P{order}")
-        + "".join(f"{x:g} {y:g} {z:g}\n" for x, y, z in written)
+        + "".join(f"{x:.16g} {y:.16g} {z:.16g}\n" for x, y, z in places)
         + SAVED_END
     ).encode()
 
@@ -201,7 +289,7 @@ def _unrefined(regions: list[dict[str, Any]]) -> list[_Tetrahedron]:
     ]
 
 
-def _words(numbers: Iterator[int] | range | list[int] | tuple[int, ...]) -> str:
+def _words(numbers: Iterable[int]) -> str:
     return " ".join(map(str, numbers))
 
 

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import tracemalloc
 from math import sqrt
 from pathlib import Path
 
@@ -28,6 +29,12 @@ from scgsim.palace.input_package.mesh_file import (
     MeshGroup,
     mesh_contents,
 )
+
+
+def counted(contents: MeshContents) -> tuple:
+    """The solved elements, the elements of each group before refinement, and the order of them."""
+    groups = {key: group.elements for key, group in contents.groups.items()}
+    return contents.tetrahedra, groups, contents.order
 
 
 def blocks(data: bytes, size: int):
@@ -370,12 +377,45 @@ def test_the_elements_name_each_node_and_no_other(elements):
 def test_a_saved_mesh_counts_the_elements_that_are_solved(tetrahedra, size):
     """Of a refined mesh the elements that were refined are not solved; before that there was one, with its 4 faces."""
     text = refined_mesh(tetrahedra)
-    expected = MeshContents(
-        None, tetrahedra, {(3, 1): MeshGroup(1), (2, 2): MeshGroup(4)}
-    )
-    assert mesh_contents("palace.mesh", blocks(text, size)) == expected
+    expected = tetrahedra, {(3, 1): 1, (2, 2): 4}, 1
+    found = mesh_contents("palace.mesh", blocks(text, size))
+    assert counted(found) == expected
     for packed in (member(text), compressed(text)):
-        assert mesh_contents("palace.meshgz", blocks(packed, size)) == expected
+        assert mesh_contents("palace.meshgz", blocks(packed, size)) == found
+
+
+@pytest.mark.parametrize("order", [1, 2])
+def test_a_saved_mesh_can_number_its_nodes_in_any_way(order):
+    """A few nodes with numbers near the largest there can be take no more memory than the first few numbers."""
+    regions = [
+        {"dimension": 3, "attribute": 1, "element_count": 20},
+        {"dimension": 2, "attribute": 2, "element_count": 60},
+    ]
+    most = 2**31 - 1
+    text = refined_mesh(97, regions, order=order)
+    sparse = refined_mesh(
+        97,
+        regions,
+        order=order,
+        number_of=lambda node: most - 10_000_019 * (200 - node),
+    )
+    assert len(sparse) > len(text)
+    tracemalloc.start()
+    found = mesh_contents("palace.mesh", blocks(sparse, 1 << 20))
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert found == mesh_contents("palace.mesh", blocks(text, 1 << 20))
+    assert peak < 20e6
+
+
+def test_the_edges_of_a_saved_mesh_are_the_ones_before_refinement():
+    """The first element has edges of 1 and of the root of 2; those of its parts are shorter and do not count."""
+    found = mesh_contents("palace.mesh", blocks(refined_mesh(15, scale=3.0), 100))
+    for group in found.groups.values():
+        lengths = group.edge_lengths
+        assert (lengths["count"], lengths["minimum"]) == (6, 3.0)
+        assert lengths["maximum"] == pytest.approx(3 * sqrt(2))
+    assert found.box == ((0, 0, 0), (3, 3, 3))
 
 
 REFINED = refined_mesh(15)
@@ -480,7 +520,7 @@ def test_the_elements_of_a_saved_mesh_are_a_mesh(spoil, order):
     """Two elements with a face in common, of which the first is refined and the other one is spoiled."""
     text = refined_mesh(9, TWO, order=order)
     found = mesh_contents("palace.mesh", blocks(text, 1 << 20))
-    assert found.groups == {(3, 1): MeshGroup(2), (2, 2): MeshGroup(6)}
+    assert counted(found) == (9, {(3, 1): 2, (2, 2): 6}, order)
     require_refused(spoil(text))
 
 
@@ -524,17 +564,8 @@ def test_a_mesh_mfem_wrote_is_read():
     path = Path(__file__).parent / "fixtures" / "mfem_second_order.mesh"
     text = path.read_text(encoding="ascii").encode()
     text = text.replace(b"dimension\n3\n", b"dimension\n3\n\nrank\n0\n")
-    assert mesh_contents("palace.mesh", blocks(text, 1 << 20)) == MeshContents(
-        nodes=None,
-        tetrahedra=9,
-        groups={
-            (3, 1): MeshGroup(1),
-            (3, 2): MeshGroup(1),
-            (2, 3): MeshGroup(6),
-            (2, 4): MeshGroup(1),
-        },
-        order=2,
-    )
+    found = mesh_contents("palace.mesh", blocks(text, 1 << 20))
+    assert counted(found) == (9, {(3, 1): 1, (3, 2): 1, (2, 3): 6, (2, 4): 1}, 2)
     for spoil in (
         "a part of a surface missing",
         "a node between two others not stated",

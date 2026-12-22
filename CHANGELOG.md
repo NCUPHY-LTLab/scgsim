@@ -39,6 +39,12 @@ heading decides which number of the version rises:
 
 ### Fixed
 
+- Palace: the run script stops before Palace starts when `config.json`, the mesh
+  or another input is not the one the run was prepared with, and names the file.
+  Before, Palace solved the other input, and only the receipt afterwards said
+  that the run had failed. Prepare a run again to get the new check.
+  [The exit codes](https://ncuphy-ltlab.github.io/scgsim/v4.3.0/docs/reference/specs/execution-profiles.html#exit-codes)
+  ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
 - Palace: two convergence criteria on different terminals no longer have the
   same name in a report. A terminal whose own name has a bracket, comma, colon
   or quotation mark is now shown in quotation marks; other names are shown as

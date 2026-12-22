@@ -90,11 +90,14 @@ def mesh_text(
 def _elements(groups: Groups) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
     """The attribute and the geometry entity of each tetrahedron, and of each of the outer faces.
 
-    Every geometry face has one triangle, and the last one also the faces that are left.
+    Every geometry face has one triangle, and the last one also the faces that are left.  They are in the order of
+    their attributes, as the statistics list the groups, so ``refined_mesh`` puts each group on the same faces.
     """
     entities: dict[int, list[tuple[int, int]]] = {3: [], 2: []}
     for dimension, attribute, _, tags in physical_groups_of(groups):
         entities[dimension] += [(attribute, tag) for tag in tags]
+    for of_dimension in entities.values():
+        of_dimension.sort()
     volumes = [entity for entity in entities[3] for _ in range(PER_VOLUME)]
     faces = len(pairs(len(volumes)).faces)
     if len(entities[2]) > faces:

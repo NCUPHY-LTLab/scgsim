@@ -292,6 +292,34 @@ def test_a_package_of_each_problem_runs_and_traces_back_to_its_input(tmp_path, p
             resolve_palace_result(plan.run_dir, expected_handoff_id=plan.handoff_id)
 
 
+def test_the_job_of_one_package_does_not_solve_the_input_of_another(tmp_path):
+    """Two packages of one model that ask for other modes, and the config of one in the job of the other."""
+    direct = prepared_run(tmp_path, problem="Eigenmode")
+    seen = tmp_path / "seen.txt"
+    palace = watching(tmp_path / "bin" / "palace", seen)
+    jobs = []
+    for number, modes in enumerate((2, 3)):
+        direct.sim.set_eigenmode(target=5e9, num_modes=modes)
+        direct.sim.write_config()
+        package = packed(direct.sim, tmp_path / f"input{number}.tar.gz")
+        jobs.append(
+            package.check().prepare_handoff(
+                tmp_path / f"job{number}",
+                profile="direct-local",
+                executable=str(palace),
+                resources={"processes": 1},
+            )
+        )
+    first, second = jobs
+    shutil.copyfile(second.run_dir / CONFIG, first.run_dir / CONFIG)
+    done = subprocess.run(
+        ["bash", str(first.script_path)], capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 2
+    assert done.stderr.startswith(f"{CONFIG} in this run folder: not the input")
+    assert not seen.exists()
+
+
 def test_one_input_gives_one_handoff_id_for_the_same_settings(packages, tmp_path):
     """The order of the resources, the folder and the package's file name do not matter; a setting does."""
     original = packages["Electrostatic"]

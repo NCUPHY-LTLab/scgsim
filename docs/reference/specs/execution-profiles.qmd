@@ -118,9 +118,9 @@ only, [pin it](#expected-palace).
 | Exit code | What happened | Receipt |
 |---|---|---|
 | 0 | The run completed. | `status="completed"` |
-| 2 | The run folder is incomplete, its resource record is missing or another run's, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
+| 2 | The run folder is incomplete, its resource record is missing or another run's, an input is not the one the run was prepared with, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
 | 3 | The [node check](#node-check) failed. Palace was not started. | `execution_stage="node_check"` |
-| 3 | Palace ended without an error, but the run is not complete: an output file is missing, or an input changed. | `execution_stage="solver"` |
+| 3 | Palace ended without an error, but the run is not complete: an output file is missing, or an input changed while Palace ran. | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |
 | 78 | Palace did not accept `config.json` in its dry run. Nothing was solved. | `execution_stage="config_compatibility"` |
 | another | The solve failed. The log and the receipt's `solver_exit_code` say more. | `execution_stage="solver"` |
@@ -216,7 +216,7 @@ seen whose memory copies ran 26 times slower than its neighbours', with its
 cores, its single-core speed and its network normal. The check takes about
 half a minute.
 
-It runs after the setup commands, the resource-record check and the removal of
+It runs after the setup commands, the check of the run folder and the removal of
 an earlier run's outputs, and before the dry run. The launcher that starts
 Palace (`srun`, or the `launcher` you set) starts `metadata/node_check.py` once
 per rank, so each rank measures the node, the cores and the binding Palace's
@@ -366,8 +366,10 @@ node.
    archive's SHA-256: put it into the extracted folder's `metadata/`
    ([steps](../../guides/run-elsewhere.qmd#move-a-run)). After its setup
    commands and before Palace starts, the script checks that the record is
-   there and has the handoff's `handoff_id`; otherwise it exits 2 before
-   Palace starts and writes no receipt. Its `python3` must be 3.10 or later; a
+   there and has the handoff's `handoff_id`, and that `config.json`, the mesh
+   and the other inputs are still the ones the run was prepared with, by their
+   SHA-256; otherwise it exits 2 before Palace starts and writes no receipt.
+   Its `python3` must be 3.10 or later; a
    setup command can put a newer one first on `PATH` when the system's is older.
 3. Copy the whole returned run folder back.
 4. Read it: `resolve_palace_result(run_dir, expected_handoff_id=handoff.handoff_id)`.
@@ -547,8 +549,10 @@ took.
   manifest states and elements of the order it states, and every number the
   manifest states of the mesh, such as the edges of its tetrahedra and their
   lengths, is counted again in the file. Of a mesh Palace refined, the elements
-  it had before are compared; on Route A there may be more of them, because
-  Palace splits the mesh at the conductor sheets. The records of the materials
+  it had before and the lengths of their edges are compared, so the same layout
+  at another scale is refused. On Route A there may be more elements, because
+  Palace splits the mesh at the conductor sheets; there the outer box of the mesh
+  must be the one of the geometry, too. The records of the materials
   and the ports are those of `config.json`,
   and a declared convergence reads the numbers this `config.json` gives for each
   name it shows. The record of a mesh Palace refined must state the tetrahedra

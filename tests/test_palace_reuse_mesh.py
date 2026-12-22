@@ -604,6 +604,8 @@ def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path
     assert "the mesh was refined from 23" in refusal(with_moved(7, -1, -2))
     assert "of dimension 2 had" in refusal(with_moved(1, 1, 0))
     assert "geometry_order" in refusal(regions, order=2)
+    # As many elements in each group, and every one of them larger.
+    assert "of the edge lengths of its physical group" in refusal(regions, scale=2.0)
 
 
 # ---- Refusals ------------------------------------------------------------------------------------------------

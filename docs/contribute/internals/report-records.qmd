@@ -137,10 +137,14 @@ recorder writes the receipt's status into the record and into the run
 metadata, and `resolve_palace_result()` requires the receipt and both records
 to agree, so a run folder without the record could not end as a readable run.
 The generated script's first recorder call, after the setup commands (which
-may put a newer `python3` on `PATH`) and before the dry run, is the recorder's `check-resource-record`: it requires the record to be in the
-run folder with the handoff metadata's `handoff_id`, and otherwise exits 2
-with where the record is on the preparing computer and where it goes. Palace
-has not run then, so no receipt is written.
+may put a newer `python3` on `PATH`) and before the dry run, is the recorder's
+`check-run-folder`. It requires the record to be in the run folder with the
+handoff metadata's `handoff_id`, and otherwise exits 2 with where the record is
+on the preparing computer and where it goes. It then compares every input the
+handoff metadata lists with its size and SHA-256, and exits 2 with the names of
+the ones that differ: without this, Palace would solve another input, and only
+the receipt would say so. Palace has not run then, so no receipt is written. The
+receipt compares the inputs again, for a change during the solve.
 
 ### The dry-run preflight {#palace-preflight}
 
@@ -209,7 +213,11 @@ compared with, and of the coordinates only the shortest, longest and mean edge o
 each group are known. A mesh Palace saved is the exception: its
 elements must have had a positive volume before the refinement, because MFEM does
 not turn round one that is inside out in that format, and a node the refinement
-of straight elements made must be in the middle of the two it lies between.
+of straight elements made must be in the middle of the two it lies between. The
+edges its elements had before the refinement are compared with the lengths of
+`palace.msh` in the manifest, group by group. Where Palace split elements at a
+conductor sheet, only the longest edge of a group is known to be no longer than
+before, so on Route A the box of the mesh is compared with the sidecar as well.
 
 Rows that are each correct can together be no mesh. Where MFEM or Palace stops
 at such a file, the check has no rule for it. The rules in `closed_mesh.py` are

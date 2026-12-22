@@ -281,13 +281,13 @@ def _own_recipe(recipe: Mapping[str, Any]) -> Any:
 def _reports_only(meshing: Mapping[str, Any]) -> bool:
     """Whether the recipe is ``GmshDefaultRecipe`` or one derived from it: ``mesh()`` repairs no mesh of these.
 
-    What a recipe of the user's own is derived from shows in what it inherits, or in the reason to stop.
+    What a recipe of the user's own is derived from shows only in the reason to stop.  Where its mesh is clean the
+    record does not say, so a repaired one is taken: the recipe can have the name or the version of
+    ``GmshDefaultRecipe`` and be derived from another.
     """
-    recipe = meshing["recipe"]
-    return (
-        recipe["name"] == GmshDefaultRecipe.name
-        or recipe["version"] == GmshDefaultRecipe.version
-        or (_own_recipe(recipe) is None and meshing["stop"] == STOP_REPORT_ONLY)
+    own = _own_recipe(meshing["recipe"])
+    return own is GmshDefaultRecipe or (
+        own is None and meshing["stop"] == STOP_REPORT_ONLY
     )
 
 

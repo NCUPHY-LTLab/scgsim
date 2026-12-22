@@ -80,7 +80,7 @@ def render_script(
     if from_input_package:
         lines.extend(_NO_PETSC_OPTIONS)
     # After the setup commands, which may put a newer ``python3`` on ``PATH``; still before Palace starts.
-    lines.append(_RESOURCE_RECORD_CHECK)
+    lines.append(_RUN_FOLDER_CHECK)
     lines.extend(_pinned_executable_lines(execution.expected_palace))
     lines.extend(
         _cleanup_lines(
@@ -266,7 +266,7 @@ def _compatibility_probe(config_schema: str, execution: ExecutionSettings) -> st
     )
 
 
-_RESOURCE_RECORD_CHECK = f'python3 {RECORDER} check-resource-record "$(pwd)" || exit 2'
+_RUN_FOLDER_CHECK = f'python3 {RECORDER} check-run-folder "$(pwd)" || exit 2'
 """The first recorder call: it runs after the setup commands and before anything is removed or Palace starts."""
 
 
@@ -314,7 +314,7 @@ def _script_start_lines(
 def _cleanup_lines(
     profile: str, *, convergence_declared: bool, node_check: bool
 ) -> list[str]:
-    """Remove the earlier run's outputs; they come after the record check, so a refused folder keeps them."""
+    """Remove the earlier run's outputs; they come after the check of the run folder, so a refused folder keeps them."""
     return [
         f"rm -f {RETURNED_RECEIPT}",
         *([f"rm -f {CONVERGENCE_DECISION}"] if convergence_declared else []),

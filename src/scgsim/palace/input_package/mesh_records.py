@@ -4,7 +4,7 @@ The mesh manifest states the physical groups Gmsh read back from the ``palace.ms
 elements and the geometry entities of each.  Gmsh numbers the entities in an order made from the geometry, so two
 layouts of one study that share every name still differ here.  It also states the numbers a report shows of the mesh,
 which are counted again (``mesh_statistics``).  A mesh Palace refined from that ``palace.msh`` has
-its attributes and, before the refinement the file states, as many elements in each.  Both have elements of the order
+its attributes and, before the refinement the file states, as many elements in each, with edges as long.  Both have elements of the order
 ``mesh()`` was asked for.  The reused-mesh record names this file, and the one it was copied from.
 """
 
@@ -13,6 +13,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import PurePosixPath
 from typing import Any
+
+import numpy as np
 
 from scgsim.contracts.palace_run_folder import (
     ADAPTED_MESH_SUFFIXES,
@@ -39,6 +41,9 @@ _RETURNED_RUN = ("handoff_id", "mesh", "mesh_elements", "palace", "pass", "probl
 _RETURNED_PALACE = ("git_tag", "release")
 _ROUNDING = 1e-9
 """Lengths are compared but for this part of them: a mean depends on the order in which its terms are added."""
+_SAVED_ROUNDING = 1e-6
+"""The same for a mesh Palace saved: it divides the coordinates by a length and multiplies them again, which changes
+their last digits, and an edge can be a small part of a coordinate."""
 
 
 def note_mesh_records(
@@ -52,13 +57,15 @@ def note_mesh_records(
     with problems.noted(MESH_MANIFEST):
         stated_order = manifest["meshing"]["mesher"]["geometry_order"]
         require_equal("meshing.mesher.geometry_order", stated_order, contents.order)
-        curves = len(records[geometry_sidecar(manifest["route"])]["edge"])
-        require_meshing_record(manifest["meshing"], curves)
+        geometry = records[geometry_sidecar(manifest["route"])]
+        require_meshing_record(manifest["meshing"], len(geometry["edge"]))
         if mesh == MESH:
             _require_built_mesh(manifest, contents)
             _require_report_of_mesh(manifest)
         else:
             _require_refined_mesh(manifest, contents)
+            if manifest["route_policy"]["conductor_sheets"]:
+                _require_box_of_geometry(geometry, contents)
     reused = records.get(REUSED_MESH_RECORD)
     with problems.noted(REUSED_MESH_RECORD if reused is not None else mesh):
         require_equal("the mesh to solve", mesh, mesh_input(reused))
@@ -179,8 +186,13 @@ def _require_report_of_mesh(manifest: Mapping[str, Any]) -> None:
 def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -> None:
     """The mesh has the attributes the manifest states, and was refined from as many elements of each.
 
+    These have the edge lengths the manifest states, so the mesh is no other one with as many elements, such as the
+    same layout at another scale.
+
     Before it refines, Palace opens the mesh at a conductor sheet, an inner face with metal on both sides, and
-    splits some elements there.  So on Route A a sheet has twice its triangles, and a group may have had more.
+    splits some elements there.  So on Route A a sheet has twice its triangles, and a group may have had more.  An
+    edge at the opening is there twice, which changes how many there are and their mean; and a split makes shorter
+    ones, so of a group that had more the longest edge can only be shorter.
     """
     regions = _regions(manifest)
     require_equal(
@@ -199,6 +211,38 @@ def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -
                 f"does not describe the mesh Palace refined: its physical group {attribute} of dimension "
                 f"{dimension} had {stated} elements before, and the mesh was refined from {found}"
             )
+        edges = dict(contents.groups[dimension, attribute].edge_lengths)
+        expected = dict(region["corner_chord_edge_lengths"])
+        if sheets:
+            for of_all_edges in ("count", "mean"):
+                del edges[of_all_edges], expected[of_all_edges]
+        if found != stated:
+            del edges["minimum"], expected["minimum"]
+            edges["maximum"] = max(edges["maximum"], expected["maximum"])
+        for name, there, here in differences(expected, edges, rounding=_SAVED_ROUNDING):
+            raise ValueError(
+                f"does not describe the mesh Palace refined: {name} of the edge lengths of its physical group "
+                f"{attribute} of dimension {dimension}, in {expected['unit']}: {found_text(here, there)}"
+            )
+
+
+def _require_box_of_geometry(
+    geometry: Mapping[str, Any], contents: MeshContents
+) -> None:
+    """The mesh reaches as far as the geometry on every side.
+
+    Splitting elements at a conductor sheet moves no corner of the model, so this holds also where no group kept its
+    elements and its edge lengths.
+    """
+    corners = np.array(
+        [vertex["position_um"] for vertex in geometry["vertex"].values()]
+    )
+    box = np.array([corners.min(axis=0), corners.max(axis=0)])
+    if np.abs(np.array(contents.box) - box).max() > _SAVED_ROUNDING * np.ptp(box):
+        found = found_text(contents.box, tuple(map(tuple, box.tolist())))
+        raise ValueError(
+            f"does not describe the mesh Palace refined: its least and greatest coordinates in um: {found}"
+        )
 
 
 def _regions(manifest: Mapping[str, Any]) -> dict[tuple[int, int], Mapping[str, Any]]:

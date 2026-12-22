@@ -245,6 +245,41 @@ def test_a_carried_run_without_its_resource_record_stops_before_palace_starts(
     assert not (moved / layout.RETURNED_RECEIPT).exists()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
+@pytest.mark.parametrize("change", ["another-config", "another-mesh", "no-index-map"])
+def test_a_run_with_another_input_stops_before_palace_starts(tmp_path, change):
+    """Each file the handoff sealed is compared before Palace starts, and before an earlier run's outputs go."""
+    plan = _prepared_run(tmp_path)
+    name = {
+        "another-config": layout.CONFIG,
+        "another-mesh": layout.MESH,
+        "no-index-map": layout.INDEX_MAP,
+    }[change]
+    changed = plan.run_dir / name
+    if change == "no-index-map":
+        changed.write_text("")
+    else:
+        # As long as the one before, so only its SHA-256 tells.
+        changed.write_bytes(changed.read_bytes().swapcase())
+    earlier = plan.run_dir / layout.OUTPUT_DIR / "earlier.csv"
+    earlier.parent.mkdir(parents=True, exist_ok=True)
+    earlier.write_text("of an earlier run\n")
+    palace_calls = tmp_path / "palace-calls"
+    completed = _run_script(
+        plan.script_path,
+        _isolated_python(tmp_path / "bin"),
+        FAKE_PALACE_CALLS=str(palace_calls),
+    )
+    assert completed.returncode == 2, completed.stdout + completed.stderr
+    assert completed.stderr.startswith(f"{name} in this run folder: not the input")
+    assert "Palace was not started" in completed.stderr
+    assert not palace_calls.exists()
+    assert earlier.exists()
+    assert not (plan.run_dir / layout.RETURNED_RECEIPT).exists()
+
+
 def _unusable_python(directory: Path) -> Path:
     """A ``python3`` on PATH that stands for a computer's system Python being too old: it always fails."""
     directory.mkdir()

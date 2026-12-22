@@ -1,11 +1,12 @@
-# long-file: the record check, the receipt, the ending it states and the dry run travel to the solver host as one standalone script.
+# long-file: the check of the run folder, the receipt, the ending it states and the dry run travel to the solver host as one standalone script.
 
 """The receipt recorder of a manual Palace run: it runs in the run folder with only a Python interpreter.
 
-The run script calls it three times: ``check-resource-record`` first, which stops the script before anything
-runs unless the run folder holds its handoff's resource record; ``verify-config`` before the solve, which records
-Palace's dry run of ``config.json``; and then with the solver's exit codes, which writes the returned-run receipt
-and the run's status into that resource record and the run metadata.  For a handoff that pins its Palace,
+The run script calls it three times: ``check-run-folder`` first, which stops the script before Palace starts
+unless the run folder holds its handoff's resource record and the inputs the handoff sealed; ``verify-config``
+before the solve, which records Palace's dry run of ``config.json``; and then with the solver's exit codes, which
+writes the returned-run receipt and the run's status into that resource record and the run metadata.  For a
+handoff that pins its Palace,
 ``find-executable`` gives the script the one file that ``verify-config`` compares with the pin and the solve
 starts.  When a check before the solve fails (the
 node check or the dry run), the receipt is written after it instead, and the solver is not started.  The receipt
@@ -91,10 +92,10 @@ _WHERE_RUN_SCRIPT = "the run script that calls the recorder: prepare the handoff
 
 
 def _script_main() -> None:
-    """Run the step the run script asks for: the resource-record check first, the dry run, then the receipt."""
+    """Run the step the run script asks for: the check of the run folder first, the dry run, then the receipt."""
     step = sys.argv[1:2]
-    if step == ["check-resource-record"]:
-        raise SystemExit(_check_resource_record(sys.argv[2:]))
+    if step == ["check-run-folder"]:
+        raise SystemExit(_check_run_folder(sys.argv[2:]))
     if step == ["find-executable"]:
         raise SystemExit(_print_executable(sys.argv[2:]))
     if step == ["verify-config"]:
@@ -102,31 +103,41 @@ def _script_main() -> None:
     raise SystemExit(_record_return(_return_request(sys.argv[1:])))
 
 
-# ---- The resource record, before anything runs --------------------------------------------------------
+# ---- The run folder, before Palace starts ---------------------------------------------------------------
 
 
-def _check_resource_record(argv: list[str]) -> int:
-    """Require the run folder to hold its own handoff's resource record; exit 2 and say where it is when not.
+def _check_run_folder(argv: list[str]) -> int:
+    """Require the run folder to hold its own handoff's resource record and sealed inputs; exit 2 when it does not.
 
-    The run script calls this before its setup commands and the dry run, because the receipt step writes the
-    run's status into the record: without it, a run would end with no status recorded.  The archive cannot
-    carry the record, which holds the archive's SHA-256, so the record is copied beside it.
+    The run script calls this after its setup commands, and before it removes an earlier run's outputs and starts
+    Palace.  The receipt step writes the run's status into the record: without it, a run would end with no status
+    recorded.  The archive cannot carry the record, which holds the archive's SHA-256, so the record is copied
+    beside it.  Another input would be solved, and only the receipt would say that the result is not of this
+    handoff.
     """
     parser = argparse.ArgumentParser(
-        description="Check that the run folder holds its handoff's resource record before Palace starts.",
+        description="Check that the run folder holds its handoff's record and inputs before Palace starts.",
     )
     parser.add_argument("run_dir", type=Path, help="The run folder of the handoff.")
     root = parser.parse_args(argv).run_dir.expanduser().resolve()
     problem = _resource_record_problem(root)
-    if problem is None:
-        return 0
-    print(
-        f"{problem}, so Palace was not started. The archive does not hold this record: copy this run's "
-        f"record from the computer that prepared the run, where it is {root.name}/{RESOURCE_RECORD} in the "
-        f"run folder beside the archive, to {root / RESOURCE_RECORD}, and run the script again.",
-        file=sys.stderr,
-    )
-    return 2
+    if problem is not None:
+        print(
+            f"{problem}, so Palace was not started. The archive does not hold this record: copy this run's "
+            f"record from the computer that prepared the run, where it is {root.name}/{RESOURCE_RECORD} in the "
+            f"run folder beside the archive, to {root / RESOURCE_RECORD}, and run the script again.",
+            file=sys.stderr,
+        )
+        return 2
+    changed = _changed_inputs(root, read_json(root / HANDOFF_METADATA).get("hashes"))
+    if changed:
+        print(
+            f"{', '.join(changed)} in this run folder: not the input this run was prepared with, so Palace was not "
+            "started. Take the run folder from its archive again, or prepare another run with the input you want.",
+            file=sys.stderr,
+        )
+        return 2
+    return 0
 
 
 def _resource_record_problem(root: Path) -> str | None:
@@ -345,7 +356,7 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
         request,
         ended,
         outputs_present=all(record["present"] is True for record in output_files),
-        inputs_match=_input_hashes_match(root, handoff.input_hashes),
+        inputs_match=not _changed_inputs(root, handoff.input_hashes),
         runtime_compatible=_runtime_compatibility_verified(
             root, compatibility_schema, runtime_compatibility
         ),
@@ -810,24 +821,27 @@ def _status(
     return "completed" if ended_well else "failed"
 
 
-def _input_hashes_match(root: Path, input_hashes: list[dict[str, Any]]) -> bool:
-    """Whether every sealed input the handoff hashed is still present with the same size and SHA-256."""
+def _changed_inputs(root: Path, input_hashes: object) -> list[str]:
+    """The sealed inputs that are gone or have another size or SHA-256 than the handoff hashed.
+
+    Handoff metadata that seals none, or seals one in another form, is named itself.
+    """
+    if not isinstance(input_hashes, list) or not input_hashes:
+        return [HANDOFF_METADATA]
+    changed = []
     for entry in input_hashes:
-        path_name = entry.get("path")
-        expected_bytes = entry.get("bytes")
-        expected_sha = entry.get("sha256")
-        if not isinstance(path_name, str) or not isinstance(expected_bytes, int):
-            return False
-        if not isinstance(expected_sha, str) or len(expected_sha) != 64:
-            return False
-        path = confined_path(root, path_name)
+        name, size, digest = (entry.get(key) for key in ("path", "bytes", "sha256"))
         if (
-            not path.is_file()
-            or path.stat().st_size != expected_bytes
-            or sha256(path) != expected_sha
+            not isinstance(name, str)
+            or not isinstance(size, int)
+            or not isinstance(digest, str)
+            or len(digest) != 64
         ):
-            return False
-    return bool(input_hashes)
+            return [HANDOFF_METADATA]
+        path = confined_path(root, name)
+        if not path.is_file() or path.stat().st_size != size or sha256(path) != digest:
+            changed.append(name)
+    return changed
 
 
 def _runtime_compatibility_verified(

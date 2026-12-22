@@ -44,12 +44,14 @@ class MeshGroup(NamedTuple):
     """One physical group of a mesh file.
 
     ``elements`` in a mesh Palace refined are the ones it had before.  The ``name`` and the ``entities``, the tags
-    of the geometry its elements lie on, are only in ``palace.msh``.
+    of the geometry its elements lie on, are only in ``palace.msh``, and the ``edge_lengths`` between the corners of
+    these elements only in a mesh Palace refined; those of ``palace.msh`` are in its ``statistics``.
     """
 
     elements: int
     name: str | None = None
     entities: frozenset[int] = frozenset()
+    edge_lengths: Mapping[str, Any] = MappingProxyType({})
 
 
 class MeshContents(NamedTuple):
@@ -57,7 +59,7 @@ class MeshContents(NamedTuple):
     dimension and attribute, and the order of its elements: 1 for straight ones.
 
     ``statistics`` are what a report shows of ``palace.msh`` (``mesh_statistics``), empty for a mesh Palace saved,
-    of which a report shows nothing.
+    of which a report shows nothing.  Of the latter ``box`` is the least and the greatest coordinates.
     """
 
     nodes: int | None
@@ -65,6 +67,7 @@ class MeshContents(NamedTuple):
     groups: Mapping[tuple[int, int], MeshGroup]
     order: int = 1
     statistics: Mapping[str, Any] = MappingProxyType({})
+    box: tuple[tuple[float, ...], ...] = ()
 
 
 def mesh_contents(name: str, blocks: Iterator[bytes]) -> MeshContents:
@@ -302,15 +305,19 @@ def _saved_mesh(lines: _Lines) -> MeshContents:
     surfaces = mesh.surfaces(np.delete(triangles, 1, axis=1))
     parents = lines.take(_PARENTS_HEAD)
     _require_hanging_nodes(lines, 0 if parents is None else int(parents[1]), mesh)
-    order = _require_places(lines, mesh)
+    order, places = _order_and_places(lines, mesh)
     if lines.take(_END) is None or not lines.at_end():
         raise ValueError("does not end where its nodes end")
+    lengths = mesh.first_edge_lengths(places)
     groups = {
-        (dimension, attribute): MeshGroup(count)
+        (dimension, attribute): MeshGroup(
+            count, edge_lengths=lengths[dimension, attribute]
+        )
         for dimension, counts in ((3, mesh.volumes()), (2, surfaces))
         for attribute, count in counts.items()
     }
-    return MeshContents(None, mesh.tetrahedra, groups, order)
+    box = mesh.first_box(places)
+    return MeshContents(None, mesh.tetrahedra, groups, order, box=box)
 
 
 def _require_hanging_nodes(lines: _Lines, stated: int, mesh: RefinedMesh) -> None:
@@ -326,8 +333,8 @@ def _require_hanging_nodes(lines: _Lines, stated: int, mesh: RefinedMesh) -> Non
     )
 
 
-def _require_places(lines: _Lines, mesh: RefinedMesh) -> int:
-    """The order of the elements of ``mesh``: it has as many nodes, of three finite coordinates each."""
+def _order_and_places(lines: _Lines, mesh: RefinedMesh) -> tuple[int, np.ndarray]:
+    """The order of the elements of ``mesh`` and the coordinates of their corners, once each node has its three."""
     head = lines.take(_NODES_HEAD)
     if head is None:
         raise ValueError(
@@ -350,8 +357,9 @@ def _require_places(lines: _Lines, mesh: RefinedMesh) -> int:
         raise ValueError(
             f"has the coordinates of {nodes} nodes, and its elements, of order {order}, have {expected}"
         )
-    mesh.require_places(np.concatenate(corners), straight=order == 1)
-    return order
+    places = np.concatenate(corners)
+    mesh.require_places(places, straight=order == 1)
+    return order, places
 
 
 def _elements(lines: _Lines, stated: int) -> ElementRows:

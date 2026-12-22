@@ -12,16 +12,19 @@ volume.  Straight ones are refined at the middle of their edges, so then the sol
 shape.  Where the middle of a curved edge is, the file does not say, so of a higher order only the first part is
 compared.
 
-A triangle or a pair of nodes is compared as one number made of its nodes, which are below 2^31.
+A file can number its nodes as it likes, so they are counted here from 0 on, in the order of their numbers in the
+file: nothing is as long as the largest number.  A triangle or a pair of nodes is compared as one number made of its
+nodes, which are below 2^31.
 """
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 
 from .closed_mesh import ClosedMesh, require_different_nodes
+from .mesh_statistics import CornerEdges
 
 _CORNERS = 4
 # How MFEM refines a tetrahedron (``NCMesh::RefineElement``).  Its points are its corners 0 to 3 and then the
@@ -58,6 +61,9 @@ _CHILD_FACES = np.array(
 _MOST_LEVELS = 64
 """An edge halved more often is shorter than coordinates can tell; elements that are each other's children would
 go on without an end."""
+_BLOCK = 1 << 18
+"""As many elements are taken at a time where each needs far more memory than its corners."""
+_NO_FACE = "has a triangle in a surface that is no face of an element that is solved"
 _ROUNDING = 1e-12
 """Two coordinates that differ by less, as a part of the largest one, are equal: the file has 16 digits of each."""
 
@@ -94,13 +100,23 @@ class RefinedMesh:
         self._solved = np.ones(count, dtype=bool)
         self._solved[self._refined] = False
         self._levels = self._refined_levels()
-        self.hanging_nodes = self._nodes_between()
+        self._numbers = np.unique(self._corners[self._solved])
+        self._corners[self._solved] = _places(
+            self._numbers, self._corners[self._solved]
+        )
+        self._between = self._nodes_between()
         require_different_nodes(self._corners)
         self._first_nodes = np.unique(self._corners[self._roots])
-        if np.isin(self.hanging_nodes[:, 0], self._first_nodes).any():
+        self._first_triangles = np.empty((0, 4), dtype=np.int64)
+        if np.isin(self._between[:, 0], self._first_nodes).any():
             raise ValueError(
                 "has a node of the mesh before refinement that refinement made"
             )
+
+    @property
+    def hanging_nodes(self) -> np.ndarray:
+        """Each node refinement made and the two it lies between, by their numbers in the file."""
+        return self._numbers[self._between]
 
     @property
     def tetrahedra(self) -> int:
@@ -110,7 +126,7 @@ class RefinedMesh:
     @property
     def corner_nodes(self) -> int:
         """How many nodes are a corner of an element; MFEM writes the coordinates of these first."""
-        return len(self._first_nodes) + len(self.hanging_nodes)
+        return len(self._first_nodes) + len(self._between)
 
     def volumes(self) -> dict[int, int]:
         """How many elements of each attribute the mesh had before Palace refined it."""
@@ -126,13 +142,14 @@ class RefinedMesh:
             ValueError: a triangle is no face of an element that is solved, or has two attributes; or a surface
                 covers a part of a face that was refined and not all of it, or lies inside a refined element.
         """
-        triangles = _Triangles(rows)
+        nodes = _places(self._numbers, rows[:, 1:])
+        if (nodes < 0).any():
+            raise ValueError(_NO_FACE)
+        triangles = _Triangles(rows[:, 0], nodes, len(self._numbers))
         attributes = np.zeros((len(self._solved), _CORNERS), dtype=np.int32)
         places = triangles.places(self._corners[self._solved])
         if len(np.unique(places[places >= 0])) != triangles.count:
-            raise ValueError(
-                "has a triangle in a surface that is no face of an element that is solved"
-            )
+            raise ValueError(_NO_FACE)
         attributes[self._solved] = triangles.attributes[places]
         for level in reversed(self._levels):
             parts = attributes[self._children[level]]
@@ -158,7 +175,35 @@ class RefinedMesh:
         before.add_tetrahedra(self._corners[self._roots])
         before.require_closed()
         first = np.column_stack([attributes[element, face], nodes])
-        return _counted(np.unique(first, axis=0)[:, 0])
+        self._first_triangles = np.unique(first, axis=0)
+        return _counted(self._first_triangles[:, 0])
+
+    def first_edge_lengths(
+        self, places: np.ndarray
+    ) -> dict[tuple[int, int], dict[str, Any]]:
+        """The lengths of the edges in each group of the mesh Palace refined, by dimension and attribute.
+
+        ``places`` are the coordinates in the file, which start with the nodes there were before refinement.  The
+        ``surfaces`` have to be found before.
+        """
+        lengths = {}
+        for dimension, attributes, corners in (
+            (3, self._attributes[self._roots], self._corners[self._roots]),
+            (2, self._first_triangles[:, 0], self._first_triangles[:, 1:]),
+        ):
+            edges = CornerEdges()
+            for start in range(0, len(corners), _BLOCK):
+                block = slice(start, start + _BLOCK)
+                nodes = _places(self._first_nodes, corners[block]) + 1
+                edges.add(attributes[block], nodes)
+            for attribute, record in edges.lengths(places).items():
+                lengths[dimension, attribute] = record
+        return lengths
+
+    def first_box(self, places: np.ndarray) -> tuple[tuple[float, ...], ...]:
+        """The least and the greatest coordinates of the mesh Palace refined."""
+        first = places[: len(self._first_nodes)]
+        return tuple(first.min(axis=0).tolist()), tuple(first.max(axis=0).tolist())
 
     def require_places(self, places: np.ndarray, *, straight: bool) -> None:
         """The elements have a positive volume, and a node refinement made is in the middle of the two it is between.
@@ -178,12 +223,12 @@ class RefinedMesh:
             raise ValueError(
                 "has an element without a volume, or one turned inside out"
             )
-        if not straight or not len(self.hanging_nodes):
+        if not straight or not len(self._between):
             return
         order = np.concatenate([self._first_nodes, self._made_nodes()])
-        row = np.zeros(int(order.max()) + 1, dtype=np.int64)
+        row = np.zeros(len(self._numbers), dtype=np.int64)
         row[order] = np.arange(len(order))
-        middle, one, other = (places[row[nodes]] for nodes in self.hanging_nodes.T)
+        middle, one, other = (places[row[nodes]] for nodes in self._between.T)
         away = np.abs(one + other - 2 * middle).max()
         if not away <= _ROUNDING * np.abs(places).max():
             raise ValueError(
@@ -210,9 +255,9 @@ class RefinedMesh:
         ordered = np.empty((self.tetrahedra, _CORNERS), dtype=self._corners.dtype)
         ordered[before[self._solved]] = self._corners[self._solved]
         # Written backwards, so the first element that names a node is the last to write its position.
-        position = np.zeros(int(ordered.max()) + 1, dtype=np.int64)
+        position = np.zeros(len(self._numbers), dtype=np.int64)
         position[ordered.ravel()[::-1]] = np.arange(ordered.size)[::-1]
-        made = self.hanging_nodes[:, 0]
+        made = self._between[:, 0]
         return made[np.argsort(position[made])]
 
     def node_count(self, order: int) -> int:
@@ -222,9 +267,7 @@ class RefinedMesh:
         elements (``FiniteElementSpace::Construct``, ``H1_FECollection``).
         """
         corners = self._corners[self._solved]
-        used = np.zeros(int(corners.max()) + 1, dtype=bool)
-        used[corners] = True
-        nodes = int(np.count_nonzero(used))
+        nodes = len(self._numbers)
         inner = order - 1
         if inner:
             corners = np.sort(corners, axis=1)
@@ -268,17 +311,19 @@ class RefinedMesh:
             self._corners[self._refined[level]] = points[:, :_CORNERS]
             ends = np.sort(points[:, _EDGES], axis=2)
             middles.append(np.dstack([points[:, _CORNERS:], ends]).reshape(-1, 3))
-        return _by_node(np.concatenate(middles)) if middles else np.empty((0, 3))
+        if not middles:
+            return np.empty((0, 3), dtype=np.int64)
+        return _by_node(np.concatenate(middles))
 
 
 class _Triangles:
-    """The ``count`` different triangles of the ``rows`` of a file, by place in a list, each with one attribute.
+    """The ``count`` different triangles of a file, by place in a list, each with one attribute.
 
-    Place -1 is no triangle, and its attribute is 0.
+    Each row of ``nodes`` is a triangle, its nodes below ``most``.  Place -1 is no triangle, and its attribute is 0.
     """
 
-    def __init__(self, rows: np.ndarray) -> None:
-        attributes, nodes = rows[:, 0], np.sort(rows[:, 1:], axis=1)
+    def __init__(self, attributes: np.ndarray, nodes: np.ndarray, most: int) -> None:
+        nodes = np.sort(nodes, axis=1)
         self._edges = np.unique(_paired(nodes[:, :2]))
         numbers = _triples(nodes, self._edges)
         self._numbers, first = np.unique(numbers, return_index=True)
@@ -286,13 +331,12 @@ class _Triangles:
         self.attributes = np.append(attributes[first], 0)
         if (self.attributes[_places(self._numbers, numbers)] != attributes).any():
             raise ValueError("gives a triangle of a surface two attributes")
-        self._used = np.zeros(int(nodes.max()) + 1, dtype=bool)
+        self._used = np.zeros(most, dtype=bool)
         self._used[nodes] = True
 
     def places(self, corners: np.ndarray) -> np.ndarray:
         """The place of each face of the tetrahedra with these ``corners``."""
-        last = len(self._used) - 1
-        near = self._used[np.minimum(corners, last)] & (corners <= last)
+        near = self._used[corners]
         places = np.full(corners.shape, -1, dtype=np.int32)
         for face, across in enumerate(_FACES):
             # Few elements touch a surface, and only these are looked up.
