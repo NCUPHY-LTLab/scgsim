@@ -538,3 +538,26 @@ def test_build_metadata_records_the_askr_of_each_version(publisher):
         "preview": "0.23.1",
         "v2.0.0": "0.14.0",
     }
+
+
+CHART_PATH = re.compile(r"askr-chart-view\b[^>]*?\bsrc=[\"']?([^\"'\s>]+)")
+
+
+def test_a_chart_path_does_not_go_up():
+    """Askr 0.23.1 takes ``a.html/../b.html``, which opens nothing, and shows ``b.html`` under the label of ``a``.
+
+    Until Askr refuses that (https://github.com/arfiligol/askr/issues/201), no chart path of the site has ``..``.
+    """
+    pages = [
+        page
+        for folder in ("docs", "zh-TW")
+        for suffix in ("*.qmd", "*.md")
+        for page in (ROOT / folder).rglob(suffix)
+    ]
+    charts = [
+        (page.relative_to(ROOT).as_posix(), path)
+        for page in pages
+        for path in CHART_PATH.findall(page.read_text(encoding="utf-8"))
+    ]
+    assert charts, "the site has charts, so an empty list means they were not found"
+    assert [chart for chart in charts if ".." in chart[1].split("/")] == []
