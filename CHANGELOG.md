@@ -25,6 +25,7 @@ heading decides which number of the version rises:
   hertz. Palace requires the target, so such a model was refused only on the
   computer that was to solve it. `check_input_package()` refuses an input
   package without one.
+  ([#389](https://github.com/NCUPHY-LTLab/scgsim/issues/389))
 
 ## 4.3.0
 
