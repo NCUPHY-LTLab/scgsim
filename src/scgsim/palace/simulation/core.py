@@ -37,6 +37,7 @@ from scgsim.refusal import Declared, found_text
 
 from ..config.config_keys import require_known_keys
 from ..config.config_records import ConfigInput
+from ..config.controls_fit import check_controls_fit
 from ..config.convergence import ConvergenceDeclaration, Criterion, CriterionGroup
 from ..config.convergence_plan import PlanContext, convergence_plan
 from ..config.files import MetadataFile, persist_problem_files
@@ -543,19 +544,21 @@ class PalaceSimulation(ABC):
         """Discard the previous config and return the shared input of a new config of the current mesh.
 
         Raises:
-            ValueError: ``mesh()`` has not built the current mesh, or the numerical controls leave AMR open.
+            ValueError: ``mesh()`` has not built the current mesh, or the numerical controls do not fit the run
+                (``check_controls_fit``).
             FileNotFoundError: a file of that mesh is gone from the run folder.
         """
         self._fall_back("write_config")
         mesh = self._require("write_config", self._mesh_result)
         materials = self._require("write_config", self._materials)
         _check_mesh_files(mesh)
-        if mesh.reused_mesh_record is not None:
-            _require_no_refinement(self.numerical)
-        if self.convergence is not None:
-            self.convergence.check_numerical(
-                self.numerical, amr_tolerance_stated=self._amr_tolerance_stated
-            )
+        check_controls_fit(
+            self.numerical,
+            self.problem,
+            convergence=self.convergence,
+            amr_tolerance_stated=self._amr_tolerance_stated,
+            reuses_mesh=mesh.reused_mesh_record is not None,
+        )
         return ConfigInput(
             problem=self.problem,
             groups=mesh.groups,
@@ -715,24 +718,6 @@ def _check_mesh_files(mesh: MeshBuildResult) -> None:
             )
     # Only a check: parsing refuses a manifest that no longer reads as JSON; its content is not needed here.
     json.loads(mesh.mesh_manifest_path.read_text(encoding="utf-8"))
-
-
-def _require_no_refinement(numerical: NumericalControls) -> None:
-    """Refuse a refinement on a reused mesh: it is solved as it was saved, so ``amr_max_passes`` must be 0.
-
-    A refined reused mesh would be a mesh no returned run solved, and its passes would not be the ones the
-    reused-mesh record names.
-    """
-    if numerical.amr_max_passes != 0:
-        raise ValueError(
-            Declared(
-                "amr_max_passes",
-                "the call to set_numerical on a simulation that reuses a mesh",
-            ).refusal(
-                f"is {numerical.amr_max_passes!r}: a reused mesh is solved as it is, so call "
-                "set_numerical(..., amr_max_passes=0)"
-            )
-        )
 
 
 def index_map(entries: Sequence[IndexEntry], **extra: Any) -> dict[str, Any]:

@@ -32,6 +32,7 @@ from scgsim.contracts.palace_run_folder import (
     PROBLEMS,
     REUSED_MESH_RECORD,
     SURFACE_EPR_CORRECTION,
+    ProblemName,
     canonical_sha256,
     geometry_sidecar,
     route_provenance,
@@ -64,7 +65,7 @@ class PackageRecord(TypedDict):
     """
 
     schema: str
-    problem: str
+    problem: ProblemName
     route: str
     scgsim_version: str
     config_schema: str

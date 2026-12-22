@@ -23,12 +23,12 @@ from scgsim.refusal import Declared
 
 from .ports import RequestedPort
 
-# Palace's ``LumpedPort`` circuit key of each component field: R, L and C of one parallel circuit, in SI units.
-_PALACE_CIRCUIT_KEYS = {
+PALACE_CIRCUIT_KEYS = {
     "resistance_ohm": "R",
     "inductance_h": "L",
     "capacitance_f": "C",
 }
+"""Palace's ``LumpedPort`` circuit key of each ``LumpedElement`` field: one parallel circuit, in SI units."""
 _SI_UNITS = {"R": "ohm", "L": "H", "C": "F"}
 
 
@@ -163,7 +163,7 @@ def _palace_circuit(record: LumpedElementRecord) -> dict[str, float]:
     if isinstance(declaration, LumpedPort):
         return {"R": declaration.impedance_ohm}
     return {
-        _PALACE_CIRCUIT_KEYS[field]: value
+        PALACE_CIRCUIT_KEYS[field]: value
         for field, value in declaration.circuit.items()
     }
 
@@ -176,6 +176,7 @@ def _undeclared_sheets(plan: GeometryPlanSnapshot) -> list[str]:
 
 
 __all__ = [
+    "PALACE_CIRCUIT_KEYS",
     "driven_ports",
     "driven_realization",
     "driven_report",

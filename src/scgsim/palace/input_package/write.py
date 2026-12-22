@@ -13,6 +13,7 @@ from scgsim.contracts.palace_run_folder import (
     CONVERGENCE_PLAN,
     MESH_MANIFEST,
     REUSED_MESH_RECORD,
+    ProblemName,
     canonical_json,
     mesh_input,
     read_json,
@@ -38,7 +39,7 @@ from .summary import convergence_summary, declared_convergence, package_size
 
 
 def write_input_package(
-    run_dir: Path, archive: str | Path, *, problem: str
+    run_dir: Path, archive: str | Path, *, problem: ProblemName
 ) -> InputPackage:
     """Write the input package of the run folder ``run_dir`` of ``problem`` to the new file ``archive``.
 
@@ -80,7 +81,7 @@ def _in_the_way(target: Path) -> str:
 
 
 def _package_files(
-    run_dir: Path, problem: str
+    run_dir: Path, problem: ProblemName
 ) -> tuple[PackageRecord, dict[str, Path]]:
     """The record of the package, and where each file it lists is in the run folder.
 
