@@ -24,6 +24,7 @@ against the config and turns it into the plan the run folder carries.
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -42,6 +43,7 @@ from scgsim.refusal import Declared, found_text
 from .index import SURFACE_INTERFACES
 
 _WHERE_SET_CONVERGENCE = "the call to set_convergence"
+_MARKS_OF_A_LABEL = frozenset('[],:"')
 
 # The tests a quantity offers: a change for the solved quantities, a value for Palace's indicator.
 _CHANGE_TESTS: tuple[Test, ...] = ("percent_change", "absolute_change")
@@ -215,7 +217,16 @@ def _check_capacitance(quantity: Capacitance) -> None:
 
 def element_label(a: str, b: str) -> str:
     """How the report names element ``C[a][b]``."""
-    return f"C[{a}][{b}]"
+    return f"C[{terminal_label(a)}][{terminal_label(b)}]"
+
+
+def terminal_label(name: str) -> str:
+    """The terminal ``name`` in a label, in quotes where the label could be read as one of other terminals.
+
+    A person approves a criterion by its label, so ``C["a][b"][c]`` and ``C[a]["b][c"]`` have to differ.
+    """
+    unclear = name != name.strip() or not _MARKS_OF_A_LABEL.isdisjoint(name)
+    return json.dumps(name, ensure_ascii=False) if unclear else name
 
 
 @dataclass(frozen=True)
@@ -369,10 +380,13 @@ class SurfaceEpr:
             + (
                 _selected("mode", self.modes)
                 if self.modes is not None
-                else _selected("excitation", self.terminals)
+                else _selected("excitation", self._terminal_labels())
             )
         )
         return f"{self.interface_kind}{selection}"
+
+    def _terminal_labels(self) -> tuple[str, ...]:
+        return tuple(terminal_label(name) for name in self.terminals or ())
 
     @property
     def surface_label(self) -> str:
@@ -732,4 +746,5 @@ __all__ = [
     "SurfaceEprKinds",
     "checked_criterion",
     "element_label",
+    "terminal_label",
 ]

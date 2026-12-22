@@ -36,10 +36,10 @@ from palace_input_package_support import (
     state_contents,
 )
 from palace_mesh_file_support import (
-    MESHER,
     PER_VOLUME,
     built_mesh,
     mesh_statistics,
+    meshing_record,
 )
 from palace_saved_mesh_support import (
     MEMBER_HEAD,
@@ -65,9 +65,11 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
     sha256,
 )
+from scgsim.contracts.sgb_sidecar import read_sidecar
 from scgsim.geometry import GeometryPlan, LumpedElement
 from scgsim.palace import EigenmodeSim, resolve_palace_result
 from scgsim.palace.input_package.summary import InputPackageSize
+from scgsim.palace.mesh.physical_groups import groups_from_sidecar
 from scgsim.palace.results.tables import count_index_entries
 
 pytestmark = pytest.mark.skipif(
@@ -122,20 +124,10 @@ def _plan(monkeypatch, *, inductance_h=1e-9, gap_um=10.0, specs=None):
 def _without_gmsh(monkeypatch) -> None:
     """Replace Gmsh's mesh and its lowering to ``palace.msh`` with stand-in files; everything else of mesh() runs."""
 
-    def mesh_geometry(_artifacts, paths, _controls):
-        report = {"mesher": MESHER} | dict.fromkeys(
-            (
-                "recipe",
-                "repair",
-                "budgets",
-                "threshold",
-                "quality_measure",
-                "stop",
-                "rounds",
-                "mesh",
-            )
-        )
-        report_path = paths.mesh_dir / "stand_in.quality.json"
+    def mesh_geometry(artifacts, paths, _controls):
+        record = meshing_record(groups_from_sidecar(read_sidecar(artifacts.sidecar)))
+        report = {**record, "mesh": record["linear_mesh"]}
+        report_path = paths.run_dir / record["quality_report"]["path"]
         report_path.write_text(json.dumps(report), encoding="utf-8")
         source = paths.mesh_dir / "stand_in.msh"
         source.write_text("stand-in: Gmsh did not run\n", encoding="utf-8")
@@ -145,7 +137,7 @@ def _without_gmsh(monkeypatch) -> None:
         mesh_path.write_text(built_mesh(groups), encoding="utf-8")
         # The physical groups the lowered mesh has, which write_config() checks the config against.
         return {
-            "gmsh_version": None,
+            "gmsh_version": "4.15.2",
             "statistics": mesh_statistics(groups),
         }
 
@@ -260,7 +252,7 @@ def _one_pass(solve: Path, counts, manifest, *, iteration=1) -> None:
     metadata.write_text(json.dumps(payload), encoding="utf-8")
 
 
-def _returned(
+def returned_run(
     monkeypatch,
     tmp_path: Path,
     *,
@@ -289,7 +281,7 @@ def _returned(
 def parent(tmp_path_factory):
     """One returned three-pass run, shared by the tests that read it and never change it."""
     with pytest.MonkeyPatch.context() as monkeypatch:
-        yield _returned(monkeypatch, tmp_path_factory.mktemp("returned"))
+        yield returned_run(monkeypatch, tmp_path_factory.mktemp("returned"))
 
 
 def _child(monkeypatch, output_dir: Path, *, inductance_h=2e-9, **plan) -> EigenmodeSim:
@@ -416,7 +408,7 @@ def test_a_package_carries_a_reused_mesh_and_a_run_from_a_package_gives_one(
     monkeypatch, tmp_path
 ):
     """Both runs are prepared from input packages; the second one's holds the mesh that Palace refined in the first."""
-    first = _returned(monkeypatch, tmp_path, package=tmp_path / "first.tar.gz")
+    first = returned_run(monkeypatch, tmp_path, package=tmp_path / "first.tar.gz")
     sim = _child(monkeypatch, tmp_path / "child")
     mesh = sim.reuse_mesh(first.result, pass_number=2)
     second = _run(sim, tmp_path, _one_pass, package=tmp_path / "second.tar.gz")
@@ -469,7 +461,7 @@ def test_a_package_carries_the_reused_mesh_of_a_model_without_elements(
     monkeypatch, tmp_path
 ):
     """Its config has no lumped port and its record of the reused mesh no changed value."""
-    first = _returned(monkeypatch, tmp_path, inductance_h=None)
+    first = returned_run(monkeypatch, tmp_path, inductance_h=None)
     sim = _child(monkeypatch, tmp_path / "child", inductance_h=None)
     sim.reuse_mesh(first.result, pass_number=2)
     sim.write_config()
@@ -517,7 +509,7 @@ def test_a_reused_mesh_with_anything_palace_did_not_write_is_refused(
     parent, monkeypatch, tmp_path, name
 ):
     """Every record states the file as it is.  Palace could not read it, would solve another model, or it carries text."""
-    package = _reused(parent, monkeypatch, tmp_path)
+    package = reused_package(parent, monkeypatch, tmp_path)
 
     def with_mesh(change=lambda mesh: mesh, pack=lambda mesh: mesh) -> Packed:
         """The package with its mesh, in the form its name says, changed by ``change`` and then by ``pack``."""
@@ -554,10 +546,10 @@ def test_a_reused_mesh_with_anything_palace_did_not_write_is_refused(
             assert with_mesh(pack=pack).problems() == [(name, "not_a_mesh")]
 
 
-def _reused(parent, monkeypatch, tmp_path: Path) -> Packed:
-    """The package of a simulation on the mesh of the returned run's second pass."""
+def reused_package(parent, monkeypatch, tmp_path: Path, pass_number=2) -> Packed:
+    """The package of a simulation on the mesh of a pass of the returned run."""
     sim = _child(monkeypatch, tmp_path / "child")
-    sim.reuse_mesh(parent.result, pass_number=2)
+    sim.reuse_mesh(parent.result, pass_number=pass_number)
     sim.write_config()
     package = packed(sim, tmp_path / "child.tar.gz")
     package.check()
@@ -569,15 +561,21 @@ def _state_mesh(files: dict, name: str) -> None:
     data = files[name]
     digest = hashlib.sha256(data).hexdigest()
     stated = {"path": name, "bytes": len(data), "sha256": digest}
-    change_json(REUSED_MESH_RECORD, lambda r: r["mesh"].update(stated))(files)
+
+    def of_this_mesh(record: dict) -> None:
+        record["mesh"].update(stated)
+        saved = f"results/palace/iteration2/{name}"
+        record["source"]["mesh"].update(stated, path=saved)
+
+    change_json(REUSED_MESH_RECORD, of_this_mesh)(files)
 
 
 def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path):
     """Its own record names the mesh, so only what the mesh manifest states of the mesh before can refuse it."""
-    package = _reused(parent, monkeypatch, tmp_path)
+    package = reused_package(parent, monkeypatch, tmp_path)
     manifest = read_json(tmp_path / "child" / MESH_MANIFEST)
     regions = manifest["meshing"]["statistics"]["physical_regions"]
-    assert [regions[k]["dimension"] for k in (0, 1, -2, -1)] == [3, 3, 2, 2]
+    assert [regions[k]["dimension"] for k in (0, 1, -2, -1)] == [2, 2, 3, 3]
 
     def refusal(regions: list[dict], **options) -> str:
         """The message for the mesh of ``regions``, with as many elements as the package's."""
@@ -601,10 +599,10 @@ def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path
         moved[target]["element_count"] += elements
         return moved
 
-    assert "of the mesh Palace refined" in refusal(regions[:-1])
+    assert "of the mesh Palace refined" in refusal(regions[1:])
     # The mesh has as many elements in all, so its size does not show the change.
-    assert "the mesh was refined from 23" in refusal(with_moved(7, 1, 0))
-    assert "of dimension 2 had" in refusal(with_moved(1, -1, -2))
+    assert "the mesh was refined from 23" in refusal(with_moved(7, -1, -2))
+    assert "of dimension 2 had" in refusal(with_moved(1, 1, 0))
     assert "geometry_order" in refusal(regions, order=2)
 
 
@@ -663,7 +661,7 @@ def test_a_saved_mesh_that_is_not_the_one_the_pass_solved_is_refused(
     monkeypatch, tmp_path
 ):
     """``SavedAdaptedMesh`` must count the cells the pass solved on: a mesh one pass ahead is refused."""
-    returned = _returned(monkeypatch, tmp_path, cells_of_pass_2=CELLS[3])
+    returned = returned_run(monkeypatch, tmp_path, cells_of_pass_2=CELLS[3])
     sim = _child(monkeypatch, tmp_path / "child")
     with pytest.raises(
         ValueError, match="records a saved mesh of 1403 cells and a solve on 703"

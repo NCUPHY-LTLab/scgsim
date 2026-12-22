@@ -204,8 +204,9 @@ and what it says is compared with a record or with the rest of the file.
 surface triangle or a wrong node between two others without a message, and
 Palace then solves another model. The elements fix both, and the number of
 nodes for each order, by the rules of MFEM's `NCMesh` and `H1_FECollection`.
-Only the numbers Gmsh gives the elements of `palace.msh`, and the coordinates,
-have nothing to be compared with. A mesh Palace saved is the exception: its
+Only the numbers Gmsh gives the elements of `palace.msh` have nothing to be
+compared with, and of the coordinates only the shortest, longest and mean edge of
+each group are known. A mesh Palace saved is the exception: its
 elements must have had a positive volume before the refinement, because MFEM does
 not turn round one that is inside out in that format, and a node the refinement
 of straight elements made must be in the middle of the two it lies between.
@@ -226,25 +227,53 @@ does not show. `input_package/config_values.py` adds which values a package may
 have in these places.
 
 Two files that are each valid can still be of two models, so each record is
-compared with the file it describes. `mesh_records.py` compares the groups of
-the mesh and the order of its elements with the mesh manifest, and `config_records.py` compares `config.json`
-with the records of its materials and ports. Where a file was computed from
-another, the check computes it again by the functions that wrote it:
-`require_plan_of_config` in `palace/config/convergence_plan.py` for the values
-of a convergence plan, and `solve_sections` in `palace/config/config.py` for the
-blocks of `config.json` that the numerical settings give. A new setting is
-therefore compared without a change to the check. If a later SCGSim writes other
-values for the same settings, though, it refuses the packages of an earlier one,
-so such a change needs a new version of the package.
+compared with the file it describes. Where a file was computed from another, the
+check computes it again and compares the whole, not the fields someone thought
+of:
+
+| What is written again | From | By |
+|---|---|---|
+| the mesh manifest, apart from `meshing` and `build_input` | the geometry sidecar | `build_mesh_manifest` in `palace/mesh/manifest.py` |
+| `config.json`, the index map, the materials and `port_information.json` | the geometry sidecar, the record of the numerical settings, and what the caller set | the config builders in `palace/config/config.py` |
+| the values `reuse_mesh()` changed | `config.json`, and the value before in `reused_mesh.json` | `config_records.py`, as `palace/simulation/reuse.py` writes them |
+| the values of a convergence plan | `config.json` | `require_plan_of_config` in `palace/config/convergence_plan.py` |
+| `meshing.statistics` in the mesh manifest | `palace.msh` | `mesh_statistics.py` |
+
+What the caller set has no file of its own: `config_records.py` takes each value
+from the one place that states it, such as the name of a terminal from the index
+map and the circuit of a lumped element from `config.json`, and gives it to the
+builders `write_config()` calls. A value that is stated in two places, or that
+follows from the model, is then compared; one that is stated once is equal to
+itself. Only the solver block of the problem is taken as it is, because the
+builders copy it from the settings: `config_settings.py` checks it.
+
+A new field is therefore compared without a change to the check. A new argument
+of a builder is one more value to take from the package. If a
+later SCGSim writes other values for the same input, though, it refuses the
+packages of an earlier one, so such a change needs a new version of the package.
+
+The last row is the exception in how it is done. Gmsh made these numbers
+(`palace/mesh/summary.py`), and whoever checks a package has
+no Gmsh, so `mesh_statistics.py` counts them again without it. A new field of the
+statistics is added to both; the check refuses every package until it is. How
+the mesh was made cannot be found in the mesh, so of the rest of `meshing` the
+check requires what a report reads, by writing that part of the report, and that
+the numbers are those of a mesh `mesh()` delivers.
 
 `write_config()` and the check share the rules of what may be written.
 `check_controls_fit` in `palace/config/controls_fit.py` holds the ones between
 the numerical settings, a declared convergence and a reused mesh.
 `config_settings.py` applies to the config the rules of the settings that no
-other file states, and `geometry_records.py` the ones of conductors. A new
-precondition of `write_config()` goes into a function both call.
+other file states; the builders themselves refuse the rest. A new precondition of
+`write_config()` goes into a function both call.
 `tests/test_palace_input_package_settings.py` changes each value of a config and
-lists the ones that only the config has.
+lists the ones that only the config has, and
+`tests/test_palace_input_package_every_value.py` does the same with every other
+record. A value the check leaves out fails there. Values that are stated once can
+still belong together, because SCGSim takes them from one source, such as the
+permittivity a volume and a film of one material share.
+`tests/test_palace_input_package_related_values.py` has those, and a new pair
+gets its case there.
 
 `tests/test_palace_input_package_pairing.py` puts each file of one package into
 another that differs in one choice of the user; a pair that passes is listed
@@ -253,10 +282,10 @@ there with the reason. A new record, or a new setting, gets its case there.
 [supported calculation](../../reference/supported-calculations.qmd), so that the
 check refuses no valid one; a new kind of model gets its case there.
 
-`geometry_records.py` compares the geometry sidecar with the mesh manifest and
-the index map. A surface row must cover the same faces in the index map and in
-the sidecar, not only have the same name: two layouts of one study often share
-every name, and the face ids are made from the geometry.
+A surface row of the index map must cover the same faces as in the sidecar, not
+only have the same name: two layouts of one study often share every name, and the
+face ids are made from the geometry. The builders write these ids too, so the
+comparison covers them.
 
 A finished package, a result summary and the archive of a new run folder get
 their names from `scgsim/publish.py`, by a hard link, which fails when the name is taken. A rename would

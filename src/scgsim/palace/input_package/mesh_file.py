@@ -22,13 +22,15 @@ import zlib
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from math import comb
-from typing import NamedTuple
+from types import MappingProxyType
+from typing import Any, NamedTuple
 
 import numpy as np
 
 from scgsim.contracts.palace_run_folder import MESH
 
 from .closed_mesh import ClosedMesh, require_different_nodes
+from .mesh_statistics import CornerEdges, element_type
 from .refined_mesh import ElementRows, RefinedMesh
 
 _LONGEST_LINE = 1 << 20
@@ -52,12 +54,17 @@ class MeshGroup(NamedTuple):
 
 class MeshContents(NamedTuple):
     """The nodes of a mesh file, None for one Palace saved, the tetrahedra that are solved, its physical groups by
-    dimension and attribute, and the order of its elements: 1 for straight ones."""
+    dimension and attribute, and the order of its elements: 1 for straight ones.
+
+    ``statistics`` are what a report shows of ``palace.msh`` (``mesh_statistics``), empty for a mesh Palace saved,
+    of which a report shows nothing.
+    """
 
     nodes: int | None
     tetrahedra: int
     groups: Mapping[tuple[int, int], MeshGroup]
     order: int = 1
+    statistics: Mapping[str, Any] = MappingProxyType({})
 
 
 def mesh_contents(name: str, blocks: Iterator[bytes]) -> MeshContents:
@@ -444,7 +451,10 @@ class _MshReader:
         self._order = 0
         self._element_rows: dict[int, re.Pattern[bytes]] = {}
         self._mesh = ClosedMesh()
+        self._places: list[np.ndarray] = []
+        self._edges = {2: CornerEdges(), 3: CornerEdges()}
         self._named = np.empty(0, dtype=bool)
+        self._corners = np.empty(0, dtype=bool)
 
     def read_lines(self, text: bytes) -> None:
         """Take the next whole lines of the file."""
@@ -484,6 +494,7 @@ class _MshReader:
             self._order = _order_of(rows)
             self._mesh = ClosedMesh(self._order)
             self._named = np.zeros(self._lines[_NODES], dtype=bool)
+            self._corners = np.zeros(self._lines[_NODES], dtype=bool)
             self._element_rows = {
                 dimension: _element_row(dimension, self._order) for dimension in _CODES
             }
@@ -497,6 +508,7 @@ class _MshReader:
             nodes = self._nodes_of(3, rows[start:])
             self._mesh.add_tetrahedra(nodes)
             self._named[nodes - 1] = True
+            self._corners[nodes[:, :4] - 1] = True
 
     def _nodes_of(self, dimension: int, rows: bytes) -> np.ndarray:
         """The nodes of the elements ``rows``, all of ``dimension``, once they are nodes of the file; counts the
@@ -516,6 +528,9 @@ class _MshReader:
             found[divmod(tag, _NUMBERS_END)] += count
         if len(found) > _MOST_GROUPS:
             raise ValueError("has more physical groups than a design has")
+        if found.total() > _MOST_ELEMENTS:
+            raise ValueError(f"holds more than {_MOST_ELEMENTS} elements of one kind")
+        self._edges[dimension].add(attributes, nodes[:, : dimension + 1])
         return nodes
 
     def _require_nodes(self, rows: bytes) -> None:
@@ -529,6 +544,7 @@ class _MshReader:
         first = self._lines[_NODES] + 1
         if (nodes[:, 0] != np.arange(first, first + found)).any():
             raise ValueError("does not number its nodes 1, 2, 3 and so on")
+        self._places.append(nodes[:, 1:])
 
     def contents(self) -> MeshContents:
         """The contents, once the file is whole and each section holds as many lines as it states."""
@@ -544,8 +560,59 @@ class _MshReader:
         # MFEM leaves such a node out.  Gmsh writes none, so the elements name another node in its place.
         if not self._named.all():
             raise ValueError("has a node that no tetrahedron names")
-        tetrahedra = self._elements[3].total()
-        return MeshContents(nodes, tetrahedra, self._groups(), self._order)
+        tetrahedra, groups = self._elements[3].total(), self._groups()
+        statistics = self._statistics(nodes, groups)
+        return MeshContents(nodes, tetrahedra, groups, self._order, statistics)
+
+    def _statistics(
+        self, nodes: int, groups: Mapping[tuple[int, int], MeshGroup]
+    ) -> dict[str, Any]:
+        """What a report shows of the mesh, in the fields the mesh manifest states it in."""
+        places = np.concatenate(self._places)
+        lengths = {
+            (dimension, attribute): record
+            for dimension, edges in self._edges.items()
+            for attribute, record in edges.lengths(places).items()
+        }
+        all_lengths = self._edges[3].all_lengths(places)
+        counts = {
+            dimension: found.total() for dimension, found in self._elements.items()
+        }
+        codes = {dimension: _CODES[dimension][self._order - 1] for dimension in counts}
+        return {
+            "node_count": nodes,
+            "element_count": sum(counts.values()),
+            "element_types": [
+                element_type(
+                    dimension,
+                    self._order,
+                    codes[dimension],
+                    comb(self._order + dimension, dimension),
+                    count,
+                )
+                for dimension, count in counts.items()
+            ],
+            "physical_regions": [
+                {
+                    "dimension": dimension,
+                    "attribute": attribute,
+                    "name": groups[dimension, attribute].name,
+                    "element_count": groups[dimension, attribute].elements,
+                    "element_types": {
+                        str(codes[dimension]): groups[dimension, attribute].elements
+                    },
+                    "corner_chord_edge_lengths": record,
+                }
+                for (dimension, attribute), record in sorted(lengths.items())
+            ],
+            "tetrahedral_topology": {
+                "vertices": int(np.count_nonzero(self._corners)),
+                "edges": all_lengths["count"],
+                "faces": self._mesh.faces(),
+                "tetrahedra": counts[3],
+            },
+            "corner_chord_edge_lengths": all_lengths,
+        }
 
     def _groups(self) -> dict[tuple[int, int], MeshGroup]:
         """The physical groups that have elements or a name."""

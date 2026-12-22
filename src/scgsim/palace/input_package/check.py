@@ -3,13 +3,14 @@
 ``check_input_package`` reads the archive once.  Its files must be exactly the ones its record lists and its
 problem and route allow (``contents``), each with the listed size and SHA-256, and the record must have the
 expected id.  Then the content: every record is JSON of a version this SCGSim reads, the mesh is one
-(``mesh_file``), and ``config.json`` names no file but the run folder's own (``config_values``).  Last, the records
+(``mesh_file``), ``config.json`` names no file but the run folder's own (``config_values``), and no record names a
+folder of another computer (``record_texts``).  Last, the records
 must describe one model of one problem, by the checks a returned run folder passes (``results``), so that a package
 which passes is not refused when its result is read, and the model summary must be the one of these files
-(``summary``).  ``mesh_records`` compares the mesh with the records of it, ``geometry_records`` the records of the
-model with each other and ``config_records`` the config with the records of its settings; ``config_settings``
-applies the checks of ``write_config()`` to the settings only the config has.  A declared convergence must be one of
-this config.
+(``summary``).  ``mesh_records`` compares the mesh with the records of it; ``geometry_records`` and
+``config_records`` write again what ``mesh()`` and ``write_config()`` make from the geometry sidecar, and compare it;
+``config_settings`` applies the checks of ``write_config()`` to the settings only the config has.  A declared
+convergence must be one of this config.
 
 Every problem found is noted, and all are raised together as one ``InputPackageError``.
 """
@@ -84,11 +85,12 @@ from .contents import (
     package_id,
     required_files,
 )
-from .geometry_records import note_geometry_records, note_model_groups
+from .geometry_records import note_geometry_records
 from .mesh_file import MeshContents, mesh_contents
 from .mesh_records import note_mesh_records
 from .package import InputPackage
-from .problems import MOST_PROBLEMS, Problems, require_equal
+from .problems import MOST_PROBLEMS, Problems, differences, require_equal
+from .record_texts import note_local_paths
 from .summary import (
     ConvergenceSummary,
     InputPackageSize,
@@ -162,6 +164,7 @@ def checked_package(
         note_config_values(
             records[CONFIG], record["problem"], mesh=mesh, problems=problems
         )
+    note_local_paths(records, problems)
     # The checks across the records say nothing useful of a package that is not whole.
     problems.refuse_any()
     plan = None
@@ -170,12 +173,12 @@ def checked_package(
     problems.refuse_any()
     _note_model(record, records, mesh, plan, problems)
     note_config_settings(records, record["problem"], problems)
-    note_config_records(records, record["problem"], plan, problems)
-    note_model_groups(records, record["problem"], problems)
     note_mesh_records(records, files[mesh], contents, problems)
-    sidecar = geometry_sidecar(record["route"])
-    if sidecar in records:
-        note_geometry_records(records, sidecar, files[sidecar]["sha256"], problems)
+    route = record["route"]
+    sidecar_sha256 = files[geometry_sidecar(route)]["sha256"]
+    groups = note_geometry_records(records, route, sidecar_sha256, problems)
+    if groups is not None:
+        note_config_records(records, record["problem"], groups, plan, problems)
     problems.refuse_any()
     size = package_size(records[CONFIG], files[mesh]["bytes"], contents)
     convergence = convergence_summary(plan)
@@ -285,6 +288,9 @@ def _note_model(
     with problems.noted(CONVERGENCE_PLAN):
         if plan is not None:
             require_equal("problem", plan.problem, problem)
+            stated = records[CONVERGENCE_PLAN]
+            for name, here, there in differences(stated, plan.to_payload()):
+                raise ValueError(f"{name}: {found_text(here, there)}")
             require_countable_sweep(config)
             require_plan_of_config(plan, PlanContext.of(config, index_map))
             convergence_summary(plan)  # Refuses a name that cannot be shown.

@@ -671,7 +671,8 @@ class PalaceSimulation(ABC):
         Raises:
             ValueError: ``write_config()`` has not written the config of the current mesh.
             FileExistsError: ``path`` is there already.
-            InputPackageError: a package cannot carry something of this simulation; nothing is written.
+            InputPackageError: a package cannot carry something of this simulation, such as a sweep of more than
+                1,048,576 frequencies; nothing is written.
         """
         self._require("write_input_package", self.config_path)
         mesh = self._require("write_input_package", self._mesh_result)

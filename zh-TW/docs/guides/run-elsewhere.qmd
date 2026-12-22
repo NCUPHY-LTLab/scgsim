@@ -253,6 +253,8 @@ result.source_input["input_id"]  # 你當初拿到的輸入 ID
 
 ### SCGSim 拒絕時 {#package-refused}
 
+`write_input_package` 也可能拒絕，例如 Driven 掃頻超過 1,048,576 個頻率。訊息會說明要改什麼；[所有這類情形](../reference/specs/execution-profiles.qmd#package-check)列在參考文件裡。
+
 檢查拒絕套件時，不會寫出任何東西。訊息會列出有哪些問題，每一項都寫出問題所在的檔案，並在方括號裡附上代碼：
 
 | 代碼 | 怎麼做 |

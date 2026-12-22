@@ -1,9 +1,9 @@
 """What an input package holds: the exact files of each problem and route, and the record that lists them.
 
 A package holds data only.  Its files are named here one by one, never by a folder or a pattern, and each is
-there because Palace, the handoff or the reading of a result reads it, or because it is the record the config
-stage keeps of its materials, ports and numerical controls.  The layout, the geometry files, the reports and the
-logs of the run folder stay where it was meshed.
+there because Palace, the handoff or the reading of a result reads it, because the check compares the others with
+it, or because it is the record the config stage keeps of its materials, ports and numerical controls.  The layout,
+the geometry files, the reports and the logs of the run folder stay where it was meshed.
 
 ``input_package.json`` (``PackageRecord``) names the problem, the route, the SCGSim that wrote the package, the
 model summary (``summary``) and every other file with its size and SHA-256.  It has one form, the canonical JSON of
@@ -82,14 +82,13 @@ def package_id(record: PackageRecord) -> str:
 def required_files(problem: str, route: str) -> set[str]:
     """The files every package of ``problem`` on ``route`` holds, besides its mesh.
 
-    The geometry sidecar is what an Electrostatic result reads its Surface-EPR conductors from and what
-    ``EigenmodeSim.reuse_mesh`` reads the groups of a returned mesh from; nothing reads it for a Driven run.
+    The geometry sidecar is what the check compares the other records with (``geometry_records``).  An
+    Electrostatic result reads its Surface-EPR conductors from it, and ``EigenmodeSim.reuse_mesh`` the groups of a
+    returned mesh.
     """
-    files = {*_ALWAYS, route_provenance(route)}
+    files = {*_ALWAYS, route_provenance(route), geometry_sidecar(route)}
     if problem in {EIGENMODE.name, DRIVEN.name}:
         files.add(PORT_INFORMATION)
-    if problem in {ELECTROSTATIC.name, EIGENMODE.name}:
-        files.add(geometry_sidecar(route))
     return files
 
 
@@ -158,7 +157,7 @@ def package_record(payload: dict[str, Any], problems: Problems) -> PackageRecord
         "problem": (payload["problem"] in tuple(PROBLEMS), f"one of {tuple(PROBLEMS)}"),
         "route": (payload["route"] in ("A", "B"), "'A' or 'B'"),
         "scgsim_version": (
-            _matches(_VERSION, payload["scgsim_version"]),
+            is_version(payload["scgsim_version"]),
             "a version number",
         ),
         "files": (
@@ -180,6 +179,11 @@ def package_record(payload: dict[str, Any], problems: Problems) -> PackageRecord
 def is_sha256(value: object) -> bool:
     """Whether ``value`` is a SHA-256 as SCGSim writes one: 64 lowercase hex digits."""
     return _matches(_SHA256, value)
+
+
+def is_version(value: object) -> bool:
+    """Whether ``value`` is the version of an SCGSim."""
+    return _matches(_VERSION, value)
 
 
 def _are_packaged_files(value: object) -> bool:
@@ -210,6 +214,7 @@ __all__ = [
     "PackageRecord",
     "PackagedFile",
     "is_sha256",
+    "is_version",
     "note_other_files",
     "optional_files",
     "package_id",

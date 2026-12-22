@@ -10,8 +10,10 @@ import gzip
 import hashlib
 import io
 import json
+import resource
 import tarfile
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -67,6 +69,19 @@ class Packed:
     def problems(self) -> list[tuple[str, str]]:
         """The path and code of each problem the check finds."""
         return [(item["path"], item["code"]) for item in self.refusal().problems]
+
+
+@contextmanager
+def little_memory() -> Iterator[None]:
+    """2 GiB more than now: code that lists a count some file only states fails here, and does not fill the computer."""
+    pages = int(Path("/proc/self/statm").read_text().split()[0])
+    now = pages * resource.getpagesize()
+    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    resource.setrlimit(resource.RLIMIT_AS, (now + (2 << 30), hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_AS, (soft, hard))
 
 
 def simulation(problem: str, directory: Path):
@@ -164,7 +179,9 @@ def tarred(
     with tarfile.open(fileobj=text, mode="w", format=tarfile.GNU_FORMAT) as target:
         for entry, data in entries:
             target.addfile(entry, io.BytesIO(data))
-    archive.write_bytes(gzipped(text.getvalue()))
+        end = target.offset
+    # Two empty blocks end the archive; tarfile writes more of them.
+    archive.write_bytes(gzipped(text.getvalue()[:end] + bytes(1024)))
 
 
 def gzipped(content: bytes) -> bytes:

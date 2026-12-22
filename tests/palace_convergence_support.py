@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from palace_mesh_file_support import MESHER, built_mesh, mesh_statistics
+from palace_mesh_file_support import built_mesh, meshing_record
 from palace_sgb_support import (
     MATERIALS,
     effective_input,
@@ -24,6 +24,7 @@ from scgsim.contracts.palace_run_folder import (
     BUILD_INPUT_SCHEMA,
     MESH,
     MESH_MANIFEST,
+    SOURCE_STACK,
     geometry_sidecar,
     route_provenance,
 )
@@ -31,7 +32,7 @@ from scgsim.geometry.source.surface_epr_specs import normalize_surface_epr_specs
 from scgsim.geometry.surface_epr.insets import inset_requests
 from scgsim.palace import DrivenSim, EigenmodeSim, ElectrostaticSim, Points
 from scgsim.palace.mesh.build import MeshBuildResult
-from scgsim.palace.mesh.manifest import build_mesh_manifest
+from scgsim.palace.mesh.manifest import SGB_RUNTIME_AUTHORITY, build_mesh_manifest
 from scgsim.palace.mesh.physical_groups import groups_from_sidecar
 from scgsim.palace.simulation.lifecycle import Stage
 from scgsim.palace.source.ports import LayoutPortBinding
@@ -87,14 +88,19 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
             "stack_sha256": "0" * 64,
             "surface_epr_specs_sha256": None,
         },
-        meshing={
-            "recipe": {"name": "feature", "version": "1"},
-            "mesher": MESHER,
-            "statistics": mesh_statistics(groups),
-        },
+        meshing=meshing_record(groups),
     )
     (run / MESH_MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
-    (run / route_provenance("B")).write_text('{"route": "B"}\n', encoding="utf-8")
+    provenance = {
+        "scgsim_version": "4.3.0",
+        "route": "B",
+        "geometry_authority": SGB_RUNTIME_AUTHORITY,
+        "run_dir": ".",
+        "stack_path": SOURCE_STACK,
+        "xao_path": "geometry/semantic_geometry_route_b.xao",
+        "sidecar_path": geometry_sidecar("B"),
+    }
+    (run / route_provenance("B")).write_text(json.dumps(provenance), encoding="utf-8")
     sim.output_dir = run
     sim._materials = MATERIALS  # noqa: SLF001 -- stands for set_plan()
     # Stands for set_plan() of a plan prepared with these Surface-EPR specs, or with none.

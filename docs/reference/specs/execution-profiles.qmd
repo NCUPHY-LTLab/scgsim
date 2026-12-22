@@ -426,7 +426,7 @@ These files, under the names they have in the run folder, and no other:
 | `metadata/mesh_manifest.json`, `metadata/palace_index_map.json`, `metadata/route_a_provenance.json` or `metadata/route_b_provenance.json` | every problem | the run folder and the result |
 | `metadata/palace_material_resolution.json`, `metadata/palace_numerical_controls.json` | every problem | the record of the materials and numerical settings the config was made from |
 | `metadata/port_information.json` | Eigenmode, Driven | the record of the ports |
-| `geometry/semantic_geometry_route_a.sidecar.json` or `geometry/semantic_geometry_route_b.sidecar.json` | Electrostatic, Eigenmode | the names of conductors and surfaces, for a Surface-EPR correction and for `reuse_mesh` from the result |
+| `geometry/semantic_geometry_route_a.sidecar.json` or `geometry/semantic_geometry_route_b.sidecar.json` | every problem | the model the other records were made from: the check compares them with it. Also the names of conductors and surfaces, for a Surface-EPR correction and for `reuse_mesh` from the result |
 | `metadata/palace_convergence_plan.json` | every problem, when a convergence is declared | stopping the solve, and the result |
 | `metadata/surface_epr_correction.json` | Electrostatic, when a correction is set | the result |
 | `metadata/reused_mesh.json` | Eigenmode after `reuse_mesh` | naming the mesh to solve, and the result |
@@ -435,10 +435,11 @@ The layout (GDS), the CAD files of the geometry (BREP, XAO, STEP), the mesh
 quality report and all logs stay with the preparer. The results, fields and
 reports of a run prepared from a package are those of one prepared directly.
 
-The archive holds plain files only, without an owner, a group or a time, and its
-gzip header has no file name and no time either, so the same files give the
-same bytes. SCGSim takes an archive only in this form, with nothing after it: one
-that was unpacked and packed again with another program is refused. An entry for
+The archive holds plain files only, without an owner, a group or a time, it ends
+with two empty blocks, and its gzip header has no file name and no time either,
+so the same files give the same bytes. SCGSim takes an archive only in this form,
+with nothing after it: one that was unpacked and packed again with another
+program is refused. An entry for
 a folder is refused too, because the list names files only, so the input ID
 would not cover it.
 
@@ -461,7 +462,7 @@ alone, for example to show it to the person who approves a job:
 | `size.max_refinement_passes` | how many times the mesh may be refined and solved again, `Model.Refinement.MaxIts` of the config. The first solve is not counted: with 5, the model is solved at most 6 times |
 | `convergence` | `null` when no convergence is declared; otherwise the two fields below |
 | `convergence.minimum_converged_passes` | at how many passes in a row every criterion must hold |
-| `convergence.criteria` | a list with, for each criterion, its `quantity`; its `measure`, `change_from_previous_pass` or `value`; the `limit` of that measure; and the limit's `unit`: `%` for a relative change, `1` for a number without a unit |
+| `convergence.criteria` | a list with, for each criterion, its `quantity`; its `measure`, `change_from_previous_pass` or `value`; the `relation` the measure must have to the `limit`, `<=`, or `<` for Maximum Delta S; the `limit`; and the limit's `unit`: `%` for a relative change, `1` for a number without a unit. A terminal in the name of a quantity is in quotation marks when its own name has a bracket, comma, colon or quotation mark, or starts or ends with a space, so that no two quantities have the same name |
 | `files` | the `path`, the size in `bytes` and the `sha256` of every other file, sorted by path |
 
 `write_input_package` computes the summary from the files it packs; nobody types
@@ -517,20 +518,29 @@ took.
   `Problem.Output` is `results/palace` and `Model.Refinement.UniformLevels` is 0.
   Every other text is a plain word of letters, digits, spaces, `_`, `+` and `-`,
   so none can be a path or a command.
+- **Its records have only the fields SCGSim writes.** Any other field is refused,
+  except a parameter of a mesh recipe, which can be your own. No text in a record
+  starts like a path of a computer: with `/`, `~/`, a drive letter or `file:`.
 - **Its records describe one model,** as [reading a result](#handoff-lifecycle)
   requires of a returned run: the mesh manifest and the geometry sidecar name
   the same model and groups, the surfaces the result is read with are in both,
-  and the summary is that of the files. The mesh file has the groups its manifest
-  states, with as many elements in each, and elements of the order it states. Of
-  a mesh Palace refined, the elements it had before are compared; on Route A
-  there may be more of them, because Palace splits the mesh at the conductor
-  sheets. The records of the materials and the ports are those of `config.json`,
+  and the summary is that of the files. What the manifest and the index map say
+  of the groups and ports is what the sidecar gives. A port points as its sheet was
+  drawn; only an excited port of a Driven run may point the other way. The mesh file has the groups its
+  manifest states and elements of the order it states, and every number the
+  manifest states of the mesh, such as the edges of its tetrahedra and their
+  lengths, is counted again in the file. Of a mesh Palace refined, the elements
+  it had before are compared; on Route A there may be more of them, because
+  Palace splits the mesh at the conductor sheets. The records of the materials
+  and the ports are those of `config.json`,
   and a declared convergence reads the numbers this `config.json` gives for each
   name it shows. The record of a mesh Palace refined must state the tetrahedra
   the file holds, when it states them.
 - **`write_config()` would write this `config.json`.** The numerical settings in
   their record give exactly what `Problem`, `Model` and `Solver` hold, apart from
-  the problem's own block, such as `Solver.Eigenmode`. What a simulation refuses
+  the problem's own block, such as `Solver.Eigenmode`. The geometry sidecar, with
+  the names, films and constants the package states, gives exactly what
+  `Boundaries` and `Domains` hold. What a simulation refuses
   is refused here too, such as a refinement of a reused mesh, a declared
   convergence that the refinement passes cannot reach, a conductor that is
   neither a terminal nor ground, or a sweep Palace could not solve.
@@ -539,23 +549,40 @@ What only one file states cannot be compared: the material constants, the
 element values, the modes, the frequencies and the saved fields are in
 `config.json` alone. The check refuses a value no simulation takes, such as a
 negative permittivity; only the input ID tells you that the others are the ones
-you expect. The constants of the material named `vacuum` are not a choice: it
+you expect. The same holds for a value that every file states alike but the
+mesh does not show, such as the inset margin of a Surface-EPR film. The constants of the material named `vacuum` are not a choice: it
 has relative permittivity 1 and no loss, as
 [`plan.set_vacuum_region()`](geometry-plan.qmd#vacuum-region) requires, and a
-package with others is refused.
+package with others is refused. How the mesh was made is in its manifest alone:
+the mesh settings, the number of rounds, the worst element quality and the
+version of Gmsh. So is where a reused mesh came from in its own record: the
+returned run, the pass, the Palace that wrote it and the element values before
+the change. A result shows them as stated.
+
+Such values must still fit together. A Surface-EPR film that names a material
+has the permittivity of the volumes of that material. The mesh manifest states a
+mesh that `mesh()` delivers: within its budgets, and with no element below the
+quality threshold unless the recipe only reports the quality. The mesh of a
+returned run is where a run folder has the mesh of the pass it states.
 
 `write_input_package` makes the same check, so it can refuse a simulation that
-`write_config()` accepts. It does in these two cases:
+`write_config()` accepts. It does in these cases:
 
 - The stack has a `VACUUM_REGION` of its own, and its material `vacuum` has
   other constants. Give that material another name, such as `air`.
 - A criterion of the declared convergence names a terminal, and that name has a
   character that cannot be printed, such as a line break or a no-break space.
   Whoever approves the package could not see it. Rename the terminal.
-
-A record in `metadata/` may have a field that no program reads, except the
-record of the numerical settings. It is not refused: it changes neither the
-solve nor the result, and the input ID covers it.
+- A name you chose, such as that of a terminal, a material or a mesh recipe,
+  starts like a path of a computer. Rename it.
+- A Driven sweep has more than 1,048,576 frequencies. The points of all its
+  ranges are added up, so a frequency in two ranges counts twice, and an
+  adaptive sweep counts the frequencies it evaluates, not the ones it solves.
+  Use fewer points.
+- The mesh is reused from a run that an SCGSim before 4.3.0 prepared, and its
+  records hold a text that could name a folder: the message of Gmsh when its first
+  algorithm failed, or a layout cell with `/` or `\` in its name. Reuse the mesh of a run
+  prepared with 4.3.0 or later.
 
 The check does not judge the mesh or the physics, and Palace reads the mesh
 itself. A platform should run Palace for a package with no more rights than the
@@ -563,11 +590,11 @@ job needs.
 
 `check_input_package` reads the JSON files into memory, at most 64 MiB of them
 together, with `input_package.json`; the largest set SCGSim has written for a design so far has 7 MB. Files
-made to take much memory made the check use 1.7 GB. `palace.msh` is read in
-blocks and has no limit. The elements of a mesh Palace refined are held in
-memory: a mesh of 7 million tetrahedra took 1.3 GB. A file that states more than
-33 million elements is refused, and one made to take much memory below that
-limit took 6 GB. A small archive can unpack to a very large mesh, so limit
+made to take much memory made the check use 1.7 GB. A mesh is read in blocks, but
+its nodes and edges, or the elements of a mesh Palace refined, are held in
+memory: a `palace.msh` of 2.2 million tetrahedra took 0.42 GB, and a refined mesh
+of 7 million 1.3 GB. A file with more than 33 million tetrahedra is refused; one
+made to take much memory below that limit took 12 GB. A small archive can unpack to a very large mesh, so limit
 the size of what you accept and the time of the check, and compare
 `package.size.mesh_bytes` with the free disk space before the next call.
 
@@ -608,8 +635,8 @@ whatever the package holds, so it can be stored and shown as it is:
 | `too_large` | The JSON files, with `input_package.json`, are larger than the limit together |
 | `invalid_json` | A record is not a JSON object, or gives a key twice |
 | `not_a_mesh` | The mesh is not a mesh file as SCGSim or Palace writes it, or does not hold the nodes and elements it states |
-| `not_allowed_value` | `config.json` has a key SCGSim does not write there, or a value that breaks the rules above |
-| `inconsistent_records` | Two files do not describe the same model, or `write_config()` would not write such a config |
+| `not_allowed_value` | `config.json` has a key SCGSim does not write there, or a value that breaks the rules above, or a text in a record starts like a path of a computer |
+| `inconsistent_records` | Two files do not describe the same model, a record is not as SCGSim writes it, or `write_config()` would not write such a config |
 
 A wrong argument, such as an `expected_input_id` that is no SHA-256, is an
 ordinary `ValueError`.
@@ -640,7 +667,8 @@ of its own. The script of `sim.prepare_handoff()` does none of this.
 
 `output_dir` and the `.tar.gz` beside it must not exist yet, and `output_dir`
 must be outside any other run folder. The folder is moved into place only when
-it is finished, so a refused or failed call leaves nothing behind. If the
+it is finished, so a refused or failed call leaves neither the folder nor the
+archive. Folders above `output_dir` that did not exist are made, and stay. If the
 package changed since it was checked, the call refuses it.
 
 Your umask decides who may read the folder and the `.tar.gz`, as for any file

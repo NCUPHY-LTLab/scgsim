@@ -155,7 +155,7 @@ sim.set_convergence(
 
 | 物理量 | 適用於 | 每個回合（pass）讀取 |
 |---|---|---|
-| `Capacitance.element(a, b)`、`.diagonal()`、`.sub_diagonal(offset=1)`、`.off_diagonal()`、`.matrix()`、`.elements([(a, b), ...])` | `ElectrostaticSim` | `terminal-C.csv` 中 Maxwell 矩陣的元素 `C[a][b]`，以端子命名。`sub_diagonal` 依加入順序配對相隔 `offset` 的端子；`off_diagonal` 與 `matrix` 對每一對不同端子各取一次。 |
+| `Capacitance.element(a, b)`、`.diagonal()`、`.sub_diagonal(offset=1)`、`.off_diagonal()`、`.matrix()`、`.elements([(a, b), ...])` | `ElectrostaticSim` | `terminal-C.csv` 中 Maxwell 矩陣的元素 `C[a][b]`，以端子命名。`sub_diagonal` 依加入順序配對相隔 `offset` 的端子；`off_diagonal` 與 `matrix` 對每一對不同端子各取一次。端子名稱含有方括號、逗號、冒號或引號時，報告會為它加上引號：`C["pad, left"][ground]`。 |
 | `ModeFrequency(modes=None)` | `EigenmodeSim` | `eig.csv` 中每個選定模態的 `Re{f}`，單位 GHz；`None` 選取所有計算出的模態。 |
 | `SurfaceEpr(interface_kind, margin_um=None, modes=None, terminals=None)` | 兩者 | 一種介面類型的參與比：其整個表面各列的總和，或其在 `margin_um` 的邊距列總和。每個模態（`modes=`，Eigenmode）或每個激發（`terminals=`，Electrostatic）一個數；`None` 選取全部。`SurfaceEpr.each("MA", "MS", "SA")` 以同一門檻為每種類型宣告一個條件。 |
 | `ErrorIndicator()` | 兩者 | Palace 寫入 `error-indicators.csv` 的 `Norm`。 |
