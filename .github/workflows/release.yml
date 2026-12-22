@@ -91,7 +91,7 @@ jobs:
           uv venv --seed --python 3.12 "$RUNNER_TEMP/clean"
           cd "$RUNNER_TEMP/dist"
           sha256sum --check --strict SHA256SUMS
-          "$RUNNER_TEMP/clean/bin/python" -I -m pip --isolated install --require-hashes -r "scgsim-$VERSION-requirements.txt"
+          "$RUNNER_TEMP/clean/bin/python" -I -m pip --isolated install --require-hashes --only-binary :all: -r "scgsim-$VERSION-requirements.txt"
           "$RUNNER_TEMP/clean/bin/python" -I -m pip --isolated install --no-deps "scgsim-$VERSION-py3-none-any.whl"
           "$RUNNER_TEMP/clean/bin/python" -m pip check
           cd "$RUNNER_TEMP"

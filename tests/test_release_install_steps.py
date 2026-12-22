@@ -77,7 +77,7 @@ def test_files_that_match_the_record_are_installed(host):
     assert _run(host) == (
         0,
         [
-            f"-I -m pip --isolated install --require-hashes -r {LOCKED}",
+            f"-I -m pip --isolated install --require-hashes --only-binary :all: -r {LOCKED}",
             f"-I -m pip --isolated install --no-deps {WHEEL}",
             "-I -c import scgsim",
         ],

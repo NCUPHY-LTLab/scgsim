@@ -247,7 +247,7 @@ sha256sum --check --strict <<'RECORDED' &&
 RECORDED
 mkdir scgsim-<version> &&
 python3 -I -m venv scgsim-<version> &&
-PIP_CONFIG_FILE=/dev/null scgsim-<version>/bin/python -I -m pip --isolated install --require-hashes -r scgsim-<version>-requirements.txt &&
+PIP_CONFIG_FILE=/dev/null scgsim-<version>/bin/python -I -m pip --isolated install --require-hashes --only-binary :all: -r scgsim-<version>-requirements.txt &&
 PIP_CONFIG_FILE=/dev/null scgsim-<version>/bin/python -I -m pip --isolated install --no-deps scgsim-<version>-py3-none-any.whl &&
 scgsim-<version>/bin/python -I -c "import scgsim"
 ```
@@ -255,7 +255,9 @@ scgsim-<version>/bin/python -I -c "import scgsim"
 Each step runs only when the one before it succeeded. Every install gets a
 folder of its own, and `mkdir` stops when the folder exists: earlier installs
 stay as they are, and pip never meets a dependency that is already installed,
-which it would keep without checking its hash. `-I`, `--isolated` and
+which it would keep without checking its hash. `--only-binary :all:` keeps pip
+from building a dependency from its source, which would download build tools
+that the list does not lock. `-I`, `--isolated` and
 `PIP_CONFIG_FILE=/dev/null` keep the host's `PYTHONPATH`, `PIP_*` variables and
 pip configuration files from sending the install elsewhere; a host that reaches
 PyPI through a mirror adds `--index-url` to the first `pip` line. The last line
