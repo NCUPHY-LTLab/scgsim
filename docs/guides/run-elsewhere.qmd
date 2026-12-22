@@ -147,9 +147,9 @@ any folder: each run reads and writes the run folder its script is in. The log
 goes to that folder's `logs/` as usual, and also to the output of the job.
 
 - **The job decides the resources.** The `#SBATCH` lines in `run_palace.sbatch`
-  have no effect here, the time limit included. Ask for at least the nodes,
-  processes, CPUs and memory you prepared the run with. In a larger job, Palace
-  still uses the numbers you prepared.
+  have no effect here, the time limit included. Ask for at least the nodes, CPUs
+  and memory you prepared the run with. In a larger job, Palace still uses the
+  numbers you prepared.
 - **A job that is too small does not start Palace.** The script ends with exit
   code 5, and the last line of the log says what is missing.
 - **Start it without `srun`.** `srun` and the shell of `srun --pty bash` already

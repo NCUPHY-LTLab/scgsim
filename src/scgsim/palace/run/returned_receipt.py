@@ -39,11 +39,7 @@ from scgsim.contracts.palace_field_manifest import (
     field_manifest,
     writes_paraview_fields,
 )
-from scgsim.contracts.palace_job_allocation import (
-    job_allocation,
-    job_problems,
-    run_layout,
-)
+from scgsim.contracts.palace_job_allocation import job_problems, run_layout
 from scgsim.contracts.palace_run_folder import (
     ADAPTED_MESH_SUFFIXES,
     CONFIG,
@@ -166,9 +162,11 @@ _LAUNCH_TIMED_OUT = 124
 def _check_job(argv: list[str]) -> int:
     """Compare the running Slurm job with the handoff's resources, then start the run's processes once for nothing.
 
-    The command after ``--`` starts ``true`` as the script starts Palace: with the solver's launcher and layout.
-    Only Slurm knows whether it can start that now, since another step of the job may hold the CPUs, and it would
-    let the solve wait for them until the job's time limit.
+    The command after ``--`` is ``timeout <seconds>`` and then what starts ``true`` as the script starts Palace: with
+    the solver's launcher and layout.  Only Slurm knows whether it can start that now, since another step of the job
+    may hold the CPUs, and it would let the solve wait for them until the job's time limit.  A waiting ``srun``
+    prints nothing, and when ``timeout`` ends it a message about something else, so the wait is announced and its
+    end explained here.
     """
     split = argv.index("--")
     options, launch = argv[:split], argv[split + 1 :]
@@ -176,34 +174,40 @@ def _check_job(argv: list[str]) -> int:
         description="Check that the running Slurm job can hold the run before Palace starts.",
     )
     parser.add_argument("run_dir", type=Path, help="The run folder of the handoff.")
-    parser.add_argument("--tasks", required=True, help="The job's own SLURM_NTASKS.")
     parser.add_argument(
-        "--cpus-per-task", required=True, help="The job's own SLURM_CPUS_PER_TASK."
+        "--submitted-as",
+        nargs=2,
+        metavar=("NTASKS", "CPUS_PER_TASK"),
+        help="The job's own two numbers, for a launcher that starts those.",
     )
     args = parser.parse_args(options)
-    resources = read_json(args.run_dir / HANDOFF_METADATA)["requested_resources"]
-    launcher = resources.get("launcher", "srun")
-    run = run_layout(resources)
+    run = run_layout(read_json(args.run_dir / HANDOFF_METADATA)["requested_resources"])
     problems = job_problems(
-        job_allocation(os.environ, tasks=args.tasks, cpus_per_task=args.cpus_per_task),
+        os.environ,
         run,
-        [launcher] if isinstance(launcher, str) else launcher,
+        submitted_as=tuple(args.submitted_as) if args.submitted_as else None,
     )
-    if not problems:
-        exit_code = subprocess.run(launch, check=False).returncode
-        if exit_code == 0:
-            print(f"The run starts in this Slurm job: {run}.")
-            return 0
-        problems = [
-            "another step of the job (another srun) holds the CPUs the run needs, or Slurm could not start the "
-            "processes in time"
-            if exit_code == _LAUNCH_TIMED_OUT
-            else f"the launcher could not start the run's processes in it (exit code {exit_code}, its message "
-            "is above)"
-        ]
+    if problems:
+        print(
+            f"This Slurm job cannot hold the run, {run}: {'; '.join(problems)}. Palace was not started. Submit a "
+            "job that fits the run, or prepare a handoff for this job."
+        )
+        return JOB_ALLOCATION_EXIT_CODE
+    seconds = launch[1]
     print(
-        f"This Slurm job cannot hold the run, {run}: {'; '.join(problems)}. Palace was not started. Submit the "
-        "job for at least the resources the handoff was prepared with, or prepare a handoff for this job."
+        f"This Slurm job is large enough for the run, {run}. Starting its processes once, for at most {seconds} s, "
+        "to see that Slurm can start them now.",
+        flush=True,
+    )
+    exit_code = subprocess.run(launch, check=False).returncode
+    if exit_code == 0:
+        return 0
+    print(
+        f"Slurm did not start the run's processes within {seconds} s: another srun of this job probably holds the "
+        "CPUs. Palace was not started. Start the script again when that srun has ended, or in a job of its own."
+        if exit_code == _LAUNCH_TIMED_OUT
+        else f"The launcher could not start the run's processes in this job: exit code {exit_code}, its message is "
+        "above. Palace was not started."
     )
     return JOB_ALLOCATION_EXIT_CODE
 

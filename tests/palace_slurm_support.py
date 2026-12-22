@@ -8,6 +8,10 @@
 the job has, waits when another step holds them, and stops at two different numbers of CPUs per task.  Otherwise it
 reads its input to the end, as ``srun`` does for its processes, records the launch and runs the command once; the node check's probe it answers for every rank, each on CPUs of its
 own.  It says nothing of what a real Slurm does beyond that.
+
+What it does was compared with Slurm 23.11.11 on one node: the refusals and their text; that a waiting ``srun`` is
+silent, and what it says when it is ended; that ``SLURM_TRES_PER_TASK`` stops it only when no option gives the CPUs;
+that ``SLURM_OVERCOMMIT`` lets processes share CPUs, and a left over ``SLURM_CPU_BIND`` puts them all on the same.
 """
 
 from __future__ import annotations
@@ -55,7 +59,7 @@ def job_environment(
 
 
 _SRUN = """\
-import json, os, re, sys, time
+import json, os, re, signal, sys, time
 
 SPEC = json.loads({spec!r})
 NAMES = {{"nodes": "SLURM_JOB_NUM_NODES", "ntasks": "SLURM_NTASKS", "cpus-per-task": "SLURM_CPUS_PER_TASK"}}
@@ -71,15 +75,19 @@ start = next(i for i, word in enumerate(words) if not word.startswith("-"))
 given = dict(word[2:].split("=", 1) for word in words[:start] if "=" in word)
 layout = {{key: int(given.get(key, os.environ.get(name, 1))) for key, name in NAMES.items()}}
 stated = re.search(r"cpu[:=](\\d+)", os.environ.get("SLURM_TRES_PER_TASK", ""))
-if stated and int(stated[1]) != layout["cpus-per-task"]:
+if stated and "cpus-per-task" not in given and int(stated[1]) != layout["cpus-per-task"]:
     fail("fatal: cpus_per_task set by two different environment variables")
 nodes, tasks, cpus = layout.values()
 if nodes > len(SPEC["cpus"]):
     fail(f"error: Only allocated {{len(SPEC['cpus'])}} nodes asked for {{nodes}}")
-if tasks * cpus > sum(sorted(SPEC["cpus"], reverse=True)[:nodes]):
+room = sum(sorted(SPEC["cpus"], reverse=True)[:nodes])
+if tasks * cpus > room and os.environ.get("SLURM_OVERCOMMIT") != "1":
     fail("error: Unable to create step for job {job}: More processors requested than permitted")
 if SPEC["busy"]:
-    print("srun: Job step creation temporarily disabled, retrying (Requested nodes are busy)", file=sys.stderr, flush=True)
+    signal.signal(signal.SIGTERM, lambda *_: fail(
+        "Cancelled pending job step with signal 15\\n"
+        "srun: error: Unable to create step for job {job}: Job/step already completing or completed"
+    ))
     time.sleep(600)
 command = words[start:]
 sys.stdin.read()
@@ -96,7 +104,7 @@ if command[:3] == ["python3", {probe!r}, "probe"]:
         node, place = divmod(rank, -(-tasks // nodes))
         entry = {{
             "rank": rank, "host": f"node{{node}}", "pid": 1000 + rank, "late_s": 0.0, "cpu_s": 1.0, "memory_s": 1.0,
-            "cores": list(range(place * cpus, (place + 1) * cpus)),
+            "cores": [0] if "mask_cpu" in os.environ.get("SLURM_CPU_BIND", "") else list(range(place * cpus, (place + 1) * cpus)),
         }}
         with open(f"{{command[3]}}/node{{node}}-{{rank}}.json", "w") as handle:
             json.dump(entry, handle)

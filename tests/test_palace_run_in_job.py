@@ -34,11 +34,7 @@ from palace_stop_support import (
     wait_for,
 )
 
-from scgsim.contracts.palace_job_allocation import (
-    job_allocation,
-    job_problems,
-    run_layout,
-)
+from scgsim.contracts.palace_job_allocation import job_problems, run_layout
 from scgsim.contracts.palace_run_folder import (
     CONVERGENCE_DECISION,
     NODE_CHECK_SCRIPT,
@@ -341,17 +337,15 @@ def stopped_before_the_solve(run: SimpleNamespace, started: SimpleNamespace) -> 
     ("resources", "cpus", "stated", "reason"),
     [
         (TWO_NODES, [16], {}, "it has 1 of the 2 nodes"),
-        (SMALL, [16], {"SLURM_NTASKS": "2"}, "it was submitted for 2 of the 4 processes (--ntasks)"),
-        (SMALL, [16], {"SLURM_CPUS_PER_TASK": "1"}, "it was submitted for 1 of the 2 CPUs of a process"),
-        (SMALL, [6], {}, "its nodes have 6 CPUs, which is room for 3 of the 4 processes"),
+        (SMALL, [6], {}, "it has 6 CPUs on a node, which is room for 3 of the 4 processes"),
         (
             {**SMALL, "mem": "8G"},
             [16],
             {"SLURM_MEM_PER_NODE": "4096"},
-            "its nodes have 4096 MiB of memory, and the run needs 8192 MiB on each",
+            "it has 4096 MiB of memory on a node, and the run needs 8192 MiB",
         ),
     ],
-    ids=["nodes", "ntasks", "cpus-per-task", "cpus", "memory"],
+    ids=["nodes", "cpus", "memory"],
 )  # fmt: skip
 def test_too_little_of_a_resource_stops_before_the_solve(
     run, resources, cpus, stated, reason
@@ -373,11 +367,14 @@ def test_a_job_whose_cpus_slurm_does_not_state_stops_before_the_solve(run):
 
 
 def test_cpus_that_another_step_holds_stop_before_the_solve(run):
-    """``srun`` would wait for them until the job's time limit; the script gives it a time, and stops."""
+    """``srun`` would wait for them, silently, until the job's time limit; the script says so, waits a time, and stops."""
     started = in_job(run, [1], busy=True)
     said = stopped_before_the_solve(run, started)
-    assert "another step of the job (another srun) holds the CPUs" in said
-    assert started.log is not None and "Requested nodes are busy" in started.log
+    assert "another srun of this job probably holds the CPUs" in said
+    assert "Start the script again when that srun has ended" in said
+    assert started.log is not None
+    announced = started.log.splitlines()[0]
+    assert "Starting its processes once, for at most 120 s" in announced
 
 
 def test_a_step_slurm_refuses_stops_before_the_solve(run):
@@ -385,7 +382,7 @@ def test_a_step_slurm_refuses_stops_before_the_solve(run):
     small = handoff(run, SMALL)
     environment = job_environment(run.python, "8", SLURM_JOB_NUM_NODES="1")
     started = in_job(small, [4], environment=environment)
-    assert "could not start the run's processes in it (exit code 1" in (
+    assert "could not start the run's processes in this job: exit code 1" in (
         stopped_before_the_solve(small, started)
     )
     assert started.log is not None
@@ -434,6 +431,23 @@ def test_a_larger_job_starts_exactly_the_layout_of_the_resources(run):
         assert seen["SLURM_HINT"] == "nomultithread"
 
 
+def test_a_job_of_one_process_with_many_cpus_holds_several(run):
+    """What counts is what the job has: submitted as 1 process of 8 CPUs, it runs the 4 processes of 2.
+
+    Slurm 23.11 states ``--cpus-per-task=8`` twice, also in ``SLURM_TRES_PER_TASK``.
+    """
+    small = handoff(run, SMALL)
+    started = in_job(
+        small,
+        [8],
+        SLURM_NTASKS="1",
+        SLURM_CPUS_PER_TASK="8",
+        SLURM_TRES_PER_TASK="cpu:8",
+    )
+    assert started.exit_code == 0, started.output + started.errors
+    assert [launch["layout"] for launch in started.launches] == [[1, 4, 2]] * 2
+
+
 def test_what_sbatch_passes_on_and_a_setup_command_sets_reaches_srun(run):
     """The options of ``resources`` that ``sbatch`` gives ``srun``, and one the handoff's setup chooses itself."""
     chosen = handoff(
@@ -459,8 +473,9 @@ def test_another_launcher_needs_a_job_of_exactly_the_layout(run):
     assert started.exit_code == 0, started.output + started.errors
     assert "$STEP_LAYOUT mpirun" not in other.plan.script_path.read_text()
     larger = in_job(other, [16], SLURM_NTASKS="8", SLURM_CPUS_PER_TASK="2")
-    assert "the launcher mpirun starts the processes a job was submitted for" in (
-        stopped_before_the_solve(other, larger)
+    assert (
+        "a launcher other than srun starts the processes a job was submitted for"
+        in (stopped_before_the_solve(other, larger))
     )
 
 
@@ -547,7 +562,7 @@ def test_a_second_run_in_the_same_job_has_a_log_of_its_own(run):
         started = in_job(run, [1])
         assert started.exit_code == 0, started.output + started.errors
         assert started.log is not None and "oom_kill" not in started.log
-        assert started.log.count("The run starts in this Slurm job") == 1
+        assert started.log.count("This Slurm job is large enough for the run") == 1
         resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
     assert earlier.read_text() == "an earlier job\n"
 
@@ -561,7 +576,6 @@ def test_a_second_run_in_the_same_job_has_a_log_of_its_own(run):
         (TWO_NODES, {"SLURM_JOB_CPUS_PER_NODE": "4(x2)"}, True),
         (TWO_NODES, {"SLURM_JOB_CPUS_PER_NODE": "2,6,2"}, True),
         (TWO_NODES, {"SLURM_JOB_CPUS_PER_NODE": "2,2,2,2"}, False),
-        ({**TWO_NODES, "ntasks_per_node": 2}, {"SLURM_JOB_CPUS_PER_NODE": "2,6,2"}, False),
         (SMALL, {"SLURM_JOB_CPUS_PER_NODE": "seven"}, False),
         ({**SMALL, "mem": "8G"}, {"SLURM_JOB_CPUS_PER_NODE": "8"}, True),
         ({**SMALL, "mem": "8G"}, {"SLURM_JOB_CPUS_PER_NODE": "8", "SLURM_MEM_PER_NODE": "8192"}, True),
@@ -574,5 +588,5 @@ def test_a_second_run_in_the_same_job_has_a_log_of_its_own(run):
 )  # fmt: skip
 def test_the_job_is_compared_as_slurm_states_it(resources, environment, enough):
     """The CPUs and memory of each node in Slurm's own notation; a size it does not state is not compared."""
-    job = job_allocation(environment, tasks="", cpus_per_task="")
-    assert (not job_problems(job, run_layout(resources), ["srun"])) is enough
+    problems = job_problems(environment, run_layout(resources), submitted_as=None)
+    assert (not problems) is enough

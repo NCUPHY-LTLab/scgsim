@@ -101,17 +101,17 @@ logged srun $STEP_LAYOUT "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 腳本由自己所在的位置分辨這兩種方式。以 `sbatch` 提交時，Slurm 執行的是放在執行資料夾之外的一份副本；以 `bash` 啟動時，執行的就是執行資料夾裡的那個檔案。這時它絕不採用作業提交時所在的資料夾，因為那可能是另一次執行的資料夾。
 
-這種啟動方式已用代替 Slurm 命令的測試程式驗證過，還沒有在真正的 Slurm 作業裡執行過。
+兩種方式都已在 Slurm 23.11 的單一節點上執行過，當時用一支只寫出結果檔、不求解的程式代替 Palace：結果相同，每個行程拿到的 CPU 相同，收據只有作業與時間不同。還沒有在多個節點的作業裡這樣啟動過。
 
 ### 作業必須夠大 {#inside-a-job-check}
 
 在設定命令之後、節點檢查與 Palace 之前，腳本會把作業和交接的 `resources` 相比。作業有下列任一種情形，腳本就停止：
 
 - 節點數少於 `nodes`；
-- 行程或 CPU 不足：作業提交時的 `--ntasks` 或 `--cpus-per-task` 比較小，或它的節點沒有足夠的 CPU 容納 `ntasks` 個各用 `cpus_per_task` 個 CPU 的行程；你設了 `ntasks_per_node` 時，每個節點最多只計這麼多個行程；
+- 節點上的 CPU 不夠容納 `ntasks` 個各用 `cpus_per_task` 個 CPU 的行程；
 - 節點的記憶體少於 `mem`，或少於這次執行在該節點使用的 CPU 所需的 `mem_per_cpu`。只有你和 Slurm 都寫明記憶體時才會比較。
 
-作業比需要的大沒有關係。接著，腳本會以這次執行的行程配置啟動一個什麼都不做的命令，最多等 120 秒。Slurm 當下無法啟動這些行程時，這一步就會失敗，例如同一個作業裡的另一個 `srun` 正占用那些 CPU。
+比較的是作業實際擁有的資源，不是它提交時的寫法：以一個行程、64 個 CPU 提交的作業，容得下 16 個各用一個 CPU 的行程。作業比需要的大沒有關係。接著，腳本會以這次執行的行程配置啟動一個什麼都不做的命令，確認 Slurm 現在就能啟動這些行程，所需時間不到一秒。如果同一個作業裡的另一個 `srun` 正占用那些 CPU，腳本最多等 120 秒，然後停止。
 
 作業容不下這次執行時，腳本以 5 結束，Palace 不會啟動。記錄檔的最後一行說明缺少什麼；收據是 `status="failed"`、`execution_stage="job_allocation"` 與 `solver_invoked=false`。
 
@@ -237,7 +237,7 @@ python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" 
 
 在 Slurm 上，`--` 之後的命令是 `srun` 那一行，記錄檔由 Slurm 寫出；[在已有的作業裡啟動](#inside-a-job)時，則由腳本寫出。收斂時被停止的執行仍以完成結束，腳本以 0 結束，雖然求解器被停止時的結束代碼不是 0。一個執行資料夾一次只執行一次：同一資料夾執行兩次會寫進同一個結果資料夾，兩者都不可信。同時執行的工作，各自使用自己的 `prepare_handoff()` 產生的執行資料夾。執行器如何監看並停止 Palace，見[內部實作](../../contribute/internals/report-records.qmd#convergence-runner)。
 
-`slurm-single-node` 已在 Slurm 上以收斂宣告執行過；以 `scancel` 結束的工作不留收據，所以結果讀取會拒絕它的資料夾。`slurm-multi-node` 走同一條路徑，但尚未在多於一個節點上執行過。
+`slurm-single-node` 已在 Slurm 上以收斂宣告執行過；以 `scancel` 結束或到達時限的工作不留收據，所以結果讀取會拒絕它的資料夾。`slurm-multi-node` 走同一條路徑，但尚未在多於一個節點上執行過。
 
 ## 帶出、執行、帶回 {#handoff-lifecycle}
 

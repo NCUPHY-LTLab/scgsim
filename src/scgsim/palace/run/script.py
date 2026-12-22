@@ -14,7 +14,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from scgsim.contracts.palace_job_allocation import takes_layout_options
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONVERGENCE_DECISION,
@@ -202,8 +201,14 @@ def _launcher(execution: ExecutionSettings) -> list[str]:
                 f"must be non-empty: profile {execution.profile!r} got resources.launcher={execution.resources.get('launcher')!r}; pass a launcher such as ('srun',) or leave it out"
             )
         )
-    layout = ["$STEP_LAYOUT"] if takes_layout_options(launcher) else []
+    layout = ["$STEP_LAYOUT"] if _launches_with_srun(execution) else []
     return [shlex.quote(launcher[0]), *layout, *map(shlex.quote, launcher[1:])]
+
+
+def _launches_with_srun(execution: ExecutionSettings) -> bool:
+    """Whether the launcher is ``srun``, which takes the nodes, processes and CPUs as its own options."""
+    launcher = launcher_tokens(execution.resources.get("launcher", ("srun",)))
+    return Path(launcher[0]).name == "srun"
 
 
 def _receipt_command(stage_arguments: str) -> str:
@@ -310,8 +315,9 @@ _LAUNCH_VARIABLES = (
 )
 """The variables that ``srun`` reads as options (``srun(1)``, input environment variables) and that decide how the
 run's processes start.  Slurm sets many of them from the options of the job, or of the ``srun`` or ``salloc`` shell
-the job was submitted from.  ``SLURM_TRES_PER_TASK`` would even stop ``srun``, which refuses two different
-``--cpus-per-task``.
+the job was submitted from.  Left in place, ``SLURM_CPU_BIND`` would put every process on the CPUs of another
+step's, and ``SLURM_OVERCOMMIT`` let them share CPUs, both without a word.  ``SLURM_TRES_PER_TASK`` repeats the
+job's ``--cpus-per-task``, and an ``srun`` that takes the number from the environment stops when the two differ.
 
 ``SLURM_THREADS_PER_CORE``, ``SLURM_NTASKS_PER_CORE`` and ``SLURM_HINT`` are not among them: they say which hardware
 threads of its cores the job uses, and without them two processes could share a core of a job that was given one
@@ -350,8 +356,9 @@ def _started_directly_lines(execution: ExecutionSettings) -> list[str]:
     The run gets the processes, CPUs and nodes of the handoff's ``resources``: the variables that would start it
     otherwise are taken away, the ones ``sbatch`` would set are set, and ``srun`` gets the three numbers on its
     command line, where they hold in a larger job and for every version of Slurm.  ``--mem=0`` is all the memory
-    the job has on each node.  The job's own numbers are kept for the job check.  All this precedes the setup
-    commands, which may set such a variable for the run.
+    the job has on each node.  All this precedes the setup commands, which may set such a variable for the run.
+    Another launcher starts the processes the job was submitted for, so those two numbers are kept for the job
+    check.
 
     A script started by ``srun`` is refused: the step it is in holds the CPUs that its own ``srun`` would wait for,
     and with several tasks it would run several times in one folder.  So is a job whose own output file is the
@@ -386,8 +393,14 @@ def _started_directly_lines(execution: ExecutionSettings) -> list[str]:
         f"to {solver_log('$SLURM_JOB_ID')}, which is the run's own log: give the job another --output\" "
         ">&2; exit 2; }",
         "exec </dev/null",
-        'JOB_TASKS="${SLURM_NTASKS:-}"',
-        'JOB_CPUS_PER_TASK="${SLURM_CPUS_PER_TASK:-}"',
+        *(
+            []
+            if _launches_with_srun(execution)
+            else [
+                'JOB_TASKS="${SLURM_NTASKS:-}"',
+                'JOB_CPUS_PER_TASK="${SLURM_CPUS_PER_TASK:-1}"',
+            ]
+        ),
         f"unset {' '.join(_LAUNCH_VARIABLES)}",
         "export " + " ".join(f"{name}={value}" for name, value in layout.items()),
         f'STEP_LAYOUT="--nodes={nodes} --ntasks={tasks} --cpus-per-task={cpus_per_task} --mem=0"',
@@ -561,11 +574,15 @@ def _job_check_lines(
     the receipt is of.  Under ``sbatch`` a second run is another job with a log of its own.
     """
     launch = " ".join([f"timeout {LAUNCH_TIMEOUT_S}", *_launcher(execution), "true"])
+    submitted_as = (
+        ""
+        if _launches_with_srun(execution)
+        else '--submitted-as "$JOB_TASKS" "$JOB_CPUS_PER_TASK" '
+    )
     return [
         'if [[ -n "$STARTED_DIRECTLY" ]]; then',
         '  rm -f "$PALACE_LOG"',
-        f'  logged python3 {RECORDER} check-job "$(pwd)" --tasks "$JOB_TASKS" '
-        f'--cpus-per-task "$JOB_CPUS_PER_TASK" -- {launch} || {{',
+        f'  logged python3 {RECORDER} check-job "$(pwd)" {submitted_as}-- {launch} || {{',
         f"    PIPELINE_EXIT_CODE={JOB_ALLOCATION_EXIT_CODE}",
         f"    {receipt_command}",
         f"    exit {JOB_ALLOCATION_EXIT_CODE}",

@@ -157,8 +157,10 @@ of the script that lies outside the run folder; started with `bash`, the script
 is the file in the run folder. It never takes the folder the job was submitted
 from, which may be another run's.
 
-Starting the script this way has been tested with stand-ins for Slurm's
-commands, and not yet in a real Slurm job.
+Both ways have been run under Slurm 23.11 on one node, with a program in Palace's
+place that writes result files without solving. They gave the same results, the
+same CPUs for each process, and receipts that differ only in the job and the
+time. Starting the script inside a job of several nodes has not been tried.
 
 ### The job must be large enough {#inside-a-job-check}
 
@@ -166,16 +168,16 @@ After the setup commands, and before the node check and Palace, the script
 compares the job with the `resources` of the handoff. It stops when the job has
 
 - fewer nodes than `nodes`;
-- fewer processes or CPUs: it was submitted with a smaller `--ntasks` or
-  `--cpus-per-task`, or its nodes do not have the CPUs for `ntasks` processes of
-  `cpus_per_task` each, with at most `ntasks_per_node` on one node when you set
-  that;
+- too few CPUs on its nodes for `ntasks` processes of `cpus_per_task` CPUs each;
 - less memory on a node than `mem`, or than `mem_per_cpu` for the CPUs the run
   uses there. Memory is compared only when both you and Slurm state it.
 
-More than the run needs is fine. The script then starts the run's processes once
-with a command that does nothing, for at most 120 s. That fails when Slurm cannot
-start them now, for example because another `srun` of the same job holds the CPUs.
+What counts is what the job has, not how it was submitted: a job of one process
+with 64 CPUs holds 16 processes of one CPU. More than the run needs is fine. The
+script then starts the run's processes once with a command that does nothing, to
+see that Slurm can start them now. This takes less than a second. When another
+`srun` of the same job holds the CPUs, the script waits for them for at most
+120 s and then stops.
 
 When the job cannot hold the run, the script exits 5 and Palace does not start.
 The last line of the log says what is missing, and the receipt has
@@ -401,8 +403,9 @@ be trusted. Jobs that run side by side each take a run folder of their own,
 from their own `prepare_handoff()`. How the runner watches and stops Palace is
 in [the internals](../../contribute/internals/report-records.qmd#convergence-runner).
 
-`slurm-single-node` has been run under Slurm with a declaration; a job ended
-with `scancel` leaves no receipt, so result reading refuses its folder.
+`slurm-single-node` has been run under Slurm with a declaration. A job ended
+with `scancel` or by its time limit leaves no receipt, so result reading refuses
+its folder.
 `slurm-multi-node` takes the same path and has not been run on more than one
 node.
 

@@ -23,8 +23,8 @@ heading decides which number of the version rises:
 - Palace: a Slurm run script also runs inside a job you already have. Start it
   there with `bash <run folder>/run_palace.sbatch`, from any folder; one job can
   do several runs this way. The job decides the resources, and Palace still gets
-  the processes and CPUs the run was prepared with. When the job has fewer nodes,
-  processes, CPUs or less memory than that, Palace does not start: the script
+  the processes and CPUs the run was prepared with. When the job has too few
+  nodes or CPUs or too little memory for them, Palace does not start: the script
   exits 5, and the receipt has the new `execution_stage="job_allocation"`.
   `sbatch run_palace.sbatch` works as before. The script now refuses to run from
   a copy outside its run folder.
