@@ -187,11 +187,7 @@ def test_a_changed_value_of_the_config_is_refused_unless_only_the_config_has_it(
 
 ONLY_IN_THE_CONFIG_WHEN_ADDED = {
     "Electrostatic": set(),
-    "Eigenmode": {
-        "Boundaries.LumpedPort.C",
-        "Boundaries.LumpedPort.R",
-        "Solver.Eigenmode.Target",
-    },
+    "Eigenmode": {"Boundaries.LumpedPort.C", "Boundaries.LumpedPort.R"},
     "Driven": {"Solver.Driven.AdaptiveTol"},
 }
 
@@ -202,7 +198,7 @@ def least_settings(problem: str, directory: Path) -> Packed:
         sim = electrostatic(directory, surface_epr=False)
     elif problem == "Eigenmode":
         sim = meshed(EigenmodeSim(), directory, surface_epr=False)
-        sim.set_eigenmode(num_modes=1)
+        sim.set_eigenmode(num_modes=1, target=5e9)
         sim.set_numerical(amr_max_passes=0)
     else:
         sim = driven(directory)
