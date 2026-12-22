@@ -187,7 +187,7 @@ result.write_summary("launchers.json")
 
 檔案說明這次計算從哪裡來、有沒有收斂、為什麼停止，並包含以 SI 單位表示的結果，以及計算用掉的時間與記憶體。數字和你在 Python 裡讀到的一模一樣。它不會寫出資料夾、電腦或使用者的名稱，但會有你的版圖與 plan 裡的名稱。
 
-以下是一次真實計算的檔案的一部分：兩個 launcher 由一段線相連，照 [Palace 的 S 參數](s-parameters-palace.qmd)的方式求解 5 個頻率，沒有宣告收斂條件。`s_real` 只列出第一個頻率：
+以下是一次真實計算的檔案的一部分：兩個 launcher 由一段線相連，求解 5 個頻率，沒有宣告收斂條件（這種計算的做法見 [Palace 的 S 參數](s-parameters-palace.qmd)）。`s_real` 只列出第一個頻率：
 
 ```json
 {

@@ -250,10 +250,10 @@ stopped, and holds the results in SI units and the time and memory the run
 took. The numbers are the ones you read in Python, digit for digit. It names no
 folder, computer or user, but it does hold the names in your layout and plan.
 
-This is a part of the file of a real run, two launchers joined by a line and
-solved as [S-parameters with Palace](s-parameters-palace.qmd) does, at 5
-frequencies without a convergence declaration. Of `s_real`, only the first
-frequency is shown:
+This is a part of the file of a real run: two launchers joined by a line, solved
+at 5 frequencies without a convergence declaration
+([S-parameters with Palace](s-parameters-palace.qmd) shows how to set up such a
+run). Of `s_real`, only the first frequency is shown:
 
 ```json
 {

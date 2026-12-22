@@ -32,11 +32,12 @@ files were changed is refused, as `resolve_palace_result` refuses it.
 
 ## A real file {#example}
 
-This is the file of a real Driven run: two launchers joined by a straight
-line, with a 50 Ω port behind each, solved at 5 frequencies from 2 to 10 GHz.
-To fit the page, the lists of numbers stop after the first 2 of the 5
-frequencies, and `…` stands for the rest of a long ID. SCGSim writes the file
-without spaces and line breaks.
+This is the file of a Driven run: two launchers joined by a straight line, with
+a 50 Ω port behind each, solved at 5 frequencies from 2 to 10 GHz. Its results,
+mesh size, time and memory are what Palace 0.18.1 returned for this model. To
+fit the page, the lists of numbers stop after the first 2 of the 5 frequencies,
+the ID is cut and the two SHA-256 values are left out (`…`). SCGSim writes the
+file without spaces and line breaks.
 
 ```json
 {

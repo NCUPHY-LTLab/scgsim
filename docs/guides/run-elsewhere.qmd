@@ -239,11 +239,11 @@ These files are enough for an Electrostatic, an Eigenmode and a Driven run.
 Everything else in the three folders is needed, because the run records the
 SHA-256 of its files and SCGSim checks them:
 
-| Folder | What it holds | |
+| Folder | What it holds | What to copy |
 |---|---|---|
-| `metadata/` | How the run ended, and the records it is checked with | Copy all of it, also over the files that are there: the run changed some |
-| `logs/` | Palace's output | Needed also when the run went well |
-| `results/` | The result tables of every pass | With `save_adapt_mesh=True` it also holds the refined meshes (`palace.meshgz`), which are needed too |
+| `metadata/` | How the run ended, and the records it is checked with | All of it, also over the files that are there: the run changed some |
+| `logs/` | Palace's output | All of it, also when the run went well |
+| `results/` | The result tables of every pass | All of it except `paraview/`. With `save_adapt_mesh=True` it also holds the refined meshes (`palace.meshgz`), which are needed. |
 
 The mesh, `config.json` and the archive stay the ones you prepared. If you no
 longer have the prepared folder, copy the whole run folder back with its

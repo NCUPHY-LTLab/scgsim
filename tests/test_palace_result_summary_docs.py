@@ -2,8 +2,9 @@
 
 The reference page lists every field and every word a field can hold, in both languages, and the examples of the
 pages are the recorded file of a real run, shortened.  The recorded files of ``fixtures/palace_result_summary`` also
-hold the format to what it was when they were written: the Driven one holds the output of a real Palace run
-(``fixtures/palace_driven_runs/r1_order1_uniform5``); the numbers of the other two are a stand-in's, not physics.
+hold the format to what it was when they were written.  The Driven one holds the output of a real Palace run
+(``fixtures/palace_driven_runs/r1_order1_uniform5``), which a stand-in for Palace returned, so its two hashes of
+Palace are the stand-in's.  In the other two every number is a stand-in's and none is physics.
 """
 
 from __future__ import annotations
@@ -67,7 +68,7 @@ def _without_code_blocks(page: str) -> str:
 
 @in_both_languages
 def test_the_reference_example_is_the_recorded_file(docs):
-    """Whole, but for the last three frequencies and the ends of the long ids."""
+    """Whole, but for the last three frequencies, the end of the id and the two hashes."""
     example = _example(docs / REFERENCE)
     recorded = _recorded_driven()
     for series in ("frequencies_hertz", "s_real", "s_imag"):
