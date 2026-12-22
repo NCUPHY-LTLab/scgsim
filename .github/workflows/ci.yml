@@ -60,14 +60,15 @@ jobs:
               return git("ls-tree", "-z", revision, "--", path)
 
           def regular_file(revision, path):
-              # An added or deleted file is no change of prose: a page of the site may include it.
               entry = tree_entry(revision, path)
               if not entry:
-                  return False
+                  return True
               metadata = entry.split(b"\t", 1)[0].split()
               return len(metadata) == 3 and metadata[0] == b"100644" and metadata[1] == b"blob"
 
           def read_at(revision, path):
+              if not tree_entry(revision, path):
+                  return ""
               return git("show", f"{revision}:{path}").decode("utf-8")
 
           def safe_link_syntax(line):
@@ -177,10 +178,11 @@ jobs:
                           if not prose_change(before, after):
                               lane = "product"
                               break
-                          postimages[path] = after
+                          postimages[path] = after if tree_entry(head, path) else None
                       if lane == "docs" and not (event == "pull_request" and os.environ.get("IS_DRAFT") == "true"):
                           for path, content in postimages.items():
-                              local_links(path, content, root)
+                              if content is not None:
+                                  local_links(path, content, root)
               except (subprocess.CalledProcessError, UnicodeDecodeError, OSError):
                   lane = "product"
 
@@ -282,9 +284,9 @@ jobs:
       - name: Check format, lint, readable style, types, and import layers
         run: uv run --locked --no-sync python scripts/check_quality.py
 
+  # Not for the product lane only: the site is built from the prose files too.
   docs-smoke:
-    needs: change-scope
-    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.change-scope.outputs.lane == 'product'
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: docs-smoke
     runs-on: ubuntu-latest
     env:

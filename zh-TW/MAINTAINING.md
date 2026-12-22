@@ -54,7 +54,7 @@ SCGSim 的來源、封裝欄位、撰寫規則與術語，依照 [DOCS_STYLE.md]
 
 根目錄與 `/main/` 導向最新正式版，`/develop/` 導向預覽。找不到頁面時，任何其他版本根目錄之下的路徑（例如已安裝的較早版本或尚未發版的版本所產生的連結），會被導向最新正式版之下的同一路徑。切換版本時，若目前頁面存在就留在該頁，否則開啟該版本的首頁。兩個版本的選單相同：發布腳本會為每個語言專案寫入選單（`askr-versions.json`），渲染前寫一次、渲染後在頁面旁再寫一次；其中每個根目錄都相對於該專案的資料夾，這是 Askr 讀取它的方式。儲存庫中提交的 `askr-versions.json` 只供本機預覽使用。套件版本、內容修訂版本、呈現修訂版本、Askr 版本與分支，在產生的建置紀錄中是分開的欄位。
 
-進入 `develop` 的 pull request，在合併前由 `docs-smoke` 建置一次網站，使用的動作和 Pages 相同（`.github/actions/documentation-site`）：改動放在 `preview/`，旁邊是最新正式版。只在[產品工作](#ci-jobs)會執行時建置，所以草稿或只改文字的變更不會。更換 pull request 的 base 不會啟動任何檢查，換過之後請再推送一次。推進到 `main` 時不會再建置一次。新版本自己的 `v<version>/`，要到推進之後才由 Pages 第一次建置，所以工作流程結束後請開啟那個版本看一次。
+進入 `develop` 的 pull request，在合併前由 `docs-smoke` 建置一次網站，使用的動作和 Pages 相同（`.github/actions/documentation-site`）：改動放在 `preview/`，旁邊是最新正式版。草稿以外的每個 pull request 都會建置，只改文字的變更也一樣。頁面裡的程式碼區塊不會執行；`_quarto.yml` 的渲染掛鉤 `scripts/build_bilingual_docs.py` 會執行。更換 pull request 的 base 不會啟動任何檢查，換過之後請再推送一次。推進到 `main` 時不會再建置一次。新版本自己的 `v<version>/`，要到推進之後才由 Pages 第一次建置，所以工作流程結束後請開啟那個版本看一次。
 
 Documentation Pages 工作流程在推送到 `develop` 與 `main`、以及手動派送時建置；pull request 不會發布。每次部署都會取代整個網站。必要的渲染失敗時不會發布，上一次部署的網站保持不變。發布腳本的變更，以 `tests/test_docs_site_build.py` 與 `tests/test_documentation_links.py` 檢查。
 
@@ -133,13 +133,13 @@ python scripts/check_release.py --base origin/develop
 
 ## CI 工作
 
-變更經由 pull request 進入 `develop`，必須通過必要檢查，不得略過。每個 CI 工作都是獨立的檢查，失敗時會直接指出是哪一項：`change-scope`、`release-check`、`build-and-import (3.12)`、`build-and-import (3.13)`、`fast-tests`、`quality`、`docs-smoke` 與 `pdk-tests`（`.github/workflows/ci.yml`）。因條件而略過的工作（草稿 pull request，或只改文字的流程）會回報成功。分類失敗時其他工作也會略過，所以 `change-scope` 本身也是必要檢查。失敗或取消的工作都算失敗。
+變更經由 pull request 進入 `develop`，必須通過必要檢查，不得略過。每個 CI 工作都是獨立的檢查，失敗時會直接指出是哪一項：`change-scope`、`release-check`、`build-and-import (3.12)`、`build-and-import (3.13)`、`fast-tests`、`quality`、`docs-smoke` 與 `pdk-tests`（`.github/workflows/ci.yml`）。因條件而略過的工作（草稿 pull request，或只改文字的流程）會回報成功。分類失敗時產品工作也會略過，所以 `change-scope` 本身也是必要檢查。失敗或取消的工作都算失敗。
 
-`change-scope` 先判定事件比較的類型。草稿 pull request 只執行這項分類；標記為 Ready 後才會啟動其他工作。只改既有 `README.md` 或 `docs/**/*.md` 中 Markdown 文字的變更，會在本機檢查它的 Markdown 連結路徑，而不執行產品工作。新增、刪除或改名這類檔案則走產品工作，因為網站的頁面可能引用它。有行內程式碼歧義的文件、可執行或不支援的內容、QMD 與 Notebook 檔案、共用設定、相依套件與來源變更，都走產品工作；無法讀取比較結果時也一樣。
+`change-scope` 先判定事件比較的類型。草稿 pull request 只執行這項分類；標記為 Ready 後才會啟動其他工作。只改 `README.md` 或 `docs/**/*.md` 中 Markdown 文字的變更，會在本機檢查它的 Markdown 連結路徑，而不執行產品工作。有行內程式碼歧義的文件、可執行或不支援的內容、QMD 與 Notebook 檔案、共用設定、相依套件與來源變更，都走產品工作；無法讀取比較結果時也一樣。
 
-`release-check` 在每個非草稿 pull request 上對它的 base 執行[發版檢查](#releases)；推送到 `develop` 與 `main`、以及手動派送時，只檢查版號副本與 `CHANGELOG.md`。它不等待 `change-scope`：只改 README 文字的變更也隨安裝檔附帶，所以同樣要發版。
+`release-check` 在每個非草稿 pull request 上對它的 base 執行[發版檢查](#releases)；推送到 `develop` 與 `main`、以及手動派送時，只檢查版號副本與 `CHANGELOG.md`。它不等待 `change-scope`：只改 README 文字的變更也隨安裝檔附帶，所以同樣要發版。`docs-smoke` 也不等待它：網站也由這些文字檔建置。
 
-產品工作在非草稿 pull request、推送到 `develop` 與 `main`，以及手動派送時執行：
+產品工作與 `docs-smoke` 在非草稿 pull request、推送到 `develop` 與 `main`，以及手動派送時執行：
 
 | 工作 | 檢查什麼 |
 |---|---|

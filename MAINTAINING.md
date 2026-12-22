@@ -88,11 +88,14 @@ in the generated build records.
 
 `docs-smoke` builds a pull request into `develop` before the merge, with the
 action Pages uses (`.github/actions/documentation-site`): the change at
-`preview/`, beside the latest release. It does so wherever [the product
-jobs](#ci-jobs) run, so not for a Draft or a change of prose only. Changing the
-base of a pull request starts no check: push to it afterwards. A promotion into
-`main` is not built again. Pages builds the new release at its own `v<version>/` for the first time
-after the promotion, so open that version when the workflow ends.
+`preview/`, beside the latest release. It does so for every pull request that is
+not a Draft, a change of prose only included. The code cells of the pages are
+not executed; the render hook of `_quarto.yml`,
+`scripts/build_bilingual_docs.py`, is.
+Changing the base of a pull request starts no check: push to it afterwards. A
+promotion into `main` is not built again. Pages builds the new release at its
+own `v<version>/` for the first time after the promotion, so open that version
+when the workflow ends.
 
 The Documentation Pages workflow builds on pushes to `develop` and `main` and
 on manual dispatch; pull requests do not publish. Each deployment replaces the
@@ -307,15 +310,13 @@ and no bypass. Each CI job is its own check, so a failure names the job:
 `build-and-import (3.13)`, `fast-tests`, `quality`, `docs-smoke` and
 `pdk-tests` (`.github/workflows/ci.yml`). A job skipped by its condition (a Draft pull
 request, or the prose-only lane) reports success. A failed classification also
-skips the other jobs, so `change-scope` is itself a required check. Failed or
+skips the product jobs, so `change-scope` is itself a required check. Failed or
 cancelled jobs are failures.
 
 `change-scope` classifies the exact event comparison first. A Draft pull
 request runs only this classification; marking it Ready starts the other
-jobs. A change of Markdown prose only, in an existing `README.md` or
-`docs/**/*.md`, gets a local check of its Markdown link paths instead of the
-product jobs. Adding, deleting or renaming such a file takes the product jobs,
-because a page of the site may include it.
+jobs. A change of Markdown prose only, in `README.md` or `docs/**/*.md`, gets
+a local check of its Markdown link paths instead of the product jobs.
 Documents with inline-code ambiguity, executable or unsupported content, QMD
 and notebook files, shared settings, dependencies and source changes take the
 product jobs, and so does a comparison that cannot be read.
@@ -324,9 +325,10 @@ product jobs, and so does a comparison that cannot be read.
 request, against its base, and on pushes to `develop` and `main` and manual
 dispatch, where it checks the version copies and `CHANGELOG.md` only. It does
 not wait for `change-scope`: a prose change to a README ships, so it is a
-release too.
+release too. `docs-smoke` does not wait for it either: the site is built from
+the prose files too.
 
-The product jobs run on a non-Draft pull request, on pushes to `develop` and
+The product jobs and `docs-smoke` run on a non-Draft pull request, on pushes to `develop` and
 `main` and on manual dispatch:
 
 | Job | What it checks |

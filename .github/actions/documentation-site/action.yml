@@ -1,7 +1,8 @@
 name: Documentation site
 description: >-
-  Build the site Pages publishes, the latest release beside the preview, without
-  executing any code, into `$RUNNER_TEMP/scgsim-pages`. Pages, the Nightly render
+  Build the site Pages publishes, the latest release beside the preview, into
+  `$RUNNER_TEMP/scgsim-pages`. The code cells of the pages are not executed; the
+  project's own render hook is, which renders the other language. Pages, the Nightly render
   and the check of a pull request all call this, so a pull request is built the
   way Pages builds it after the merge. The preview is the head of `develop`; for
   a pull request it is the commit checked out, the merge that `develop` would
