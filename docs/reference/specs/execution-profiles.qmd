@@ -404,7 +404,7 @@ quality report and all logs stay with the preparer. The results, fields and
 reports of a run prepared from a package are those of one prepared directly.
 
 The archive holds plain files only, without an owner, a group or a time, and its
-gzip header has no file name and no time either, so the same inputs give the
+gzip header has no file name and no time either, so the same files give the
 same bytes. SCGSim takes an archive only in this form, with nothing after it: one
 that was unpacked and packed again with another program is refused. An entry for
 a folder is refused too, because the list names files only, so the input ID
@@ -451,6 +451,12 @@ prints it. It covers every other file through the list, and does not depend on
 Palace, the processes or any other setting of a computer. The file has one
 form, compact JSON with sorted keys, in ASCII and without a line end; any other
 form is refused, also one with a key given twice.
+
+A package written again from the same meshed simulation, with the same settings
+and SCGSim version, has the same input ID. Meshing the same model again gives a
+new one, even when the mesh is the same: `metadata/mesh_manifest.json` holds the
+SHA-256 of the mesh quality report, and that report says how long the meshing
+took.
 
 ### What the check requires {#package-check}
 

@@ -153,7 +153,7 @@ def test_a_package_holds_exactly_the_files_of_its_problem(
 
 
 def test_a_package_says_nothing_of_the_computer_it_was_written_on(tmp_path):
-    """Two folders give the same bytes, and none of them is a path, a user, a host or a time."""
+    """Two folders with the same files give the same bytes, and none of them is a path, a user, a host or a time."""
     archives = []
     for name in ("first", "second"):
         sim = simulation("Electrostatic", tmp_path / name)

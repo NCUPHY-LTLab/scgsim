@@ -25,10 +25,11 @@ from .summary import (
 class InputPackage:
     """A checked input package; ``print(package)`` shows it to a person.
 
-    ``input_id`` is the SHA-256 of the package's ``input_package.json``, which lists every other file: the same
-    inputs, written again by the same SCGSim, have the same id.  ``size`` holds the numbers of the model summary
-    in that file.  ``convergence`` is the declared convergence that can end the run before
-    ``size.max_refinement_passes``, None when none is declared.
+    ``input_id`` is the SHA-256 of the package's ``input_package.json``, which lists every other file.  Written
+    again from the same meshed simulation with the same settings and SCGSim, a package has the same id; ``mesh()``
+    run again gives a new one, since the mesh manifest names the quality report, which holds the time it took.
+    ``size`` holds the numbers of the model summary in that file.  ``convergence`` is the declared convergence that
+    can end the run before ``size.max_refinement_passes``, None when none is declared.
     """
 
     archive: Path

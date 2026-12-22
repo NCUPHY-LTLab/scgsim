@@ -240,7 +240,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 
 版圖（GDS）、幾何的 CAD 檔（BREP、XAO、STEP）、網格品質報告與所有記錄檔都留在準備的一方。從套件準備的執行，它的結果、場與報告，和直接準備的執行相同。
 
-封存檔只含一般檔案，不記錄擁有者、群組或時間，gzip 標頭裡也沒有檔名或時間，所以相同的輸入會得到相同的位元組。SCGSim 只接受這種形式、而且後面沒有其他內容的封存檔：解開後再用其他程式重新打包的檔案會被拒絕。資料夾項目也會被拒絕，因為清單只列檔案，輸入 ID 不會涵蓋它。
+封存檔只含一般檔案，不記錄擁有者、群組或時間，gzip 標頭裡也沒有檔名或時間，所以相同的檔案會得到相同的位元組。SCGSim 只接受這種形式、而且後面沒有其他內容的封存檔：解開後再用其他程式重新打包的檔案會被拒絕。資料夾項目也會被拒絕，因為清單只列檔案，輸入 ID 不會涵蓋它。
 
 ### `input_package.json` {#package-record}
 
@@ -268,6 +268,8 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 節點數與四面體數都是在網格檔本身裡數出來的，Palace 細化過的網格（`palace.meshgz`、`palace.mesh`）也一樣。那種檔案仍然列著已經被較小元素取代的元素；它們不會被求解，也不計入。它的節點數則不計算。在 Route A，Palace 讀取 `palace.msh` 時，可能會在導體 sheet 處分割一些四面體，所以實際求解的數目可能比檔案裡的略多：有一次執行求解 182,611 個，而檔案裡有 182,593 個。
 
 **輸入 ID 就是這個檔案的 SHA-256**，所以 `sha256sum input_package.json` 會印出它。它透過清單涵蓋其他每個檔案，不受 Palace、行程數或任何電腦的設定影響。這個檔案只有一種寫法：鍵經過排序的精簡 JSON，只用 ASCII，結尾沒有換行；其他寫法都會被拒絕，重複的鍵也是。
+
+從同一個已建立網格的模擬，以相同的設定與 SCGSim 版本再寫一次套件，輸入 ID 會相同。為同一個模型重新建立網格，則會得到新的 ID，即使網格相同也一樣：`metadata/mesh_manifest.json` 記有網格品質報告的 SHA-256，而那份報告記錄了建立網格花費的時間。
 
 ### 檢查的要求 {#package-check}
 
