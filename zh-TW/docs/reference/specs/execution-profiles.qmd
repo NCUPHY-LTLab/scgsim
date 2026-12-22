@@ -78,11 +78,12 @@ srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 | 0 | 執行完成。 | `status="completed"` |
 | 2 | 執行資料夾不完整、資源紀錄缺少或屬於另一次執行，或某個設定命令失敗。Palace 沒有啟動。 | 沒有 |
 | 3 | [節點檢查](#node-check)不通過。Palace 沒有啟動。 | `execution_stage="node_check"` |
+| 3 | Palace 沒有回報錯誤就結束，但執行不完整：缺少某個輸出檔，或某個輸入已改變。 | `execution_stage="solver"` |
 | 4 | 找到的 Palace 不是 [`expected_palace`](#expected-palace) 指定的那一份。沒有求解。 | `execution_stage="config_compatibility"` |
 | 78 | Palace 在 dry run 中不接受 `config.json`。沒有求解。 | `execution_stage="config_compatibility"` |
 | 其他 | 求解失敗。詳情見記錄檔與收據的 `solver_exit_code`。 | `execution_stage="solver"` |
 
-結束代碼不是 0 的收據都是 `status="failed"`，在求解前寫出的收據則是 `solver_invoked=false`。求解器自己也可能以其中某個數字結束；收據的 `execution_stage` 可以區分兩者。
+結束代碼不是 0 的收據都是 `status="failed"`，在求解前寫出的收據則是 `solver_invoked=false`。求解器自己也可能以其中某個數字結束。收據的 `execution_stage` 說明執行停在哪一步。
 
 ## 只接受一份 Palace：`expected_palace` {#expected-palace}
 
@@ -272,7 +273,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 
 替別人執行工作的平台，請保存：
 
-- **核准工作時：** 套件的交接 ID、`archive_sha256` 與 `resource_record_sha256`。交接 ID 涵蓋求解的內容；封存檔的 SHA-256 還涵蓋旁邊的紀錄，例如幾何檔案。
+- **核准工作時：** 套件的交接 ID、`archive_sha256` 與 `resource_record_sha256`。交接 ID 涵蓋求解的內容；封存檔的 SHA-256 還涵蓋旁邊的紀錄，例如幾何檔案。工作開始時，請再檢查一次這兩個檔案，並把三個值都和核准紀錄比對。
 - **只要結果還有用：** 提交時原樣的封存檔與資源紀錄。新的執行資料夾指明它們，但沒有副本。
 - **第二個呼叫之後：** 新的 `handoff_id`，保存在執行資料夾以外。
 - **執行之後：** 整個執行資料夾，連同旁邊的 `.tar.gz`。

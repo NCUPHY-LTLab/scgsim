@@ -118,13 +118,15 @@ only, [pin it](#expected-palace).
 | 0 | The run completed. | `status="completed"` |
 | 2 | The run folder is incomplete, its resource record is missing or another run's, or a setup command failed. Palace was not started. | none |
 | 3 | The [node check](#node-check) failed. Palace was not started. | `execution_stage="node_check"` |
+| 3 | Palace ended without an error, but the run is not complete: an output file is missing, or an input changed. | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |
 | 78 | Palace did not accept `config.json` in its dry run. Nothing was solved. | `execution_stage="config_compatibility"` |
 | another | The solve failed. The log and the receipt's `solver_exit_code` say more. | `execution_stage="solver"` |
 
 Every receipt of a code other than 0 has `status="failed"`, and one written
-before the solve has `solver_invoked=false`. A solver may exit with one of
-these numbers itself; the receipt's `execution_stage` tells the two apart.
+before the solve has `solver_invoked=false`. A solver may also exit with one
+of these numbers itself. The receipt's `execution_stage` says at which step the
+run ended.
 
 ## Accept one Palace only: `expected_palace` {#expected-palace}
 
@@ -445,7 +447,9 @@ For a platform that runs jobs for others:
 
 - **When a job is approved:** the package's handoff ID, `archive_sha256` and
   `resource_record_sha256`. The handoff ID covers what is solved; the archive's
-  SHA-256 also covers the records beside it, such as the geometry files.
+  SHA-256 also covers the records beside it, such as the geometry files. When
+  the job starts, check the two files again and compare all three values with
+  the approval.
 - **For as long as the result matters:** the archive and the resource record as
   they were submitted. The new run folder names them but holds no copy.
 - **After the second call:** the new `handoff_id`, apart from the run folder.

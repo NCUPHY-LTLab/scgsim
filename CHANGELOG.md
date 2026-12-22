@@ -34,14 +34,6 @@ heading decides which number of the version rises:
   exits 4, without solving, when it finds another Palace.
   ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
 
-### Fixed
-
-- Palace: with an executable given as a path in the run folder, such as
-  `./palace`, the run records the SHA-256 of that file. It recorded that of a
-  `palace` found on `PATH`.
-- Palace: `resolve_palace_result` refuses an archive that holds a link or a
-  path outside its run folder, and one whose own list leaves a file out.
-
 ## 4.2.0
 
 ### Added
