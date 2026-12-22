@@ -467,14 +467,16 @@ took.
 - **Each file is what its name says.** A record is a JSON object of the version
   this SCGSim reads. A mesh is a whole mesh file, to its end, that holds as many
   nodes and elements as it states: each node has three finite coordinates, and
-  each element is a tetrahedron or a surface triangle between nodes of the file.
-  It has no comment or other text that Gmsh or Palace does not write, and a
+  each element is a tetrahedron or a surface triangle between different nodes of
+  the file. Each face of a tetrahedron is on a surface or belongs to a second
+  tetrahedron, so the mesh is nowhere cut open. It has no comment or other text that Gmsh or Palace does not write, and a
   compressed one has no file name or time in it. A script under one of these
   names is refused.
 - **A mesh Palace refined fits together.** Its elements state which ones they
   replaced, and from these follow the nodes, the triangles a surface can have,
   and which nodes lie between which others. Palace would leave out a triangle
-  that is no face of an element, and separate elements that belong together,
+  that is no face of an element, separate elements that belong together, and
+  subtract the energy of an element turned inside out instead of adding it, all
   without a message; the check refuses such a file.
 - **`config.json` has only what SCGSim writes.** Every key is one SCGSim writes
   for this problem, in the place where it writes it; each other key is named and

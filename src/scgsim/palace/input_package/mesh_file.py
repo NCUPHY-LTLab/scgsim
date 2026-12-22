@@ -8,10 +8,11 @@ of.  That format lists the refined elements together with the ones they came fro
 solved are counted.
 
 A file is read to its end, and nothing in it is passed over: a line is one that Gmsh or MFEM writes, in its place, and
-what it says is taken into ``MeshContents`` or compared with the rest of the file (``refined_mesh`` for one Palace
-saved).  A comment, a section, a value in a head or a row other than theirs is refused.  Two things are only read
-as numbers, because nothing in a package says what they must be: the coordinates of the nodes, and the numbers
-Gmsh gives the elements, which Palace does not use.
+what it says is taken into ``MeshContents`` or compared with the rest of the file (``closed_mesh``, and
+``refined_mesh`` for one Palace saved).  A comment, a section, a value in a head or a row other than theirs is
+refused.  Two things are only read as numbers, because nothing in a package says what they must be: the coordinates
+of the nodes, but for what the refinement fixes in a mesh Palace saved, and the numbers Gmsh gives the elements,
+which Palace does not use.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from __future__ import annotations
 import re
 import zlib
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from math import comb
 from typing import NamedTuple
 
@@ -27,6 +28,7 @@ import numpy as np
 
 from scgsim.contracts.palace_run_folder import MESH
 
+from .closed_mesh import ClosedMesh, require_different_nodes
 from .refined_mesh import ElementRows, RefinedMesh
 
 _LONGEST_LINE = 1 << 20
@@ -134,10 +136,20 @@ def _numbers(rows: bytes, dtype: type = np.float64) -> np.ndarray:
     return np.fromstring(rows, dtype=dtype, sep=" ") if rows else np.empty(0, dtype)
 
 
-def _count(counter: Counter[bytes], found: Iterable[bytes]) -> None:
-    counter.update(found)
-    if len(counter) > _MOST_GROUPS:
-        raise ValueError("has more physical groups than a design has")
+_NUMBERS_END = 1 << 31
+"""MFEM reads the numbers of elements, nodes and attributes as 32-bit integers."""
+
+
+def _whole_numbers(rows: bytes, pattern: re.Pattern[bytes], what: str) -> np.ndarray:
+    """The numbers of ``rows``, once ``pattern`` matches each line; one it does not match is no ``what``."""
+    if len(pattern.findall(rows)) != rows.count(b"\n"):
+        raise ValueError(
+            f"has a row that is not {what} as such a file writes it, or fewer rows than it states"
+        )
+    numbers = _numbers(rows, np.int64)
+    if numbers.max() >= _NUMBERS_END:
+        raise ValueError("has a number larger than MFEM can read")
+    return numbers.astype(np.int32)
 
 
 # ---- A mesh Palace saved: MFEM text ------------------------------------------------------------------------
@@ -193,8 +205,6 @@ Ordering: 1
 of nodes otherwise, and Palace makes none of a mesh from ``mesh()``."""
 _END = re.compile(rb"\nmfem_mesh_end\n")
 
-_NUMBERS_END = 1 << 31
-"""MFEM numbers its elements and nodes with 32-bit integers."""
 _MOST_ELEMENTS = 1 << 25
 """33 million, almost five times the largest mesh Palace has refined a design into; the check holds the elements in
 memory, about 200 bytes each, and a made-up file could state any number."""
@@ -281,7 +291,7 @@ def _saved_mesh(lines: _Lines) -> MeshContents:
         )
     if int(boundary[1]) > min(4 * mesh.tetrahedra, _MOST_ELEMENTS):
         raise ValueError("states more triangles than the surfaces of its elements have")
-    triangles = _rows(lines, _BOUNDARY_ROW, int(boundary[1]), "triangle of a surface")
+    triangles = _rows(lines, _BOUNDARY_ROW, int(boundary[1]), "a triangle of a surface")
     surfaces = mesh.surfaces(np.delete(triangles, 1, axis=1))
     parents = lines.take(_PARENTS_HEAD)
     _require_hanging_nodes(lines, 0 if parents is None else int(parents[1]), mesh)
@@ -299,7 +309,7 @@ def _saved_mesh(lines: _Lines) -> MeshContents:
 def _require_hanging_nodes(lines: _Lines, stated: int, mesh: RefinedMesh) -> None:
     """The next ``stated`` rows are the nodes refinement made in ``mesh``, each with the two it lies between."""
     if stated == len(mesh.hanging_nodes):
-        rows = _rows(lines, _PARENTS_ROW, stated, "node between two others")
+        rows = _rows(lines, _PARENTS_ROW, stated, "a node between two others")
         rows = rows[np.argsort(rows[:, 0])]
         rows[:, 1:].sort(axis=1)
         if (rows == mesh.hanging_nodes).all():
@@ -318,15 +328,22 @@ def _require_places(lines: _Lines, mesh: RefinedMesh) -> int:
             "H1_3D_P1 for straight elements, or of a higher order"
         )
     nodes, order = 0, int(head[1])
+    corners: list[np.ndarray] = []
     for rows in lines.rows_to_an_empty_line():
         found = len(_PLACE_ROW.findall(rows))
-        if found != rows.count(b"\n") or not np.isfinite(_numbers(rows)).all():
+        if (
+            found != rows.count(b"\n")
+            or not np.isfinite(places := _numbers(rows)).all()
+        ):
             raise ValueError("has a node without three finite coordinates")
+        if nodes < mesh.corner_nodes:
+            corners.append(places.reshape(-1, 3))
         nodes += found
     if nodes != (expected := mesh.node_count(order)):
         raise ValueError(
             f"has the coordinates of {nodes} nodes, and its elements, of order {order}, have {expected}"
         )
+    mesh.require_places(np.concatenate(corners), straight=order == 1)
     return order
 
 
@@ -336,7 +353,7 @@ def _elements(lines: _Lines, stated: int) -> ElementRows:
         raise ValueError(f"states {stated} elements, more than a refined mesh has")
     pieces, first = [], 0
     for rows in lines.rows(stated):
-        numbers = _whole_numbers(rows, _ELEMENT_ROW, "tetrahedron")
+        numbers = _whole_numbers(rows, _ELEMENT_ROW, "a tetrahedron")
         text = np.frombuffer(rows, dtype=np.uint8)
         ends = np.flatnonzero(text == ord("\n"))
         refined = text[np.concatenate([[0], ends[:-1] + 1])] == ord("-")
@@ -363,18 +380,6 @@ def _rows(
     return np.concatenate(pieces) if pieces else np.empty((0, 3), dtype=np.int32)
 
 
-def _whole_numbers(rows: bytes, pattern: re.Pattern[bytes], what: str) -> np.ndarray:
-    """The numbers of ``rows``, once ``pattern`` matches each line; one it does not match is no ``what``."""
-    if len(pattern.findall(rows)) != rows.count(b"\n"):
-        raise ValueError(
-            f"has a row that is no {what} as Palace writes one, or fewer rows than it states"
-        )
-    numbers = _numbers(rows, np.int64)
-    if numbers.max() >= _NUMBERS_END:
-        raise ValueError("has a number larger than MFEM can read")
-    return numbers.astype(np.int32)
-
-
 # ---- palace.msh: MSH 2.2 text --------------------------------------------------------------------------------
 
 _NAMES, _NODES, _ELEMENTS = b"PhysicalNames", b"Nodes", b"Elements"
@@ -384,10 +389,7 @@ _KEYWORD = re.compile(rb"^\$([A-Za-z]+)\n", re.MULTILINE)
 _VERSION = b"2.2 0 8"
 """MSH 2.2 as text, the one form ``mesh()`` writes."""
 _OTHER_SECTIONS = "does not have the sections of an MSH 2.2 text mesh"
-_OTHER_ELEMENT = (
-    "has an element that is no triangle or tetrahedron as mesh() writes one, all of one order, or that names a "
-    "node it does not have"
-)
+_ELEMENT = "a triangle or a tetrahedron, the triangles first and all of one order,"
 _NAME = re.compile(rb"^([23] " + _NUMBER + rb') "(.*)"$', re.MULTILINE)
 _NODE_ROW = re.compile(rb"^[0-9]{1,10}(?: " + _REAL + rb"){3}$", re.MULTILINE)
 
@@ -406,6 +408,8 @@ def _built_mesh(texts: Iterator[bytes]) -> MeshContents:
 
 
 _FIRST_CODE = re.compile(rb"[0-9]+ ([0-9]{1,2}) ")
+_TAGS, _FIRST_NODE = 3, 5
+"""The columns of an element row where its tags start, the attribute and the entity, and its nodes."""
 
 
 def _order_of(rows: bytes) -> int:
@@ -414,34 +418,15 @@ def _order_of(rows: bytes) -> int:
     for codes in _CODES.values():
         if code is not None and int(code[1]) in codes:
             return codes.index(int(code[1])) + 1
-    raise ValueError(_OTHER_ELEMENT)
+    raise ValueError(f"does not start its elements with {_ELEMENT} as mesh() does")
 
 
-def _element_row(dimension: int, order: int, node: str) -> re.Pattern[bytes]:
-    """The whole line of an element of this ``dimension`` as Gmsh writes it: its number, code, two tags and nodes.
-
-    ``node`` matches the number of a node.  What the pattern gives of a line is the two tags, the attribute and the
-    entity.
-    """
+def _element_row(dimension: int, order: int) -> re.Pattern[bytes]:
+    """The whole line of an element of this ``dimension`` as Gmsh writes it: its number, code, two tags and nodes."""
     nodes = comb(order + dimension, dimension)
     code = _CODES[dimension][order - 1]
-    row = rf"^[0-9]+ {code} 2 ([0-9]{{1,10}} [0-9]{{1,10}})(?: {node}){{{nodes}}}$"
+    row = rf"^[0-9]{{1,10}} {code} 2(?: [0-9]{{1,10}}){{{2 + nodes}}}$"
     return re.compile(row.encode(), re.MULTILINE)
-
-
-def _up_to(most: int) -> str:
-    """A pattern of the whole numbers from 1 to ``most``, so that a search also compares each number it finds."""
-    digits = str(most + 1)
-    ranges = []
-    for place, digit in enumerate(map(int, digits)):
-        # The numbers that have the first digits of most + 1 and then a smaller one.
-        least = 0 if place else 1
-        if digit > least:
-            after = len(digits) - place - 1
-            ranges.append(f"{digits[:place]}[{least}-{digit - 1}]" + "[0-9]" * after)
-    if len(digits) > 1:
-        ranges.append(f"[1-9][0-9]{{0,{len(digits) - 2}}}")
-    return f"(?:{'|'.join(ranges)})" if ranges else "(?!)"
 
 
 class _MshReader:
@@ -452,9 +437,14 @@ class _MshReader:
         self._first: dict[bytes, bytes] = {}
         self._lines: Counter[bytes] = Counter()
         self._names: dict[bytes, bytes] = {}
-        self._elements: dict[int, Counter[bytes]] = {2: Counter(), 3: Counter()}
+        self._elements: dict[int, Counter[tuple[int, int]]] = {
+            2: Counter(),
+            3: Counter(),
+        }
         self._order = 0
         self._element_rows: dict[int, re.Pattern[bytes]] = {}
+        self._mesh = ClosedMesh()
+        self._named = np.empty(0, dtype=bool)
 
     def read_lines(self, text: bytes) -> None:
         """Take the next whole lines of the file."""
@@ -481,24 +471,52 @@ class _MshReader:
         if section == _NODES:
             self._require_nodes(rows)
         elif section == _ELEMENTS and rows:
-            self._count_elements(rows)
+            self._read_elements(rows)
         elif section == _NAMES:
             self._names.update(_NAME.findall(rows))
             if len(self._names) > _MOST_GROUPS:
                 raise ValueError("has more physical groups than a design has")
         self._lines[section] += rows.count(b"\n")
 
-    def _count_elements(self, rows: bytes) -> None:
-        """Count each row that is an element by its tags; ``contents`` compares how many there are of both."""
+    def _read_elements(self, rows: bytes) -> None:
+        """Take the next elements; Gmsh writes every triangle before the first tetrahedron."""
         if not self._order:
-            node = _up_to(self._lines[_NODES])
             self._order = _order_of(rows)
+            self._mesh = ClosedMesh(self._order)
+            self._named = np.zeros(self._lines[_NODES], dtype=bool)
             self._element_rows = {
-                dimension: _element_row(dimension, self._order, node)
-                for dimension in _CODES
+                dimension: _element_row(dimension, self._order) for dimension in _CODES
             }
-        for dimension, row in self._element_rows.items():
-            _count(self._elements[dimension], row.findall(rows))
+        start = 0
+        if not self._elements[3]:
+            first = self._element_rows[3].search(rows)
+            start = len(rows) if first is None else first.start()
+        if start:
+            self._mesh.add_triangles(self._nodes_of(2, rows[:start]))
+        if start < len(rows):
+            nodes = self._nodes_of(3, rows[start:])
+            self._mesh.add_tetrahedra(nodes)
+            self._named[nodes - 1] = True
+
+    def _nodes_of(self, dimension: int, rows: bytes) -> np.ndarray:
+        """The nodes of the elements ``rows``, all of ``dimension``, once they are nodes of the file; counts the
+        elements by their tags."""
+        row = self._element_rows[dimension]
+        numbers = _whole_numbers(rows, row, _ELEMENT).reshape(rows.count(b"\n"), -1)
+        nodes = numbers[:, _FIRST_NODE:]
+        if nodes.min() < 1 or nodes.max() > self._lines[_NODES]:
+            raise ValueError("has an element that names a node it does not have")
+        require_different_nodes(nodes)
+        attributes, entities = numbers[:, _TAGS:_FIRST_NODE].astype(np.int64).T
+        tags, counts = np.unique(
+            attributes * _NUMBERS_END + entities, return_counts=True
+        )
+        found = self._elements[dimension]
+        for tag, count in zip(tags.tolist(), counts.tolist(), strict=True):
+            found[divmod(tag, _NUMBERS_END)] += count
+        if len(found) > _MOST_GROUPS:
+            raise ValueError("has more physical groups than a design has")
+        return nodes
 
     def _require_nodes(self, rows: bytes) -> None:
         """Each row is a node: the next number, from 1 on, and three finite coordinates."""
@@ -516,13 +534,16 @@ class _MshReader:
         """The contents, once the file is whole and each section holds as many lines as it states."""
         if self._keywords != _KEYWORDS:
             raise ValueError(_OTHER_SECTIONS)
-        nodes, elements = self._stated(_NODES), self._stated(_ELEMENTS)
-        if elements != sum(found.total() for found in self._elements.values()):
-            raise ValueError(_OTHER_ELEMENT)
+        self._stated(_ELEMENTS)
+        nodes = self._stated(_NODES)
         if self._stated(_NAMES) != len(self._names):
             raise ValueError("does not name each surface and volume group once")
         if not self._elements[3]:
             raise ValueError("holds no tetrahedron")
+        self._mesh.require_closed()
+        # MFEM leaves such a node out.  Gmsh writes none, so the elements name another node in its place.
+        if not self._named.all():
+            raise ValueError("has a node that no tetrahedron names")
         tetrahedra = self._elements[3].total()
         return MeshContents(nodes, tetrahedra, self._groups(), self._order)
 
@@ -531,8 +552,7 @@ class _MshReader:
         counts: Counter[tuple[int, int]] = Counter()
         entities: dict[tuple[int, int], set[int]] = {}
         for dimension, found in self._elements.items():
-            for tags, count in found.items():
-                attribute, entity = map(int, tags.split())
+            for (attribute, entity), count in found.items():
                 counts[dimension, attribute] += count
                 entities.setdefault((dimension, attribute), set()).add(entity)
         names = {

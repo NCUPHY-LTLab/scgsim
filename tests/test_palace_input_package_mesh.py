@@ -9,12 +9,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from palace_mesh_file_support import mesh_text
 from palace_saved_mesh_support import (
     MEMBER_HEAD,
     OTHER_HEADS,
     SAVED_END,
     SPOILED,
+    SPOILED_FIRST,
     compressed,
+    exchanged,
     member,
     refined_mesh,
 )
@@ -49,14 +52,17 @@ $Nodes
 4 0 0 1
 $EndNodes
 $Elements
-2
+5
 1 2 2 1 7 1 2 3
-2 4 2 2 9 1 2 3 4
+2 2 2 1 7 1 2 4
+3 2 2 1 7 1 3 4
+4 2 2 1 7 2 3 4
+5 4 2 2 9 1 2 3 4
 $EndElements
 """
-"""A mesh file as Gmsh writes it: 4 nodes, 1 triangle, 1 tetrahedron."""
+"""A mesh file as Gmsh writes it: 4 nodes, 1 tetrahedron and its 4 faces."""
 FACE, VOLUME = (
-    MeshGroup(1, "face", frozenset({7})),
+    MeshGroup(4, "face", frozenset({7})),
     MeshGroup(1, "volume", frozenset({9})),
 )
 BUILT_CONTENTS = MeshContents(4, 1, {(2, 1): FACE, (3, 2): VOLUME})
@@ -70,16 +76,16 @@ BUILT_CONTENTS = MeshContents(4, 1, {(2, 1): FACE, (3, 2): VOLUME})
         ("2.2 0 8", "2.2 1 8"),
         ("$Nodes\n4\n", "$Nodes\n3\n"),
         ("$Nodes\n4\n", "$Nodes\n4 \n"),
-        ("$Elements\n2\n", "$Elements\n1\n"),
+        ("$Elements\n5\n", "$Elements\n4\n"),
         ("$PhysicalNames\n2\n", "$PhysicalNames\n3\n"),
         ('3 2 "volume"', '2 1 "volume"'),
         ('3 2 "volume"', '1 2 "volume"'),
         # Two elements on one line, which a reader of words sees and one of lines does not.
-        ("1 2 3\n2 4 2", "1 2 3 2 4 2"),
-        ("2 4 2 2 9 1 2 3 4", "2 4 2 2 9 1 2 3 4 5"),
-        ("2 4 2 2 9 1 2 3 4", "2 5 2 2 9 1 2 3 4 1 2 3 4"),
+        ("2 3 4\n5 4 2", "2 3 4 5 4 2"),
+        ("5 4 2 2 9 1 2 3 4", "5 4 2 2 9 1 2 3 4 5"),
+        ("5 4 2 2 9 1 2 3 4", "5 5 2 2 9 1 2 3 4 1 2 3 4"),
         # Elements of two orders, of which Palace would take the higher for all.
-        ("2 4 2 2 9 1 2 3 4", "2 11 2 2 9 1 2 3 4 1 2 3 4 1 2"),
+        ("5 4 2 2 9 1 2 3 4", "5 11 2 2 9 1 2 3 4 1 2 3 4 1 2"),
         # A node without its number and three finite coordinates, or with the number of another.
         ("2 1 0 0\n", "2 1 0\n"),
         ("2 1 0 0\n", "2 1 0 0 0\n"),
@@ -94,9 +100,17 @@ BUILT_CONTENTS = MeshContents(4, 1, {(2, 1): FACE, (3, 2): VOLUME})
         ("4 0 0 1\n", "5 0 0 1\n"),
         # An element that names a node the file does not have.
         ("1 2 2 1 7 1 2 3\n", "1 2 2 1 7 1 2 5\n"),
-        ("2 4 2 2 9 1 2 3 4\n", "2 4 2 2 9 1 2 3 5\n"),
-        ("2 4 2 2 9 1 2 3 4\n", "2 4 2 2 9 0 2 3 4\n"),
-        ("2 4 2 2 9 1 2 3 4\n", "2 4 2 2 9 1 2 3 40\n"),
+        ("5 4 2 2 9 1 2 3 4\n", "5 4 2 2 9 1 2 3 5\n"),
+        ("5 4 2 2 9 1 2 3 4\n", "5 4 2 2 9 0 2 3 4\n"),
+        ("5 4 2 2 9 1 2 3 4\n", "5 4 2 2 9 1 2 3 40\n"),
+        # An element that names a node twice, which has no volume or no area.
+        ("5 4 2 2 9 1 2 3 4\n", "5 4 2 2 9 1 2 3 3\n"),
+        ("4 2 2 1 7 2 3 4\n", "4 2 2 1 7 2 3 3\n"),
+        # A tetrahedron before a triangle, which Gmsh does not write.
+        (
+            "4 2 2 1 7 2 3 4\n5 4 2 2 9 1 2 3 4\n",
+            "4 4 2 2 9 1 2 3 4\n5 2 2 1 7 2 3 4\n",
+        ),
         ("$EndElements\n", "$EndElements\n$Elements\n0\n$EndElements\n"),
         ("$EndNodes\n", "$EndNodes\nmore\n"),
         ("$EndElements\n", "$EndElements"),
@@ -114,22 +128,89 @@ def test_a_mesh_that_could_be_read_otherwise_is_refused(old, new):
             mesh_contents("palace.msh", blocks(changed, size))
 
 
+def second_order(tetrahedron: str = "1 2 3 4 5 6 7 8 9 10") -> bytes:
+    """``BUILT`` of second order, with a node on each edge: a triangle has 6 and a tetrahedron 10."""
+    middles = "".join(f"{node} 0.5 0 0\n" for node in range(5, 11))
+    text = BUILT.replace("$Nodes\n4\n", "$Nodes\n10\n")
+    text = text.replace("$EndNodes", f"{middles}$EndNodes").replace(
+        " 2 2 1 7", " 9 2 1 7"
+    )
+    for corners, edges in (("1 2 3", "5 6 7"), ("1 2 4", "5 10 8")):
+        text = text.replace(f" 7 {corners}\n", f" 7 {corners} {edges}\n")
+    for corners, edges in (("1 3 4", "7 9 8"), ("2 3 4", "6 9 10")):
+        text = text.replace(f" 7 {corners}\n", f" 7 {corners} {edges}\n")
+    return text.replace("5 4 2 2 9 1 2 3 4", f"5 11 2 2 9 {tetrahedron}").encode()
+
+
 def test_a_mesh_of_second_order_is_counted():
-    """Its triangles have 6 nodes and its tetrahedra 10, under codes of their own."""
-    second = BUILT.replace("1 2 2 1 7 1 2 3", "1 9 2 1 7 1 2 3 1 2 3")
-    second = second.replace("2 4 2 2 9 1 2 3 4", "2 11 2 2 9 1 2 3 4 1 2 3 4 1 2")
-    found = mesh_contents("palace.msh", blocks(second.encode(), 1 << 20))
-    assert found == BUILT_CONTENTS._replace(order=2)
+    """Its elements have codes of their own, and each of their nodes is another one, not only the corners.
+
+    With the nodes of two edges exchanged, MFEM would read a tetrahedron of another shape than its faces have.
+    """
+    found = mesh_contents("palace.msh", blocks(second_order(), 1 << 20))
+    assert found == BUILT_CONTENTS._replace(nodes=10, order=2)
+    for twice in (
+        "1 2 3 4 5 6 7 8 9 9",
+        "1 2 3 3 5 6 7 8 9 10",
+        "1 2 3 4 1 6 7 8 9 10",
+    ):
+        with pytest.raises(ValueError, match="names a node twice"):
+            mesh_contents("palace.msh", blocks(second_order(twice), 1 << 20))
+    exchanged_nodes = second_order("1 2 3 4 5 6 7 8 10 9")
+    with pytest.raises(ValueError, match="so the mesh is cut open or overlaps"):
+        mesh_contents("palace.msh", blocks(exchanged_nodes, 1 << 20))
+
+
+PAIR = {
+    "face 1 2 3": "2 2 1 7 1 2 3",
+    "face 1 2 4": "2 2 1 7 1 2 4",
+    "face 1 3 4": "2 2 1 7 1 3 4",
+    "face 2 3 5": "2 2 1 7 2 3 5",
+    "face 2 4 5": "2 2 1 7 2 4 5",
+    "face 3 4 5": "2 2 1 7 3 4 5",
+    "first": "4 2 2 9 1 2 3 4",
+    "second": "4 2 2 9 2 3 4 5",
+}
+"""The elements of a mesh of two tetrahedra, which have the face 2 3 4 in common."""
+
+
+@pytest.mark.parametrize("size", [1, 60, 1 << 20])
+def test_a_face_is_on_a_surface_or_between_two_elements(size):
+    """A face with neither is one where the mesh is cut open, however the rows are divided into blocks."""
+    head = BUILT[: BUILT.index("$Elements")].replace("$Nodes\n4\n", "$Nodes\n5\n")
+    head = head.replace("$EndNodes", "5 1 1 1\n$EndNodes")
+
+    def read(elements: dict[str, str], head: str = head) -> MeshContents:
+        rows = "".join(f"{n} {row}\n" for n, row in enumerate(elements.values(), 1))
+        text = f"{head}$Elements\n{len(elements)}\n{rows}$EndElements\n"
+        return mesh_contents("palace.msh", blocks(text.encode(), size))
+
+    # The face between the two can be on a surface as well; and MFEM turns an element round that is inside out.
+    for good in (
+        PAIR,
+        {"face 2 3 4": "2 2 1 8 2 3 4", **PAIR},
+        PAIR | {"second": "4 2 2 9 3 2 4 5"},
+    ):
+        assert read(good).tetrahedra == 2
+    cut = {
+        "face 2 4 5": "2 2 1 7 2 6 5",
+        "face 3 4 5": "2 2 1 7 3 6 5",
+        "second": "4 2 2 9 2 3 6 5",
+    }
+    # Node 6 is at the place of node 4.
+    six = head.replace("$Nodes\n5\n", "$Nodes\n6\n")
+    six = six.replace("$EndNodes", "6 0 0 1\n$EndNodes")
+    for changed in (cut, {"second": cut["second"]}, {"face 2 3 5": "2 2 1 7 2 3 4"}):
+        with pytest.raises(ValueError, match="so the mesh is cut open or overlaps"):
+            read(PAIR | changed, six if "second" in changed else head)
 
 
 def test_a_group_has_the_elements_and_entities_of_its_dimension_and_attribute():
     """A name without elements, elements without a name and an entity in two groups are all there to compare."""
     text = BUILT.replace('2\n2 1 "face"', '3\n2 1 "face"\n2 5 "empty"')
-    text = text.replace(
-        "$Elements\n2\n", "$Elements\n4\n3 2 2 1 8 1 2 3\n4 2 2 3 7 1 2 3\n"
-    )
+    text = text.replace("2 2 2 1 7", "2 2 2 1 8").replace("3 2 2 1 7", "3 2 2 3 7")
     assert mesh_contents("palace.msh", blocks(text.encode(), 100)).groups == {
-        (2, 1): MeshGroup(2, "face", frozenset({7, 8})),
+        (2, 1): MeshGroup(3, "face", frozenset({7, 8})),
         (2, 3): MeshGroup(1, None, frozenset({7})),
         (2, 5): MeshGroup(0, "empty"),
         (3, 2): VOLUME,
@@ -142,25 +223,23 @@ def test_a_coordinate_is_any_finite_number():
     assert mesh_contents("palace.msh", blocks(text.encode(), 100)) == BUILT_CONTENTS
 
 
-@pytest.mark.parametrize("nodes", [7, 10, 199, 1000])
-def test_an_element_names_nodes_up_to_the_last_one(nodes):
-    """The number of nodes has any digits, and each node from 1 to the last one can be a corner."""
-    rows = "".join(f"{number} {number} 0 0\n" for number in range(1, nodes + 1))
-    text = BUILT.replace(
-        "$Nodes\n4\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 0 0 1\n", f"$Nodes\n{nodes}\n{rows}"
-    )
-    corners = [f"{number} 1 2 3" for number in range(1, nodes + 1)]
-    elements = "".join(
-        f"{number} 4 2 2 9 {each}\n" for number, each in enumerate(corners, 1)
-    )
-    start = text.index("$Elements\n")
-    whole = f"{text[:start]}$Elements\n{nodes}\n{elements}$EndElements\n"
-    found = mesh_contents("palace.msh", blocks(whole.encode(), 100))
-    assert (found.nodes, found.tetrahedra) == (nodes, nodes)
-    for wrong in (nodes + 1, 10 * nodes, 0):
-        other = whole.replace(f" 9 {nodes} 1 2 3\n", f" 9 {wrong} 1 2 3\n")
-        with pytest.raises(ValueError, match="names a node it does not have"):
-            mesh_contents("palace.msh", blocks(other.encode(), 1 << 20))
+@pytest.mark.parametrize("elements", [2, 4, 40, 400])
+def test_the_elements_name_each_node_and_no_other(elements):
+    """The number of nodes has any digits.  A node no element names is one another node has taken the place of."""
+    nodes, volumes, surfaces = 5 * elements // 2, [(2, 9)] * elements, [(1, 7)] * 3
+    text = mesh_text(['2 1 "face"', '3 2 "volume"'], volumes, surfaces * elements)
+    found = mesh_contents("palace.msh", blocks(text.encode(), 100))
+    assert (found.nodes, found.tetrahedra) == (nodes, elements)
+    head, start, rows = text.partition("$Elements\n")
+    for other, reason in (
+        (nodes + 1, "names a node it does not have"),
+        (10 * nodes, "names a node it does not have"),
+        (0, "names a node it does not have"),
+        (1, "has a node that no tetrahedron names"),
+    ):
+        changed = head + start + rows.replace(f" {nodes} ", f" {other} ")
+        with pytest.raises(ValueError, match=reason):
+            mesh_contents("palace.msh", blocks(changed.encode(), 1 << 20))
 
 
 # ---- A mesh Palace saved --------------------------------------------------------------------------------
@@ -169,10 +248,10 @@ def test_an_element_names_nodes_up_to_the_last_one(nodes):
 @pytest.mark.parametrize("tetrahedra", [1, 8, 1002])
 @pytest.mark.parametrize("size", [100, 1 << 20])
 def test_a_saved_mesh_counts_the_elements_that_are_solved(tetrahedra, size):
-    """Of a refined mesh the elements that were refined are not solved; before that there was one, with one surface."""
+    """Of a refined mesh the elements that were refined are not solved; before that there was one, with its 4 faces."""
     text = refined_mesh(tetrahedra)
     expected = MeshContents(
-        None, tetrahedra, {(3, 1): MeshGroup(1), (2, 2): MeshGroup(1)}
+        None, tetrahedra, {(3, 1): MeshGroup(1), (2, 2): MeshGroup(4)}
     )
     assert mesh_contents("palace.mesh", blocks(text, size)) == expected
     for packed in (member(text), compressed(text)):
@@ -184,6 +263,10 @@ REFINED = refined_mesh(15)
 NODES = REFINED.index(b"\n# mesh curvature")
 PARENTS = REFINED.index(b"\n# vert_id")
 BOUNDARY = REFINED.index(b"\n# attr geom nodes")
+TWO = [
+    {"dimension": 3, "attribute": 1, "element_count": 2},
+    {"dimension": 2, "attribute": 2, "element_count": 6},
+]
 SOLVED = b"\n0 1 4 0 4 1 7 8\n"
 """The first element that is solved: the second of the eight."""
 
@@ -216,23 +299,23 @@ SOLVED = b"\n0 1 4 0 4 1 7 8\n"
         (b"-1 1 4 7 9 10", b"-1 1 4 7 10 10"),
         (b"-1 1 4 7 9 10", b"-1 1 4 7 1 10"),
         # The other sections hold what they state, in their order.
-        (b"boundary\n4\n", b"boundary\n5\n"),
-        (b"boundary\n4\n", b"boundary\n3\n"),
-        (b"boundary\n4\n", b"boundary\n61\n"),
+        (b"boundary\n25\n", b"boundary\n26\n"),
+        (b"boundary\n25\n", b"boundary\n24\n"),
+        (b"boundary\n25\n", b"boundary\n61\n"),
         (b"\n2 2 1 7 8\n", b"\n2 3 1 7 8 2\n"),
         (b"vertex_parents\n12\n", b"vertex_parents\n13\n"),
         (b"\n4 0 1\n", b"\n4 0\n"),
         (b"VDim: 3", b"VDim: 2"),
         (b"Ordering: 1", b"Ordering: 0"),
         # A node without three finite coordinates.
-        (b"\n3 0 0.5\n", b"\n3 0 one\n"),
-        (b"\n3 0 0.5\n", b"\n3 0\n"),
-        (b"\n3 0 0.5\n", b"\n3 0 0.5 0\n"),
-        (b"\n3 0 0.5\n", b"\n3 0 e\n"),
-        (b"\n3 0 0.5\n", b"\n3 0 1e999\n"),
+        (b"\n0 0 1\n", b"\n0 0 one\n"),
+        (b"\n0 0 1\n", b"\n0 0\n"),
+        (b"\n0 0 1\n", b"\n0 0 1 0\n"),
+        (b"\n0 0 1\n", b"\n0 0 e\n"),
+        (b"\n0 0 1\n", b"\n0 0 1e999\n"),
         # Fewer or more nodes than the elements have, or the number of one that is not there.
-        (b"\n3 0 0.5\n", b"\n"),
-        (b"\n3 0 0.5\n", b"\n3 0 0.5\n1 1 1\n"),
+        (b"\n0 0 1\n", b"\n"),
+        (b"\n0 0 1\n", b"\n0 0 1\n1 1 1\n"),
         (SOLVED, b"\n0 1 4 0 4 16 7 8\n"),
         (SOLVED, b"\n0 1 4 0 4 9999999999 7 8\n"),
         (b"\n2 2 1 7 8\n", b"\n2 2 1 7 16\n"),
@@ -272,12 +355,41 @@ def test_nothing_in_a_saved_mesh_is_passed_over(spoil):
 
 
 @pytest.mark.parametrize("order", [1, 2])
+@pytest.mark.parametrize("spoil", SPOILED_FIRST.values(), ids=SPOILED_FIRST)
+def test_the_elements_of_a_saved_mesh_are_a_mesh(spoil, order):
+    """Two elements with a face in common, of which the first is refined and the other one is spoiled."""
+    text = refined_mesh(9, TWO, order=order)
+    found = mesh_contents("palace.mesh", blocks(text, 1 << 20))
+    assert found.groups == {(3, 1): MeshGroup(2), (2, 2): MeshGroup(6)}
+    require_refused(spoil(text))
+
+
+def test_the_nodes_of_a_saved_mesh_are_in_the_order_of_its_elements():
+    """MFEM hands out the coordinates as it goes through the elements, so their order has to be the right one."""
+    four = [{**TWO[0], "element_count": 4}, {**TWO[1], "element_count": 12}]
+    text = refined_mesh(18, four)
+    assert mesh_contents("palace.mesh", blocks(text, 1 << 20)).tetrahedra == 18
+    with pytest.raises(ValueError, match="not in the middle of the two"):
+        mesh_contents("palace.mesh", blocks(exchanged(text), 1 << 20))
+
+
+def test_a_node_refinement_made_is_in_no_element_there_was_before():
+    """The nodes from before the refinement come first in the file, which is how their places are found."""
+    text = refined_mesh(9, TWO)
+    for row in (b" 4 3 2 1\n", b" 4 2 1\n", b" 4 3 1\n", b" 4 3 2\n"):
+        assert text.count(row) == 1
+        text = text.replace(row, b" 5" + row[2:])
+    with pytest.raises(ValueError, match="before refinement that refinement made"):
+        mesh_contents("palace.mesh", blocks(text, 1 << 20))
+
+
+@pytest.mark.parametrize("order", [1, 2])
 def test_a_saved_mesh_has_the_nodes_of_its_order(order):
     """Second-order elements have one on each edge too, and an edge beside smaller elements is one of its own."""
     text = refined_mesh(15, order=order)
     assert mesh_contents("palace.mesh", blocks(text, 100)).order == order
     for wrong in (
-        text.replace(b"\n1 0 0.5\n", b"\n"),
+        text.replace(b"\n0 0 1\n", b"\n"),
         text.replace(b"P%d" % order, b"P3"),
     ):
         with pytest.raises(ValueError, match="has the coordinates of [0-9]+ nodes"):
@@ -325,8 +437,8 @@ def test_elements_refined_without_an_end_are_refused():
 
 def test_a_mesh_without_a_tetrahedron_is_refused():
     """There would be nothing to solve on."""
-    surface = BUILT.replace("$Elements\n2\n", "$Elements\n1\n")
-    surface = surface.replace("2 4 2 2 9 1 2 3 4\n", "").encode()
+    surface = BUILT.replace("$Elements\n5\n", "$Elements\n4\n")
+    surface = surface.replace("5 4 2 2 9 1 2 3 4\n", "").encode()
     with pytest.raises(ValueError, match="holds no tetrahedron"):
         mesh_contents("palace.msh", blocks(surface, 1 << 20))
 

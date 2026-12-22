@@ -204,8 +204,18 @@ and what it says is compared with a record or with the rest of the file.
 surface triangle or a wrong node between two others without a message, and
 Palace then solves another model. The elements fix both, and the number of
 nodes for each order, by the rules of MFEM's `NCMesh` and `H1_FECollection`.
-Only the coordinates, and the numbers Gmsh gives the elements of `palace.msh`,
-have nothing to be compared with.
+Only the numbers Gmsh gives the elements of `palace.msh`, and the coordinates,
+have nothing to be compared with. A mesh Palace saved is the exception: its
+elements must have had a positive volume before the refinement, because MFEM does
+not turn round one that is inside out in that format, and a node the refinement
+of straight elements made must be in the middle of the two it lies between.
+
+Rows that are each correct can together be no mesh. Where MFEM or Palace stops
+at such a file, the check has no rule for it. The rules in `closed_mesh.py` are
+for what they would solve as another model: an element that names a node twice,
+and a face that is on no surface and belongs to one tetrahedron only. The second
+holds because the geometry puts every outer face of a model in a group; a
+geometry that leaves one out would need a change there.
 
 The keys `config.json` may have are one table, `palace/config/config_keys.py`.
 `write_config()` refuses a key the config builders write and the table lacks,

@@ -1,9 +1,10 @@
 """Meshes as Palace saves them after refinement: ``palace.meshgz``, or ``palace.mesh`` without compression.
 
 ``refined_mesh`` refines the elements a mesh manifest states as MFEM does and writes them in the layout of the files
-Palace 0.18.1 wrote.  Before that they have no corner in common, so nothing could solve on them; no test here
-starts Palace.  ``SPOILED`` is the ways such a file is spoiled in the tests.  MFEM stops at the ones with other
-nodes and reads the rest without a word (tried with MFEM 4.10).
+Palace 0.18.1 wrote.  Before that they are the pairs of ``palace_mesh_file_support``, so nothing could solve the
+model on them; no test here starts Palace.  ``SPOILED`` is the ways such a file is spoiled in the tests, and
+``SPOILED_FIRST`` the ways an element that was not refined is.  MFEM stops at the ones with other kinds or numbers
+of nodes and reads the rest without a word (tried with MFEM 4.10).
 """
 
 from __future__ import annotations
@@ -11,8 +12,10 @@ from __future__ import annotations
 import re
 import zlib
 from collections.abc import Callable, Iterator, Mapping
-from itertools import combinations
+from itertools import combinations, count, islice
 from typing import Any
+
+from palace_mesh_file_support import pairs
 
 _SAVED_HEAD = """MFEM NC mesh v1.0
 
@@ -96,16 +99,20 @@ def refined_mesh(
     """The mesh of ``regions`` as Palace saves it once refinement has made ``tetrahedra`` elements of it.
 
     ``regions`` are the physical groups of the mesh manifest; without them it is one volume with one surface.  The
-    first elements are refined, each into eight that follow, so ``tetrahedra`` is seven more for each of them.  Of
-    ``order`` 2, each of their edges has a node too.
+    first elements are refined, each into eight that follow, so ``tetrahedra`` is seven more for each of them; the
+    last one there was before refinement stays as it is, unless it is the only one.  Of ``order`` 2, each of their
+    edges has a node too; these are all at one place, which the check does not compare.
     """
     elements = _unrefined(regions or _ONE_VOLUME)
+    kept = len(elements) - 1 or None
     refined, left = divmod(tetrahedra - len(elements), 7)
     if left or refined < 0:
         raise ValueError(f"{len(elements)} elements do not refine into {tetrahedra}")
-    nodes = 4 * len(elements)
+    places = dict(enumerate(pairs(len(elements)).places))
+    nodes, first = len(places), elements[:]
     middles: dict[tuple[int, ...], int] = {}
-    for number in range(refined):
+    left_to_refine = (number for number in count() if number != kept)
+    for number in islice(left_to_refine, refined):
         element = elements[number]
         middle = {}
         for pair in combinations(range(4), 2):
@@ -128,7 +135,11 @@ def refined_mesh(
     ]
     parents = [f"{node} {_words(ends)}" for ends, node in middles.items()]
     edges = {frozenset(pair) for e in solved for pair in combinations(e.corners, 2)}
-    count = nodes + len(middles) + (len(edges) if order == 2 else 0)
+    for (one, other), node in middles.items():
+        x, y, z = ((a + b) / 2 for a, b in zip(places[one], places[other], strict=True))
+        places[node] = (x, y, z)
+    written = [places[node] for node in _as_written(first, elements, nodes)]
+    written += [(0, 0, 0)] * (len(edges) if order == 2 else 0)
     return (
         _SAVED_HEAD
         + _counted_rows(rows)
@@ -140,19 +151,36 @@ def refined_mesh(
             else ""
         )
         + _SAVED_NODES.replace("P1", f"P{order}")
-        + "".join(f"{node} 0 0.5\n" for node in range(count))
+        + "".join(f"{x:g} {y:g} {z:g}\n" for x, y, z in written)
         + SAVED_END
     ).encode()
 
 
+def _as_written(
+    first: list[_Tetrahedron], elements: list[_Tetrahedron], nodes: int
+) -> dict[int, None]:
+    """The nodes in the order MFEM writes their coordinates: the ``nodes`` there were before refinement, and then
+    each one refinement made where a solved element first names it, going through the parts of each of the ``first``."""
+    order = dict.fromkeys(range(nodes))
+    left = first[::-1]
+    while left:
+        element = left.pop()
+        if element.children is None:
+            order.update(dict.fromkeys(element.corners))
+        else:
+            left += [elements[child] for child in reversed(element.children)]
+    return order
+
+
 _ONE_VOLUME = [
     {"dimension": 3, "attribute": 1, "element_count": 1},
-    {"dimension": 2, "attribute": 2, "element_count": 1},
+    {"dimension": 2, "attribute": 2, "element_count": 4},
 ]
 
 
 def _unrefined(regions: list[dict[str, Any]]) -> list[_Tetrahedron]:
-    """An element for each one the volumes of ``regions`` have, with the triangles of the surfaces as faces."""
+    """An element for each one the volumes of ``regions`` have, with the triangles of the surfaces as outer faces; the
+    last surface has the faces that are left."""
     volumes, surfaces = (
         [
             region["attribute"]
@@ -162,12 +190,14 @@ def _unrefined(regions: list[dict[str, Any]]) -> list[_Tetrahedron]:
         ]
         for dimension in (3, 2)
     )
-    if len(surfaces) > 4 * len(volumes):
-        raise ValueError(f"{len(volumes)} elements have no {len(surfaces)} faces")
-    surfaces += [0] * (4 * len(volumes) - len(surfaces))
+    _, corners, faces = pairs(len(volumes))
+    surfaces += surfaces[-1:] * (len(faces) - len(surfaces))
+    on = [[0] * 4 for _ in volumes]
+    for (element, across), attribute in zip(faces, surfaces, strict=True):
+        on[element][across] = attribute
     return [
-        _Tetrahedron(attribute, [*range(4 * i, 4 * i + 4)], surfaces[i :: len(volumes)])
-        for i, attribute in enumerate(volumes)
+        _Tetrahedron(attribute, list(nodes), across)
+        for attribute, nodes, across in zip(volumes, corners, on, strict=True)
     ]
 
 
@@ -226,6 +256,17 @@ def _other_attribute(rows: list[bytes]) -> None:
     rows.append(b"%d %s" % (int(attribute) + 1, rest))
 
 
+def _in_last_part(column: int, new: bytes) -> Callable[[list[bytes]], None]:
+    """The change of one number of the last element, which is a part of a refined one."""
+
+    def change(rows: list[bytes]) -> None:
+        numbers = rows[-1].split()
+        numbers[column] = new
+        rows[-1] = b" ".join(numbers)
+
+    return change
+
+
 SPOILED: dict[str, Callable[[bytes], bytes]] = {
     # Text that MFEM passes over.
     "a comment more": _changed(
@@ -240,10 +281,13 @@ SPOILED: dict[str, Callable[[bytes], bytes]] = {
     "nodes of an unknown kind": _changed(rb"H1_3D_P1", rb"Anything"),
     "nodes of discontinuous elements": _changed(rb"H1_3D_P1", rb"L2_T1_3D_P1"),
     "corners only of second-order elements": _changed(rb"H1_3D_P1", rb"H1_3D_P2"),
-    "a node less of straight elements": _changed(rb"\n0 0 0.5\n", rb"\n"),
+    "a node less of straight elements": _changed(rb"(Ordering: 1\n\n).*\n", rb"\1"),
     # Surfaces that Palace would solve without, or in part.
     "a triangle that is no face": _changed(
         rb"(boundary\n[0-9]+\n[0-9]+ 2) .*\n", rb"\1 0 4 8\n"
+    ),
+    "a triangle that names a node twice": _changed(
+        rb"(boundary\n[0-9]+\n[0-9]+ 2 [0-9]+( [0-9]+)) .*\n", rb"\1\2\n"
     ),
     "a triangle with two attributes": _with_rows(b"boundary", _other_attribute),
     "a part of a surface missing": _with_rows(b"boundary", lambda rows: rows.pop()),
@@ -254,14 +298,88 @@ SPOILED: dict[str, Callable[[bytes], bytes]] = {
     "a node between two others not stated": _with_rows(
         b"vertex_parents", lambda rows: rows.pop()
     ),
-    # Elements that do not come from the ones they replace.
-    "a part of an element with another material": _changed(
-        rb"\n0 1 4 0 ", rb"\n0 2 4 0 "
+    "a node refinement made in another place": _changed(
+        rb"\n[^\n ]+( [^\n]+\n" + SAVED_END.encode() + rb")", rb"\n-99\1"
     ),
-    "a part of an element with another corner": _changed(
-        rb"(\n0 1 4 0 [0-9]+ [0-9]+) [0-9]+ ", rb"\1 1 "
+    # Elements that do not come from the ones they replace.
+    "a part of an element with another material": _with_rows(
+        b"elements", _in_last_part(1, b"999")
+    ),
+    "a part of an element with another corner": _with_rows(
+        b"elements", _in_last_part(-1, b"0")
     ),
 }
+
+
+# The first element that is solved is the last one there was before refinement, which behind a face of its own has
+# another one.  Its corner 0 is in no other element, and its triangles are the faces with that corner.
+_FIRST_SOLVED = re.compile(rb"\n0 [0-9]+ 4 0((?: [0-9]+){4})\n")
+_ELEMENT_OR_TRIANGLE = re.compile(
+    rb"^(0 [0-9]+ 4 0|[0-9]+ 2)((?: [0-9]+){3,4})$", re.MULTILINE
+)
+
+
+def _with_corner(new: Callable[[list[bytes]], bytes]) -> Callable[[bytes], bytes]:
+    """The change of the last corner of that element into the node ``new`` gives, in its triangles too."""
+
+    def change(mesh: bytes) -> bytes:
+        corners = _FIRST_SOLVED.search(mesh)[1].split()
+        own, *_, old = corners
+
+        def renamed(row: re.Match[bytes]) -> bytes:
+            nodes = row[2].split()
+            if own in nodes:
+                nodes = [new(corners) if node == old else node for node in nodes]
+            return b" ".join([row[1], *nodes])
+
+        return _ELEMENT_OR_TRIANGLE.sub(renamed, mesh)
+
+    return change
+
+
+def _with_place(
+    new: Callable[[list[bytes], list[int]], bytes],
+) -> Callable[[bytes], bytes]:
+    """The change of the place of its corner 0 into what ``new`` gives of all places and its corners."""
+
+    def change(mesh: bytes) -> bytes:
+        corners = [int(node) for node in _FIRST_SOLVED.search(mesh)[1].split()]
+        head, start, rest = mesh.partition(b"Ordering: 1\n\n")
+        places = rest.split(b"\n")
+        places[corners[0]] = new(places, corners)
+        return head + start + b"\n".join(places)
+
+    return change
+
+
+SPOILED_FIRST: dict[str, Callable[[bytes], bytes]] = {
+    "an element that names a node twice": _with_corner(lambda corners: corners[2]),
+    "an element that names a node of another one": _with_corner(lambda _: b"0"),
+    "an element turned inside out": _changed(
+        rb"(\n0 [0-9]+ 4 0) ([0-9]+) ([0-9]+) ", rb"\1 \3 \2 "
+    ),
+    "an element turned inside out by a place": _with_place(lambda *_: b"-99 -99 -99"),
+    "an element without a volume": _with_place(
+        lambda places, corners: places[corners[1]]
+    ),
+}
+
+
+def exchanged(mesh: bytes) -> bytes:
+    """``mesh`` with its first two elements in each other's place, both refined.
+
+    The elements are the same, but MFEM gives the nodes in the middle of their edges the coordinates in this order.
+    """
+
+    def change(rows: list[bytes]) -> None:
+        assert all(row.startswith(b"-1 ") for row in rows[:2])
+        rows[:2] = reversed(rows[:2])
+
+    return _with_rows(b"elements", change)(mesh)
+
+
+SPOILED_ANYWHERE = {**SPOILED, **SPOILED_FIRST, "two elements exchanged": exchanged}
+"""Every way, for a mesh of straight elements of which two that follow each other are refined."""
 
 
 __all__ = [
@@ -269,7 +387,10 @@ __all__ = [
     "OTHER_HEADS",
     "SAVED_END",
     "SPOILED",
+    "SPOILED_ANYWHERE",
+    "SPOILED_FIRST",
     "compressed",
+    "exchanged",
     "member",
     "refined_mesh",
 ]

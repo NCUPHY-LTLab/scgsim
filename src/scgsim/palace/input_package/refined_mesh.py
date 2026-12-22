@@ -7,6 +7,11 @@ of it.  It leaves out a surface triangle that is no face of an element, and wher
 the right two it cuts the mesh open.  Palace would then solve another model without a word, so everything the
 elements fix is compared with them here.
 
+The elements there were before the refinement have to be a mesh themselves (``closed_mesh``), each with a positive
+volume.  Straight ones are refined at the middle of their edges, so then the solved elements are a mesh of the same
+shape.  Where the middle of a curved edge is, the file does not say, so of a higher order only the first part is
+compared.
+
 A triangle or a pair of nodes is compared as one number made of its nodes, which are below 2^31.
 """
 
@@ -15,6 +20,8 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import numpy as np
+
+from .closed_mesh import ClosedMesh, require_different_nodes
 
 _CORNERS = 4
 # How MFEM refines a tetrahedron (``NCMesh::RefineElement``).  Its points are its corners 0 to 3 and then the
@@ -51,6 +58,8 @@ _CHILD_FACES = np.array(
 _MOST_LEVELS = 64
 """An edge halved more often is shorter than coordinates can tell; elements that are each other's children would
 go on without an end."""
+_ROUNDING = 1e-12
+"""Two coordinates that differ by less, as a part of the largest one, are equal: the file has 16 digits of each."""
 
 
 class ElementRows(NamedTuple):
@@ -86,11 +95,22 @@ class RefinedMesh:
         self._solved[self._refined] = False
         self._levels = self._refined_levels()
         self.hanging_nodes = self._nodes_between()
+        require_different_nodes(self._corners)
+        self._first_nodes = np.unique(self._corners[self._roots])
+        if np.isin(self.hanging_nodes[:, 0], self._first_nodes).any():
+            raise ValueError(
+                "has a node of the mesh before refinement that refinement made"
+            )
 
     @property
     def tetrahedra(self) -> int:
         """How many elements are solved."""
         return int(np.count_nonzero(self._solved))
+
+    @property
+    def corner_nodes(self) -> int:
+        """How many nodes are a corner of an element; MFEM writes the coordinates of these first."""
+        return len(self._first_nodes) + len(self.hanging_nodes)
 
     def volumes(self) -> dict[int, int]:
         """How many elements of each attribute the mesh had before Palace refined it."""
@@ -133,8 +153,67 @@ class RefinedMesh:
             attributes[refined] = faces[:, :_INSIDE]
         element, face = np.nonzero((attributes > 0) & self._roots[:, None])
         nodes = np.sort(self._corners[element[:, None], _FACES[face]], axis=1)
+        before = ClosedMesh()
+        before.add_triangles(nodes)
+        before.add_tetrahedra(self._corners[self._roots])
+        before.require_closed()
         first = np.column_stack([attributes[element, face], nodes])
         return _counted(np.unique(first, axis=0)[:, 0])
+
+    def require_places(self, places: np.ndarray, *, straight: bool) -> None:
+        """The elements have a positive volume, and a node refinement made is in the middle of the two it is between.
+
+        ``places`` are the coordinates in the file, of which the first ``corner_nodes`` are used here.  Elements that
+        are not ``straight`` can have the middle of an edge elsewhere.
+
+        Raises:
+            ValueError: an element was flat or turned inside out before the refinement, which MFEM would put right in
+                ``palace.msh`` but not here, where it subtracts the energy in it; or a node is elsewhere, also
+                because two elements have changed places in the file, which gives their nodes other coordinates.
+        """
+        roots = np.searchsorted(self._first_nodes, self._corners[self._roots])
+        corners = places[roots]
+        # Coordinates too large to compute with give no number, which is no volume either.
+        if not (np.linalg.det(corners[:, 1:] - corners[:, :1]) > 0).all():
+            raise ValueError(
+                "has an element without a volume, or one turned inside out"
+            )
+        if not straight or not len(self.hanging_nodes):
+            return
+        order = np.concatenate([self._first_nodes, self._made_nodes()])
+        row = np.zeros(int(order.max()) + 1, dtype=np.int64)
+        row[order] = np.arange(len(order))
+        middle, one, other = (places[row[nodes]] for nodes in self.hanging_nodes.T)
+        away = np.abs(one + other - 2 * middle).max()
+        if not away <= _ROUNDING * np.abs(places).max():
+            raise ValueError(
+                "has a node refinement made that is not in the middle of the two it lies between"
+            )
+
+    def _made_nodes(self) -> np.ndarray:
+        """The nodes refinement made in the order of their coordinates in the file.
+
+        MFEM goes through the solved elements, each element of the first mesh with its parts one after another, and
+        takes a node where it is first named (``NCMesh::CollectLeafElements``, ``NCMesh::UpdateVertices``).
+        """
+        solved = self._solved.astype(np.int64)
+        for level in reversed(self._levels):
+            solved[self._refined[level]] = solved[self._children[level]].sum(axis=1)
+        # How many solved elements come before the first one of each element.
+        before = np.zeros_like(solved)
+        before[self._roots] = np.cumsum(solved[self._roots]) - solved[self._roots]
+        for level in self._levels:
+            parts = solved[self._children[level]]
+            before[self._children[level]] = (
+                before[self._refined[level]][:, None] + np.cumsum(parts, axis=1) - parts
+            )
+        ordered = np.empty((self.tetrahedra, _CORNERS), dtype=self._corners.dtype)
+        ordered[before[self._solved]] = self._corners[self._solved]
+        # Written backwards, so the first element that names a node is the last to write its position.
+        position = np.zeros(int(ordered.max()) + 1, dtype=np.int64)
+        position[ordered.ravel()[::-1]] = np.arange(ordered.size)[::-1]
+        made = self.hanging_nodes[:, 0]
+        return made[np.argsort(position[made])]
 
     def node_count(self, order: int) -> int:
         """How many nodes the solved elements have when they are of ``order``.

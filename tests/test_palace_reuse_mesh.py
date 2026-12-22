@@ -35,11 +35,16 @@ from palace_input_package_support import (
     repacked,
     state_contents,
 )
-from palace_mesh_file_support import MESHER, built_mesh, mesh_statistics
+from palace_mesh_file_support import (
+    MESHER,
+    PER_VOLUME,
+    built_mesh,
+    mesh_statistics,
+)
 from palace_saved_mesh_support import (
     MEMBER_HEAD,
     OTHER_HEADS,
-    SPOILED,
+    SPOILED_ANYWHERE,
     compressed,
     refined_mesh,
 )
@@ -70,8 +75,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 PORT = "chip/P1"
-PER_VOLUME = 8
-"""The tetrahedra of the stand-in mesh in each of its three volumes, so that they have a face for every surface."""
 CELLS = {1: 500, 2: 703, 3: 1403}
 """The cells of each pass.  Refining a tetrahedron adds seven, so the passes with a mesh have 24 and a multiple of 7."""
 _COMPONENTS: dict[float, object] = {}
@@ -139,11 +142,11 @@ def _without_gmsh(monkeypatch) -> None:
         return SimpleNamespace(mesh=source, report=report, report_path=report_path)
 
     def lower(*, source_mesh, mesh_path, groups, run_dir):  # noqa: ARG001 -- the worker's keywords
-        mesh_path.write_text(built_mesh(groups, PER_VOLUME), encoding="utf-8")
+        mesh_path.write_text(built_mesh(groups), encoding="utf-8")
         # The physical groups the lowered mesh has, which write_config() checks the config against.
         return {
             "gmsh_version": None,
-            "statistics": mesh_statistics(groups, PER_VOLUME),
+            "statistics": mesh_statistics(groups),
         }
 
     monkeypatch.setattr(build_module, "_mesh_geometry", mesh_geometry)
@@ -179,13 +182,10 @@ def _write_pass(folder: Path, number: int, counts, manifest, *, cells=None) -> N
         **_attributes(manifest),
     }
     metadata.write_text(json.dumps(payload), encoding="utf-8")
-    (folder / "palace.meshgz").write_bytes(
-        compressed(
-            refined_mesh(
-                CELLS[number], manifest["meshing"]["statistics"]["physical_regions"]
-            )
-        )
+    mesh = refined_mesh(
+        CELLS[number], manifest["meshing"]["statistics"]["physical_regions"]
     )
+    (folder / "palace.meshgz").write_bytes(compressed(mesh))
 
 
 def _isolated_python(directory: Path) -> Path:
@@ -539,7 +539,7 @@ def test_a_reused_mesh_with_anything_palace_did_not_write_is_refused(
         "no surfaces": lambda mesh: mesh[: mesh.index(b"\n# attr geom nodes")],
         "no nodes": lambda mesh: mesh[: mesh.index(b"\n# mesh curvature")],
         "no last line": lambda mesh: mesh.removesuffix(b"\nmfem_mesh_end\n"),
-        **SPOILED,
+        **SPOILED_ANYWHERE,
     }
     refused = {what: with_mesh(change).problems() for what, change in changes.items()}
     assert refused == dict.fromkeys(changes, [(name, "not_a_mesh")])
@@ -576,9 +576,8 @@ def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path
     """Its own record names the mesh, so only what the mesh manifest states of the mesh before can refuse it."""
     package = _reused(parent, monkeypatch, tmp_path)
     manifest = read_json(tmp_path / "child" / MESH_MANIFEST)
-    *others, surface = manifest["meshing"]["statistics"]["physical_regions"]
-    volume = others[0]
-    assert (surface["dimension"], volume["dimension"]) == (2, 3)
+    regions = manifest["meshing"]["statistics"]["physical_regions"]
+    assert [regions[k]["dimension"] for k in (0, 1, -2, -1)] == [3, 3, 2, 2]
 
     def refusal(regions: list[dict], **options) -> str:
         """The message for the mesh of ``regions``, with as many elements as the package's."""
@@ -596,16 +595,17 @@ def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path
         )
         return problem["message"]
 
-    def with_more(region: dict, elements: int) -> list[dict]:
-        larger = {**region, "element_count": region["element_count"] + elements}
-        return [larger if each is region else each for each in [*others, surface]]
+    def with_moved(elements: int, source: int, target: int) -> list[dict]:
+        moved = [dict(region) for region in regions]
+        moved[source]["element_count"] -= elements
+        moved[target]["element_count"] += elements
+        return moved
 
-    assert "of the mesh Palace refined" in refusal(others)
-    # A volume that had seven elements more, of which one fewer was refined, so the mesh has as many.
-    assert "the mesh was refined from 23" in refusal(with_more(volume, 7))
-    # The solved elements do not show that a surface was larger.
-    assert "of dimension 2 had" in refusal(with_more(surface, 1))
-    assert "geometry_order" in refusal([*others, surface], order=2)
+    assert "of the mesh Palace refined" in refusal(regions[:-1])
+    # The mesh has as many elements in all, so its size does not show the change.
+    assert "the mesh was refined from 23" in refusal(with_moved(7, 1, 0))
+    assert "of dimension 2 had" in refusal(with_moved(1, -1, -2))
+    assert "geometry_order" in refusal(regions, order=2)
 
 
 # ---- Refusals ------------------------------------------------------------------------------------------------

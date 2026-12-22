@@ -104,10 +104,10 @@ def test_a_file_that_does_not_belong_is_refused_by_name(
         (b"\n2 1 0 0\n", b"\n2 1 0 x\n"),
         (b"\n2 1 0 0\n", b"\n2 1 0\n"),
         (b"\n2 1 0 0\n", b"\n2 1 0 1e999\n"),
-        (b" 1 2 3 4\n", b" 1 2 3 9\n"),
+        (b" 1 2 3 4\n", b" 1 2 3 41\n"),
         # A line Palace passes over, and an element of another order than the rest.
         (b"\n2.2 0 8\n", b"\n2.2 0 8\nby someone, in a folder\n"),
-        (b"\n1 4 2 1 2 1 2 3 4\n", b"\n1 11 2 1 2 1 2 3 4 1 2 3 4 1 2\n"),
+        (b"\n49 4 2 1 2 1 2 3 4\n", b"\n49 11 2 1 2 1 2 3 4 5 6 7 8 9 10\n"),
     ],
 )
 def test_a_mesh_as_mesh_does_not_write_it_is_refused(packages, tmp_path, old, new):
@@ -116,6 +116,35 @@ def test_a_mesh_as_mesh_does_not_write_it_is_refused(packages, tmp_path, old, ne
     def change(files: dict) -> None:
         assert old in files["palace.msh"]
         files["palace.msh"] = files["palace.msh"].replace(old, new, 1)
+
+    package = repacked(packages["Driven"], tmp_path, change)
+    assert package.problems() == [("palace.msh", "not_a_mesh")]
+
+
+@pytest.mark.parametrize(
+    "renamed",
+    [
+        {b" 1 2 3 4\n": b" 1 2 3 3\n"},
+        {b" 17 1 3 4\n": b" 17 1 3 3\n"},
+        # The second element has no face in common with the first any more.
+        {
+            b" 5 4 3 2\n": b" 5 39 3 2\n",
+            b" 5 4 2\n": b" 5 39 2\n",
+            b" 5 4 3\n": b" 5 39 3\n",
+        },
+    ],
+    ids=["a tetrahedron without volume", "a triangle without area", "a cut"],
+)
+def test_elements_that_make_no_mesh_are_refused(packages, tmp_path, renamed):
+    """Each row is one Gmsh could write and every record counts as many; only the elements together are no mesh.
+
+    The first two name a node twice.  Palace would solve the third as two bodies, and only warn.
+    """
+
+    def change(files: dict) -> None:
+        for old, new in renamed.items():
+            assert files["palace.msh"].count(old) == 1
+            files["palace.msh"] = files["palace.msh"].replace(old, new)
 
     package = repacked(packages["Driven"], tmp_path, change)
     assert package.problems() == [("palace.msh", "not_a_mesh")]
@@ -397,8 +426,8 @@ def test_the_record_has_one_form(packages, tmp_path):
         (json.dumps(record, sort_keys=True).encode(), "invalid_record"),
         (reordered, "invalid_record"),
         (text + b"\n", "invalid_record"),
-        (text.replace(b'"mesh_nodes":4', b'"mesh_nodes":4e0'), "invalid_record"),
-        (text.replace(b'"mesh_nodes":4', b'"mesh_nodes":NaN'), "invalid_json"),
+        (text.replace(b'"mesh_nodes":40', b'"mesh_nodes":4e1'), "invalid_record"),
+        (text.replace(b'"mesh_nodes":40', b'"mesh_nodes":NaN'), "invalid_json"),
         (text.replace(b"{", b'{"problem":"Eigenmode",', 1), "invalid_json"),
     ):
         assert other != text
