@@ -5,7 +5,8 @@ groups are in the geometry sidecar.  What the caller set is in the package too, 
 settings in their record, the names and Nets of the terminals and the films of the surfaces in the index map, and the
 constants, circuits and solver settings in the config.  So the builders of ``write_config()`` write everything again
 here, and each file is compared whole.  A field that is stated twice, or that follows from the model, cannot be left
-out; what the caller chose is equal to itself, and only the input id tells that it is the expected one.
+out; what the caller chose is equal to itself, and only the input id tells that it is the expected one.  The values
+``reuse_mesh()`` changed are of the same ports, so their record is written again here too.
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ from scgsim.palace.config.index import IndexEntry
 from scgsim.palace.config.numerical import PROBLEM_DEFAULTS, NumericalControls
 from scgsim.palace.mesh.physical_groups import Groups
 from scgsim.palace.results.surface_contract import entry_rows, surface_epr_entries
-from scgsim.palace.source.lumped_elements import PALACE_CIRCUIT_KEYS
+from scgsim.palace.source.lumped_elements import CIRCUIT_UNITS, PALACE_CIRCUIT_KEYS
 from scgsim.palace.source.ports import LayoutPortBinding
 from scgsim.palace.source.surface_epr import SurfaceEprSpecs
 from scgsim.refusal import found_text
@@ -99,6 +100,9 @@ def note_config_records(
             written = _electrostatic_again(common, config, index_map)
         else:
             written = _ports_again(common, ports)
+    if (reused := records.get(REUSED_MESH_RECORD)) is not None:
+        with problems.noted(REUSED_MESH_RECORD):
+            _require_changed_values(reused["changed_values"], ports)
     if written is None:
         return
     with problems.noted(CONFIG):
@@ -196,6 +200,28 @@ def _ports(
             )
         )
     return ports
+
+
+def _require_changed_values(
+    changed: Sequence[Mapping[str, Any]], ports: Sequence[LayoutPortBinding]
+) -> None:
+    """Each changed value is one ``reuse_mesh`` writes for these ports; only the value before is stated here alone."""
+    before = {(value["index"], value["key"]): value["from"] for value in changed}
+    expected = [
+        {
+            "element": port.name,
+            "index": port.index,
+            "key": key,
+            "unit": unit,
+            "from": before[port.index, key],
+            "to": port.circuit.get(key),
+        }
+        for port in ports
+        for key, unit in CIRCUIT_UNITS.items()
+        if (port.index, key) in before
+        and before[port.index, key] != port.circuit.get(key)
+    ]
+    require_equal("changed_values", list(changed), expected)
 
 
 def _materials(

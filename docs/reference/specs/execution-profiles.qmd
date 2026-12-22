@@ -551,7 +551,9 @@ has relative permittivity 1 and no loss, as
 [`plan.set_vacuum_region()`](geometry-plan.qmd#vacuum-region) requires, and a
 package with others is refused. How the mesh was made is in its manifest alone:
 the mesh settings, the number of rounds, the worst element quality and the
-version of Gmsh. A result shows them as stated.
+version of Gmsh. So is where a reused mesh came from in its own record: the
+returned run, the pass, the Palace that wrote it and the element values before
+the change. A result shows them as stated.
 
 `write_input_package` makes the same check, so it can refuse a simulation that
 `write_config()` accepts. It does in these two cases:

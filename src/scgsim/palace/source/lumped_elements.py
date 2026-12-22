@@ -29,7 +29,8 @@ PALACE_CIRCUIT_KEYS = {
     "capacitance_f": "C",
 }
 """Palace's ``LumpedPort`` circuit key of each ``LumpedElement`` field: one parallel circuit, in SI units."""
-_SI_UNITS = {"R": "ohm", "L": "H", "C": "F"}
+CIRCUIT_UNITS = {"R": "ohm", "L": "H", "C": "F"}
+"""The unit of each circuit key."""
 
 
 def eigenmode_ports(plan: GeometryPlanSnapshot) -> list[RequestedPort]:
@@ -152,7 +153,7 @@ def _report(
 def _circuit_text(record: LumpedElementRecord) -> str:
     """The Palace circuit keys of ``record`` as a report prints them (``R 50.0 ohm``)."""
     return ", ".join(
-        f"{key} {value!r} {_SI_UNITS[key]}"
+        f"{key} {value!r} {CIRCUIT_UNITS[key]}"
         for key, value in _palace_circuit(record).items()
     )
 
@@ -176,6 +177,7 @@ def _undeclared_sheets(plan: GeometryPlanSnapshot) -> list[str]:
 
 
 __all__ = [
+    "CIRCUIT_UNITS",
     "PALACE_CIRCUIT_KEYS",
     "driven_ports",
     "driven_realization",

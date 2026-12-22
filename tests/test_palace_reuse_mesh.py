@@ -252,7 +252,7 @@ def _one_pass(solve: Path, counts, manifest, *, iteration=1) -> None:
     metadata.write_text(json.dumps(payload), encoding="utf-8")
 
 
-def _returned(
+def returned_run(
     monkeypatch,
     tmp_path: Path,
     *,
@@ -281,7 +281,7 @@ def _returned(
 def parent(tmp_path_factory):
     """One returned three-pass run, shared by the tests that read it and never change it."""
     with pytest.MonkeyPatch.context() as monkeypatch:
-        yield _returned(monkeypatch, tmp_path_factory.mktemp("returned"))
+        yield returned_run(monkeypatch, tmp_path_factory.mktemp("returned"))
 
 
 def _child(monkeypatch, output_dir: Path, *, inductance_h=2e-9, **plan) -> EigenmodeSim:
@@ -408,7 +408,7 @@ def test_a_package_carries_a_reused_mesh_and_a_run_from_a_package_gives_one(
     monkeypatch, tmp_path
 ):
     """Both runs are prepared from input packages; the second one's holds the mesh that Palace refined in the first."""
-    first = _returned(monkeypatch, tmp_path, package=tmp_path / "first.tar.gz")
+    first = returned_run(monkeypatch, tmp_path, package=tmp_path / "first.tar.gz")
     sim = _child(monkeypatch, tmp_path / "child")
     mesh = sim.reuse_mesh(first.result, pass_number=2)
     second = _run(sim, tmp_path, _one_pass, package=tmp_path / "second.tar.gz")
@@ -461,7 +461,7 @@ def test_a_package_carries_the_reused_mesh_of_a_model_without_elements(
     monkeypatch, tmp_path
 ):
     """Its config has no lumped port and its record of the reused mesh no changed value."""
-    first = _returned(monkeypatch, tmp_path, inductance_h=None)
+    first = returned_run(monkeypatch, tmp_path, inductance_h=None)
     sim = _child(monkeypatch, tmp_path / "child", inductance_h=None)
     sim.reuse_mesh(first.result, pass_number=2)
     sim.write_config()
@@ -509,7 +509,7 @@ def test_a_reused_mesh_with_anything_palace_did_not_write_is_refused(
     parent, monkeypatch, tmp_path, name
 ):
     """Every record states the file as it is.  Palace could not read it, would solve another model, or it carries text."""
-    package = _reused(parent, monkeypatch, tmp_path)
+    package = reused_package(parent, monkeypatch, tmp_path)
 
     def with_mesh(change=lambda mesh: mesh, pack=lambda mesh: mesh) -> Packed:
         """The package with its mesh, in the form its name says, changed by ``change`` and then by ``pack``."""
@@ -546,7 +546,7 @@ def test_a_reused_mesh_with_anything_palace_did_not_write_is_refused(
             assert with_mesh(pack=pack).problems() == [(name, "not_a_mesh")]
 
 
-def _reused(parent, monkeypatch, tmp_path: Path) -> Packed:
+def reused_package(parent, monkeypatch, tmp_path: Path) -> Packed:
     """The package of a simulation on the mesh of the returned run's second pass."""
     sim = _child(monkeypatch, tmp_path / "child")
     sim.reuse_mesh(parent.result, pass_number=2)
@@ -561,12 +561,17 @@ def _state_mesh(files: dict, name: str) -> None:
     data = files[name]
     digest = hashlib.sha256(data).hexdigest()
     stated = {"path": name, "bytes": len(data), "sha256": digest}
-    change_json(REUSED_MESH_RECORD, lambda r: r["mesh"].update(stated))(files)
+
+    def of_this_mesh(record: dict) -> None:
+        record["mesh"].update(stated)
+        record["source"]["mesh"].update(stated)
+
+    change_json(REUSED_MESH_RECORD, of_this_mesh)(files)
 
 
 def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path):
     """Its own record names the mesh, so only what the mesh manifest states of the mesh before can refuse it."""
-    package = _reused(parent, monkeypatch, tmp_path)
+    package = reused_package(parent, monkeypatch, tmp_path)
     manifest = read_json(tmp_path / "child" / MESH_MANIFEST)
     regions = manifest["meshing"]["statistics"]["physical_regions"]
     assert [regions[k]["dimension"] for k in (0, 1, -2, -1)] == [2, 2, 3, 3]
@@ -655,7 +660,7 @@ def test_a_saved_mesh_that_is_not_the_one_the_pass_solved_is_refused(
     monkeypatch, tmp_path
 ):
     """``SavedAdaptedMesh`` must count the cells the pass solved on: a mesh one pass ahead is refused."""
-    returned = _returned(monkeypatch, tmp_path, cells_of_pass_2=CELLS[3])
+    returned = returned_run(monkeypatch, tmp_path, cells_of_pass_2=CELLS[3])
     sim = _child(monkeypatch, tmp_path / "child")
     with pytest.raises(
         ValueError, match="records a saved mesh of 1403 cells and a solve on 703"

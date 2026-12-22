@@ -235,6 +235,7 @@ of:
 |---|---|---|
 | the mesh manifest, apart from `meshing` and `build_input` | the geometry sidecar | `build_mesh_manifest` in `palace/mesh/manifest.py` |
 | `config.json`, the index map, the materials and `port_information.json` | the geometry sidecar, the record of the numerical settings, and what the caller set | the config builders in `palace/config/config.py` |
+| the values `reuse_mesh()` changed | `config.json`, and the value before in `reused_mesh.json` | `config_records.py`, as `palace/simulation/reuse.py` writes them |
 | the values of a convergence plan | `config.json` | `require_plan_of_config` in `palace/config/convergence_plan.py` |
 | `meshing.statistics` in the mesh manifest | `palace.msh` | `mesh_statistics.py` |
 

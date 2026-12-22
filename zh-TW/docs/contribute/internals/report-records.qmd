@@ -78,6 +78,7 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 |---|---|---|
 | 網格 manifest，`meshing` 與 `build_input` 除外 | 幾何 sidecar | `palace/mesh/manifest.py` 的 `build_mesh_manifest` |
 | `config.json`、index map、材料紀錄與 `port_information.json` | 幾何 sidecar、數值設定的紀錄，以及呼叫端的設定 | `palace/config/config.py` 的 config 產生函式 |
+| `reuse_mesh()` 改動的值 | `config.json`，以及 `reused_mesh.json` 裡改動前的值 | `config_records.py`，寫法與 `palace/simulation/reuse.py` 相同 |
 | 收斂計畫裡的值 | `config.json` | `palace/config/convergence_plan.py` 的 `require_plan_of_config` |
 | 網格 manifest 的 `meshing.statistics` | `palace.msh` | `mesh_statistics.py` |
 

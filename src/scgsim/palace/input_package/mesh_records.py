@@ -5,17 +5,16 @@ elements and the geometry entities of each.  Gmsh numbers the entities in an ord
 layouts of one study that share every name still differ here.  It also states the numbers a report shows of the mesh,
 which are counted again (``mesh_statistics``).  A mesh Palace refined from that ``palace.msh`` has
 its attributes and, before the refinement the file states, as many elements in each.  Both have elements of the order
-``mesh()`` was asked for.  The reused-mesh record names the file that was reused and the values that were changed for
-this run.
+``mesh()`` was asked for.  The reused-mesh record names this file, and the one it was copied from.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
+from pathlib import PurePosixPath
 from typing import Any
 
 from scgsim.contracts.palace_run_folder import (
-    CONFIG,
     EIGENMODE,
     MESH,
     MESH_MANIFEST,
@@ -56,12 +55,23 @@ def note_mesh_records(
         require_equal("the mesh to solve", mesh, mesh_input(reused))
         if reused is not None:
             require_equal("mesh", reused["mesh"], dict(file))
+            _require_copied_mesh(reused["source"], file)
             stated = reused["source"]["mesh_elements"]
             # It is None when the returned run kept no record of the pass.  For palace.msh it is what Palace
             # solved on, more than the file holds when Palace refined it at a conductor sheet as it read it.
             if stated is not None and mesh != MESH:
                 require_equal("source.mesh_elements", stated, contents.tetrahedra)
-            _require_changed_values(reused["changed_values"], records[CONFIG])
+
+
+def _require_copied_mesh(source: Mapping[str, Any], file: PackagedFile) -> None:
+    """The mesh of the returned Eigenmode run is the one here: ``reuse_mesh`` copies it under its own name."""
+    require_equal("source.problem", source["problem"], EIGENMODE.name)
+    copied = source["mesh"]
+    require_equal(
+        "source.mesh",
+        {**copied, "path": PurePosixPath(copied["path"]).name},
+        dict(file),
+    )
 
 
 def _require_built_mesh(manifest: Mapping[str, Any], contents: MeshContents) -> None:
@@ -142,21 +152,6 @@ def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -
                 f"does not describe the mesh Palace refined: its physical group {attribute} of dimension "
                 f"{dimension} had {stated} elements before, and the mesh was refined from {found}"
             )
-
-
-def _require_changed_values(
-    changed: Sequence[Mapping[str, Any]], config: Mapping[str, Any]
-) -> None:
-    """The values the record says the elements were changed to, which the result shows, are the config's."""
-    rows = config["Boundaries"].get("LumpedPort", [])  # A model may have none.
-    ports = {row["Index"]: row for row in rows}
-    for value in changed:
-        key = value["key"]
-        require_equal(
-            f"changed_values: the {key} of {value['element']!r}",
-            value["to"],
-            ports[value["index"]].get(key),
-        )
 
 
 def _regions(manifest: Mapping[str, Any]) -> dict[tuple[int, int], Mapping[str, Any]]:

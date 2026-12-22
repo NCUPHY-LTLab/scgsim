@@ -3,7 +3,8 @@
 The check writes the records again and compares them whole.  Here each value of each record is changed by itself, so a
 field that a new version adds and the check leaves out fails this test.  What the check cannot know is stated: it
 follows from no other file, and only the input id tells that it is the expected one.  ``config.json`` has the same
-test in ``test_palace_input_package_settings``, and the mesh manifest holds the SHA-256 of the geometry sidecar.
+test in ``test_palace_input_package_settings``, and the mesh manifest holds the SHA-256 of the geometry sidecar.  Of
+a Surface-EPR correction, ``test_palace_input_package_pairing`` says what is compared.
 """
 
 from __future__ import annotations
@@ -11,6 +12,8 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from fnmatch import fnmatchcase
+from functools import partial
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -19,20 +22,31 @@ from palace_input_package_support import (
     Packed,
     change_json,
     files_of,
+    packed,
     repacked,
+    simulation,
 )
 from test_palace_input_package_settings import accepts, at, every_setting
+from test_palace_reuse_mesh import returned_run, reused_package
 
 from scgsim.contracts.palace_run_folder import (
+    CONVERGENCE_PLAN,
     INDEX_MAP,
     MATERIAL_RESOLUTION,
     MESH_MANIFEST,
     NUMERICAL_CONTROLS,
     PORT_INFORMATION,
+    REUSED_MESH_RECORD,
     route_provenance,
 )
+from scgsim.palace import ModeFrequency, SMatrix, SurfaceEpr
 
 PROVENANCE = route_provenance("B")
+CRITERIA = {
+    "Electrostatic": SurfaceEpr("MA").within(percent=1),
+    "Eigenmode": ModeFrequency().within(percent=1),
+    "Driven": SMatrix().within(delta_s=0.02),
+}
 RECORDS = {
     INDEX_MAP,
     MATERIAL_RESOLUTION,
@@ -41,6 +55,7 @@ RECORDS = {
     PORT_INFORMATION,
     PROVENANCE,
 }
+"""The records of every package; one that belongs to a feature has a package of its own below."""
 STATED_ONCE = {
     # What the geometry was built from, and how Gmsh made the mesh: the mesh does not tell.
     MESH_MANIFEST: (
@@ -58,13 +73,14 @@ STATED_ONCE = {
         "meshing.stop",
         "meshing.threshold",
     ),
-    # The choices of set_surface_epr that change no number of the calculation.
-    INDEX_MAP: (
-        "entries.*.epr_spec.preset",
-        "entries.*.epr_spec.required",
-        "entries.*.epr_spec.source",
-    ),
     PROVENANCE: ("component_top_cell", "scgsim_version"),
+    # The returned run the mesh was copied from, which is not in the package.
+    REUSED_MESH_RECORD: (
+        "changed_values.*.from",
+        "source.handoff_id",
+        "source.palace.*",
+        "source.pass",
+    ),
 }
 OF_THE_MESH = {
     f"meshing.linear_mesh.{field}"
@@ -107,20 +123,50 @@ def with_another(package: Packed, directory, path: str, place: tuple) -> Packed:
     return repacked(package, directory, change_json(path, change))
 
 
-@pytest.mark.parametrize("problem", PROBLEMS)
-def test_every_other_value_of_a_record_is_refused(tmp_path, problem):
+def declared(problem: str, directory: Path) -> Packed:
+    """A package of ``problem`` with a declared convergence, which has a record of its own."""
+    sim = simulation(problem, directory / "model")
+    sim.set_numerical(amr_max_passes=3, amr_update_fraction=0.7)
+    sim.set_convergence(CRITERIA[problem])
+    sim.write_config()
+    return packed(sim, directory / "input.tar.gz")
+
+
+def reused(directory: Path) -> Packed:
+    """A package that solves the mesh of a returned run's second pass again with another inductance."""
+    with pytest.MonkeyPatch.context() as patch:
+        returned = returned_run(patch, directory)
+        return reused_package(returned, patch, directory)
+
+
+PACKAGES = {
+    **{problem: (partial(every_setting, problem), RECORDS) for problem in PROBLEMS},
+    **{
+        f"{problem}, a convergence": (partial(declared, problem), {CONVERGENCE_PLAN})
+        for problem in PROBLEMS
+    },
+    # The mesh manifest beside it is of the mesh before, of which no result shows a number.
+    "a reused mesh": (reused, {REUSED_MESH_RECORD}),
+}
+"""How each package is written, and the records of it whose values are changed."""
+
+
+@pytest.mark.parametrize("name", PACKAGES)
+def test_no_other_value_is_accepted_than_the_stated_ones(tmp_path, name):
     """One value of each name is changed, in the last row that has it."""
-    package = every_setting(problem, tmp_path / "package")
+    write, records = PACKAGES[name]
+    package = write(tmp_path)
     files = files_of(package)
-    unknown = []
-    for path in sorted(files.keys() & RECORDS):
+    for path in sorted(files.keys() & records):
         last = {name_of(place): place for place in values(json.loads(files[path]))}
-        for name, place in last.items():
-            stated_once = name not in OF_THE_MESH and any(
-                fnmatchcase(name, known) for known in STATED_ONCE.get(path, ())
-            )
-            if not stated_once and accepts(
-                with_another(package, tmp_path, path, place)
-            ):
-                unknown.append(f"{path} {name}")
-    assert not unknown
+        stated_once = {
+            name
+            for name in last.keys() - OF_THE_MESH
+            if any(fnmatchcase(name, known) for known in STATED_ONCE.get(path, ()))
+        }
+        accepted = {
+            name
+            for name, place in last.items()
+            if accepts(with_another(package, tmp_path, path, place))
+        }
+        assert accepted == stated_once, path
