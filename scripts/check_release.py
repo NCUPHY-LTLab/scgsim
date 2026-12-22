@@ -26,18 +26,25 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 CHANGELOG = "CHANGELOG.md"
 
 # A CHANGELOG section is also the text of its GitHub Release, where a relative target
 # does not open and a definition elsewhere in the file is missing. So a section's
-# links are written `[text](https://...)` with a plain host name, never as HTML, and
-# the file defines no reference links. Markdown never splits `](`, `]:` or `<a` over two lines, so reading
+# links are written `[text](https://...)`, never as HTML, and the file defines no
+# reference links. Markdown never splits `](`, `]:` or `<a` over two lines, so reading
 # single lines finds every one, however the text is wrapped; the rules hold in code too.
-FULL_URL = r"https?://[\w-]+(?:\.[\w-]+)+[/?#)>]"
-LINK_WITHOUT_URL = re.compile(rf"(?i)\]\((?!<?{FULL_URL})|<a(?![\w-])")
+LINK_TARGET = re.compile(r"\]\(<?(?P<url>[^\s)>]*)")
+HTML_LINK = re.compile(r"(?i)<a(?![\w-])")
 LINK_DEFINITION = re.compile(r"\]:")
+# A public host, and a port if there is one: at least two labels, the last one no number
+# as in an IP address, and none an encoded international name (`xn--`), which can be invalid.
+PUBLIC_HOST = re.compile(
+    r"(?i)(?:(?!xn--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
+    r"(?!xn--)[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]*)?"
+)
 
 # Each CHANGELOG category and the number of the version it raises; the most severe
 # category of a section decides. Breaking: code that used SCGSim must change, or
@@ -299,7 +306,11 @@ def read_changelog(root: Path) -> tuple[list[Section], list[Problem]]:
         return [], [Problem(CHANGELOG, 1, "missing")]
     lines = (root / CHANGELOG).read_text(encoding="utf-8").splitlines()
     sections: list[Section] = []
-    problems = _links(lines, LINK_DEFINITION, 0, len(lines))
+    problems = [
+        _refused_link(index)
+        for index, line in enumerate(lines)
+        if LINK_DEFINITION.search(line)
+    ]
     for start, end in _blocks(lines, "## "):
         heading = lines[start].removeprefix("## ").strip()
         version = Version.parse(heading)
@@ -314,7 +325,11 @@ def read_changelog(root: Path) -> tuple[list[Section], list[Problem]]:
             continue
         categories, category_problems = _categories(lines, start, end)
         problems += category_problems
-        problems += _links(lines, LINK_WITHOUT_URL, start, end)
+        problems += [
+            _refused_link(index)
+            for index in range(start, end)
+            if not _links_open(lines[index])
+        ]
         if not categories:
             problems.append(
                 Problem(
@@ -364,20 +379,33 @@ def _categories(
     return categories, problems
 
 
-def _links(
-    lines: list[str], refused: re.Pattern[str], start: int, end: int
-) -> list[Problem]:
-    """Each line of ``lines[start:end]`` with a link that does not open in a GitHub Release."""
-    return [
-        Problem(
-            CHANGELOG,
-            index + 1,
-            "write a link here as [text](https://...), "
-            "the only form that opens in the GitHub Release",
-        )
-        for index in range(start, end)
-        if refused.search(lines[index])
-    ]
+def _refused_link(index: int) -> Problem:
+    return Problem(
+        CHANGELOG,
+        index + 1,
+        "write a link here as [text](https://...), "
+        "the only form that opens in the GitHub Release",
+    )
+
+
+def _links_open(line: str) -> bool:
+    """Whether every link of ``line`` opens from a page outside the repository."""
+    return HTML_LINK.search(line) is None and all(
+        _is_full_url(link["url"]) for link in LINK_TARGET.finditer(line)
+    )
+
+
+def _is_full_url(text: str) -> bool:
+    """Whether ``text`` is a web address of a public host, with no user name in it."""
+    try:
+        url = urlsplit(text)
+        _ = url.port  # Reading it refuses a number that is no port.
+    except ValueError:
+        return False
+    return (
+        url.scheme in ("http", "https")
+        and PUBLIC_HOST.fullmatch(url.netloc) is not None
+    )
 
 
 def check_changelog(
