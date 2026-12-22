@@ -76,6 +76,14 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 
 `metadata/source_input.json`（`SourceInput`）是只有這種執行資料夾才有的封存輸入，就像重用網格時的 `reused_mesh.json`。因此交接 ID、憑證與 `resolve_palace_result()` 都會綁定它，不需要更改其他紀錄。
 
+### 結果摘要 {#palace-result-summary}
+
+`scgsim.palace.result_summary` 寫出[欄位參考](../../reference/specs/result-summary.qmd)所列的檔案。格式只有一份定義：`records.py` 裡的 `TypedDict` 類別。寫入端的紀錄就是這些型別，由 Pyright 檢查；`schema.py` 用 `scgsim.contracts.record_schema` 從它們推導 JSON Schema，sidecar 的結構描述也由同一段程式推導。定義一有變動，比對 `schema.py` 中固定摘要值的測試就會失敗；欄位的名稱、型別或意義改變時要提高版本，再執行 `scripts/generate_result_summary_schema.py`。`tests/fixtures/palace_result_summary/` 中的檔案由第 1 版格式的第一個發行版寫出，必須一直符合該版的結構描述，所以不重新產生。
+
+這個套件不計算任何東西。它讀取獨立的結果（`electrostatic_result`、`epr_result`、`driven_result`）、收斂檢查與收據，並用結果所用的同一個倍率換算單位。空值一律經過 `NullReasons`；紀錄裡若有沒說明理由的空值，它會拒絕完成這筆紀錄。新增可以放任意文字的欄位時，`tests/test_palace_result_summary_schema.py` 會失敗，直到查清文字的來源為止：失敗診斷的證據、收據中的命令，以及所找到的 Palace 的路徑，都會寫出電腦或資料夾的名稱，因此不寫入。
+
+`results.unfinished_run` 用讀取已完成執行的同一組檢查（`results.handoff_records`）讀取未完成的執行：交接的身分、每個封存的輸入、封存檔，以及收據記錄的每個檔案。沒有收據時，沒有東西能證明資料夾中的回合屬於這次執行，所以摘要一個回合都不列，並把這次執行標為 `not_recorded`。
+
 ### 節點檢查 {#palace-node-check}
 
 開啟節點檢查時，腳本在清除舊輸出之後、dry run 之前，執行 `metadata/node_check.py`；它是 `scgsim.palace.run.node_check` 的獨立副本，寫法與憑證記錄器相同。檢查失敗時，記錄器寫出的回傳憑證為 `execution_stage="node_check"`、`solver_invoked=false`、`preflight_exit_code` 為檢查的結束碼（3）、`solver_exit_code=null` 與 `ending="not_started"`，腳本以 3 結束。交接 metadata 的 `node_check` 設定，以及副本的路徑與 SHA-256（`node_check_script`），都屬於執行身分：交接 ID 綁定它們，`resolve_palace_result()` 會拒絕被改過的副本。這種交接的每份回傳憑證，無論寫在檢查之後還是之後的階段，都把 `metadata/node_check.json` 和其他輸出一樣，連同大小與 SHA-256 列在 `output_files` 中（執行資料夾合約的 `node_check_outputs`）。因此 `resolve_palace_result()` 會要求它存在，它和信任報告也都會拒絕遺失或被改過的紀錄。憑證的 `node_check` 摘要這個設定與判定，並寫出紀錄的路徑，本身不另帶雜湊。`node_check` 憑證的失敗診斷，類別為 `node_check`；只有在紀錄已被綁定且與資料夾相符時，才從紀錄讀出證據。檢查的條件與紀錄見[執行設定檔](../../reference/specs/execution-profiles.qmd#node-check)。

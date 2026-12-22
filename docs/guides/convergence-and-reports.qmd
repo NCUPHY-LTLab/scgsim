@@ -236,6 +236,72 @@ result in farads, each entry named by its two terminals. To keep the value of
 every pass, `result.electrostatic_result(palace_iteration=N)` reads pass N
 ([What a result holds](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-results)).
 
+## Hand the result to a website {#result-summary}
+
+A website, or any program without SCGSim, cannot open a run folder. Write the
+result as one JSON file for it:
+
+```python
+result.write_summary("launchers.json")
+```
+
+The file says where the run came from, whether it converged and why it
+stopped, and holds the results in SI units and the time and memory the run
+took. The numbers are the ones you read in Python, digit for digit. It names no
+folder, computer or user, but it does hold the names in your layout and plan.
+
+This is a part of the file of a real run, two launchers joined by a line and
+solved as [S-parameters with Palace](s-parameters-palace.qmd) does, at 5
+frequencies without a convergence declaration. Of `s_real`, only the first
+frequency is shown:
+
+```json
+{
+  "schema": "scgsim.palace.result-summary.v1",
+  "run": {"status": "completed", "exit_code": 0},
+  "convergence": {
+    "verdict": "not_declared",
+    "stop_reason": "pass_limit_reached",
+    "converged_at_pass": null,
+    "null_reasons": {
+      "converged_at_pass": "no convergence was declared for the run"
+    }
+  },
+  "physics": {
+    "ports": [
+      {"id": "chip/o_lumped_left", "reference_impedance_ohm": 50.0},
+      {"id": "chip/o_lumped_right", "reference_impedance_ohm": 50.0}
+    ],
+    "frequencies_hertz": [2000000000.0],
+    "s_real": [
+      [[-0.0035716760537596935, 0.9797162338480859],
+       [0.9797132331246539, -0.0036090612687410695]]
+    ]
+  }
+}
+```
+
+A value that is missing is `null`, with the reason beside it. Show the
+`verdict` next to the numbers: here nobody asked whether the S-parameters had
+stopped changing.
+
+A file that is there is not replaced. If the place that takes the file has a
+limit, `max_bytes=5_000_000` refuses a larger one and says how large it is.
+For a run that failed, or a folder you only want to pass on, write the file
+from the run folder:
+
+```python
+from scgsim.palace import write_result_summary
+
+write_result_summary(
+    handoff.run_dir, "summary.json", expected_handoff_id=handoff.handoff_id
+)
+```
+
+The [field reference](../reference/specs/result-summary.qmd) lists every field
+with its unit, the reasons a run can stop, and the sign of the phase of an
+S-parameter.
+
 ## Keep the status, criteria and history with the number {#interpret-for-scq-use}
 
 "Converged" says that your criteria held. It does not say that the number
@@ -260,10 +326,11 @@ The other guides link here for this rule; it holds for every solver.
 
 ## Open a run that ran elsewhere {#palace-bind-the-independently-retained-preparation-id}
 
-A run prepared here and run on another computer comes back as a folder. Copy
-it back under its own name, beside the `.tar.gz` archive that
-`prepare_handoff()` wrote next to it: the folder is checked against that
-archive. `resolve_palace_result` opens the folder only when it is the run you
+A run prepared here and run on another computer comes back as a folder.
+[What to bring back](run-elsewhere.qmd#bring-back) lists the files it needs. It
+keeps its own name and stays beside the `.tar.gz` archive that
+`prepare_handoff()` wrote next to it, because the folder is checked against
+that archive. `resolve_palace_result` opens the folder only when it is the run you
 prepared. Pass it the handoff ID, the run's identity that `prepare_handoff()`
 returns as `handoff.handoff_id`, from a note you kept when you prepared it, for
 example with
@@ -309,7 +376,8 @@ recorded status and, for a failed run, why it failed. The latest readable pass
 is shown as partial evidence; it does not make the run complete. A process
 killed by the system has exit code 137, which often means it ran out of
 memory, but the code alone does not prove it; the report says what was
-recorded.
+recorded. [`write_result_summary`](#result-summary) writes the same facts to a
+file.
 
 ## AEDT results {#aedt-read-the-sealed-family-evidence}
 

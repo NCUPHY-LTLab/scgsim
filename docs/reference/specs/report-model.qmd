@@ -42,6 +42,10 @@ not take it. For the full details of a run, call
 `show_all_results(show_details=True)`.
 Without Plotly the tables are still shown, and each missing plot is named.
 
+The views are for a person in a notebook. For a website or another program,
+`write_summary()` writes the same run as one JSON file
+([its fields](result-summary.qmd)).
+
 `resolve_palace_result(run_dir, expected_handoff_id=...)` reads only a run
 that completed and whose files match its handoff and receipt. For a run that
 failed or came back in part, use `inspect_run_trustworthiness(run_dir)`: it

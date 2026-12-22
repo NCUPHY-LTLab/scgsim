@@ -16,6 +16,35 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.5.0
+
+### Added
+
+- Palace: `result.write_summary(path)` writes a run as one JSON file that a
+  website or another program can show without SCGSim: where the run came from,
+  whether it converged and why it stopped, its results in SI units, and what it
+  cost. The numbers are those of `electrostatic_result()`, `epr_result()` and
+  `driven_result()`, digit for digit, and the file names no folder, computer or
+  user. `max_bytes=` refuses a file larger than you allow.
+  `write_result_summary(run_dir, path, expected_handoff_id=...)` does the same
+  from a run folder, also for a run that failed. The package carries the JSON
+  Schema of the format, `scgsim.palace.result-summary.v1`.
+  [Every field and its unit](https://ncuphy-ltlab.github.io/scgsim/v4.5.0/docs/reference/specs/result-summary.html)
+  ([#387](https://github.com/NCUPHY-LTLab/scgsim/issues/387))
+- The guide lists the files to bring back from another computer when you do
+  not need the saved fields.
+  [What to bring back](https://ncuphy-ltlab.github.io/scgsim/v4.5.0/docs/guides/run-elsewhere.html#bring-back)
+  ([#387](https://github.com/NCUPHY-LTLab/scgsim/issues/387))
+
+### Fixed
+
+- Palace: when a file of a returned run folder was left on the other computer,
+  the error names that file. Before, a missing result table or log was reported
+  as a changed file, and a run or resource record that was not brought back by
+  its status alone. For a missing file the error is now a `FileNotFoundError`
+  everywhere, where some of these raised a `ValueError`.
+  ([#387](https://github.com/NCUPHY-LTLab/scgsim/issues/387))
+
 ## 4.3.0
 
 ### Added
