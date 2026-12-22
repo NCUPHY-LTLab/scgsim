@@ -245,7 +245,7 @@ whose `venv` makes an environment with pip; on Debian and Ubuntu that takes the
 the installing user can write to:
 
 ```bash
-mkdir scgsim-<version> &&
+mkdir -m 700 scgsim-<version> &&
 cp scgsim-<version>-py3-none-any.whl scgsim-<version>-requirements.txt scgsim-<version>/ &&
 sha256sum --check --strict <<'RECORDED' &&
 <recorded SHA-256 of the wheel>  scgsim-<version>/scgsim-<version>-py3-none-any.whl
@@ -262,15 +262,16 @@ folder of its own, and `mkdir` stops when the folder exists: earlier installs
 stay as they are, and pip never meets a dependency that is already installed,
 which it would keep without checking its hash. The files are copied there first,
 and the copies are both compared and installed, so a download that is replaced
-meanwhile changes nothing. `--only-binary :all:` keeps pip from building a
-dependency from its source, which would download build tools that the list does
-not lock. `-I`, `--isolated` and `PIP_CONFIG_FILE=/dev/null` keep the host's
-`PYTHONPATH`, `PIP_*` variables and pip configuration files from sending the
-install elsewhere; a host that reaches PyPI through a mirror adds `--index-url`
-to the first `pip` line. The last line fails unless SCGSim is in the new folder.
-If a step after `mkdir` fails, remove that folder before you try again. The list
-covers the base package only, without the extras that build a mesh or start a
-solver's application.
+meanwhile changes nothing. `-m 700` keeps other users out of the folder; if they
+need this SCGSim, open it to them after the last step. `--only-binary :all:`
+keeps pip from building a dependency from its source, which would download build
+tools that the list does not lock. `-I`, `--isolated` and
+`PIP_CONFIG_FILE=/dev/null` keep the host's `PYTHONPATH`, `PIP_*` variables and
+pip configuration files from sending the install elsewhere; a host that reaches
+PyPI through a mirror adds `--index-url` to the first `pip` line. The last line
+fails unless SCGSim is in the new folder. If a step after `mkdir` fails, remove
+that folder before you try again. The list covers the base package only, without
+the extras that build a mesh or start a solver's application.
 
 The `publish` job uses the files the `build` job checked, which GitHub keeps for
 7 days. If `publish` fails, rerun it within that time; later, rerun all jobs of

@@ -59,12 +59,13 @@ def host(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _run(host: Path) -> tuple[int, list[str]]:
+def _run(host: Path, umask: int = 0o022) -> tuple[int, list[str]]:
     """The exit status of the documented steps and the pip calls they made."""
     status = subprocess.run(
         ["bash", "-c", _documented_steps()],
         cwd=host,
         env={"PATH": f"{host / 'bin'}{os.pathsep}{os.environ['PATH']}"},
+        umask=umask,
         capture_output=True,
         check=False,
     ).returncode
@@ -123,6 +124,14 @@ def test_an_earlier_install_stays_as_it_is(host, files_match):
     status, installs = _run(host)
     assert (status != 0, installs) == (True, [])
     assert kept.read_text(encoding="utf-8") == "in use"
+
+
+def test_other_users_cannot_reach_the_copies(host):
+    """Also where new files are open to the group, as the downloads are here."""
+    for name in (WHEEL, LOCKED):
+        (host / name).chmod(0o664)
+    assert _run(host, umask=0o002)[0] == 0
+    assert (host / ENVIRONMENT).stat().st_mode & 0o777 == 0o700
 
 
 def test_a_failed_new_environment_installs_nothing(host):
