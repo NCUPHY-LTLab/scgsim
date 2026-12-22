@@ -15,6 +15,7 @@ import pytest
 from palace_input_package_support import (
     PROBLEMS,
     RECORD,
+    SETTINGS,
     Packed,
     change_json,
     drop,
@@ -43,11 +44,6 @@ from scgsim.palace.input_package import archive as archive_module
 from scgsim.palace.input_package.archive import GZIP_HEADER
 
 SIDECAR = "geometry/semantic_geometry_route_b.sidecar.json"
-SETTINGS = {
-    "profile": "direct-local",
-    "executable": "palace",
-    "resources": {"processes": 2},
-}
 
 
 @pytest.fixture(scope="module")

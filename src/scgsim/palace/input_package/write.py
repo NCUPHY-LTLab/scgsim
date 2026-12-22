@@ -34,7 +34,7 @@ from .contents import (
 from .mesh_file import mesh_contents
 from .package import InputPackage
 from .problems import InputPackageError, Problems
-from .publish import is_taken, publish
+from .publish import final_path, is_taken, publish
 from .summary import convergence_summary, declared_convergence, package_size
 
 
@@ -51,10 +51,9 @@ def write_input_package(
         InputPackageError: the simulation has something a package cannot carry; nothing is written.
         FileNotFoundError: a file of the run folder is gone, or the folder ``archive`` goes in is not there.
     """
-    given = Path(archive).expanduser()
-    if is_taken(given):
-        raise FileExistsError(_in_the_way(given))
-    target = given.resolve()
+    target = final_path(archive)
+    if is_taken(target):
+        raise FileExistsError(_in_the_way(target))
     try:
         with tempfile.TemporaryDirectory(
             prefix=f".{target.name}.", dir=target.parent, ignore_cleanup_errors=True

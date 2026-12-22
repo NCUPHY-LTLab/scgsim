@@ -36,6 +36,12 @@ from scgsim.palace.input_package.summary import (
 
 RECORD = "input_package.json"
 PROBLEMS = ("Electrostatic", "Eigenmode", "Driven")
+SETTINGS: dict[str, Any] = {
+    "profile": "direct-local",
+    "executable": "palace",
+    "resources": {"processes": 2},
+}
+"""The settings of a handoff on this computer."""
 Files = dict[str, bytes]
 
 

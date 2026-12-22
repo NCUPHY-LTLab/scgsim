@@ -28,7 +28,13 @@ from scgsim.refusal import Declared
 from .archive import listed_files, open_archive, read_record
 from .contents import package_id
 from .problems import Problems
-from .publish import is_taken, publish, publish_folder, remove_published
+from .publish import (
+    final_path,
+    is_taken,
+    publish,
+    publish_folder,
+    remove_published,
+)
 
 
 def write_run_folder(
@@ -59,11 +65,10 @@ def write_run_folder(
 
 def _new_folder(output_dir: str | Path) -> Path:
     """The resolved ``output_dir``, refused before anything is created when a file is or would be in the way."""
-    given = Path(output_dir).expanduser()
-    target = given.resolve()
+    target = final_path(output_dir)
     declared = _output_dir(target)
-    if is_taken(given):
-        raise ValueError(_folder_in_the_way(given))
+    if is_taken(target):
+        raise ValueError(_folder_in_the_way(target))
     for parent in target.parents:
         if any((parent / record).is_file() for record in _RUN_FOLDER_RECORDS):
             raise ValueError(
