@@ -220,7 +220,8 @@ Without `--base` it checks only the copies and `CHANGELOG.md`.
 When two releases merge into `develop` before one promotion, only the higher
 one gets a tag, and its Release notes carry the lower one's section as well. A
 manual run of the Release workflow, and a pull request that changes the
-workflow or the check, runs every step except the tag and the Release.
+workflow, the check, `pyproject.toml` or `uv.lock`, runs every step except the
+tag and the Release.
 
 ### Install from the Release files
 
@@ -246,16 +247,20 @@ sha256sum --check --strict <<'RECORDED' &&
 RECORDED
 mkdir scgsim-<version> &&
 python3 -m venv scgsim-<version> &&
-scgsim-<version>/bin/python -m pip install --require-hashes -r scgsim-<version>-requirements.txt &&
-scgsim-<version>/bin/python -m pip install --no-deps scgsim-<version>-py3-none-any.whl
+scgsim-<version>/bin/python -I -m pip --isolated install --require-hashes -r scgsim-<version>-requirements.txt &&
+scgsim-<version>/bin/python -I -m pip --isolated install --no-deps scgsim-<version>-py3-none-any.whl &&
+scgsim-<version>/bin/python -I -c "import scgsim"
 ```
 
 Each step runs only when the one before it succeeded. Every install gets a
 folder of its own, and `mkdir` stops when the folder exists: earlier installs
 stay as they are, and pip never meets a dependency that is already installed,
-which it would keep without checking its hash. If a later step fails, remove
-that folder before you try again. The list covers the base package only,
-without the extras that build a mesh or start a solver's application.
+which it would keep without checking its hash. `-I` and `--isolated` keep the
+host's `PYTHONPATH`, `PIP_*` variables and user settings from sending the
+install elsewhere, and the last line fails unless SCGSim is in the new folder.
+If a step after `mkdir` fails, remove that folder before you try again. The
+list covers the base package only, without the extras that build a mesh or
+start a solver's application.
 
 The `publish` job uses the files the `build` job checked, which GitHub keeps for
 7 days. If `publish` fails, rerun it within that time; later, rerun all jobs of

@@ -1,9 +1,10 @@
 """The install steps MAINTAINING.md gives for the files of a GitHub Release, run as written.
 
-pip and the virtual environment are stand-ins that record their calls; the Release
-workflow runs the real ones. What is tested here is the order: nothing is installed
-unless both files match the SHA-256 the host recorded and the environment is new, and
-an earlier install stays as it is.
+Most tests use stand-ins for pip and the environment that record their calls, and look
+at the order: nothing is installed unless both files match the SHA-256 the host
+recorded and the environment is new, and an earlier install stays as it is. The last
+ones run the real pip on two small wheels, with settings of the host that change what
+it does.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ import hashlib
 import os
 import re
 import subprocess
+import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -28,15 +31,16 @@ chmod +x "$3/bin/python"
 """
 
 
-def _documented_steps() -> str:
-    """The block for version 9.9.9, whose files each hold their own name."""
+def _documented_steps(folder: Path | None = None) -> str:
+    """The block for version 9.9.9 and the files in ``folder``, or files that each hold their own name."""
     section = (ROOT / "MAINTAINING.md").read_text(encoding="utf-8")
     section = section.split("### Install from the Release files", 1)[1]
     block = re.search(r"```bash\n(.*?)```", section, re.DOTALL)
     assert block is not None
     steps = block[1].replace("<version>", "9.9.9")
     for placeholder, name in (("wheel", WHEEL), ("list", LOCKED)):
-        recorded = hashlib.sha256(name.encode()).hexdigest()
+        content = name.encode() if folder is None else (folder / name).read_bytes()
+        recorded = hashlib.sha256(content).hexdigest()
         steps = steps.replace(f"<recorded SHA-256 of the {placeholder}>", recorded)
     assert not re.search(r"<(recorded|version)", steps)
     return steps
@@ -72,8 +76,9 @@ def test_files_that_match_the_record_are_installed(host):
     assert _run(host) == (
         0,
         [
-            f"-m pip install --require-hashes -r {LOCKED}",
-            f"-m pip install --no-deps {WHEEL}",
+            f"-I -m pip --isolated install --require-hashes -r {LOCKED}",
+            f"-I -m pip --isolated install --no-deps {WHEEL}",
+            "-I -c import scgsim",
         ],
     )
 
@@ -108,3 +113,61 @@ def test_a_failed_new_environment_installs_nothing(host):
     """Without its environment, nothing is installed, wherever else a Python is."""
     (host / "bin" / "python3").write_text("#!/bin/bash\nexit 1\n", encoding="utf-8")
     assert _run(host) == (1, [])
+
+
+def _write_wheel(folder: Path, name: str) -> Path:
+    """A wheel of ``name`` 9.9.9 that holds one empty module."""
+    wheel = folder / f"{name}-9.9.9-py3-none-any.whl"
+    info = f"{name}-9.9.9.dist-info"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr(f"{name}.py", "")
+        archive.writestr(
+            f"{info}/METADATA", f"Metadata-Version: 2.1\nName: {name}\nVersion: 9.9.9\n"
+        )
+        archive.writestr(
+            f"{info}/WHEEL",
+            "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        )
+        archive.writestr(f"{info}/RECORD", "")
+    return wheel
+
+
+def _run_real_steps(folder: Path, **settings: str) -> bool:
+    """Whether the documented steps, with the real pip and ``settings`` of the host, succeed."""
+    dependency = _write_wheel(folder, "dependency")
+    digest = hashlib.sha256(dependency.read_bytes()).hexdigest()
+    (folder / LOCKED).write_text(
+        f"dependency @ {dependency.as_uri()} --hash=sha256:{digest}\n", encoding="utf-8"
+    )
+    _write_wheel(folder, "scgsim")
+    python3 = folder / "bin" / "python3"
+    python3.parent.mkdir()
+    python3.write_text(f'#!/bin/bash\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+    python3.chmod(0o755)
+    path = f"{python3.parent}{os.pathsep}{os.environ['PATH']}"
+    steps = subprocess.run(
+        ["bash", "-c", _documented_steps(folder)],
+        cwd=folder,
+        env={"PATH": path, "HOME": str(folder), **settings},
+        capture_output=True,
+        check=False,
+    )
+    return steps.returncode == 0
+
+
+def test_settings_of_the_host_do_not_send_the_install_elsewhere(tmp_path):
+    """With ``PIP_*`` variables that install nothing or elsewhere, both packages reach the new folder."""
+    elsewhere = tmp_path / "elsewhere"
+    assert _run_real_steps(
+        tmp_path, PIP_DRY_RUN="1", PIP_TARGET=str(elsewhere), PYTHONPATH=str(elsewhere)
+    )
+    installed = (tmp_path / ENVIRONMENT).glob("lib/python*/site-packages/*.py")
+    assert {path.stem for path in installed} >= {"dependency", "scgsim"}
+    assert not elsewhere.exists()
+
+
+def test_an_install_that_did_nothing_is_a_failure(tmp_path):
+    """A pip configuration file, which ``--isolated`` still reads, cannot make an empty install pass."""
+    config = tmp_path / "pip.conf"
+    config.write_text("[install]\ndry-run = true\n", encoding="utf-8")
+    assert not _run_real_steps(tmp_path, PIP_CONFIG_FILE=str(config))

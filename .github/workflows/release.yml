@@ -6,8 +6,8 @@ name: Release
 # its notes, are made. The Release carries that same wheel, the base dependencies
 # locked with their hashes, and the SHA-256 of both files.
 # A push whose version already has its tag does nothing.
-# A manual run, or a pull request that changes this workflow or the release
-# check, runs every step except the tag and the Release.
+# A manual run, or a pull request that changes this workflow, the release check,
+# the version or a dependency, runs every step except the tag and the Release.
 
 on:
   push:
@@ -16,6 +16,8 @@ on:
     paths:
       - .github/workflows/release.yml
       - scripts/check_release.py
+      - pyproject.toml
+      - uv.lock
   workflow_dispatch:
 
 permissions:
@@ -88,8 +90,8 @@ jobs:
           uv venv --seed --python 3.12 "$RUNNER_TEMP/clean"
           cd "$RUNNER_TEMP/dist"
           sha256sum --check --strict SHA256SUMS
-          "$RUNNER_TEMP/clean/bin/python" -m pip install --require-hashes -r "scgsim-$VERSION-requirements.txt"
-          "$RUNNER_TEMP/clean/bin/python" -m pip install --no-deps "scgsim-$VERSION-py3-none-any.whl"
+          "$RUNNER_TEMP/clean/bin/python" -I -m pip --isolated install --require-hashes -r "scgsim-$VERSION-requirements.txt"
+          "$RUNNER_TEMP/clean/bin/python" -I -m pip --isolated install --no-deps "scgsim-$VERSION-py3-none-any.whl"
           "$RUNNER_TEMP/clean/bin/python" -m pip check
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/clean/bin/python" -I - <<'PY'
@@ -126,6 +128,7 @@ jobs:
           name: release-files
           path: ${{ runner.temp }}/dist
           if-no-files-found: error
+          overwrite: true  # So that all jobs of a run can be rerun while its first files are kept.
           retention-days: 7
 
   publish:
