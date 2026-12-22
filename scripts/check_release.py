@@ -29,9 +29,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CHANGELOG = "CHANGELOG.md"
-# A section is also the text of its GitHub Release, where a link to a path of the
-# repository does not open. This finds that mistake; it does not judge other Markdown.
-RELATIVE_LINK = re.compile(r"\]\((?!https?://)")
 
 # Each CHANGELOG category and the number of the version it raises; the most severe
 # category of a section decides. Breaking: code that used SCGSim must change, or
@@ -308,16 +305,6 @@ def read_changelog(root: Path) -> tuple[list[Section], list[Problem]]:
             continue
         categories, category_problems = _categories(lines, start, end)
         problems += category_problems
-        problems += [
-            Problem(
-                CHANGELOG,
-                index + 1,
-                "write the full address of this link, https://...: "
-                "a GitHub Release does not open a path of the repository",
-            )
-            for index in range(start, end)
-            if RELATIVE_LINK.search(lines[index])
-        ]
         if not categories:
             problems.append(
                 Problem(

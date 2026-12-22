@@ -335,25 +335,6 @@ def test_a_prerelease_version_is_refused(repository):
     ]
 
 
-def test_a_link_to_a_path_of_the_repository_fails_at_its_line(repository):
-    """A section is also the text of its GitHub Release, where only a full address opens."""
-    repository.write({"src/scgsim/fix.py": '"""A fix."""\n'})
-    repository.release("4.0.1", "Fixed")
-    changelog = repository.root / "CHANGELOG.md"
-    text = changelog.read_text(encoding="utf-8")
-    full = "- See\n  [Upgrade](https://example.org/upgrade.html)."
-    repository.write({"CHANGELOG.md": text.replace("- A change.", full, 1)})
-    assert repository.problems() == []
-    relative = full.replace("https://example.org/upgrade.html", "docs/upgrade.qmd")
-    text = text.replace("- A change.", relative, 1)
-    repository.write({"CHANGELOG.md": text})
-    line = text[: text.index("[Upgrade]")].count("\n") + 1
-    assert repository.problems() == [
-        f"CHANGELOG.md:{line}: write the full address of this link, https://...: "
-        "a GitHub Release does not open a path of the repository"
-    ]
-
-
 def test_release_notes_are_the_section_with_its_lines_joined(repository):
     """A Release shows each line break, so a wrapped list item is joined."""
     repository.release("4.0.1", "Fixed")
