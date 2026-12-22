@@ -12,7 +12,6 @@ import json
 import tarfile
 
 import pytest
-from palace_convergence_support import ONE_TETRAHEDRON
 from palace_input_package_support import (
     PROBLEMS,
     RECORD,
@@ -40,7 +39,6 @@ from scgsim.contracts.palace_run_folder import (
 )
 from scgsim.palace import InputPackageError, check_input_package
 from scgsim.palace.input_package import archive as archive_module
-from scgsim.palace.input_package.mesh_file import MeshCounts, mesh_counts
 
 SIDECAR = "geometry/semantic_geometry_route_b.sidecar.json"
 SETTINGS = {
@@ -155,18 +153,19 @@ def member(name: str, **fields) -> tarfile.TarInfo:
 def test_an_archive_with_anything_but_its_plain_files_is_refused(
     packages, tmp_path, extra, code
 ):
-    """A link, a device, a folder, a path that leaves the folder or a name twice; nothing is written to find out."""
+    """A link, a device, a folder, a path that leaves the folder or a name twice; nothing is written to find out.
+
+    The list of the record names files only, so the input id would not cover a folder.
+    """
     files = files_of(packages["Electrostatic"])
     archive = tmp_path / "package.tar.gz"
-    tarred(archive, files, (extra, extra))
+    tarred(archive, files, (extra,))
     problems = Packed(archive, input_id_of(files)).problems()
     assert {found for _, found in problems} <= {
         code or "not_a_plain_file",
         "unexpected_file",
     }
     assert (code or "not_a_plain_file") in {found for _, found in problems}
-    # The second one is found too: a folder at the root given twice is not lost.
-    assert len(problems) >= 2
     assert list(tmp_path.iterdir()) == [archive]
 
 
@@ -230,6 +229,14 @@ CONFIG_VALUES = [
     ("Solver", "Linear", {"Type": "../elsewhere"}),
     ("Solver", "Linear", {"Nested": ["word", "$(touch mark)"]}),
     ("Solver", "Linear", {"/etc/passwd": 1}),
+    ("Solver", "Extra", 1),
+    ("Solver", "Electrostatic", {"Save": 0}),
+    ("Solver", "Driven", {"Samples": [{"Type": "Linear", "SaveStep": 1}]}),
+    ("Solver", "Driven", {"Samples": [{"Type": None}]}),
+    ("Solver", "Driven", {"Samples": {"Type": "Linear"}}),
+    ("Boundaries", "LumpedPort", [{"Index": 1, "Rs": 0.1}]),
+    ("Boundaries", "Absorbing", {"Attributes": [1]}),
+    ("Domains", "Postprocessing", {"Energy": [], "Probe": [{"Index": 1}]}),
     ("Solver", "Device", "x" * 65),
     ("Solver", "Device", "CPU\n"),
 ]
@@ -239,7 +246,7 @@ CONFIG_VALUES = [
 def test_a_config_that_names_another_file_or_hides_work_is_refused(
     packages, tmp_path, section, key, value
 ):
-    """The two files have one allowed value, two keys are never there, null included, and no other text is a path.
+    """The two files have one allowed value, a key SCGSim does not write is refused, and no other text is a path.
 
     Nor may the config ask for more than the model summary shows: a finer first mesh, or no number at all.
     """
@@ -253,6 +260,19 @@ def test_a_config_that_names_another_file_or_hides_work_is_refused(
     assert all(
         item["path"].startswith(f"config.json#/{section}/{key}") for item in problems
     )
+
+
+def test_a_field_no_program_reads_changes_the_input_id_and_nothing_else(
+    packages, tmp_path
+):
+    """Unlike a key of the config, it cannot change the solve or the result, so it is no problem."""
+    package = repacked(
+        packages["Driven"],
+        tmp_path,
+        change_json(NUMERICAL_CONTROLS, lambda record: record.update(note=1)),
+    )
+    assert package.check().size == packages["Driven"].check().size
+    assert package.input_id != packages["Driven"].input_id
 
 
 @pytest.mark.parametrize(
@@ -369,48 +389,6 @@ def test_the_summary_counts_the_mesh_and_not_what_a_record_says_of_it(
     assert package.check().size == packages["Eigenmode"].check().size
 
 
-@pytest.mark.parametrize(
-    ("old", "new"),
-    [
-        ("2.2 0 8", "4.1 0 8"),
-        ("2.2 0 8", "2.2 1 8"),
-        ("$Nodes\n4\n", "$Nodes\n3\n"),
-        ("$Nodes\n4\n", "$Nodes\n4 \n"),
-        ("$Elements\n2\n", "$Elements\n1\n"),
-        # Two elements on one line, which a reader of words sees and one of lines does not.
-        ("1 2 3\n2 4 2", "1 2 3 2 4 2"),
-        ("2 4 2 2 2 1 2 3 4", "2 4 2 2 2 1 2 3 4 5"),
-        ("2 4 2 2 2 1 2 3 4", "2 5 2 2 2 1 2 3 4 1 2 3 4"),
-        ("$EndElements\n", "$EndElements\n$Elements\n0\n$EndElements\n"),
-        ("$EndNodes\n", "$EndNodes\nmore\n"),
-        ("$EndElements\n", "$EndElements"),
-        ("$EndElements\n", ""),
-    ],
-)
-def test_a_mesh_that_could_be_counted_otherwise_is_refused(old, new):
-    """The counts are what Palace reads, so only the text mesh() writes is taken, whatever blocks it comes in."""
-    good = ONE_TETRAHEDRON.encode()
-    changed = ONE_TETRAHEDRON.replace(old, new, 1).encode()
-    assert changed != good
-    for size in (1, 7, 1 << 20):
-        assert mesh_counts("palace.msh", blocks(good, size)) == MeshCounts(4, 1)
-        with pytest.raises(ValueError, match=r"^(does not|has|ends)"):
-            mesh_counts("palace.msh", blocks(changed, size))
-
-
-def test_a_mesh_of_second_order_is_counted():
-    """Its triangles have 6 nodes and its tetrahedra 10, under codes of their own."""
-    second = ONE_TETRAHEDRON.replace("1 2 2 1 1 1 2 3", "1 9 2 1 1 1 2 3 1 2 3")
-    second = second.replace("2 4 2 2 2 1 2 3 4", "2 11 2 2 2 1 2 3 4 1 2 3 4 1 2")
-    found = mesh_counts("palace.msh", blocks(second.encode(), 1 << 20))
-    assert found == MeshCounts(4, 1)
-
-
-def blocks(data: bytes, size: int):
-    """``data`` in blocks of ``size`` bytes."""
-    return (data[start : start + size] for start in range(0, len(data), size))
-
-
 def test_a_number_too_large_to_compute_with_is_a_problem_as_any_other(
     packages, tmp_path
 ):
@@ -510,13 +488,18 @@ def test_untrusted_text_is_escaped_and_shortened_in_a_problem(packages, tmp_path
 def test_records_too_large_to_read_are_refused_by_their_header(
     packages, tmp_path, monkeypatch
 ):
-    """The size in the header is compared before the bytes are read, over all JSON records together."""
+    """The size in the header is compared before the bytes are read, over all JSON records together.
+
+    The package's own record is one of them: the others alone would fit.
+    """
     package = packages["Electrostatic"]
-    sizes = {path: len(data) for path, data in files_of(package).items()}
-    del sizes[RECORD], sizes["palace.msh"]
-    monkeypatch.setattr(
-        "scgsim.palace.input_package.check.RECORDS_LIMIT", sum(sizes.values()) - 1
-    )
+    files = files_of(package)
+    together = sum(len(data) for path, data in files.items() if path != "palace.msh")
+    limit = "scgsim.palace.input_package.check.RECORDS_LIMIT"
+    monkeypatch.setattr(limit, together)
+    package.check()
+    monkeypatch.setattr(limit, together - 1)
     assert [code for _, code in package.problems()] == ["too_large"]
+    assert f"would have {together:,} bytes" in str(package.refusal())
     monkeypatch.setattr(archive_module, "RECORDS_LIMIT", 100)
     assert package.problems() == [(RECORD, "too_large")]

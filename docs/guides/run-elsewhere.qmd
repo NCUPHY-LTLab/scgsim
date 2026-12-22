@@ -310,7 +310,10 @@ handoff = package.prepare_handoff(
 
 The settings are those of [Palace launch profiles](#palace-select-the-hosts-launch-shape).
 The mesh, the solver's config and the convergence stay the package's. PETSc
-options would change what is solved, so a package takes none.
+options would change what is solved, so a package takes none, and the script
+ignores the ones set on your computer. If you keep some in `~/.petscrc`, the
+script stops before the solve and asks you to
+[move that file away](../reference/specs/execution-profiles.qmd#package-petsc).
 
 Now run the script in `runs/job-17` as you run any other. The new run folder
 has a handoff ID of its own. Keep `handoff.handoff_id`, which is needed to read

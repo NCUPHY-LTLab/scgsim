@@ -118,7 +118,7 @@ only, [pin it](#expected-palace).
 | Exit code | What happened | Receipt |
 |---|---|---|
 | 0 | The run completed. | `status="completed"` |
-| 2 | The run folder is incomplete, its resource record is missing or another run's, or a setup command failed. Palace was not started. | none |
+| 2 | The run folder is incomplete, its resource record is missing or another run's, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
 | 3 | The [node check](#node-check) failed. Palace was not started. | `execution_stage="node_check"` |
 | 3 | Palace ended without an error, but the run is not complete: an output file is missing, or an input changed. | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |
@@ -173,13 +173,19 @@ Before the dry run the script works in this order:
    run at all, not even for its version.
 3. It asks Palace for its version. A wrapper then names the binary it runs,
    and the script hashes that binary. Palace's wrapper starts the one binary in
-   its own folder, whatever number of processes it is asked for. A wrapper that
-   names no single existing binary, or one outside its folder, may start
-   another one for the solve, so it counts as another Palace.
+   its own folder, whatever number of processes it is asked for, and stops when
+   there are several. A wrapper that names no single existing binary, or one
+   outside its folder, may start another one for the solve, so it counts as
+   another Palace.
 4. Only when both match does it make the dry run and then solve.
 
 A file that is there and cannot be read cannot be compared, and counts as
 another Palace too.
+
+A pinned wrapper is trusted to solve with the binary it names when it is asked
+for its version. Its content decides that, which is why its SHA-256 is needed
+too. So pin only Palace's own `palace` script as a wrapper. For any other script
+that starts Palace, name the binary itself, with `command_style="binary"`.
 
 On a mismatch the script exits 4. The receipt has `status="failed"`,
 `execution_stage="config_compatibility"` and `solver_invoked=false`, and
@@ -399,7 +405,9 @@ reports of a run prepared from a package are those of one prepared directly.
 
 The archive holds plain files only, without an owner, a group or a time, so the
 same inputs give the same bytes. SCGSim takes an archive only in this form: one
-that was unpacked and packed again with another program is refused.
+that was unpacked and packed again with another program is refused. An entry for
+a folder is refused too, because the list names files only, so the input ID
+would not cover it.
 
 ### `input_package.json` {#package-record}
 
@@ -415,7 +423,7 @@ alone, for example to show it to the person who approves a job:
 | `config_schema` | the version of Palace's config format, `1-7-0` |
 | `size.mesh_bytes` | the size of the mesh file in bytes |
 | `size.mesh_nodes` | the nodes in the mesh file, `null` for a mesh Palace refined |
-| `size.mesh_tetrahedra` | the tetrahedra in the mesh. The triangles on its surfaces are not counted |
+| `size.mesh_tetrahedra` | the tetrahedra in the mesh file. The triangles on its surfaces are not counted |
 | `size.finite_element_order` | the order of the finite elements, `Solver.Order` of the config |
 | `size.max_refinement_passes` | how many times the mesh may be refined and solved again, `Model.Refinement.MaxIts` of the config. The first solve is not counted: with 5, the model is solved at most 6 times |
 | `convergence` | `null` when no convergence is declared; otherwise the two fields below |
@@ -430,11 +438,12 @@ modes an Eigenmode run looks for and how many frequencies a Driven run solves
 also decide how long it takes; they are not in the summary but in
 `config.json`, as `Solver.Eigenmode.N` and `Solver.Driven.Samples`.
 
-The nodes and tetrahedra of `palace.msh` are counted in the mesh file. A mesh
-that Palace refined (`palace.meshgz`, `palace.mesh`) is in a format that does
-not state them: there `mesh_tetrahedra` is what the preparer's
-`metadata/reused_mesh.json` says, taken from what Palace recorded of that mesh,
-and only `mesh_bytes` is measured.
+Nodes and tetrahedra are counted in the mesh file itself, also in a mesh Palace
+refined (`palace.meshgz`, `palace.mesh`). That file still lists the elements
+that were replaced by smaller ones; they are not solved and not counted. Its
+nodes are not counted. On Route A, Palace may split some tetrahedra at the
+conductor sheets when it reads `palace.msh`, so it can solve on slightly more
+than the file holds: in one run on 182,611 where the file has 182,593.
 
 **The input ID is the SHA-256 of this file**, so `sha256sum input_package.json`
 prints it. It covers every other file through the list, and does not depend on
@@ -449,24 +458,32 @@ form is refused, also one with a key given twice.
   size and SHA-256 the list gives. A link, a folder, a device, an absolute path
   and a path with `..` are refused.
 - **Each file is what its name says.** A record is a JSON object of the version
-  this SCGSim reads, and a mesh is a mesh file; of a mesh Palace refined, only
-  the start is looked at. A script under one of these names is refused.
-- **`config.json` opens nothing else and refines no more than it says.** `Model.Mesh` is the
-  package's mesh and `Problem.Output` is `results/palace`. `Model.Partitioning`
-  and `Solver.Backend` must be absent, and every other text is a plain word of
-  letters, digits, spaces, `_`, `+` and `-`, so none can be a path or a command.
-  `Model.Refinement.UniformLevels` is 0 and that section has only the keys
-  SCGSim writes, because Palace's other keys refine the mesh beyond what the
-  summary says.
+  this SCGSim reads. A mesh is a mesh file that holds as many elements as it
+  states, all of them tetrahedra and their surface triangles. A script under one
+  of these names is refused.
+- **`config.json` has only what SCGSim writes.** Every key is one SCGSim writes
+  for this problem, in the place where it writes it; each other key is named and
+  refused, because Palace has keys that open a file, refine the mesh further or
+  add work the summary does not show. `Model.Mesh` is the package's mesh,
+  `Problem.Output` is `results/palace` and `Model.Refinement.UniformLevels` is 0.
+  Every other text is a plain word of letters, digits, spaces, `_`, `+` and `-`,
+  so none can be a path or a command.
 - **Its records describe one model,** as [reading a result](#handoff-lifecycle)
-  requires of a returned run, and the summary is that of the files.
+  requires of a returned run: the mesh manifest and the geometry sidecar name
+  the same model and groups, the surfaces the result is read with are in both,
+  and the summary is that of the files. The record of a mesh Palace refined must
+  state the tetrahedra the file holds, when it states them.
+
+A record in `metadata/` may have a field that no program reads. It is not
+refused: it changes neither the solve nor the result, and the input ID covers
+it.
 
 The check does not judge the mesh or the physics, and Palace reads the mesh
 itself. A platform should run Palace for a package with no more rights than the
 job needs.
 
-`check_input_package` reads the JSON records into memory, at most 64 MiB of them
-together; the largest set SCGSim has written for a design so far has 7 MB. Files
+`check_input_package` reads the JSON files into memory, at most 64 MiB of them
+together, with `input_package.json`; the largest set SCGSim has written for a design so far has 7 MB. Files
 made to take much memory made the check use 1.7 GB. The mesh is read in blocks
 and has no limit, and a small archive can unpack to a very large one, so limit
 the size of what you accept and the time of the check, and compare
@@ -503,12 +520,12 @@ is:
 | `unexpected_file` | A file a package of this problem and route may not hold, or one the list does not name |
 | `missing_file` | A file is not in the archive or not in the list |
 | `duplicate_file` | A name is in the archive twice |
-| `not_a_plain_file` | A link, a folder, a device, or an entry with an owner or a time |
+| `not_a_plain_file` | A link, an entry for a folder, a device, or an entry with an owner or a time |
 | `changed_file` | A file has another size or SHA-256 than the list says |
-| `too_large` | The JSON records are larger than the limit together |
+| `too_large` | The JSON files, with `input_package.json`, are larger than the limit together |
 | `invalid_json` | A record is not a JSON object, or gives a key twice |
-| `not_a_mesh` | The mesh is not a mesh file as SCGSim or Palace writes it |
-| `not_allowed_value` | A value of `config.json` breaks the rules above |
+| `not_a_mesh` | The mesh is not a mesh file as SCGSim or Palace writes it, or does not hold the elements it states |
+| `not_allowed_value` | `config.json` has a key SCGSim does not write there, or a value that breaks the rules above |
 | `inconsistent_records` | Two files do not describe the same model |
 
 A wrong argument, such as an `expected_input_id` that is no SHA-256, is an
@@ -519,8 +536,18 @@ ordinary `ValueError`.
 `package.prepare_handoff(output_dir, ...)` takes the settings of
 [the profiles](#fixed-handoff-profiles), with `node_check`,
 `node_check_slowdown_limit` and `expected_palace`, and checks them as a
-simulation's `prepare_handoff` does. It takes no `petsc_options`: they can load
-libraries and change what is solved.
+simulation's `prepare_handoff` does.
+
+[]{#package-petsc}It takes no `petsc_options`: they can load libraries and
+change what is solved, and nobody who approved the package saw them. The same
+options can also wait on the computer, so the script of such a run folder keeps
+them away from Palace. After the setup commands it clears `PETSC_OPTIONS` and
+`PETSC_OPTIONS_YAML`, also when a setup command set them. PETSc reads three files
+by itself: `.petscrc` in the home folder, and `.petscrc` and `petscrc` in the
+run folder. If one of them is there, the script names it and exits 2 before
+Palace starts; move the file away while the run solves. The script does not look
+into the executable or the `launcher` you name, so neither may set PETSc options
+of its own. The script of `sim.prepare_handoff()` does none of this.
 
 | Part | Where it comes from |
 |---|---|

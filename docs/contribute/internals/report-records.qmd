@@ -191,10 +191,29 @@ shows between a run prepared directly and one prepared from a package.
 The archive is read by SCGSim's own reader (`archive.py`), because `tarfile`
 loads an extended header into memory however long it says it is. The model
 summary has one function for the writer and the check (`summary.py`), and the
-mesh is counted while it is read for its hash (`mesh_file.py`).
-`config_values.py` states what `config.json` may say; it holds for Palace's
-config schema 1-7-0, so a new `CONFIG_SCHEMA` means reading that schema again
-for keys that name a file or refine the mesh.
+mesh is counted while it is read for its hash (`mesh_file.py`). A mesh Palace
+saved is MFEM text; the reader knows the four versions of that format Palace
+can write for a conforming or a refined mesh and refuses any other, so an MFEM
+that writes a new one needs a change there.
+
+The keys `config.json` may have are one table, `palace/config/config_keys.py`.
+`write_config()` refuses a key the config builders write and the table lacks,
+and `tests/test_palace_config_keys.py` fails for a place in the table no builder
+uses, so a new key is added to both at once. Before you add one, read what it
+does in Palace's schema: it must not open a file or add work the model summary
+does not show. `input_package/config_values.py` adds which values a package may
+have in these places.
+
+`geometry_records.py` compares the geometry sidecar with the mesh manifest and
+the index map. A surface row must cover the same faces in the index map and in
+the sidecar, not only have the same name: two layouts of one study often share
+every name, and the face ids are made from the geometry.
+
+A finished package and the archive of a new run folder get their names from
+`publish.py`, by a hard link, which fails when the name is taken. A rename would
+replace the other file, and looking first leaves a moment in which one can
+appear. Without hard links, the content is copied into a file that is created
+only when nothing has the name.
 
 `metadata/source_input.json` (`SourceInput`) is a sealed input that only such a
 run folder has, as `reused_mesh.json` is for a reused mesh. The handoff ID, the

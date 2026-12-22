@@ -76,7 +76,7 @@ srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 | 結束代碼 | 發生什麼 | 收據 |
 |---|---|---|
 | 0 | 執行完成。 | `status="completed"` |
-| 2 | 執行資料夾不完整、資源紀錄缺少或屬於另一次執行，或某個設定命令失敗。Palace 沒有啟動。 | 沒有 |
+| 2 | 執行資料夾不完整、資源紀錄缺少或屬於另一次執行、某個設定命令失敗，或從輸入套件準備的執行遇到 [PETSc 選項檔](#package-petsc)。Palace 沒有啟動。 | 沒有 |
 | 3 | [節點檢查](#node-check)不通過。Palace 沒有啟動。 | `execution_stage="node_check"` |
 | 3 | Palace 沒有回報錯誤就結束，但執行不完整：缺少某個輸出檔，或某個輸入已改變。 | `execution_stage="solver"` |
 | 4 | 找到的 Palace 不是 [`expected_palace`](#expected-palace) 指定的那一份。沒有求解。 | `execution_stage="config_compatibility"` |
@@ -119,10 +119,12 @@ sha256sum /path/to/palace/bin/palace-x86_64.bin
 
 1. 在設定命令之後，查找 `executable` 一次；此後的比對、dry run 與求解都使用找到的完整路徑，在 `srun` 或你的 `launcher` 之後也一樣。
 2. 計算那個檔案的 SHA-256。如果不是指定的那個檔案，就完全不執行它，連版本都不問。
-3. 向 Palace 詢問版本。這時 wrapper 會說出它執行的 binary，腳本再計算那個 binary 的 SHA-256。不論要求幾個行程，Palace 的 wrapper 都啟動自己資料夾裡的那一個 binary。wrapper 沒有指出唯一一個存在的 binary，或指出的 binary 不在自己的資料夾裡時，求解時啟動的可能是另一個，所以視為另一份 Palace。
+3. 向 Palace 詢問版本。這時 wrapper 會說出它執行的 binary，腳本再計算那個 binary 的 SHA-256。不論要求幾個行程，Palace 的 wrapper 都啟動自己資料夾裡的那一個 binary；資料夾裡有好幾個時，它會停下來。wrapper 沒有指出唯一一個存在的 binary，或指出的 binary 不在自己的資料夾裡時，求解時啟動的可能是另一個，所以視為另一份 Palace。
 4. 兩者都相符，才進行 dry run，然後求解。
 
 檔案存在但無法讀取時，無從比對，也視為另一份 Palace。
+
+指定 wrapper，就是信任它會用回答版本時說出的那個 binary 求解。這件事由 wrapper 的內容決定，所以也必須給它的 SHA-256。因此，請只把 Palace 自己的 `palace` 腳本當作 wrapper 指定；如果用其他腳本啟動 Palace，請改用 `command_style="binary"`，直接指名 binary。
 
 不符時，腳本以 4 結束。收據是 `status="failed"`、`execution_stage="config_compatibility"` 與 `solver_invoked=false`；`metadata/palace_runtime_compatibility.json` 在 `expected_palace` 之下記有預期的值、實際的值與原因。執行完成後，`resolve_palace_result` 會再把執行所記錄的值與指定的值比對一次。指定的值是交接 ID 的一部分，所以指定另一份 Palace 就是另一個交接。
 
@@ -238,7 +240,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 
 版圖（GDS）、幾何的 CAD 檔（BREP、XAO、STEP）、網格品質報告與所有記錄檔都留在準備的一方。從套件準備的執行，它的結果、場與報告，和直接準備的執行相同。
 
-封存檔只含一般檔案，不記錄擁有者、群組或時間，所以相同的輸入會得到相同的位元組。SCGSim 只接受這種形式的封存檔：解開後再用其他程式重新打包的檔案會被拒絕。
+封存檔只含一般檔案，不記錄擁有者、群組或時間，所以相同的輸入會得到相同的位元組。SCGSim 只接受這種形式的封存檔：解開後再用其他程式重新打包的檔案會被拒絕。資料夾項目也會被拒絕，因為清單只列檔案，輸入 ID 不會涵蓋它。
 
 ### `input_package.json` {#package-record}
 
@@ -253,7 +255,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 | `config_schema` | Palace config 格式的版本，`1-7-0` |
 | `size.mesh_bytes` | 網格檔的大小，單位是位元組 |
 | `size.mesh_nodes` | 網格檔裡的節點數；Palace 細化過的網格為 `null` |
-| `size.mesh_tetrahedra` | 網格的四面體數。表面上的三角形不計入 |
+| `size.mesh_tetrahedra` | 網格檔裡的四面體數。表面上的三角形不計入 |
 | `size.finite_element_order` | 有限元素的階數，即 config 的 `Solver.Order` |
 | `size.max_refinement_passes` | 最多可以細化網格並重新求解幾次，即 config 的 `Model.Refinement.MaxIts`。不計入第一次求解：值為 5 時，模型最多求解 6 次 |
 | `convergence` | 沒有宣告收斂時為 `null`；有宣告時含下面兩個欄位 |
@@ -263,7 +265,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 
 摘要由 `write_input_package` 從它打包的檔案算出，不由任何人填寫。`check_input_package` 會重新計算，摘要與檔案不符時拒絕。`package.size` 有同一組數字。Eigenmode 要找幾個模式、Driven 要解幾個頻率，也會決定執行多久；這兩項不在摘要裡，而在 `config.json` 的 `Solver.Eigenmode.N` 與 `Solver.Driven.Samples`。
 
-`palace.msh` 的節點數與四面體數，是在網格檔本身裡數出來的。Palace 細化過的網格（`palace.meshgz`、`palace.mesh`）的格式沒有寫明這些數目：這時 `mesh_tetrahedra` 是準備的一方在 `metadata/reused_mesh.json` 裡的陳述，取自 Palace 對那個網格的紀錄，只有 `mesh_bytes` 是量到的。
+節點數與四面體數都是在網格檔本身裡數出來的，Palace 細化過的網格（`palace.meshgz`、`palace.mesh`）也一樣。那種檔案仍然列著已經被較小元素取代的元素；它們不會被求解，也不計入。它的節點數則不計算。在 Route A，Palace 讀取 `palace.msh` 時，可能會在導體 sheet 處分割一些四面體，所以實際求解的數目可能比檔案裡的略多：有一次執行求解 182,611 個，而檔案裡有 182,593 個。
 
 **輸入 ID 就是這個檔案的 SHA-256**，所以 `sha256sum input_package.json` 會印出它。它透過清單涵蓋其他每個檔案，不受 Palace、行程數或任何電腦的設定影響。這個檔案只有一種寫法：鍵經過排序的精簡 JSON，只用 ASCII，結尾沒有換行；其他寫法都會被拒絕，重複的鍵也是。
 
@@ -271,13 +273,15 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 
 - **它就是你預期的套件：** 它的輸入 ID 就是 `expected_input_id`。
 - **它只含上面列出的檔案，** 每個都是一般檔案、只出現一次，大小與 SHA-256 與清單相同。連結、資料夾、裝置、絕對路徑，以及含 `..` 的路徑都會被拒絕。
-- **每個檔案都符合它的名稱。** 紀錄必須是 JSON 物件，而且是這個 SCGSim 能讀取的版本；網格必須是網格檔，其中 Palace 細化過的網格只檢查開頭。用這些名稱包裝的腳本會被拒絕。
-- **`config.json` 不會開啟其他檔案，細化也不會超出它所說的。** `Model.Mesh` 是套件的網格，`Problem.Output` 是 `results/palace`。`Model.Partitioning` 與 `Solver.Backend` 必須不存在；其他文字只能由字母、數字、空格、`_`、`+` 與 `-` 組成，所以都不可能是路徑或命令。`Model.Refinement.UniformLevels` 是 0，而且這一節只能有 SCGSim 會寫的鍵，因為 Palace 的其他鍵會把網格細化到超出摘要所說的程度。
-- **它的紀錄描述同一個模型，** 和[讀取結果](#handoff-lifecycle)對回傳執行的要求相同，而且摘要符合這些檔案。
+- **每個檔案都符合它的名稱。** 紀錄必須是 JSON 物件，而且是這個 SCGSim 能讀取的版本。網格必須是網格檔，含有它自己寫明的元素數目，而且全部是四面體與表面的三角形。用這些名稱包裝的腳本會被拒絕。
+- **`config.json` 只有 SCGSim 會寫的內容。** 每個鍵都是 SCGSim 為這種問題寫出的鍵，也在它寫出的位置；其他的鍵都會被指名並拒絕，因為 Palace 有些鍵會開啟檔案、進一步細化網格，或增加摘要沒有顯示的工作。`Model.Mesh` 是套件的網格，`Problem.Output` 是 `results/palace`，`Model.Refinement.UniformLevels` 是 0。其他文字只能由字母、數字、空格、`_`、`+` 與 `-` 組成，所以都不可能是路徑或命令。
+- **它的紀錄描述同一個模型，** 和[讀取結果](#handoff-lifecycle)對回傳執行的要求相同：網格 manifest 與幾何 sidecar 指名同一個模型和同一組 group，讀取結果時用到的表面在兩者裡都有，而且摘要符合這些檔案。Palace 細化過的網格，它的紀錄若寫有四面體數，就必須和檔案裡的相同。
+
+`metadata/` 的紀錄可以含有沒有程式會讀取的欄位。這種欄位不會被拒絕：它不改變求解或結果，而且輸入 ID 涵蓋它。
 
 檢查不判斷網格的好壞或物理是否正確，網格也是由 Palace 自己讀取。平台替套件執行 Palace 時，請只給它工作所需的權限。
 
-`check_input_package` 會把 JSON 紀錄讀進記憶體，合計最多 64 MiB；到目前為止，SCGSim 為設計寫出的紀錄最多是 7 MB。刻意做成耗用大量記憶體的檔案，使檢查用到 1.7 GB。網格分段讀取，沒有大小限制，而且很小的封存檔可能解開成很大的檔案；所以請限制收下的檔案大小與檢查的時間，並在下一個呼叫之前，把 `package.size.mesh_bytes` 和剩餘的磁碟空間比較。
+`check_input_package` 會把 JSON 檔讀進記憶體，連同 `input_package.json` 合計最多 64 MiB；到目前為止，SCGSim 為設計寫出的紀錄最多是 7 MB。刻意做成耗用大量記憶體的檔案，使檢查用到 1.7 GB。網格分段讀取，沒有大小限制，而且很小的封存檔可能解開成很大的檔案；所以請限制收下的檔案大小與檢查的時間，並在下一個呼叫之前，把 `package.size.mesh_bytes` 和剩餘的磁碟空間比較。
 
 回傳的 `InputPackage` 有 `input_id`、`scgsim_version`、`problem`、`route`、`size`、宣告的 `convergence`（沒有時為 `None`），以及它所讀的檔案 `archive`。
 
@@ -303,19 +307,21 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 | `unexpected_file` | 這種問題與 Route 的套件不能有的檔案，或清單沒有列出的檔案 |
 | `missing_file` | 檔案不在封存檔裡，或不在清單裡 |
 | `duplicate_file` | 封存檔裡有重複的名稱 |
-| `not_a_plain_file` | 連結、資料夾、裝置，或記有擁有者或時間的項目 |
+| `not_a_plain_file` | 連結、資料夾項目、裝置，或記有擁有者或時間的項目 |
 | `changed_file` | 檔案的大小或 SHA-256 與清單不同 |
-| `too_large` | JSON 紀錄合計超過上限 |
+| `too_large` | JSON 檔連同 `input_package.json` 合計超過上限 |
 | `invalid_json` | 紀錄不是 JSON 物件，或有重複的鍵 |
-| `not_a_mesh` | 網格不是 SCGSim 或 Palace 寫出的網格檔 |
-| `not_allowed_value` | `config.json` 的某個值違反上面的規則 |
+| `not_a_mesh` | 網格不是 SCGSim 或 Palace 寫出的網格檔，或沒有它自己寫明的那些元素 |
+| `not_allowed_value` | `config.json` 有 SCGSim 不會寫在那裡的鍵，或某個值違反上面的規則 |
 | `inconsistent_records` | 兩個檔案描述的不是同一個模型 |
 
 呼叫時給了錯誤的引數，例如 `expected_input_id` 不是 SHA-256，則是一般的 `ValueError`。
 
 ### 新的執行資料夾裡有什麼 {#package-run-folder}
 
-`package.prepare_handoff(output_dir, ...)` 接受[設定檔](#fixed-handoff-profiles)的各項設定，以及 `node_check`、`node_check_slowdown_limit` 與 `expected_palace`，檢查方式和模擬的 `prepare_handoff` 相同。它不接受 `petsc_options`：這些選項能載入函式庫，也會改變求解的內容。
+`package.prepare_handoff(output_dir, ...)` 接受[設定檔](#fixed-handoff-profiles)的各項設定，以及 `node_check`、`node_check_slowdown_limit` 與 `expected_palace`，檢查方式和模擬的 `prepare_handoff` 相同。
+
+[]{#package-petsc}它不接受 `petsc_options`：這些選項能載入函式庫，也會改變求解的內容，而核准套件的人看不到它們。同樣的選項也可能早就設在電腦上，所以這種執行資料夾的腳本不讓它們進入 Palace。腳本在設定命令之後清除 `PETSC_OPTIONS` 與 `PETSC_OPTIONS_YAML`，即使是設定命令設的也一樣。PETSc 還會自己讀取三個檔案：家目錄的 `.petscrc`，以及執行資料夾裡的 `.petscrc` 與 `petscrc`。其中任何一個存在時，腳本會指出是哪一個，並在 Palace 啟動前以 2 結束；請在求解期間把那個檔案移到別處。腳本不檢查你指名的執行檔或 `launcher` 的內容，所以它們不可以自己設定 PETSc 選項。`sim.prepare_handoff()` 的腳本不做這些事。
 
 | 部分 | 來源 |
 |---|---|

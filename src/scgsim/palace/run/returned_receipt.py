@@ -1137,9 +1137,13 @@ def _announced_binary(text: str, folder: Path | None) -> _PalaceFile:
 
     The announcement is the wrapper's own statement of the command it runs next, as Palace's wrapper prints it;
     SCGSim does not watch the process.  ``folder`` is the wrapper's own, given for a pinned handoff: Palace's
-    wrapper (0.16 to 0.18.1) starts the one ``palace-*.bin`` there and looks for it before it looks at how many
-    processes to start, so the binary of this one-process call is the binary of the solve.  A wrapper that runs
-    a binary from elsewhere chose it by another rule, which may give another one for the solve.
+    wrapper (0.16 to 0.18.1) starts the one ``palace-*.bin`` there, stops when there are several, and looks for
+    it before it looks at how many processes to start, so the binary of this one-process call is the binary of
+    the solve.  A wrapper that runs a binary from elsewhere chose it by another rule, which may give another one
+    for the solve.
+
+    A pinned wrapper is trusted to solve with the binary it names here: its content decides that, and is pinned
+    too.  So only Palace's own wrapper may be pinned; another Palace is pinned with ``command_style="binary"``.
     """
     announced = _ANNOUNCED_COMMAND.findall(text)
     unknown = _PalaceFile(

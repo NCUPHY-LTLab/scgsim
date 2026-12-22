@@ -7,7 +7,6 @@ handoff is written by (``run.handoff``).  Only a finished folder is moved into p
 
 from __future__ import annotations
 
-import shutil
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -28,6 +27,7 @@ from scgsim.refusal import Declared
 from .archive import listed_files, open_archive, read_record
 from .contents import package_id
 from .problems import Problems
+from .publish import publish
 
 
 def write_run_folder(
@@ -58,7 +58,7 @@ def write_run_folder(
 def _new_folder(output_dir: str | Path) -> Path:
     """The resolved ``output_dir``, refused before anything is created when a file is or would be in the way."""
     target = Path(output_dir).expanduser().resolve()
-    declared = Declared(f"output_dir {target}", WHERE_HANDOFF_CALL)
+    declared = _output_dir(target)
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise ValueError(declared.refusal("must be a new or an empty folder"))
     for parent in target.parents:
@@ -70,12 +70,18 @@ def _new_folder(output_dir: str | Path) -> Path:
             )
     archive = sibling_run_archive_path(target)
     if archive.exists() or archive.is_symlink():
-        raise ValueError(
-            declared.refusal(
-                f"would write its archive over {archive}; choose a folder with another name"
-            )
-        )
+        raise ValueError(_archive_in_the_way(target, archive))
     return target
+
+
+def _archive_in_the_way(target: Path, archive: Path) -> str:
+    return _output_dir(target).refusal(
+        f"would write its archive over {archive}; choose a folder with another name"
+    )
+
+
+def _output_dir(target: Path) -> Declared:
+    return Declared(f"output_dir {target}", WHERE_HANDOFF_CALL)
 
 
 _RUN_FOLDER_RECORDS = (HANDOFF_METADATA, MESH_MANIFEST)
@@ -129,40 +135,23 @@ def _extract(archive: Path, input_id: str, folder: Path) -> None:
 
 
 def _move_into_place(staged: Path, target: Path) -> None:
-    """Move the finished folder, then its archive.
+    """Move the finished folder, then its archive; neither replaces a file someone else made meanwhile.
 
-    Neither replaces a file someone else made meanwhile: the archive's name is claimed first, and moving the
-    folder fails when ``target`` is not empty any more.  A folder whose archive cannot be moved is taken back.
+    Moving the folder fails when ``target`` is not empty any more.  When the archive's name was taken, the folder
+    is taken back, so the call leaves nothing behind.
     """
     was_there = target.exists()
     archive = sibling_run_archive_path(target)
-    with claimed(archive):
-        staged.replace(target)
-        try:
-            sibling_run_archive_path(staged).replace(archive)
-        except BaseException:
-            shutil.rmtree(target)
-            if was_there:
-                target.mkdir()
-            raise
-
-
-@contextmanager
-def claimed(path: Path) -> Iterator[None]:
-    """Hold the new file ``path``, empty, until the caller moves the finished file over it.
-
-    Creating it fails when any file is there, so of two processes writing one path only one goes on.  When the
-    work fails the empty file is removed.
-
-    Raises:
-        FileExistsError: ``path`` is there already.
-    """
-    path.open("xb").close()
+    staged.replace(target)
     try:
-        yield
-    except BaseException:
-        path.unlink(missing_ok=True)
+        publish(sibling_run_archive_path(staged), archive)
+    except BaseException as error:
+        target.replace(staged)
+        if was_there:
+            target.mkdir()
+        if isinstance(error, FileExistsError):
+            raise FileExistsError(_archive_in_the_way(target, archive)) from error
         raise
 
 
-__all__ = ["claimed", "write_run_folder"]
+__all__ = ["write_run_folder"]

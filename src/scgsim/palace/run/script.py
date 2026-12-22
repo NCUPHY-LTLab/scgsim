@@ -43,6 +43,7 @@ def render_script(
     *,
     config_schema: str,
     convergence_declared: bool,
+    from_input_package: bool,
     mesh: str,
 ) -> str:
     """Render a dependency-free script for a manual Palace handoff whose config has ``config_schema``.
@@ -55,6 +56,9 @@ def render_script(
     stopped solver's non-zero exit code is kept in a completed run.  Without it the script is the one it has
     always been.  With the node check on, the script checks the job's nodes after the cleanup and before the
     dry run (``scgsim.palace.run.node_check``).
+
+    ``from_input_package`` is whether the run folder was prepared from an input package: its script gives Palace
+    no PETSc option of this computer (``_NO_PETSC_OPTIONS``).
     """
     # The thread and process counts are refused before any line is rendered.
     execution.threads()
@@ -73,6 +77,8 @@ def render_script(
     )
     lines.extend(_petsc_lines(execution.petsc_options))
     lines.extend(_setup_lines(execution.setup_commands))
+    if from_input_package:
+        lines.extend(_NO_PETSC_OPTIONS)
     # After the setup commands, which may put a newer ``python3`` on ``PATH``; still before Palace starts.
     lines.append(_RESOURCE_RECORD_CHECK)
     lines.extend(_pinned_executable_lines(execution.expected_palace))
@@ -210,6 +216,20 @@ def _petsc_lines(petsc_options: Sequence[str]) -> list[str]:
         f"PALACE_PETSC_OPTIONS={shlex.quote(petsc)}",
         'export PETSC_OPTIONS="${PETSC_OPTIONS:-} ${PALACE_PETSC_OPTIONS}"',
     ]
+
+
+_NO_PETSC_OPTIONS = (
+    "unset PETSC_OPTIONS PETSC_OPTIONS_YAML || exit 2",
+    'for PETSC_FILE in "${HOME:-}/.petscrc" "$PWD/.petscrc" "$PWD/petscrc"; do',
+    '  [[ ! -e "$PETSC_FILE" ]] || { echo "$PETSC_FILE holds PETSc options, which would change what the input '
+    'package solves: move the file away while this run solves" >&2; exit 2; }',
+    "done",
+)
+"""Keep PETSc options out of the solve of an input package, whose approval does not show any.
+
+They follow the setup commands, which may set the two variables.  PETSc reads the three files by itself when
+Palace starts it, so the script stops when one of them is there.
+"""
 
 
 def _pinned_executable_lines(pin: PalacePin | None) -> list[str]:

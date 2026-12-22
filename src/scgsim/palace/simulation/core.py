@@ -34,6 +34,7 @@ from scgsim.geometry.source.summary import InputSummary, summarize_geometry_inpu
 from scgsim.meshing import Budgets, MesherOptions, SizingRecipe
 from scgsim.refusal import Declared, found_text
 
+from ..config.config_keys import require_known_keys
 from ..config.config_records import ConfigInput
 from ..config.convergence import ConvergenceDeclaration, Criterion, CriterionGroup
 from ..config.convergence_plan import PlanContext, convergence_plan
@@ -589,6 +590,7 @@ class PalaceSimulation(ABC):
         mesh = self._require("write_config", self._mesh_result)
         config_path = mesh.output_dir / CONFIG
         # Before anything is written: the one point every problem's config goes through.
+        require_known_keys(config, self.problem)
         require_attributes_in_mesh(
             config, json.loads(mesh.mesh_manifest_path.read_text(encoding="utf-8"))
         )

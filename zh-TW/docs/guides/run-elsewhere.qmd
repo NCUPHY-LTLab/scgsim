@@ -203,7 +203,7 @@ handoff = package.prepare_handoff(
 )
 ```
 
-這些設定就是 [Palace 執行設定](#palace-select-the-hosts-launch-shape)裡的那些。網格、求解器的 config 與收斂條件都維持套件裡的樣子。PETSc 選項會改變求解的內容，所以套件不接受任何 PETSc 選項。
+這些設定就是 [Palace 執行設定](#palace-select-the-hosts-launch-shape)裡的那些。網格、求解器的 config 與收斂條件都維持套件裡的樣子。PETSc 選項會改變求解的內容，所以套件不接受任何 PETSc 選項，腳本也不採用你電腦上設定的那些。如果你把選項寫在 `~/.petscrc`，腳本會在求解前停下來，請你[把那個檔案移到別處](../reference/specs/execution-profiles.qmd#package-petsc)。
 
 接著照平常的方式執行 `runs/job-17` 裡的腳本。新的執行資料夾有自己的交接 ID。請保存 `handoff.handoff_id`，讀取結果時需要它；也請把套件照收到時的樣子保存下來，因為執行資料夾裡沒有副本。結果會說明它來自哪一份輸入：
 

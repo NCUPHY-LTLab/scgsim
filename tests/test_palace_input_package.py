@@ -6,10 +6,12 @@ The packages are written by the three simulations of ``palace_convergence_suppor
 
 from __future__ import annotations
 
+import errno
 import getpass
 import hashlib
 import inspect
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -30,7 +32,13 @@ from palace_input_package_support import (
     simulation,
     tarred,
 )
-from palace_stop_support import prepared_run, run_of, run_script
+from palace_stop_support import (
+    finish_script,
+    prepared_run,
+    run_of,
+    run_script,
+    start_script,
+)
 
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
@@ -48,7 +56,6 @@ from scgsim.contracts.palace_run_folder import (
 )
 from scgsim.palace import InputPackage, InputPackageError, resolve_palace_result
 from scgsim.palace.input_package import run_folder
-from scgsim.palace.input_package import write as write_module
 
 SIDECAR = "geometry/semantic_geometry_route_b.sidecar.json"
 ROUTE = "metadata/route_b_provenance.json"
@@ -200,7 +207,13 @@ def test_a_simulation_a_package_cannot_carry_says_so(tmp_path):
     """The writer runs the reader's check, so what it wrote passes; what does not is refused and not left there."""
     sim = simulation("Driven", tmp_path / "model")
     change_file(sim.output_dir / CONFIG, lambda config: config.update({"A/b": 1}))
-    with pytest.raises(InputPackageError, match="must be a plain word") as refusal:
+    with pytest.raises(
+        InputPackageError, match="A~1b: is not a key SCGSim writes"
+    ) as refusal:
+        sim.write_input_package(tmp_path / "input.tar.gz")
+    assert "wrote nothing" in refusal.value.__notes__[0]
+    (sim.output_dir / "palace.msh").write_text("no mesh\n")
+    with pytest.raises(InputPackageError, match="not_a_mesh") as refusal:
         sim.write_input_package(tmp_path / "input.tar.gz")
     assert "wrote nothing" in refusal.value.__notes__[0]
     assert [path.name for path in tmp_path.iterdir()] == ["model"]
@@ -288,6 +301,69 @@ def test_a_package_takes_the_settings_of_a_handoff_but_no_petsc_options(simulati
     of_sim = inspect.signature(simulations["Driven"].prepare_handoff).parameters
     assert set(of_sim) - set(of_package) == {"petsc_options"}
     assert set(of_package) - set(of_sim) == {"self", "output_dir"}
+
+
+@pytest.mark.parametrize("profile", ["direct-local", "slurm-single-node"])
+def test_the_script_of_a_package_gives_palace_no_petsc_option(
+    tmp_path, monkeypatch, profile
+):
+    """Neither variable reaches Palace, whether the job has it or a setup command sets it.
+
+    PETSc also reads a file in the home folder and two in the run folder; one of them stops the script before
+    Palace starts, and before anything of an earlier run is removed.
+    """
+    direct = prepared_run(tmp_path, problem="Driven", profile=profile)
+    package = packed(direct.sim, tmp_path / "input.tar.gz").check()
+    seen = tmp_path / "seen.txt"
+    settings = {
+        "profile": profile,
+        "executable": str(watching(tmp_path / "bin" / "palace", seen)),
+        "resources": {"processes": 1}
+        if profile == "direct-local"
+        else {"nodes": 1, "ntasks": 1, "cpus_per_task": 1, "launcher": ("env",)},
+        "setup_commands": ("export PETSC_OPTIONS_YAML='eps_tol: 1'",),
+    }
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PETSC_OPTIONS", "-eps_tol 1")
+    plan = package.prepare_handoff(tmp_path / "job", **settings)
+    run = run_of(direct, plan)
+    assert run_script(run) == 0, run.log
+    assert set(seen.read_text().split()) == {"options=unset", "yaml=unset"}
+
+    receipt = plan.returned_receipt_path.read_bytes()
+    seen.unlink()
+    for options in (
+        home / ".petscrc",
+        *(plan.run_dir / n for n in (".petscrc", "petscrc")),
+    ):
+        options.write_text("-eps_tol 1\n")
+        process = start_script(run)
+        assert finish_script(run, process) == 2
+        said = process.stdout.read().decode() if process.stdout else run.log
+        assert f"{options} holds PETSc options" in said
+        assert not seen.exists()
+        assert plan.returned_receipt_path.read_bytes() == receipt
+        options.unlink()
+
+    # A simulation's own handoff is the person's who set it up, and keeps what the computer sets.
+    own = direct.sim.prepare_handoff(**settings)
+    assert "petscrc" not in own.script_path.read_text()
+    run_script(run_of(direct, own))
+    assert "options=-eps_tol" in seen.read_text()
+
+
+def watching(palace: Path, seen: Path) -> Path:
+    """The stand-in ``palace`` behind a script that writes down the PETSc options it is started with."""
+    script = palace.with_name("watched-palace")
+    script.write_text(
+        "#!/usr/bin/env bash\n"
+        f'echo "options=${{PETSC_OPTIONS-unset}} yaml=${{PETSC_OPTIONS_YAML-unset}}" >> "{seen}"\n'
+        f'exec "{palace}" "$@"\n'
+    )
+    script.chmod(0o755)
+    return script
 
 
 def test_the_check_and_the_handoff_need_only_the_base_dependencies(packages, tmp_path):
@@ -389,7 +465,7 @@ def test_a_handoff_that_fails_leaves_nothing_behind(
         target.mkdir(parents=True)
     before = sorted(tmp_path.rglob("*"))
     if step == "archive":
-        fail_to_move_archives(monkeypatch)
+        fail_to_name_archives(monkeypatch)
     else:
         original = getattr(run_folder, step)
 
@@ -403,45 +479,63 @@ def test_a_handoff_that_fails_leaves_nothing_behind(
     assert sorted(tmp_path.rglob("*")) == before
 
 
-def fail_to_move_archives(monkeypatch) -> None:
-    """Moving a finished ``.tar.gz`` to its name fails; moving a folder works."""
-    replace = Path.replace
+def fail_to_name_archives(monkeypatch) -> None:
+    """The file system has no hard links, and the disk is full in the middle of the copy that takes their place."""
 
-    def replace_folders_only(path, destination):
-        if path.name.endswith(".tar.gz"):
-            raise OSError("the disk is full")
-        return replace(path, destination)
+    def write_some(_content, copy) -> None:
+        copy.write(b"some")
+        raise OSError("the disk is full")
 
-    monkeypatch.setattr(Path, "replace", replace_folders_only)
+    monkeypatch.setattr(os, "link", no_hard_links)
+    monkeypatch.setattr(shutil, "copyfileobj", write_some)
 
 
-def test_a_file_that_appears_meanwhile_is_kept(
-    packages, simulations, tmp_path, monkeypatch
+def no_hard_links(_source, _target) -> None:
+    """``os.link`` on a file system that has none, such as exFAT."""
+    raise OSError(errno.EPERM, "no hard links here")
+
+
+@pytest.mark.parametrize("hard_links", [True, False])
+def test_a_file_that_appears_at_the_last_moment_is_kept(
+    packages, simulations, tmp_path, monkeypatch, hard_links
 ):
-    """Another process that takes the name while the work is done keeps its file, and the folder is taken back."""
+    """Another process takes the name right before the finished file gets it: its file stays, ours goes."""
     package = packages["Driven"].check()
     taken = tmp_path / "job.tar.gz"
-    write_handoff = run_folder.write_handoff
+    link = os.link if hard_links else no_hard_links
 
-    def and_someone_writes(*arguments, **options):
-        plan = write_handoff(*arguments, **options)
+    def someone_writes_first(source, target) -> None:
         taken.write_text("someone's")
-        return plan
+        link(source, target)
 
-    monkeypatch.setattr(run_folder, "write_handoff", and_someone_writes)
-    with pytest.raises(FileExistsError):
+    monkeypatch.setattr(os, "link", someone_writes_first)
+    with pytest.raises(FileExistsError, match="would write its archive over"):
         package.prepare_handoff(tmp_path / "job", **SETTINGS)
     assert taken.read_text() == "someone's"
+    assert list(tmp_path.iterdir()) == [taken]
     taken.unlink()
 
-    write_archive = write_module.write_archive
-
-    def then_someone_writes(*arguments):
-        write_archive(*arguments)
-        taken.write_text("someone's")
-
-    monkeypatch.setattr(write_module, "write_archive", then_someone_writes)
     with pytest.raises(FileExistsError, match="is not replaced"):
         simulations["Driven"].write_input_package(taken)
     assert taken.read_text() == "someone's"
     assert list(tmp_path.iterdir()) == [taken]
+
+
+def test_a_file_system_without_hard_links_gets_the_same_files(
+    simulations, packages, tmp_path, monkeypatch
+):
+    """The copy that takes their place is whole, for the package and for the archive of the run folder."""
+    original = packages["Driven"]
+    with_links = original.check().prepare_handoff(tmp_path / "one" / "job", **SETTINGS)
+    monkeypatch.setattr(os, "link", no_hard_links)
+    copied = packed(simulations["Driven"], tmp_path / "input.tar.gz")
+    assert sha256(copied.archive) == sha256(original.archive)
+    without = copied.check().prepare_handoff(tmp_path / "two" / "job", **SETTINGS)
+    assert without.handoff_id == with_links.handoff_id
+    with (
+        tarfile.open(without.archive_path) as copy,
+        tarfile.open(with_links.archive_path) as linked,
+    ):
+        assert copy.getnames() == linked.getnames()
+    assert {path.name for path in tmp_path.iterdir()} == {"one", "two", "input.tar.gz"}
+    assert {path.name for path in (tmp_path / "two").iterdir()} == {"job", "job.tar.gz"}

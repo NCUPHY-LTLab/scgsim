@@ -12,11 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
 from scgsim.contracts.palace_convergence import ConvergencePlan, PlannedCriterion
-from scgsim.contracts.palace_run_folder import (
-    CONFIG,
-    CONVERGENCE_PLAN,
-    REUSED_MESH_RECORD,
-)
+from scgsim.contracts.palace_run_folder import CONVERGENCE_PLAN
 from scgsim.refusal import found_text
 
 from .mesh_file import MeshCounts
@@ -28,9 +24,9 @@ _NAME_CHARACTERS = 200
 class InputPackageSize:
     """How large the calculation of a package is, for a person or a computer to compare with its own limits.
 
-    ``mesh_nodes`` and ``mesh_tetrahedra`` are counted in ``palace.msh``.  Of a mesh that Palace saved, which the
-    package holds after ``reuse_mesh``, the nodes are None and the tetrahedra are what its record states.
-    ``max_refinement_passes`` is the config's limit; the model is solved at most once more than that.
+    ``mesh_nodes`` and ``mesh_tetrahedra`` are counted in the mesh file.  The nodes are None for a mesh Palace
+    saved, which the package holds after ``reuse_mesh``.  ``max_refinement_passes`` is the config's limit; the
+    model is solved at most once more than that.
     """
 
     mesh_bytes: int
@@ -60,38 +56,16 @@ class ConvergenceSummary(TypedDict):
 
 
 def package_size(
-    records: Mapping[str, Mapping[str, Any]],
-    mesh_bytes: int,
-    counts: MeshCounts | None,
+    config: Mapping[str, Any], mesh_bytes: int, counts: MeshCounts
 ) -> InputPackageSize:
-    """The size of the calculation that ``records`` and the package's mesh of ``counts`` describe."""
-    config = records[CONFIG]
-    if counts is not None:
-        nodes, tetrahedra = counts.nodes, counts.tetrahedra
-    else:
-        nodes = None
-        tetrahedra = stated_tetrahedra(records[REUSED_MESH_RECORD])
+    """The size of the calculation of ``config`` on a mesh file of ``mesh_bytes`` with ``counts``."""
     return InputPackageSize(
         mesh_bytes=mesh_bytes,
-        mesh_nodes=nodes,
-        mesh_tetrahedra=tetrahedra,
+        mesh_nodes=counts.nodes,
+        mesh_tetrahedra=counts.tetrahedra,
         finite_element_order=config["Solver"]["Order"],
         max_refinement_passes=config["Model"]["Refinement"]["MaxIts"],
     )
-
-
-def stated_tetrahedra(reused_mesh: Mapping[str, Any]) -> int:
-    """The tetrahedra of a mesh Palace saved, as the reused-mesh record states them.
-
-    Raises:
-        ValueError: they are not a positive integer.
-    """
-    tetrahedra = reused_mesh["source"]["mesh_elements"]
-    if type(tetrahedra) is not int or tetrahedra < 1:
-        raise ValueError(
-            f"source.mesh_elements must be a positive integer; {found_text(tetrahedra)}"
-        )
-    return tetrahedra
 
 
 def declared_convergence(
@@ -137,5 +111,4 @@ __all__ = [
     "convergence_summary",
     "declared_convergence",
     "package_size",
-    "stated_tetrahedra",
 ]

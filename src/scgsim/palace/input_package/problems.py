@@ -11,6 +11,8 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import Literal, NoReturn, TypedDict
 
+from scgsim.refusal import found_text
+
 MOST_PROBLEMS = 20
 """How many problems an error lists unless the caller asks for another number."""
 
@@ -136,6 +138,12 @@ class Problems:
             self.add(path, "inconsistent_records", sentence)
 
 
+def require_equal(what: str, found: object, expected: object) -> None:
+    """Refuse ``what`` of a record unless it is the ``expected`` value; ``Problems.noted`` notes the refusal."""
+    if found != expected:
+        raise ValueError(f"{what}: {found_text(found, expected)}")
+
+
 def _printable(text: str, limit: int) -> str:
     """``text`` in printable ASCII, every other character escaped, and shortened to ``limit`` characters."""
     escaped = "".join(
@@ -153,4 +161,5 @@ __all__ = [
     "PackageProblem",
     "ProblemCode",
     "Problems",
+    "require_equal",
 ]

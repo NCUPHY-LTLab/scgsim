@@ -40,6 +40,7 @@ from scgsim.contracts.palace_run_folder import (
     RUNTIME_COMPATIBILITY,
     SEALED_WHEN_PRESENT,
     SLURM_SCRIPT,
+    SOURCE_INPUT_RECORD,
     HandoffIdentity,
     mesh_input,
     read_json,
@@ -136,6 +137,11 @@ class _HandoffPaths:
     def convergence_declared(self) -> bool:
         """Whether the config stage wrote a convergence plan, so the solver runs through the runner."""
         return (self.run_dir / CONVERGENCE_PLAN).is_file()
+
+    @property
+    def from_input_package(self) -> bool:
+        """Whether the run folder was prepared from an input package, which its record names."""
+        return (self.run_dir / SOURCE_INPUT_RECORD).is_file()
 
     def relative(self, path: Path) -> str:
         """``path`` as a POSIX path relative to the run folder."""
@@ -278,6 +284,7 @@ def _prepare_artifacts(
             execution,
             config_schema=CONFIG_SCHEMA,
             convergence_declared=paths.convergence_declared,
+            from_input_package=paths.from_input_package,
             mesh=paths.mesh.name,
         )
         + "\n",

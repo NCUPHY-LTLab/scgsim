@@ -1,8 +1,9 @@
 """The mesh of an input package: whether it is one, and how many nodes and tetrahedra it holds.
 
-The nodes and tetrahedra of ``palace.msh`` are counted in the file itself, while it is read in blocks, so what an
-approver is shown does not depend on a record beside it.  A mesh Palace saved states no such numbers: MFEM's
-format lists the refined elements with the ones they came from, and only its start is looked at.
+Both numbers are counted in the file itself, while it is read in blocks, so what an approver is shown does not
+depend on a record beside it.  ``palace.msh`` is MSH 2.2 text, as ``mesh()`` writes it.  A mesh Palace saved is
+MFEM text, gzip-compressed when its name ends in ``.meshgz``.  That format lists the refined elements together
+with the ones they came from, so only the elements that are solved are counted.  Its nodes are not counted.
 """
 
 from __future__ import annotations
@@ -12,12 +13,14 @@ import zlib
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from itertools import chain
+
+import numpy as np
 
 from scgsim.contracts.palace_run_folder import MESH
 
-_HEAD_BYTES = 64
 _LONGEST_LINE = 1 << 20
+_BLOCK = 1 << 20
 
 _NODES, _ELEMENTS = b"Nodes", b"Elements"
 _SECTIONS = (b"MeshFormat", b"PhysicalNames", _NODES, _ELEMENTS)
@@ -33,22 +36,30 @@ _TETRAHEDRON_CODES = (4, 11, 29, 30, 31, 71, 72, 73, 74, 75)
 
 @dataclass(frozen=True)
 class MeshCounts:
-    """The nodes and the tetrahedra of a mesh file."""
+    """The nodes and the tetrahedra of a mesh file; the nodes are None for a mesh Palace saved."""
 
-    nodes: int
+    nodes: int | None
     tetrahedra: int
 
 
-def mesh_counts(name: str, blocks: Iterator[bytes]) -> MeshCounts | None:
-    """The counts of the mesh file ``name`` with the bytes ``blocks``, None for a mesh Palace saved.
+def mesh_counts(name: str, blocks: Iterator[bytes]) -> MeshCounts:
+    """The counts of the mesh file ``name`` with the bytes ``blocks``.
 
     Raises:
-        ValueError: the file is not a mesh of the format its name says.
+        ValueError: the file is not a mesh of the format its name says, or it holds no tetrahedron.
     """
-    if name != MESH:
-        _require_mfem_start(name, next(blocks, b""))
-        return None
-    reader = _MshReader()
+    if name == MESH:
+        counts = _msh_counts(_whole_lines(blocks))
+    else:
+        text = _unpacked(blocks) if name.endswith(".meshgz") else blocks
+        counts = MeshCounts(None, _saved_tetrahedra(_whole_lines(text)))
+    if counts.tetrahedra == 0:
+        raise ValueError("holds no tetrahedron")
+    return counts
+
+
+def _whole_lines(blocks: Iterator[bytes]) -> Iterator[bytes]:
+    """The text of ``blocks`` in pieces that each end with a line."""
     rest = b""
     for block in blocks:
         text = rest + block
@@ -56,22 +67,149 @@ def mesh_counts(name: str, blocks: Iterator[bytes]) -> MeshCounts | None:
         rest = text[end:]
         if len(rest) > _LONGEST_LINE:
             raise ValueError("has a line far longer than a mesh has")
-        reader.read_lines(text[:end])
+        if end:
+            yield text[:end]
     if rest:
         raise ValueError("ends in the middle of a line")
+
+
+def _unpacked(blocks: Iterator[bytes]) -> Iterator[bytes]:
+    """The content of the gzip file ``blocks``, which holds one member and nothing after it, in small pieces."""
+    member = zlib.decompressobj(zlib.MAX_WBITS | 16)
+    for block in blocks:
+        packed = block
+        while packed and not member.eof:
+            try:
+                yield member.decompress(packed, _BLOCK)
+            except zlib.error as error:
+                raise ValueError(f"is not a gzip file: {error}") from error
+            packed = member.unconsumed_tail
+        if packed or member.unused_data:
+            raise ValueError("holds bytes after its compressed mesh")
+    if not member.eof:
+        raise ValueError("ends before its compressed mesh does")
+
+
+# ---- A mesh Palace saved: MFEM text ------------------------------------------------------------------------
+
+_HEAD_BYTES = 1 << 12
+_NOTES = rb"(?:#.*\n|\n)*"
+_SAVED_HEAD = re.compile(
+    rb"(?P<format>.*)\n"
+    + _NOTES
+    + rb"dimension\n3\n"
+    + _NOTES
+    + rb"(?:rank\n0\n"
+    + _NOTES
+    + rb")?elements\n(?P<rows>[1-9][0-9]{0,9})\n"
+)
+"""The start of an MFEM text mesh up to its first element: the format, comments, and the number of elements."""
+
+_CONFORMING = (b"MFEM mesh v1.0", b"MFEM mesh v1.2", b"MFEM mesh v1.3")
+_NONCONFORMING = b"MFEM NC mesh v1.0"
+_MOST_ROWS = (1 << 31) - 1
+"""MFEM numbers its elements with 32-bit integers."""
+
+# The rows of the elements, whole lines as MFEM writes them.  Geometry 4 is a tetrahedron.
+_PLAIN_ROW = re.compile(rb"^[0-9]+ 4(?: [0-9]+){4}$", re.MULTILINE)
+# In a nonconforming mesh: an element that is solved, one refined into eight others (refinement type 7, the only
+# one of a tetrahedron), and an unused place.
+_LEAF_ROW = re.compile(rb"^0 [0-9]+ 4 0(?: [0-9]+){4}$", re.MULTILINE)
+_REFINED_ROW = re.compile(rb"^-1 [0-9]+ 4 7((?: [0-9]{1,10}){8})$", re.MULTILINE)
+_UNUSED_ROW = re.compile(rb"^-?[0-9]+ [0-9]+ -1$", re.MULTILINE)
+
+
+def _saved_tetrahedra(texts: Iterator[bytes]) -> int:
+    """How many tetrahedra Palace solves on the MFEM mesh of whole lines ``texts``.
+
+    What follows the elements (their boundary, the nodes) adds no element and is not looked at.
+    """
+    start = b""
+    while len(start) < _HEAD_BYTES and (text := next(texts, b"")):
+        start += text
+    head = _SAVED_HEAD.match(start)
+    if head is None or head["format"] not in (*_CONFORMING, _NONCONFORMING):
+        raise ValueError(
+            "does not start as a mesh Palace saves: MFEM NC mesh v1.0, or MFEM mesh v1.0, v1.2 or v1.3, of "
+            "dimension 3 and with a number of elements"
+        )
+    stated = int(head["rows"])
+    if stated > _MOST_ROWS:
+        raise ValueError(f"states {stated} elements, more than MFEM can number")
+    refinement = _Refinement(stated) if head["format"] == _NONCONFORMING else None
+    tetrahedra = 0
+    for rows in _rows(chain((start[head.end() :],), texts), stated):
+        if refinement is None:
+            solved, others = len(_PLAIN_ROW.findall(rows)), 0
+        else:
+            solved, others = len(_LEAF_ROW.findall(rows)), refinement.read(rows)
+        if solved + others != rows.count(b"\n"):
+            raise ValueError(
+                "has an element that is no tetrahedron as Palace writes one, or has fewer elements than it states"
+            )
+        tetrahedra += solved
+    return tetrahedra
+
+
+def _rows(texts: Iterator[bytes], stated: int) -> Iterator[bytes]:
+    """The ``stated`` lines ``texts`` begins with; an empty line must follow them, as MFEM writes one."""
+    left = stated
+    for text in texts:
+        lines = text.count(b"\n")
+        if lines <= left:
+            left -= lines
+            yield text
+            continue
+        rest = text.split(b"\n", left)[-1]
+        if not rest.startswith(b"\n"):
+            break
+        yield text[: len(text) - len(rest)]
+        return
+    raise ValueError(
+        "does not hold as many elements as it states, and then an empty line"
+    )
+
+
+class _Refinement:
+    """The refined elements of a nonconforming mesh: each is replaced by eight others, its children.
+
+    MFEM solves an element once for every refined element that names it as a child, so a second one would hide
+    elements from the count.  It is refused: Palace writes each child under one element.  The count is therefore
+    never below what is solved.  It is above only for a made-up mesh with refined elements that are children of
+    each other: MFEM reaches none of these.
+    """
+
+    def __init__(self, elements: int) -> None:
+        self._elements = elements
+        self._has_parent = np.zeros(elements // 8 + 1, dtype=np.uint8)  # One bit each.
+
+    def read(self, rows: bytes) -> int:
+        """The number of ``rows`` that are not solved themselves: refined elements and unused places."""
+        refined = _REFINED_ROW.findall(rows)
+        if refined:
+            self._note_children(np.array(b"".join(refined).split()).astype(np.int64))
+        return len(refined) + len(_UNUSED_ROW.findall(rows))
+
+    def _note_children(self, children: np.ndarray) -> None:
+        if children.max() >= self._elements:
+            raise ValueError("refines an element into one it does not have")
+        places, bits = children >> 3, np.left_shift(1, children & 7).astype(np.uint8)
+        if (
+            len(np.unique(children)) != len(children)
+            or (self._has_parent[places] & bits).any()
+        ):
+            raise ValueError("refines two elements into the same one")
+        np.bitwise_or.at(self._has_parent, places, bits)
+
+
+# ---- palace.msh: MSH 2.2 text --------------------------------------------------------------------------------
+
+
+def _msh_counts(texts: Iterator[bytes]) -> MeshCounts:
+    reader = _MshReader()
+    for text in texts:
+        reader.read_lines(text)
     return reader.counts()
-
-
-def _require_mfem_start(name: str, head: bytes) -> None:
-    """Refuse a file that does not start as an MFEM mesh; ``.meshgz`` is a compressed ``.mesh``."""
-    if name.endswith(".meshgz"):
-        try:
-            head = zlib.decompressobj(zlib.MAX_WBITS | 16).decompress(head, _HEAD_BYTES)
-        except zlib.error:
-            head = b""
-    if not head.startswith((b"MFEM mesh v", b"MFEM NC mesh v")):
-        suffix = PurePosixPath(name).suffix
-        raise ValueError(f"does not start as a {suffix} mesh does")
 
 
 def _element_line(codes: tuple[int, ...], dimension: int) -> re.Pattern[bytes]:

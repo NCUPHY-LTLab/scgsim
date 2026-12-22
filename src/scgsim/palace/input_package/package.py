@@ -86,13 +86,12 @@ class InputPackage:
         """What a person reads before deciding to run the package."""
         size = self.size
         nodes = "" if size.mesh_nodes is None else f"{size.mesh_nodes:,} nodes, "
-        stated = " as its record states" if size.mesh_nodes is None else ""
         return "\n".join(
             [
                 f"Input package {self.input_id}",
                 f"  problem: {self.problem}, Route {self.route}",
                 f"  written with: SCGSim {self.scgsim_version}",
-                f"  mesh: {size.mesh_bytes:,} bytes, {nodes}{size.mesh_tetrahedra:,} tetrahedra{stated}",
+                f"  mesh: {size.mesh_bytes:,} bytes, {nodes}{size.mesh_tetrahedra:,} tetrahedra",
                 f"  finite-element order: {size.finite_element_order}",
                 f"  refinement passes at most: {size.max_refinement_passes}",
                 *_convergence_lines(convergence_summary(self.convergence)),

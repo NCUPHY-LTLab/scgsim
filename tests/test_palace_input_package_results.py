@@ -41,7 +41,7 @@ VOLTS = {1: 19.4, 2: 7.0}
 PASSES = 2
 
 
-def meshed_by_gmsh(problem: str, output_dir: Path, monkeypatch):
+def meshed_by_gmsh(problem: str, output_dir: Path, monkeypatch, *, route: str = "B"):
     """Two pads, joined by the port sheet ``P1`` when ``problem`` has a port, meshed as a user does."""
     plan = GeometryPlan(
         two_pads(monkeypatch, gap_um=10.0, port=problem != "Electrostatic"),
@@ -71,6 +71,7 @@ def meshed_by_gmsh(problem: str, output_dir: Path, monkeypatch):
         sim.set_plan(plan.prepare())
         sim.set_driven([Points([f * 1e9 for f in DRIVEN_FREQUENCIES_GHZ])])
     sim.set_output_dir(output_dir)
+    sim.set_route(route)
     sim.mesh()
     return sim
 
@@ -178,3 +179,15 @@ def test_a_run_from_a_package_reads_as_one_prepared_directly(
             text = text.replace(own, "OWN")
         read.append(text)
     assert read[0] == read[1]
+
+
+@pytest.mark.parametrize("problem", ["Electrostatic", "Eigenmode"])
+def test_a_package_with_conductor_sheets_is_taken(problem, tmp_path, monkeypatch):
+    """On Route A one face carries a metal-air and a metal-substrate row, and the records of both agree."""
+    sim = meshed_by_gmsh(problem, tmp_path / "model", monkeypatch, route="A")
+    sim.set_numerical(amr_max_passes=0)
+    sim.write_config()
+    config = read_json(sim.output_dir / CONFIG)
+    assert config["Model"]["CrackInternalBoundaryElements"] is True
+    package = packed(sim, tmp_path / "input.tar.gz").check()
+    assert (package.route, package.problem) == ("A", problem)

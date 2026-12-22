@@ -5,9 +5,9 @@ element: the real preparation and SGB build, with Gmsh's two steps replaced by s
 manifest and its ``build_input`` are the ones ``mesh()`` writes.  The run script runs for real; the ``palace`` it
 starts is a stand-in that copies pass folders in Palace 0.18.1's layout into ``results/palace``: three passes,
 ``iteration1`` without a mesh, ``iteration2`` and the top level each with its ``palace.meshgz`` and the
-``SavedAdaptedMesh`` that describes it, and the copied recorder writes the receipt.  The mesh files are stand-in
-bytes: these tests check what ``reuse_mesh`` finds, copies, seals and refuses.  That Palace reads a saved mesh
-and solves it again is checked by a native run, not here.
+``SavedAdaptedMesh`` that describes it, and the copied recorder writes the receipt.  The mesh files hold as many
+elements as their pass and no nodes: these tests check what ``reuse_mesh`` finds, copies, seals and refuses.  That
+Palace reads a saved mesh and solves it again is checked by a native run, not here.
 """
 
 from __future__ import annotations
@@ -19,12 +19,14 @@ import shutil
 import subprocess
 import sys
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from palace_convergence_support import ONE_TETRAHEDRON, write_eigenmode_pass
-from palace_input_package_support import Packed, change_json, repacked
+from palace_input_package_support import Packed, change_json, packed, repacked
+from palace_saved_mesh_support import nonconforming_mesh
 from palace_sgb_support import FILM, MATERIALS, regions_of
 from test_simulation_drc import LAYER_STACK, two_pads
 
@@ -162,7 +164,7 @@ def _write_pass(folder: Path, number: int, counts, attributes, *, cells=None) ->
     }
     metadata.write_text(json.dumps(payload), encoding="utf-8")
     (folder / "palace.meshgz").write_bytes(
-        gzip.compress(f"MFEM NC mesh v1.0\nstand-in, pass {number}\n".encode())
+        gzip.compress(nonconforming_mesh(500 * number))
     )
 
 
@@ -229,9 +231,13 @@ def _three_passes(*, cells_of_pass_2=None):
     return write
 
 
-def _one_pass(solve: Path, counts, attributes) -> None:
-    """A solve of one pass at the top level, as Palace leaves a run with ``MaxIts`` 0."""
+def _one_pass(solve: Path, counts, attributes, *, iteration=1) -> None:
+    """A solve of one pass on the 1000 cells of pass 2, at the top level, as Palace leaves a run with ``MaxIts`` 0."""
     _write_pass(solve, 1, counts, attributes)
+    metadata = solve / "palace.json"
+    payload = read_json(metadata)
+    payload["Problem"].update(MeshElements=1000, Iteration=iteration)
+    metadata.write_text(json.dumps(payload), encoding="utf-8")
 
 
 def _returned(
@@ -324,7 +330,7 @@ def test_a_child_run_solves_the_saved_mesh_of_pass_2_with_its_own_inductance(
     assert result.status == "completed"
     assert result.provenance.reused_mesh == record
     assert result.convergence.verdict.state == "not_declared"
-    assert result.cost.mesh_elements == 500
+    assert result.cost.mesh_elements == 1000
     assert result.mesh_summary()["status"] == "not_recorded"
     assert result.mesh_summary()["mesh_sha256"] == sha256(returned_mesh)
     assert _tree_hashes(parent.handoff.run_dir) == before
@@ -341,6 +347,13 @@ def test_pass_1_reuses_the_returned_runs_own_mesh_input(parent, monkeypatch, tmp
     assert record["changed_values"] == []
     assert sim.mesh_summary()["status"] == "recorded"
 
+    # Palace may refine ``palace.msh`` at a conductor sheet as it reads it, so the 500 cells it recorded need not
+    # be in the file: a package states what the file holds.
+    assert record["source"]["mesh_elements"] == 500
+    sim.write_config()
+    package = packed(sim, tmp_path / "child.tar.gz")
+    assert package.check().size.mesh_tetrahedra == 1
+
 
 def test_the_last_pass_reuses_the_top_level_mesh(parent, monkeypatch, tmp_path):
     """The last pass's mesh is the one at the top of ``results/palace``."""
@@ -351,17 +364,27 @@ def test_the_last_pass_reuses_the_top_level_mesh(parent, monkeypatch, tmp_path):
     assert record["source"]["mesh_elements"] == 1500
 
 
-def test_a_child_of_a_child_reuses_the_childs_mesh_input(parent, monkeypatch, tmp_path):
-    """A child is a completed run too: its pass 1 is the mesh it reused, under the same name."""
+@pytest.mark.parametrize(("iteration", "recorded"), [(1, 1000), (None, None)])
+def test_a_child_of_a_child_reuses_the_childs_mesh_input(
+    parent, monkeypatch, tmp_path, iteration, recorded
+):
+    """A child is a completed run too: its pass 1 is the mesh it reused, under the same name.
+
+    Its package counts the mesh itself, also when the child kept no record of its pass and the cells are unknown.
+    """
     sim = _child(monkeypatch, tmp_path / "child")
     sim.reuse_mesh(parent.result, pass_number=2)
-    child = _run(sim, tmp_path, _one_pass)
+    child = _run(sim, tmp_path, partial(_one_pass, iteration=iteration))
     grandchild = _child(monkeypatch, tmp_path / "grandchild", inductance_h=3e-9)
     mesh = grandchild.reuse_mesh(child.result, pass_number=1)
     assert mesh.name == "palace.meshgz"
     record = read_json(tmp_path / "grandchild" / REUSED_MESH_RECORD)
     assert record["source"]["handoff_id"] == child.handoff.handoff_id
     assert record["changed_values"][0]["from"] == 2e-9
+    assert record["source"]["mesh_elements"] == recorded
+    grandchild.write_config()
+    package = packed(grandchild, tmp_path / "grandchild.tar.gz")
+    assert package.check().size.mesh_tetrahedra == 1000
 
 
 def test_a_package_carries_a_reused_mesh_and_a_run_from_a_package_gives_one(
@@ -373,7 +396,7 @@ def test_a_package_carries_a_reused_mesh_and_a_run_from_a_package_gives_one(
     mesh = sim.reuse_mesh(first.result, pass_number=2)
     second = _run(sim, tmp_path, _one_pass, package=tmp_path / "second.tar.gz")
 
-    # The package describes the mesh of 1000 cells it holds, not the one SCGSim built; no record has its nodes.
+    # The package describes the mesh of 1000 cells it holds, not the one SCGSim built; its nodes are not counted.
     package = Packed(tmp_path / "second.tar.gz", second.result.source_input["input_id"])
     assert package.check().size == InputPackageSize(
         mesh_bytes=mesh.stat().st_size,
@@ -393,13 +416,11 @@ def test_a_package_carries_a_reused_mesh_and_a_run_from_a_package_gives_one(
     def other_mesh(record: dict) -> None:
         record["mesh"]["sha256"] = "0" * 64
 
-    assert refusal(change_json(REUSED_MESH_RECORD, other_mesh)) == [
-        (REUSED_MESH_RECORD, "inconsistent_records")
-    ]
     for change in (
-        lambda record: record["source"].update(mesh_elements="1000"),
+        other_mesh,
+        # The size of a package is counted, so a record that states another one is a problem of the record.
+        lambda record: record["source"].update(mesh_elements=999),
         lambda record: record["source"].pop("mesh_elements"),
-        lambda record: record.update(source=None),
     ):
         assert refusal(change_json(REUSED_MESH_RECORD, change)) == [
             (REUSED_MESH_RECORD, "inconsistent_records")

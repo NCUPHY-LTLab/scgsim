@@ -64,7 +64,13 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 
 套件的檔案是依問題與 Route 逐一列出的確切名稱（`contents.py`），絕不是「執行資料夾扣掉腳本」：Python 會匯入 `metadata/` 裡位於記錄器旁邊的任何 `.py` 檔，PETSc 會讀取執行資料夾裡的 `.petscrc`。因此，求解、交接或結果若要讀取新的紀錄，就要把它加進那份清單，並在 `check.py` 加上它的版本。`tests/test_palace_input_package_results.py` 會比較直接準備的執行與從套件準備的執行，檢查結果所顯示的一切都相同。
 
-封存檔由 SCGSim 自己的讀取器讀取（`archive.py`），因為 `tarfile` 會把延伸標頭整個載入記憶體，不論標頭宣稱自己有多長。模型摘要由寫出端與檢查端共用同一個函式（`summary.py`）；網格在讀取以計算雜湊時同時計數（`mesh_file.py`）。`config_values.py` 說明 `config.json` 可以寫什麼；它對應 Palace 的 config schema 1-7-0，所以更改 `CONFIG_SCHEMA` 時，要重新閱讀新的 schema，找出會指名檔案或細化網格的鍵。
+封存檔由 SCGSim 自己的讀取器讀取（`archive.py`），因為 `tarfile` 會把延伸標頭整個載入記憶體，不論標頭宣稱自己有多長。模型摘要由寫出端與檢查端共用同一個函式（`summary.py`）；網格在讀取以計算雜湊時同時計數（`mesh_file.py`）。Palace 儲存的網格是 MFEM 文字檔；讀取器認得 Palace 能為協調（conforming）網格或細化過的網格寫出的四個格式版本，拒絕其他版本，所以 MFEM 若改寫出新的版本，就要修改這裡。
+
+`config.json` 可以有哪些鍵，都在同一張表：`palace/config/config_keys.py`。config 的產生函式若寫出表裡沒有的鍵，`write_config()` 會拒絕；表裡若有任何產生函式都不寫的位置，`tests/test_palace_config_keys.py` 會失敗，所以新的鍵要同時加到兩邊。加入之前，請先在 Palace 的 schema 裡查明它的作用：它不可以開啟檔案，也不可以增加模型摘要沒有顯示的工作。`input_package/config_values.py` 再規定套件在這些位置可以有哪些值。
+
+`geometry_records.py` 把幾何 sidecar 和網格 manifest、index map 比較。同一個表面列在 index map 與 sidecar 裡必須涵蓋相同的面，不只是名稱相同：同一項研究的兩個版圖常常每個名稱都一樣，而面的 ID 是由幾何產生的。
+
+完成的套件，以及新執行資料夾的封存檔，都由 `publish.py` 以硬連結（hard link）取得名稱；名稱已被使用時，這一步會失敗。改用重新命名會取代別人的檔案，先檢查再寫則會留下一段別人的檔案可能出現的時間。檔案系統沒有硬連結時，內容會複製到一個只有在名稱未被使用時才建立的檔案。
 
 `metadata/source_input.json`（`SourceInput`）是只有這種執行資料夾才有的封存輸入，就像重用網格時的 `reused_mesh.json`。因此交接 ID、憑證與 `resolve_palace_result()` 都會綁定它，不需要更改其他紀錄。
 

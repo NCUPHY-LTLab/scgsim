@@ -33,7 +33,7 @@ from .contents import (
 from .mesh_file import mesh_counts
 from .package import InputPackage
 from .problems import InputPackageError, Problems
-from .run_folder import claimed
+from .publish import publish
 from .summary import convergence_summary, declared_convergence, package_size
 
 
@@ -53,25 +53,23 @@ def write_input_package(
     target = Path(archive).expanduser().resolve()
     if target.exists():
         raise FileExistsError(_in_the_way(target))
-    record, files = _package_files(run_dir, problem)
-    with tempfile.TemporaryDirectory(
-        prefix=f".{target.name}.", dir=target.parent
-    ) as temporary:
-        staged = Path(temporary) / target.name
-        write_archive(staged, canonical_json(record), files)
-        try:
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix=f".{target.name}.", dir=target.parent
+        ) as temporary:
+            staged = Path(temporary) / target.name
+            record, files = _package_files(run_dir, problem)
+            write_archive(staged, canonical_json(record), files)
             package = checked_package(staged, package_id(record), Problems())
-        except InputPackageError as error:
-            error.add_note(
-                "sim.write_input_package() wrote nothing: an input package cannot carry what this simulation "
-                "wrote. sim.prepare_handoff() does not have this limit."
-            )
-            raise
-        try:
-            with claimed(target):
-                staged.replace(target)
-        except FileExistsError as error:
-            raise FileExistsError(_in_the_way(target)) from error
+            publish(staged, target)
+    except InputPackageError as error:
+        error.add_note(
+            "sim.write_input_package() wrote nothing: an input package cannot carry what this simulation "
+            "wrote. sim.prepare_handoff() does not have this limit."
+        )
+        raise
+    except FileExistsError as error:
+        raise FileExistsError(_in_the_way(target)) from error
     return replace(package, archive=target)
 
 
@@ -84,14 +82,26 @@ def _in_the_way(target: Path) -> str:
 def _package_files(
     run_dir: Path, problem: str
 ) -> tuple[PackageRecord, dict[str, Path]]:
-    """The record of the package, and where each file it lists is in the run folder."""
+    """The record of the package, and where each file it lists is in the run folder.
+
+    Raises:
+        InputPackageError: the mesh or the declared convergence cannot be summarized.
+    """
+    problems = Problems()
     route = read_json(run_dir / MESH_MANIFEST)["route"]
     optional = {path for path in optional_files(problem) if (run_dir / path).is_file()}
-    summarized = {CONFIG, *(optional & {CONVERGENCE_PLAN, REUSED_MESH_RECORD})}
-    records = {path: read_json(run_dir / path) for path in summarized}
+    read = {CONFIG, *(optional & {CONVERGENCE_PLAN, REUSED_MESH_RECORD})}
+    records = {path: read_json(run_dir / path) for path in read}
     mesh = mesh_input(records.get(REUSED_MESH_RECORD))
     with (run_dir / mesh).open("rb") as handle:
-        counts = mesh_counts(mesh, iter(lambda: handle.read(1 << 20), b""))
+        try:
+            counts = mesh_counts(mesh, iter(lambda: handle.read(1 << 20), b""))
+        except ValueError as error:
+            problems.stop(mesh, "not_a_mesh", str(error))
+    convergence = None
+    with problems.noted(CONVERGENCE_PLAN):
+        convergence = convergence_summary(declared_convergence(records))
+    problems.refuse_any()
     files = {
         path: run_dir / path
         for path in sorted({mesh, *required_files(problem, route), *optional})
@@ -102,8 +112,8 @@ def _package_files(
         route=route,
         scgsim_version=version("scgsim"),
         config_schema=CONFIG_SCHEMA,
-        size=asdict(package_size(records, files[mesh].stat().st_size, counts)),
-        convergence=convergence_summary(declared_convergence(records)),
+        size=asdict(package_size(records[CONFIG], files[mesh].stat().st_size, counts)),
+        convergence=convergence,
         files=[
             PackagedFile(path=name, bytes=path.stat().st_size, sha256=sha256(path))
             for name, path in files.items()
