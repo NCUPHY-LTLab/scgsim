@@ -2765,7 +2765,7 @@ requires-dist = [
     { name = "gdstk", marker = "extra == 'aedt'" },
     { name = "gdstk", marker = "extra == 'aedt-epr'" },
     { name = "gdstk", marker = "extra == 'palace'" },
-    { name = "gmsh", marker = "extra == 'palace'" },
+    { name = "gmsh", marker = "extra == 'palace'", specifier = "<5" },
     { name = "klayout", marker = "extra == 'aedt-epr'", specifier = ">=0.30,<0.31" },
     { name = "meshio", marker = "extra == 'visualization'", specifier = ">=5.3,<6" },
     { name = "numpy", specifier = ">=2.0.0" },

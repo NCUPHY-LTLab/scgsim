@@ -34,7 +34,7 @@ aedt-epr = [
 palace = [
     "gdsfactory>=9,<10",
     "gdstk",
-    "gmsh",
+    "gmsh<5",
     "shapely==2.1.2",
 ]
 visualization = [
