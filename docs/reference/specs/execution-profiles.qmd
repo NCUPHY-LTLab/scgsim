@@ -467,10 +467,19 @@ alone, for example to show it to the person who approves a job:
 
 `write_input_package` computes the summary from the files it packs; nobody types
 it in. `check_input_package` computes it again and refuses a package whose
-summary says something else. `package.size` holds the same numbers. How many
-modes an Eigenmode run looks for and how many frequencies a Driven run solves
-also decide how long it takes; they are not in the summary but in
-`config.json`, as `Solver.Eigenmode.N` and `Solver.Driven.Samples`.
+summary says something else. `package.size` holds the same numbers.
+
+What else decides how long a run takes is not in the summary but in
+`config.json`:
+
+- **Electrostatic:** each terminal is one more solve, `Boundaries.Terminal`.
+- **Eigenmode:** the number of modes, `Solver.Eigenmode.N`.
+- **Driven:** the frequencies, `Solver.Driven.Samples`, solved once for each
+  port in `Boundaries.LumpedPort` whose `Excitation` is not `false`. An adaptive sweep makes
+  at most `Solver.Driven.AdaptiveMaxSamples` solves for each port, 20 when the
+  key is not there.
+- **Every problem:** whether Palace solves on the CPU or a GPU, `Solver.Device`.
+  A GPU needs a Palace built for it.
 
 Nodes and tetrahedra are counted in the mesh file itself, also in a mesh Palace
 refined (`palace.meshgz`, `palace.mesh`). That file still lists the elements
@@ -480,8 +489,9 @@ conductor sheets when it reads `palace.msh`, so it can solve on slightly more
 than the file holds: in one run on 182,611 where the file has 182,593.
 
 **The input ID is the SHA-256 of this file**, so `sha256sum input_package.json`
-prints it. It covers every other file through the list, and does not depend on
-Palace, the processes or any other setting of a computer. The file has one
+prints it. It covers every other file through the list, and so each setting in
+`config.json`. It does not depend on the Palace that solves, on the number of
+processes or on anything else `prepare_handoff` is given. The file has one
 form, compact JSON with sorted keys, in ASCII and without a line end; any other
 form is refused, also one with a key given twice.
 

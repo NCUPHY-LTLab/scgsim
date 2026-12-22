@@ -268,14 +268,21 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 | `size.max_refinement_passes` | 最多可以細化網格並重新求解幾次，即 config 的 `Model.Refinement.MaxIts`。不計入第一次求解：值為 5 時，模型最多求解 6 次 |
 | `convergence` | 沒有宣告收斂時為 `null`；有宣告時含下面兩個欄位 |
 | `convergence.minimum_converged_passes` | 所有條件必須連續在幾個回合成立 |
-| `convergence.criteria` | 每個條件一項的清單：`quantity` 是哪個量；`measure` 是比較它的值（`value`）或它與前一回合相比的變化（`change_from_previous_pass`）；`limit` 是上限；`relation` 是必須和上限成立的關係，一般是 `<=`，Maximum Delta S 是 `<`；`unit` 是上限的單位，`%` 表示相對變化，`1` 表示沒有單位的數。端子名稱本身含有方括號、逗號、冒號或引號，或以空格開頭或結尾時，會加上引號，所以不會有兩個不同的量顯示成同一個名稱 |
+| `convergence.criteria` | 每個條件一項的清單：`quantity` 是哪個量；`measure` 是比較它的值（`value`）或它與前一回合相比的變化（`change_from_previous_pass`）；`limit` 是上限；`relation` 是必須和上限成立的關係，一般是 `<=`，Maximum Delta S 是 `<`；`unit` 是上限的單位，`%` 表示相對變化，`1` 表示沒有單位的數。terminal 的名稱本身含有方括號、逗號、冒號或引號，或以空格開頭或結尾時，會加上引號，所以不會有兩個不同的量顯示成同一個名稱 |
 | `files` | 其他每個檔案的 `path`、以位元組計的大小 `bytes` 與 `sha256`，依路徑排序 |
 
-摘要由 `write_input_package` 從它打包的檔案算出，不由任何人填寫。`check_input_package` 會重新計算，摘要與檔案不符時拒絕。`package.size` 有同一組數字。Eigenmode 要找幾個模式、Driven 要解幾個頻率，也會決定執行多久；這兩項不在摘要裡，而在 `config.json` 的 `Solver.Eigenmode.N` 與 `Solver.Driven.Samples`。
+摘要由 `write_input_package` 從它打包的檔案算出，不由任何人填寫。`check_input_package` 會重新計算，摘要與檔案不符時拒絕。`package.size` 有同一組數字。
+
+其他會決定執行多久的項目不在摘要裡，而在 `config.json`：
+
+- **Electrostatic：** 每個 terminal 多一次求解，見 `Boundaries.Terminal`。
+- **Eigenmode：** 要找的模態數，見 `Solver.Eigenmode.N`。
+- **Driven：** 要解的頻率，見 `Solver.Driven.Samples`；`Boundaries.LumpedPort` 裡 `Excitation` 不是 `false` 的每個埠各解一次。自適應掃頻對每個埠最多求解 `Solver.Driven.AdaptiveMaxSamples` 次，沒有這個鍵時是 20 次。
+- **每種問題：** Palace 用 CPU 還是 GPU 求解，見 `Solver.Device`。使用 GPU 時，Palace 必須是為 GPU 建置的版本。
 
 節點數與四面體數都是在網格檔本身裡數出來的，Palace 細化過的網格（`palace.meshgz`、`palace.mesh`）也一樣。那種檔案仍然列著已經被較小元素取代的元素；它們不會被求解，也不計入。摘要不列出它的節點數。在 Route A，Palace 讀取 `palace.msh` 時，可能會在導體 sheet 處分割一些四面體，所以實際求解的數目可能比檔案裡的略多：有一次執行求解 182,611 個，而檔案裡有 182,593 個。
 
-**輸入 ID 就是這個檔案的 SHA-256**，所以 `sha256sum input_package.json` 會印出它。它透過清單涵蓋其他每個檔案，不受 Palace、行程數或任何電腦的設定影響。這個檔案只有一種寫法：鍵經過排序的精簡 JSON，只用 ASCII，結尾沒有換行；其他寫法都會被拒絕，重複的鍵也是。
+**輸入 ID 就是這個檔案的 SHA-256**，所以 `sha256sum input_package.json` 會印出它。它透過清單涵蓋其他每個檔案，所以也涵蓋 `config.json` 裡的每項設定；它不受求解的 Palace、行程數，或其他交給 `prepare_handoff` 的設定影響。這個檔案只有一種寫法：鍵經過排序的精簡 JSON，只用 ASCII，結尾沒有換行；其他寫法都會被拒絕，重複的鍵也是。
 
 從同一個已建立網格的模擬，以相同的設定與 SCGSim 版本再寫一次套件，輸入 ID 會相同。為同一個模型重新建立網格，則會得到新的 ID，即使網格相同也一樣：`metadata/mesh_manifest.json` 記有網格品質報告的 SHA-256，而那份報告記錄了建立網格花費的時間。
 
