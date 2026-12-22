@@ -37,6 +37,26 @@ heading decides which number of the version rises:
   [What it compares](https://ncuphy-ltlab.github.io/scgsim/v4.3.0/docs/reference/specs/execution-profiles.html#expected-palace)
   ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
 
+## 4.2.2
+
+### Fixed
+
+- Palace on Slurm: the check of the nodes finds a slow node in a job of two
+  nodes with the same number of ranks. It compared every rank with the median
+  of all ranks, so when half the ranks or more were slow, the median was slow
+  too and the check passed, however slow the node was: Palace then ran on the
+  slow node, up to the job's time limit. A rank is now compared with the
+  fastest quarter of the ranks, and the copies also by how many ranks share
+  the node. The check can still miss slow nodes when fewer than a quarter of
+  the ranks are healthy, misses them when all are equally slow, and with
+  different numbers of ranks per node finds slow copies later. A measurement
+  with a time that no rank can take now fails the check. The limit is
+  still 3 times, and `node_check_slowdown_limit` still changes it.
+  Results of jobs that ran are not affected, only how long they took. Prepare a
+  run again to get the new check; a run folder carries the check of the version
+  that prepared it.
+  ([#398](https://github.com/NCUPHY-LTLab/scgsim/issues/398))
+
 ## 4.2.1
 
 ### Fixed
