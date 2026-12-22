@@ -65,6 +65,7 @@ scgsim = [
     "_agent_knowledge/docs/assets/*",
     "_agent_knowledge/docs/assets/**/*",
     "geometry/sgb/output/sidecar/*.json",
+    "palace/result_summary/*.json",
 ]
 
 [dependency-groups]

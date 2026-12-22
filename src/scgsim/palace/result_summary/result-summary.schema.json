@@ -1,0 +1,485 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scgsim.invalid/schemas/scgsim.palace.result-summary.v1.json",
+  "title": "scgsim.palace.result-summary.v1",
+  "description": "What one Palace run gave, for a reader without SCGSim.\n\nQuantities are in SI units, named in the field. A null field has its reason in null_reasons of the same record.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "scgsim_version", "source", "palace", "run", "convergence", "physics", "resources"],
+  "properties": {
+    "null_reasons": {
+      "description": "Why each null field of this record is null, by the field's name.",
+      "type": "object",
+      "additionalProperties": {"type": "string"},
+      "minProperties": 1
+    },
+    "schema": {"const": "scgsim.palace.result-summary.v1"},
+    "scgsim_version": {"description": "The SCGSim that wrote this file.", "type": "string"},
+    "source": {"$ref": "#/$defs/SummarySource"},
+    "palace": {"$ref": "#/$defs/SummaryPalace"},
+    "run": {"$ref": "#/$defs/SummaryRun"},
+    "convergence": {"$ref": "#/$defs/SummaryConvergence"},
+    "physics": {
+      "description": "The results of the calculation source.problem names; null for a run that did not complete, and for a Driven run whose adaptive sweep did not converge.",
+      "oneOf": [
+        {"$ref": "#/$defs/ElectrostaticPhysics"},
+        {"$ref": "#/$defs/EigenmodePhysics"},
+        {"$ref": "#/$defs/DrivenPhysics"},
+        {"type": "null"}
+      ]
+    },
+    "resources": {
+      "description": "What the run cost; null for a run that did not complete.",
+      "oneOf": [
+        {"$ref": "#/$defs/SummaryResources"},
+        {"type": "null"}
+      ]
+    }
+  },
+  "$defs": {
+    "CapacitanceConventions": {
+      "description": "How to read a matrix: entry [i][j] is the charge on terminal i per volt on terminal j, the others at 0 V.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["matrix", "matrix_axes"],
+      "properties": {
+        "matrix": {"const": "maxwell"},
+        "matrix_axes": {
+          "type": "array",
+          "items": {"enum": ["charge_terminal", "voltage_terminal"]}
+        }
+      }
+    },
+    "CorrectedSurface": {
+      "description": "One surface, before and after the correction.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "interface", "status", "factor", "solved_energy_matrix_farad", "corrected_energy_matrix_farad"],
+      "properties": {
+        "null_reasons": {
+          "description": "Why each null field of this record is null, by the field's name.",
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "minProperties": 1
+        },
+        "name": {"type": "string"},
+        "interface": {"enum": ["MA", "MS", "SA"]},
+        "status": {"description": "corrected: the factor was applied. replaced: the corrected surfaces of its conductor already count it. kept_raw: the solved value stays.", "enum": ["corrected", "replaced", "kept_raw"]},
+        "factor": {"description": "The correction factor; null for a surface kept as solved.", "type": ["number", "null"]},
+        "solved_energy_matrix_farad": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {"type": "number"}
+          }
+        },
+        "corrected_energy_matrix_farad": {
+          "description": "Null for a replaced surface.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "array",
+            "items": {"type": "number"}
+          }
+        }
+      }
+    },
+    "DrivenPhysics": {
+      "description": "The S-parameters, in the names and axes of scnsim.scattering.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["conventions", "ports", "frequencies_hertz", "s_real", "s_imag"],
+      "properties": {
+        "conventions": {"$ref": "#/$defs/ScatteringConventions"},
+        "ports": {
+          "description": "The rows and columns of the S-matrix, in order.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/ScatteringPort"}
+        },
+        "frequencies_hertz": {
+          "type": "array",
+          "items": {"type": "number", "exclusiveMinimum": 0}
+        },
+        "s_real": {
+          "description": "s_real[f][i][j]: into port j, out of port i.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {"type": "number"}
+            }
+          }
+        },
+        "s_imag": {
+          "description": "s_imag[f][i][j]: into port j, out of port i.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {"type": "number"}
+            }
+          }
+        }
+      }
+    },
+    "EigenmodePhysics": {
+      "description": "The resonant modes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["modes"],
+      "properties": {
+        "modes": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/SummaryMode"}
+        }
+      }
+    },
+    "ElectrostaticPhysics": {
+      "description": "The capacitance between the terminals.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["conventions", "terminals", "reference", "capacitance_farad", "surface_correction"],
+      "properties": {
+        "null_reasons": {
+          "description": "Why each null field of this record is null, by the field's name.",
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "minProperties": 1
+        },
+        "conventions": {"$ref": "#/$defs/CapacitanceConventions"},
+        "terminals": {
+          "description": "The rows and columns of every matrix, in order.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/SummaryTerminal"}
+        },
+        "reference": {"$ref": "#/$defs/ZeroVoltReference"},
+        "capacitance_farad": {
+          "description": "The Maxwell capacitance matrix, as solved.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {"type": "number"}
+          }
+        },
+        "surface_correction": {
+          "description": "The Surface-EPR correction applied to the surfaces; null when none was applied.",
+          "oneOf": [
+            {"$ref": "#/$defs/SurfaceCorrection"},
+            {"type": "null"}
+          ]
+        }
+      }
+    },
+    "InterfaceParticipation": {
+      "description": "The share of the mode's electric energy in one surface's thin film, as solved.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "interface", "margin_meter", "participation", "film_thickness_meter", "film_relative_permittivity", "film_loss_tangent"],
+      "properties": {
+        "null_reasons": {
+          "description": "Why each null field of this record is null, by the field's name.",
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "minProperties": 1
+        },
+        "name": {"type": "string"},
+        "interface": {"enum": ["MA", "MS", "SA"]},
+        "margin_meter": {"description": "How far from the gap edges the counted part starts; 0 is the whole surface. The parts of one surface overlap and are not added.", "type": "number", "minimum": 0},
+        "participation": {"type": "number", "minimum": 0},
+        "film_thickness_meter": {"type": "number", "exclusiveMinimum": 0},
+        "film_relative_permittivity": {"type": "number", "exclusiveMinimum": 0},
+        "film_loss_tangent": {"description": "Null when none was given.", "type": ["number", "null"], "minimum": 0}
+      }
+    },
+    "JunctionParticipation": {
+      "description": "The energy in the inductance of one junction, or other inductive sheet, over the mode's electric energy.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "participation"],
+      "properties": {
+        "name": {"type": "string"},
+        "participation": {"description": "With Palace's sign, which follows the direction of the sheet.", "type": "number"}
+      }
+    },
+    "RunFailure": {
+      "description": "Why a run failed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cause", "explanation"],
+      "properties": {
+        "cause": {"enum": ["node_check", "config_compatibility", "out_of_memory", "signal_killed", "convergence_stop", "solver_error", "output_capture_error", "unknown"]},
+        "explanation": {"description": "The cause as a sentence.", "type": "string"}
+      }
+    },
+    "ScatteringConventions": {
+      "description": "How to read the S-matrix. With this time dependence, the phase of a delay falls with frequency.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["time_dependence", "matrix_axes", "waves", "s_unit"],
+      "properties": {
+        "time_dependence": {"const": "exp(+i*omega*t)"},
+        "matrix_axes": {
+          "type": "array",
+          "items": {"enum": ["frequency", "output_port", "input_port"]}
+        },
+        "waves": {"const": "power waves, real reference impedance per port"},
+        "s_unit": {"const": "dimensionless"}
+      }
+    },
+    "ScatteringPort": {
+      "description": "One port.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "reference_impedance_ohm"],
+      "properties": {
+        "null_reasons": {
+          "description": "Why each null field of this record is null, by the field's name.",
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "minProperties": 1
+        },
+        "id": {"type": "string"},
+        "reference_impedance_ohm": {"description": "Null for a port that has no single reference impedance (a wave port).", "type": ["number", "null"], "exclusiveMinimum": 0}
+      }
+    },
+    "SummaryConvergence": {
+      "description": "The convergence the user declared, what each pass gave, and why the run stopped.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "stop_reason", "converged_at_pass", "passes_allowed", "passes_in_a_row", "criteria", "passes"],
+      "properties": {
+        "null_reasons": {
+          "description": "Why each null field of this record is null, by the field's name.",
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "minProperties": 1
+        },
+        "verdict": {"description": "converged: every criterion held for enough passes in a row. not_converged: criteria were declared and that did not happen. not_declared: the user declared none.", "enum": ["converged", "not_converged", "not_declared", null]},
+        "stop_reason": {"description": "Why no further pass was solved.", "enum": ["converged", "pass_limit_reached", "ended_before_pass_limit", "run_failed", "stop_escalated", "runner_terminated", "reason_not_recorded", "not_started", null]},
+        "converged_at_pass": {"description": "The pass at which the criteria had held for enough passes.", "type": ["integer", "null"]},
+        "passes_allowed": {"description": "How many passes the run's pass limit allows.", "type": ["integer", "null"], "minimum": 0},
+        "passes_in_a_row": {"description": "How many passes in a row every criterion must hold.", "type": ["integer", "null"], "minimum": 0},
+        "criteria": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/SummaryCriterion"}
+        },
+        "passes": {
+          "description": "The passes solved, in order: one for a run without refinement, none for a run that solved nothing or has no record of an end. The results are those of the last one.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/SummaryPass"}
+        }
+      }
+    },
+    "SummaryCriterion": {
+      "description": "One declared criterion. It holds when what test measures is at most the threshold.\n\nFor the quantity s_matrix, it holds when that is below the threshold.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "quantity", "value_unit", "test", "threshold", "threshold_unit"],
+      "properties": {
+        "name": {"type": "string"},
+        "quantity": {"enum": ["capacitance", "mode_frequency", "surface_epr", "error_indicator", "s_matrix"]},
+        "value_unit": {"description": "The unit of the tracked values.", "enum": ["farad", "hertz", "dimensionless"]},
+        "test": {"description": "percent_change: the change from the pass before, in percent of the value. absolute_change: that change in the value's unit. at_most: the value itself.", "enum": ["percent_change", "absolute_change", "at_most"]},
+        "threshold": {"type": "number", "exclusiveMinimum": 0},
+        "threshold_unit": {"description": "The unit of threshold and of each measured number.", "enum": ["percent", "farad", "hertz", "dimensionless"]}
+      }
+    },
+    "SummaryMode": {
+      "description": "One mode.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "frequency_hertz", "quality_factor", "junctions", "interfaces"],
+      "properties": {
+        "null_reasons": {
+          "description": "Why each null field of this record is null, by the field's name.",
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "minProperties": 1
+        },
+        "mode": {"description": "Palace's number of the mode.", "type": "integer", "minimum": 1},
+        "frequency_hertz": {"type": "number", "exclusiveMinimum": 0},
+        "quality_factor": {"description": "Q from the losses the model solves; null for a mode that loses nothing. Surface films are not in it.", "type": ["number", "null"], "exclusiveMinimum": 0},
+        "junctions": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/JunctionParticipation"}
+        },
+        "interfaces": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/InterfaceParticipation"}
+        }
+      }
+    },
+    "SummaryPalace": {
+      "description": "The Palace the run script found, as it was recorded before the solve.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "upstream_release", "executable_sha256", "binary_sha256"],
+      "properties": {
+        "null_reasons": {
+          "description": "Why each null field of this record is null, by the field's name.",
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "minProperties": 1
+        },
+        "version": {"description": "What Palace printed as its version.", "type": ["string", "null"]},
+        "upstream_release": {"description": "The Palace release that version is, when SCGSim recognizes it.", "type": ["string", "null"]},
+        "executable_sha256": {"description": "The program the run script started: Palace's wrapper or its binary.", "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "binary_sha256": {"description": "The Palace binary that solves.", "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "SummaryPass": {
+      "description": "One pass: a solve on one mesh. Each later pass has a finer mesh.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "element_count", "unknown_count", "tracked"],
+      "properties": {
+        "null_reasons": {
+          "description": "Why each null field of this record is null, by the field's name.",
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "minProperties": 1
+        },
+        "number": {"description": "1 is the solve on the prepared mesh.", "type": "integer", "minimum": 1},
+        "element_count": {"description": "The mesh elements.", "type": ["integer", "null"], "minimum": 0},
+        "unknown_count": {"description": "The unknowns Palace solved for.", "type": ["integer", "null"], "minimum": 0},
+        "tracked": {
+          "description": "What each declared criterion read, in the order of criteria; null for a failed run.",
+          "type": ["array", "null"],
+          "items": {"$ref": "#/$defs/TrackedCriterion"}
+        }
+      }
+    },
+    "SummaryResources": {
+      "description": "What the run cost.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["solve_time_second", "peak_node_memory_byte", "peak_process_memory_byte", "process_count", "threads_per_process"],
+      "properties": {
+        "solve_time_second": {"description": "From the start of Palace to the end of the last pass, all passes together.", "type": "number", "minimum": 0},
+        "peak_node_memory_byte": {"description": "The peak memory of one computer, of the one where it was highest.", "type": "number", "minimum": 0},
+        "peak_process_memory_byte": {"description": "The peak memory of one process, of the one where it was highest.", "type": "number", "minimum": 0},
+        "process_count": {"type": "integer", "minimum": 1},
+        "threads_per_process": {"type": "integer", "minimum": 1}
+      }
+    },
+    "SummaryRun": {
+      "description": "How the run ended.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "exit_code", "stage", "solve_started", "solver_exit_code", "failure"],
+      "properties": {
+        "null_reasons": {
+          "description": "Why each null field of this record is null, by the field's name.",
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "minProperties": 1
+        },
+        "status": {"description": "not_recorded: the folder has no record of an end. The run was not started, has not ended, or was ended (a cancelled job) before its script could record it.", "enum": ["completed", "failed", "not_recorded"]},
+        "exit_code": {"description": "The exit code of the run script.", "type": ["integer", "null"]},
+        "stage": {"description": "The last stage the run reached: the check of the nodes, the check that Palace takes the configuration, or the solve.", "enum": ["node_check", "config_compatibility", "solver", null]},
+        "solve_started": {"description": "Whether Palace was started to solve.", "type": ["boolean", "null"]},
+        "solver_exit_code": {"description": "The exit code of Palace's solve.", "type": ["integer", "null"]},
+        "failure": {
+          "description": "Why a failed run failed.",
+          "oneOf": [
+            {"$ref": "#/$defs/RunFailure"},
+            {"type": "null"}
+          ]
+        }
+      }
+    },
+    "SummarySource": {
+      "description": "What was calculated, by the ids that tie the file to its inputs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["problem", "route", "handoff_id", "handoff_scgsim_version", "input_id", "input_scgsim_version"],
+      "properties": {
+        "null_reasons": {
+          "description": "Why each null field of this record is null, by the field's name.",
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "minProperties": 1
+        },
+        "problem": {"enum": ["Electrostatic", "Eigenmode", "Driven"]},
+        "route": {"description": "How conductors are modeled: A as sheets, B as solids with thickness.", "enum": ["A", "B"]},
+        "handoff_id": {"description": "The id prepare_handoff() gave the prepared run folder.", "type": "string"},
+        "handoff_scgsim_version": {"description": "The SCGSim that prepared the run folder.", "type": "string"},
+        "input_id": {"description": "The id of the input package the run was prepared from; null without a package.", "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "input_scgsim_version": {"description": "The SCGSim that wrote the input package; null without a package.", "type": ["string", "null"]}
+      }
+    },
+    "SummaryTerminal": {
+      "description": "One terminal.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "net"],
+      "properties": {
+        "name": {"type": "string"},
+        "net": {"description": "The net whose conductors the terminal is.", "type": "string"}
+      }
+    },
+    "SurfaceCorrection": {
+      "description": "Each surface's energy as solved and as corrected.\n\nFor terminal voltages v, 1/2 v^T M v is the electric energy in the surface with its matrix M, and that over 1/2 v^T C v, with C the Maxwell matrix, is its participation.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["record_sha256", "surfaces"],
+      "properties": {
+        "record_sha256": {"description": "The correction record, by its content.", "type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "surfaces": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/CorrectedSurface"}
+        }
+      }
+    },
+    "TrackedCriterion": {
+      "description": "One criterion at one pass.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["criterion", "holds", "values"],
+      "properties": {
+        "criterion": {"description": "The name of the criterion in criteria.", "type": "string"},
+        "holds": {"type": "boolean"},
+        "values": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/TrackedValue"}
+        }
+      }
+    },
+    "TrackedValue": {
+      "description": "One number a criterion reads. For s_matrix, the value is the largest magnitude in the sweep.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value", "measured", "holds"],
+      "properties": {
+        "null_reasons": {
+          "description": "Why each null field of this record is null, by the field's name.",
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "minProperties": 1
+        },
+        "name": {"type": "string"},
+        "value": {"description": "In the criterion's value_unit.", "type": ["number", "null"]},
+        "measured": {"description": "What is compared with the threshold, in the criterion's threshold_unit.", "type": ["number", "null"]},
+        "holds": {"type": "boolean"}
+      }
+    },
+    "ZeroVoltReference": {
+      "description": "What is held at 0 V, which every voltage is measured from.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nets", "conductors", "outer_boundary"],
+      "properties": {
+        "nets": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "conductors": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "outer_boundary": {"description": "Whether the outer faces of the model are held at 0 V too.", "type": "boolean"}
+      }
+    }
+  }
+}

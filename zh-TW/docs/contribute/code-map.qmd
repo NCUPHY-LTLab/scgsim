@@ -46,7 +46,10 @@ flowchart TB
     end
     prun -. "執行資料夾" .-> palace_solver(["Palace"])
     palace_solver -. "回傳的執行資料夾<br/>contracts/palace_run_folder" .-> presults["palace/results"]
+    presults --> psummary["palace/result_summary"]
     presults --> preports["palace/reports"]
+    psummary --> preports
+    psummary -. "一個 JSON 檔" .-> page(["沒有 SCGSim 的程式"])
     pconfig -. "含網格與 config 的執行資料夾" .-> ppackage["palace/input_package"]
     other(["別人交來的輸入套件"]) -. "一個檔案與它的輸入 ID" .-> ppackage
     presults -- "它的檢查" --> ppackage
@@ -105,7 +108,7 @@ CI 才會通過。
 | 整個套件 | `contracts`、`refusal`、`documentation` → `preparation`、`diagnostics` → `semantics` → `presentation` → `geometry` → `meshing` → `palace` 與 `aedt` → `visualization` |
 | `geometry` | `models` → `exact` → `grid` → `source` → `junctions` → `interpretation` |
 | `geometry/sgb` | `errors`、`stopwatch` → `records` → `prisms` → `arrangement` → `bands` → `topology` → `checks` → `model` → `output` → `section` → `build` |
-| `palace` | `source` → `mesh` → `config` → `run` → `results` → `reports`；`simulation` 的類別是入口 |
+| `palace` | `source` → `mesh` → `config` → `run` → `results` → `result_summary` → `reports` → `input_package`；`simulation` 的類別是入口 |
 
 同一步裡以頓號或「與」並列的資料夾，彼此不互相讀取。另有四項比順序更嚴格的
 規定，CI 同樣會檢查：

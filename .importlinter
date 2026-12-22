@@ -178,12 +178,13 @@ forbidden_modules =
 ignore_imports =
     scgsim.meshing.fine_structure -> scgsim.geometry.models.grid
 
-# The Palace stages in flow order: source, mesh, config, run, then results and the reports that show them, then
-# input_package, which makes the checks of results on the inputs another computer sent and hands them off.
+# The Palace stages in flow order: source, mesh, config, run, then results, the summary file written of them and
+# the reports that show them, then input_package, which makes the checks of results on the inputs another computer
+# sent and hands them off.
 # A stage reads the stages before it, never one after it; import-linter lists the last stage first. The
 # simulation classes are the entry: they call source, mesh, config and run, and no stage reads them.
 [importlinter:contract:palace-stage-layers]
-name = Palace stages import only the stages before them (source, mesh, config, run, results, reports, input_package; entry simulation)
+name = Palace stages import only the stages before them (source, mesh, config, run, results, result_summary, reports, input_package; entry simulation)
 type = layers
 containers =
     scgsim.palace
@@ -191,6 +192,7 @@ layers =
     simulation
     input_package
     reports
+    result_summary
     results
     run
     config
@@ -198,6 +200,10 @@ layers =
     source
 # Every folder of scgsim.palace is in this list: a new one has to take its place in the order.
 exhaustive = true
+# publish() is the one way SCGSim gives a finished file a new name without replacing one. It reads no stage, so it
+# belongs below them all; it stays in input_package until the open change of that folder is merged (#394).
+ignore_imports =
+    scgsim.palace.result_summary.write -> scgsim.palace.input_package.publish
 
 # AEDT records the sources its run can import, and that record includes the visualization loaders. They
 # read a Palace run folder through scgsim.contracts alone, so a Palace change never alters AEDT provenance.

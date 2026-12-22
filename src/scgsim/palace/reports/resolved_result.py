@@ -23,6 +23,7 @@ from scgsim.palace.reports.views import (
     PhysicsQuantitiesReport,
     SimulationBenchmarkReport,
 )
+from scgsim.palace.result_summary.write import write_run_summary
 from scgsim.palace.results.driven import driven_result
 from scgsim.palace.results.driven_records import PalaceDrivenResult
 from scgsim.palace.results.eigenmode_fields import EigenmodeFieldSet, eigenmode_fields
@@ -119,6 +120,22 @@ class ResolvedPalaceResult(ResolvedRunData):
         ``.s<N>p`` file.  An adaptive sweep whose log says it reached its maximum number of samples is refused.
         """
         return driven_result(self)
+
+    def write_summary(self, path: str | Path, *, max_bytes: int | None = None) -> Path:
+        """Write the run's results as one JSON file that a program without SCGSim can read; return its path.
+
+        The file's format is ``scgsim.palace.result-summary.v1``: where the run came from, whether it converged,
+        its results in SI units and what it cost, with the numbers of ``electrostatic_result()``,
+        ``epr_result()`` or ``driven_result()`` digit for digit.  A file that is there is not replaced.
+        ``max_bytes`` is the most the file may have: a larger summary is refused with its size and nothing is
+        written.  ``write_result_summary`` writes the summary of a run that failed.
+
+        Raises:
+            FileExistsError: ``path`` is there already.
+            FileNotFoundError: the folder ``path`` goes in is not there.
+            ValueError: the summary is larger than ``max_bytes``.
+        """
+        return write_run_summary(self, path, max_bytes=max_bytes)
 
     def show_run_trustworthiness(
         self, *, theme: str = "light", show_details: bool = False

@@ -57,13 +57,17 @@ _WHERE_DRIVEN_RESULT_CALL = "the call to driven_result"
 _WHERE_SWEEP = "the call to DrivenSim.set_driven"
 
 
+class SweepNotConvergedError(ValueError):
+    """The adaptive sweep of a run ended at its maximum number of samples, so its S-parameters are not a result."""
+
+
 def driven_result(run: ResolvedRunData) -> PalaceDrivenResult:
     """The S-parameters, Surface EPR and adaptive sampling of a resolved Driven run, detached from its folder.
 
     Raises:
         TypeError: ``run`` is not a resolved Palace Driven run.
-        ValueError: the adaptive sweep reached its maximum number of samples for a port, or the log does not
-            record the adaptive sampling of every port.
+        SweepNotConvergedError: the adaptive sweep reached its maximum number of samples for a port.
+        ValueError: the log does not record the adaptive sampling of every port.
     """
     _require_driven(run)
     config = run.provenance.config
@@ -282,7 +286,7 @@ def _adaptive_sampling(
     for number, port in zip(excitations, ports, strict=True):
         status = logged.get(number)
         if status is not None and status.reached_maximum:
-            raise ValueError(_not_converged(number, port, status, sweep))
+            raise SweepNotConvergedError(_not_converged(number, port, status, sweep))
         if (
             status is None
             or status.error is None

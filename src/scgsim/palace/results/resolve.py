@@ -33,12 +33,14 @@ from scgsim.palace.results.handoff_records import (
     read_handoff_records,
     require_file,
     require_handoff_id,
+    require_returned_records,
 )
 from scgsim.palace.results.index_contract import (
     RouteConsistency,
     validate_config_index_correspondence,
     validate_config_problem,
 )
+from scgsim.palace.results.provenance_contract import require_completed
 from scgsim.palace.results.receipt_contract import (
     ReceiptValidation,
     build_returned_receipt,
@@ -152,6 +154,8 @@ def _check_identity(
 ) -> None:
     """Check that the metadata, the receipt, the hashes and the archive all name the expected handoff."""
     check_handoff_identity(root, prepared, expected_handoff_id)
+    require_returned_records(prepared)
+    require_completed(records.resource_record)
     ReceiptValidation(
         receipt_payload=records.returned_receipt,
         expected_handoff_id=expected_handoff_id,

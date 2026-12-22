@@ -20,6 +20,7 @@ from scgsim.contracts.palace_run_folder import (
     INDEX_MAP,
     MESH_MANIFEST,
     RESOURCE_RECORD,
+    RETURNED_RECEIPT,
     REUSED_MESH_RECORD,
     RUN_METADATA,
     SOURCE_INPUT_RECORD,
@@ -60,6 +61,10 @@ _HANDOFF_FILES = (
 
 
 _SCHEMA_FILES = (INDEX_MAP, MESH_MANIFEST)
+
+PREPARED_RUN_STATUS = "not_run"
+_PREPARED_RESOURCE_STATUS = "not_submitted"
+"""The status of the run and the resource record from the handoff until the recorder writes the receipt's."""
 
 
 @dataclass(frozen=True)
@@ -165,6 +170,26 @@ def check_handoff_identity(
     validate_execution_identity(root, handoff)
     validate_handoff_id(handoff, expected_handoff_id)
     validate_resource_identity(resource, handoff)
+
+
+def require_returned_records(records: HandoffRecords) -> None:
+    """Refuse a record that is still the prepared one in a folder whose receipt says the run has ended.
+
+    The recorder changes both beside the receipt, so one that did not change was left on the computer that ran
+    Palace when the rest was brought back.
+    """
+    for relative, record, prepared in (
+        (RUN_METADATA, records.run_metadata, PREPARED_RUN_STATUS),
+        (RESOURCE_RECORD, records.resource_record, _PREPARED_RESOURCE_STATUS),
+    ):
+        if record.get("status") == prepared:
+            raise ValueError(
+                Declared(f"returned file {relative}", RETURNED_RUN_FOLDER).refusal(
+                    f"is still the one written when the run was prepared (status {prepared!r}), and "
+                    f"{RETURNED_RECEIPT} says the run has ended: bring the file back from the computer that ran "
+                    "Palace too"
+                )
+            )
 
 
 def check_handoff_files(root: Path, records: HandoffRecords) -> None:
