@@ -68,8 +68,8 @@ def render_script(
     if convergence_declared:
         command = f'python3 {CONVERGENCE_RUNNER} "$(pwd)" -- {command}'
     config_schema = single_line(str(config_schema), "palace_identity.config_schema")
+    mesh = single_line(mesh, "mesh input")
     lines = _script_start_lines(
-        execution,
         directives,
         _run_folder_lines(execution.profile),
         programs=[
@@ -77,10 +77,13 @@ def render_script(
             *([CONVERGENCE_RUNNER] if convergence_declared else []),
             *([NODE_CHECK_SCRIPT] if execution.node_check["enabled"] else []),
         ],
-        mesh=single_line(mesh, "mesh input"),
+        mesh=mesh,
     )
+    # Before the setup commands, which may set another number.
+    lines.append(f"export OMP_NUM_THREADS={execution.threads()}")
     lines.extend(_petsc_lines(execution.petsc_options))
     lines.extend(_setup_lines(execution.setup_commands))
+    lines.extend(_run_lines(execution, mesh=mesh))
     if from_input_package:
         lines.extend(_NO_PETSC_OPTIONS)
     # After the setup commands, which may put a newer ``python3`` on ``PATH``; still before Palace starts.
@@ -199,20 +202,21 @@ def _receipt_command(stage_arguments: str) -> str:
 
 
 def _run_folder_lines(profile: str) -> list[str]:
-    """Set ``RUN_DIR`` to the run folder: the script's own folder locally, the submit folder under Slurm.
+    """Set ``SCGSIM_RUN_DIR`` to the run folder: the script's own folder locally, the submit folder under Slurm.
 
+    The name is one that a setup command does not set for something else: the script needs it after them.
     ``SCRIPT_SOURCE`` is the file that runs, which under Slurm is the copy ``sbatch`` took of the script.
     """
     source = 'SCRIPT_SOURCE="${BASH_SOURCE[0]:-}"'
     if profile == "direct-local":
         return [
             source,
-            'RUN_DIR="$(CDPATH= cd -- "$(dirname -- "$SCRIPT_SOURCE")" && pwd -P)" || exit 2',
+            'SCGSIM_RUN_DIR="$(CDPATH= cd -- "$(dirname -- "$SCRIPT_SOURCE")" && pwd -P)" || exit 2',
         ]
     return [
         source,
         '[[ -n "${SLURM_SUBMIT_DIR:-}" ]] || { echo "missing SLURM_SUBMIT_DIR" >&2; exit 2; }',
-        'RUN_DIR="$(CDPATH= cd -- "$SLURM_SUBMIT_DIR" && pwd -P)" || exit 2',
+        'SCGSIM_RUN_DIR="$(CDPATH= cd -- "$SLURM_SUBMIT_DIR" && pwd -P)" || exit 2',
     ]
 
 
@@ -275,19 +279,23 @@ def _compatibility_probe(config_schema: str, execution: ExecutionSettings) -> st
     )
 
 
-_RUN_FOLDER_CHECK = f'python3 {RECORDER} check-run-folder "$(pwd)" || exit 2'
-"""The first recorder call: it runs after the setup commands and before anything is removed or Palace starts."""
+_RUN_FOLDER_CHECK = f'python3 {RECORDER} check-record-and-inputs "$(pwd)" || exit 2'
+"""The first recorder call: it runs after the setup commands and before anything is removed or Palace starts.
+
+The scripts of SCGSim 4.0.0 to 4.2.2 do not compare themselves with their handoff.  They call this step
+``check-resource-record``, which the recorder no longer has, so one of them stops here in the run folder of a newer
+handoff.
+"""
 
 
 def _script_start_lines(
-    execution: ExecutionSettings,
     directives: Sequence[str],
     run_directory_lines: Sequence[str],
     *,
     programs: Sequence[str],
     mesh: str,
 ) -> list[str]:
-    """Check the run folder, then set run-directory, cleanup, and solver variables in the generated script.
+    """Check the files of the run folder and go there, where the setup commands start.
 
     ``programs`` are the files of the run folder the script starts beside Palace.
     """
@@ -298,17 +306,30 @@ def _script_start_lines(
         "set -u",
         *run_directory_lines,
         *(
-            _require_file_line(f"$RUN_DIR/{name}", f"$RUN_DIR/{name}")
+            _require_file_line(f"$SCGSIM_RUN_DIR/{name}", f"$SCGSIM_RUN_DIR/{name}")
             for name in (CONFIG, mesh)
         ),
         _require_file_line(
-            f"$RUN_DIR/{HANDOFF_METADATA}", "canonical handoff metadata"
+            f"$SCGSIM_RUN_DIR/{HANDOFF_METADATA}", "canonical handoff metadata"
         ),
-        _require_file_line(f"$RUN_DIR/{RUN_METADATA}", "canonical run metadata"),
-        _require_file_line(f"$RUN_DIR/{MESH_MANIFEST}", "canonical mesh manifest"),
-        _require_file_line(f"$RUN_DIR/{INDEX_MAP}", "canonical index map"),
+        _require_file_line(f"$SCGSIM_RUN_DIR/{RUN_METADATA}", "canonical run metadata"),
+        _require_file_line(
+            f"$SCGSIM_RUN_DIR/{MESH_MANIFEST}", "canonical mesh manifest"
+        ),
+        _require_file_line(f"$SCGSIM_RUN_DIR/{INDEX_MAP}", "canonical index map"),
         *_own_programs_lines(programs),
-        'cd "$RUN_DIR" || exit 2',
+        'cd "$SCGSIM_RUN_DIR" || exit 2',
+    ]
+
+
+def _run_lines(execution: ExecutionSettings, *, mesh: str) -> list[str]:
+    """Go back to the run folder and set the variables of the run.
+
+    This comes after the setup commands: one that changes the folder, or a file it reads that sets a variable of the
+    same name, does not change what is solved.
+    """
+    return [
+        'cd "$SCGSIM_RUN_DIR" || exit 2',
         f"mkdir -p {LOGS_DIR} {OUTPUT_DIR} {METADATA_DIR}",
         f'PALACE_CONFIG="{CONFIG}"',
         f'PALACE_MESH="{mesh}"',
@@ -316,7 +337,6 @@ def _script_start_lines(
         f"PALACE_PROCESSES={execution.processes()}",
         f"PALACE_THREADS={execution.threads()}",
         f"PALACE_COMMAND_STYLE={shlex.quote(execution.command_style)}",
-        'export OMP_NUM_THREADS="$PALACE_THREADS"',
         f'PALACE_LOG="{solver_log("${SLURM_JOB_ID:-manual}")}"',
         f'PALACE_RUNTIME_COMPATIBILITY="{RUNTIME_COMPATIBILITY}"',
         '[[ -f "$PALACE_CONFIG" ]] || { echo "missing $PALACE_CONFIG" >&2; exit 2; }',
@@ -331,9 +351,15 @@ def _own_programs_lines(programs: Sequence[str]) -> list[str]:
     them.  The handoff metadata holds the SHA-256 of each file, so it is enough that it names the one found.  This
     comes before the setup commands, which are settings too, and so cannot need the ``python3`` they may provide.
     """
-    files = ['"$SCRIPT_SOURCE"', *(f'"$RUN_DIR/{name}"' for name in programs)]
+    no_tool = (
+        "sha256sum and shasum were not found on PATH, so this run could not be checked and nothing was started. Start "
+        "the script with one of them on PATH; a setup command comes too late."
+    )
+    files = ['"$SCRIPT_SOURCE"', *(f'"$SCGSIM_RUN_DIR/{name}"' for name in programs)]
     return [
-        f'HANDOFF_METADATA="$(<"$RUN_DIR/{HANDOFF_METADATA}")"',
+        f'HANDOFF_METADATA="$(<"$SCGSIM_RUN_DIR/{HANDOFF_METADATA}")"',
+        "command -v sha256sum >/dev/null || command -v shasum >/dev/null || "
+        f'{{ echo "{no_tool}" >&2; exit 2; }}',
         f"for PROGRAM in {' '.join(files)}; do",
         '  PROGRAM_SHA256="$({ sha256sum || shasum -a 256; } 2>/dev/null <"$PROGRAM")"',
         '  [[ -n "$PROGRAM_SHA256" && "$HANDOFF_METADATA" == *"\\"${PROGRAM_SHA256%% *}\\""* ]] || {',

@@ -76,6 +76,11 @@ def _extracted(plan, solver_host: Path) -> Path:
     return solver_host / plan.run_dir.name
 
 
+def _contents(root: Path) -> dict[Path, bytes]:
+    """Every file under ``root`` with what it holds."""
+    return {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
 def _prepared_run(tmp_path: Path, setup_commands: tuple[str, ...] = ()):
     """A direct-local handoff of opaque mesh records; only the files the handoff reads are real."""
     run_dir = tmp_path / "prepared"
@@ -277,17 +282,84 @@ def test_a_run_with_another_program_starts_nothing(tmp_path, program, change):
     sys.platform == "win32", reason="the run script is a POSIX shell script"
 )
 def test_the_programs_are_compared_without_sha256sum(tmp_path):
-    """macOS has had ``shasum`` in its place, and without either nothing is started."""
+    """macOS has had ``shasum`` in its place; without either nothing is started, and the message says why."""
     plan = _prepared_run(tmp_path)
     python = _isolated_python(tmp_path / "bin")
-    absent = "#!/bin/sh\nexit 127\n"
-    for name in ("sha256sum", "shasum"):
-        (python / name).write_text(absent)
-        (python / name).chmod(0o755)
-    assert _run_script(plan.script_path, python).returncode == 2
-    (python / "shasum").unlink()
+    (python / "sha256sum").write_text("#!/bin/sh\nexit 127\n")
+    (python / "sha256sum").chmod(0o755)
     completed = _run_script(plan.script_path, python)
     assert completed.returncode == 0, completed.stdout + completed.stderr
+    # Only what the script calls before the comparison.
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    (bare / "dirname").symlink_to(shutil.which("dirname"))
+    completed = subprocess.run(
+        [shutil.which("bash"), str(plan.script_path)],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={"PATH": str(bare)},
+    )
+    assert completed.returncode == 2
+    assert completed.stderr.startswith("sha256sum and shasum were not found on PATH")
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
+@pytest.mark.parametrize("step", ["check-resource-record", "check-run-folder"])
+def test_a_script_from_before_the_comparison_does_not_start_palace(tmp_path, step):
+    """The scripts of SCGSim 4.0.0 to 4.2.2 do not compare themselves; the step they call is not in the recorder.
+
+    The second name was never released.
+    """
+    calls = tmp_path / "calls.txt"
+    plan = _prepared_run(tmp_path)
+    text = plan.script_path.read_text()
+    start, end = text.index("HANDOFF_METADATA="), text.index("\ndone\n")
+    assert text.count("check-record-and-inputs") == 1
+    plan.script_path.write_text(
+        (text[:start] + text[end + len("\ndone\n") :]).replace(
+            "check-record-and-inputs", step
+        )
+    )
+    completed = _run_script(
+        plan.script_path,
+        _isolated_python(tmp_path / "bin"),
+        FAKE_PALACE_CALLS=str(calls),
+    )
+    assert completed.returncode == 2, completed.stdout + completed.stderr
+    assert not calls.exists()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
+def test_a_setup_command_does_not_change_which_run_is_solved(tmp_path):
+    """It leaves the shell in another prepared run and sets the script's variables to that run's files."""
+    python = _isolated_python(tmp_path / "bin")
+    other = _prepared_run(tmp_path / "other")
+    assert _run_script(other.script_path, python).returncode == 0
+    before = _contents(other.run_dir)
+    settings = tmp_path / "settings.sh"
+    settings.write_text(
+        f"RUN_DIR={other.run_dir}\n"
+        f"PALACE_CONFIG={other.run_dir / layout.CONFIG}\n"
+        f"PALACE_EXECUTABLE={tmp_path / 'no-palace'}\n"
+        f"PALACE_LOG={other.run_dir / 'logs' / 'palace-manual.log'}\n"
+    )
+    plan = _prepared_run(
+        tmp_path / "this",
+        setup_commands=(f"cd {other.run_dir}", f". {settings}"),
+    )
+    calls = tmp_path / "calls.txt"
+    completed = _run_script(plan.script_path, python, FAKE_PALACE_CALLS=str(calls))
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    receipt = json.loads((plan.run_dir / layout.RETURNED_RECEIPT).read_text())
+    assert receipt["status"] == "completed"
+    assert receipt["handoff_id"] == plan.handoff_id
+    assert calls.read_text().splitlines()[-1] == layout.CONFIG
+    assert _contents(other.run_dir) == before
 
 
 @pytest.mark.skipif(

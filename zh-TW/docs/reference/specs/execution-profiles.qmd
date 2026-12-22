@@ -28,9 +28,9 @@ aliases:
 **`direct-local`，`command_style="binary"`**（預設）：`resources={"command_style": "binary", "threads": 4}` 產生
 
 ```sh
+export OMP_NUM_THREADS=4
 PALACE_PROCESSES=1
 PALACE_THREADS=4
-export OMP_NUM_THREADS="$PALACE_THREADS"
 "$PALACE_EXECUTABLE" "$PALACE_CONFIG" 2>&1 | tee -a "$PALACE_LOG"
 ```
 
@@ -39,9 +39,9 @@ SCGSim 不加 MPI 啟動器，所以只有在直接呼叫執行檔符合主機�
 **`direct-local`，`command_style="wrapper"`**，即[第一次模擬](../../start/first-simulation.qmd)的選擇：`resources={"command_style": "wrapper", "processes": 4, "threads": 1}` 產生
 
 ```sh
+export OMP_NUM_THREADS=1
 PALACE_PROCESSES=4
 PALACE_THREADS=1
-export OMP_NUM_THREADS="$PALACE_THREADS"
 "$PALACE_EXECUTABLE" -np "$PALACE_PROCESSES" -nt "$PALACE_THREADS" "$PALACE_CONFIG" 2>&1 | tee -a "$PALACE_LOG"
 ```
 
@@ -57,9 +57,9 @@ Palace 的 `palace` 腳本會自行啟動 MPI 啟動器（預設為 `mpirun`）�
 #SBATCH --output=logs/palace-%j.log
 #SBATCH --error=logs/palace-%j.log
 #SBATCH --open-mode=append
+export OMP_NUM_THREADS=1
 PALACE_PROCESSES=16
 PALACE_THREADS=1
-export OMP_NUM_THREADS="$PALACE_THREADS"
 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 ```
 
@@ -213,7 +213,7 @@ python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" 
 
 以下任何一項不符，腳本就以 2 結束、指出是哪個檔案，而且不寫收據：
 
-- **程式屬於這次執行。** 腳本帶有自己那次執行的設定：要啟動的 Palace、資源和設定命令。在執行設定命令之前，它會用交接 metadata 裡的 SHA-256 核對自己，以及它會從 `metadata/` 啟動的 Python 檔。腳本若被修改過，或屬於另一次執行，就會停在這裡；要換設定，請重新準備一次執行。Slurm 執行的是腳本的副本，核對的也是這份副本，所以若叢集會改動收到的腳本，也會停在這裡。
+- **程式屬於這次執行。** 腳本帶有自己那次執行的設定：要啟動的 Palace、資源和設定命令。在執行設定命令之前，它會用交接 metadata 裡的 SHA-256 核對自己，以及它會從 `metadata/` 啟動的 Python 檔。腳本若被修改過，或屬於另一次執行，就會停在這裡；要換設定，請重新準備一次執行。Slurm 執行的是腳本的副本，核對的也是這份副本，所以若叢集會改動收到的腳本，也會停在這裡。這一步需要腳本一開始的 `PATH` 上有 `sha256sum` 或 `shasum`；兩個都沒有時，腳本以 2 結束並說明原因。
 - **資源紀錄屬於這次執行。** 設定命令之後，這份紀錄必須存在，而且 `handoff_id` 與交接相同。
 - **輸入屬於這次執行。** `config.json`、網格和其他輸入的大小與 SHA-256 都沒有改變。
 

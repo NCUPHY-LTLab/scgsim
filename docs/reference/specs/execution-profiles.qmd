@@ -39,9 +39,9 @@ SCGSim's script writer generates for the `resources` shown, with `executable` se
 `resources={"command_style": "binary", "threads": 4}` gives
 
 ```sh
+export OMP_NUM_THREADS=4
 PALACE_PROCESSES=1
 PALACE_THREADS=4
-export OMP_NUM_THREADS="$PALACE_THREADS"
 "$PALACE_EXECUTABLE" "$PALACE_CONFIG" 2>&1 | tee -a "$PALACE_LOG"
 ```
 
@@ -53,9 +53,9 @@ suits the host's Palace build.
 `resources={"command_style": "wrapper", "processes": 4, "threads": 1}` gives
 
 ```sh
+export OMP_NUM_THREADS=1
 PALACE_PROCESSES=4
 PALACE_THREADS=1
-export OMP_NUM_THREADS="$PALACE_THREADS"
 "$PALACE_EXECUTABLE" -np "$PALACE_PROCESSES" -nt "$PALACE_THREADS" "$PALACE_CONFIG" 2>&1 | tee -a "$PALACE_LOG"
 ```
 
@@ -74,9 +74,9 @@ gives
 #SBATCH --output=logs/palace-%j.log
 #SBATCH --error=logs/palace-%j.log
 #SBATCH --open-mode=append
+export OMP_NUM_THREADS=1
 PALACE_PROCESSES=16
 PALACE_THREADS=1
-export OMP_NUM_THREADS="$PALACE_THREADS"
 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 ```
 
@@ -385,7 +385,8 @@ not hold:
   with the SHA-256 values in the handoff metadata. An edited script, or the one
   of another run, stops here; for other settings, prepare another run. Slurm runs
   a copy of the script, and this copy is compared, so a cluster that changes the
-  scripts it is given stops here too.
+  scripts it is given stops here too. This needs `sha256sum` or `shasum` on the
+  `PATH` the script starts with; without either it exits 2 and says so.
 - **The resource record is that of this run.** After the setup commands, the
   record must be there and have the handoff's `handoff_id`.
 - **The inputs are those of this run.** `config.json`, the mesh and the other

@@ -2,11 +2,11 @@
 
 """The receipt recorder of a manual Palace run: it runs in the run folder with only a Python interpreter.
 
-The run script calls it three times: ``check-run-folder`` first, which stops the script before Palace starts
-unless the run folder holds its handoff's resource record and the inputs the handoff sealed; ``verify-config``
-before the solve, which records Palace's dry run of ``config.json``; and then with the solver's exit codes, which
-writes the returned-run receipt and the run's status into that resource record and the run metadata.  For a
-handoff that pins its Palace,
+The run script calls it three times: ``check-record-and-inputs`` first, which stops the script before Palace
+starts unless the run folder holds its handoff's resource record and the inputs the handoff sealed;
+``verify-config`` before the solve, which records Palace's dry run of ``config.json``; and then with the solver's
+exit codes, which writes the returned-run receipt and the run's status into that resource record and the run
+metadata.  For a handoff that pins its Palace,
 ``find-executable`` gives the script the one file that ``verify-config`` compares with the pin and the solve
 starts.  When a check before the solve fails (the
 node check or the dry run), the receipt is written after it instead, and the solver is not started.  The receipt
@@ -94,8 +94,8 @@ _WHERE_RUN_SCRIPT = "the run script that calls the recorder: prepare the handoff
 def _script_main() -> None:
     """Run the step the run script asks for: the check of the run folder first, the dry run, then the receipt."""
     step = sys.argv[1:2]
-    if step == ["check-run-folder"]:
-        raise SystemExit(_check_run_folder(sys.argv[2:]))
+    if step == ["check-record-and-inputs"]:
+        raise SystemExit(_check_record_and_inputs(sys.argv[2:]))
     if step == ["find-executable"]:
         raise SystemExit(_print_executable(sys.argv[2:]))
     if step == ["verify-config"]:
@@ -106,7 +106,7 @@ def _script_main() -> None:
 # ---- The run folder, before Palace starts ---------------------------------------------------------------
 
 
-def _check_run_folder(argv: list[str]) -> int:
+def _check_record_and_inputs(argv: list[str]) -> int:
     """Require the run folder to hold its own handoff's resource record and sealed inputs; exit 2 when it does not.
 
     The run script calls this after its setup commands, and before it removes an earlier run's outputs and starts
