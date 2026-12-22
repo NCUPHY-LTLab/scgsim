@@ -620,8 +620,9 @@ class PalaceSimulation(ABC):
         """Write the run script, metadata and ``.tar.gz`` archive that hand the run folder to a manual Palace run.
 
         ``node_check`` turns on the check of the job's nodes before the solve; None leaves it to the profile, on
-        for ``slurm-multi-node`` only.  A rank fails it when it is more than ``node_check_slowdown_limit`` times
-        slower than the fastest quarter of the ranks.
+        for ``slurm-multi-node`` only.  A rank fails it when it takes more than ``node_check_slowdown_limit`` times
+        its reference: the time of the fastest quarter of the ranks, for the memory copies adjusted to how many ranks
+        share its node.
 
         Raises:
             ValueError: ``write_config()`` has not written the config of the current mesh, or a handoff

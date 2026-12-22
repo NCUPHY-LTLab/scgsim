@@ -92,9 +92,9 @@ python3 metadata/node_check.py judge "$(pwd)" --ranks 64 --cores-per-rank 1 --sl
 3. 同一節點上的兩個 rank 可以使用同一個邏輯 CPU；
 4. 某個 rank 的迴圈或複製時間，超過它的基準時間的 `node_check_slowdown_limit` 倍（未設定時為 3）。基準時間是最快的四分之一 rank 都能達到的時間。
 
-同一個節點上的 rank 共用記憶體，所以在 rank 較多的節點上，正常的 rank 複製也會比較慢。因此比較複製時間時，rank 較少的節點上的時間會依兩邊 rank 數的比例放大：對一個有 48 個 rank 的節點來說，在 16 個 rank 的節點上量到的 1 秒算成 3 秒。
+同一個節點上的 rank 共用記憶體，所以在 rank 較多的節點上，正常的 rank 複製也會比較慢。因此比較複製時間時，rank 較少的節點上的時間會依兩邊 rank 數的比例放大：對一個有 48 個 rank 的節點來說，在 16 個 rank 的節點上量到的 1 秒算成 3 秒。在這個比例以內，檢查無法分辨節點是慢，還是 rank 比較多。以這個例子來說，只有複製變慢的節點，要慢到平常的 9 倍以上（比例 3 乘以門檻 3）才一定找得到。每個節點放相同數目的 rank，超過 3 倍就找得到。
 
-檢查只比較同一個作業裡的 rank，所以其中要有正常的 rank。每個節點的 rank 數相同時，只要至少四分之一的 rank 正常，就找得到慢的節點，例如兩個節點中有一個慢。正常的 rank 更少，或全部一樣慢時（例如整個作業就在一個慢節點上），檢查仍會通過。要看出這種情況，請拿 `metadata/node_check.json` 的 `median_cpu_s` 與 `median_memory_s`，和之前在同一種節點上、每個節點 rank 數相同的作業比較。
+檢查只比較同一個作業裡的 rank，所以其中要有正常的 rank。每個節點的 rank 數相同時，只要至少四分之一的 rank 正常，就找得到慢的節點，例如兩個節點中有一個慢。正常的 rank 更少時，基準時間可能來自慢的 rank，其他慢的 rank 就可能通過。全部一樣慢時（例如整個作業就在一個慢節點上），檢查會通過。要看出這兩種情況，請拿 `metadata/node_check.json` 的 `median_cpu_s` 與 `median_memory_s`，和之前在同一種節點上、每個節點 rank 數相同的作業比較。
 
 這些數目取自作業的配置，也就是 `ntasks` 與 `cpus_per_task`；即使你設了 `threads` 或 `processes` 也一樣。rank 可用的邏輯 CPU 多於 `cpus_per_task` 時，第 2 條仍算通過：在每個核有兩個硬體執行緒的節點上，綁定到整個核的 `cpus_per_task=1` rank，可以使用它那個核的兩個執行緒，例如 CPU 0 與 32。可以使用整個節點所有 CPU 的 rank（沒有綁定時就是如此），會和同節點的其他 rank 共用 CPU，因此不符合第 3 條。
 

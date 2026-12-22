@@ -26,9 +26,10 @@ heading decides which number of the version rises:
   too and the check passed, however slow the node was: Palace then ran on the
   slow node, up to the job's time limit. A rank is now compared with the
   fastest quarter of the ranks, and the copies also by how many ranks share
-  the node. The check still cannot find slow nodes when fewer than a quarter
-  of the ranks are healthy, or when all are equally slow. The limit is still 3
-  times, and `node_check_slowdown_limit` still changes it.
+  the node. The check can still miss slow nodes when fewer than a quarter of
+  the ranks are healthy, misses them when all are equally slow, and with
+  different numbers of ranks per node finds slow copies later. The limit is
+  still 3 times, and `node_check_slowdown_limit` still changes it.
   Results of jobs that ran are not affected, only how long they took. Prepare a
   run again to get the new check; a run folder carries the check of the version
   that prepared it.

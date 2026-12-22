@@ -30,12 +30,15 @@ writes what it found into ``NODE_CHECK_PROBES``.
    stay within.  Slow ranks do not move it while a quarter of the ranks are healthy, so with as many ranks on
    each node one slow node of two is found; the median would be slow itself.  Ranks on one node share its
    memory, so a copy on a node with fewer ranks counts as longer, by the ratio of the two numbers of ranks.
+   Up to that ratio the check cannot tell a slow node from a full one: with 48 and 16 ranks and ``L`` = 3, a node
+   whose copies alone are slow is sure to be found when they take more than 9 times their usual time.
 
 It writes ``NODE_CHECK_RECORD``, removes the measurements, prints one line per failing rank and a last line with
 the verdict, and exits 0 when the check passed and ``FAILED_EXIT_CODE`` when it failed.  ``L`` is a limit on the
 machine's health, not a scientific threshold: it tells a node an order of magnitude slow from the few per cent by
-which healthy ranks differ.  The ranks are compared with one another only: when all of them are equally slow, as
-in a job on one slow node, the check passes.  Its medians, held against those of an earlier job, show that.
+which healthy ranks differ.  The ranks are compared with one another only: when fewer than a quarter are healthy,
+the reference can be a slow rank's and hide other slow ones, and when all are equally slow, as in a job on one slow
+node, the check passes.  Its medians, held against those of an earlier job, show that.
 
 Like the receipt recorder, the copy carries the contracts' text in place of their imports
 (``standalone_copy``), so it runs with only a Python interpreter, 3.10 or later.
@@ -257,11 +260,11 @@ def _is_probe(payload: object) -> TypeGuard[RankProbe]:
 
 
 def _is_finite(value: object) -> bool:
-    """Whether ``value`` is a finite number and not a boolean."""
+    """Whether ``value`` is a number that is finite as a float, and not a boolean."""
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
-        and math.isfinite(value)
+        and abs(value) <= sys.float_info.max
     )
 
 

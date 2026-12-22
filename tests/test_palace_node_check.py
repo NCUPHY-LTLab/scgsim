@@ -264,7 +264,13 @@ def full_and_empty_node(full: float, empty: float) -> list[dict]:
         (4.0, 1.0, []),  # healthy: 48 ranks share the memory that 16 share elsewhere
         (1.0, 1.0, []),  # healthy: the memory is fast enough for all
         (40.0, 1.0, ["node0"]),  # the full node is slow
-        (4.0, 40.0, ["node1"]),  # the emptier node is slow
+        (4.0, 13.0, ["node1"]),  # the emptier node is slow
+        (
+            4.0,
+            10.0,
+            [],
+        ),  # it is 10 times slow, which a full node could be too: the documented limit
+        (1.0, 10.0, ["node1"]),  # and it is found where the full node copies as fast
     ],
 )
 def test_ranks_that_share_a_node_with_more_ranks_may_copy_more_slowly(
@@ -273,6 +279,14 @@ def test_ranks_that_share_a_node_with_more_ranks_may_copy_more_slowly(
     """At the default limit a full node passes for being full, and either node fails for being slow."""
     record = judged(full_and_empty_node(full, empty), ranks=64, cores=1)
     assert record["failing_hosts"] == failing
+
+
+def test_with_few_healthy_ranks_a_slow_one_can_be_the_reference_and_hide_others():
+    """One healthy node of five: the nodes at 10 times set the reference and pass; the one at 100 times fails."""
+    record = judged(
+        job_of_nodes((8, 1), (8, 10), (8, 10), (8, 10), (8, 100)), ranks=40, cores=1
+    )
+    assert record["failing_hosts"] == ["node4"]
 
 
 def test_a_full_node_gets_no_allowance_for_the_loop():
@@ -327,7 +341,10 @@ def test_the_judge_writes_the_record_removes_the_measurements_and_exits_3(tmp_pa
 
 
 @pytest.mark.parametrize("field", ["cpu_s", "memory_s"])
-@pytest.mark.parametrize("time", [0, -1.0, math.nan, math.inf, True, "1", None])
+@pytest.mark.parametrize(
+    "time",
+    [0, -1.0, math.nan, math.inf, pytest.param(10**309, id="huge"), True, "1", None],
+)
 def test_a_time_no_rank_can_take_is_no_measurement(tmp_path, field, time):
     """A zero would be the reference and a NaN compares with nothing: either would pass the slow rank 3."""
     probes = healthy(4, 2)

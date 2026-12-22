@@ -128,8 +128,10 @@ checks that it has at least its `cpus_per_task` CPUs, shared with no other
 rank, and times a short calculation and a memory copy. The check fails when a
 rank did not start, got fewer CPUs than `cpus_per_task`, shares a CPU with
 another rank, or took more than 3 times as long as the fastest quarter of the
-ranks. The ranks are compared with one another, so a job whose nodes are all
-equally slow passes.
+ranks. Ranks on a fuller node share its memory with more others, so they may
+take longer for the copy. The ranks are compared with one another, so a job
+whose nodes are all equally slow passes; put the same number of ranks on every
+node to compare them best.
 
 If it fails, Palace does not start and the script ends with exit code 3. The
 job's log in `logs/` names each failing rank, its node and why, and
