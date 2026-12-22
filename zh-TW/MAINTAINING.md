@@ -37,7 +37,14 @@ SCGSim 的來源、封裝欄位、撰寫規則與術語，依照 [DOCS_STYLE.md]
 
 ## 原生呈現
 
-網站使用完整的上游 Askr 擴充功能，不加本機 CSS 或 JS。Askr 的修訂版本與 Pages 建置使用的 Quarto 版本，是 `scripts/build_docs_site.py` 中的常數 `ASKR_COMMIT` 與 `QUARTO_VERSION`；`_extensions/` 中供編寫使用的副本是同一個 Askr 版本，並寫明它支援的 Quarto 範圍。表格、提示框與導覽使用原生 Quarto 結構；來源識別與產生的呈現識別分開保存。
+網站使用完整的上游 Askr 擴充功能，不加本機 CSS 或 JS。`_extensions/` 中的副本是未經修改的 Askr 發行版；它的版本與支援的 Quarto 範圍寫在 `_extension.yml`。Pages 建置使用的 Quarto 版本，是 `scripts/build_docs_site.py` 中的 `QUARTO_VERSION`。要換成另一個發行版時：
+
+1. 在儲存庫根目錄執行 `quarto add arfiligol/askr@v<version> --no-prompt`。
+2. 用 `git add --force _extensions` 加入檔案，以免忽略規則漏掉其中幾個，再把加入的檔案和該發行版的 `_extensions/` 逐一比對。網站沒有用到每一種格式，所以少了檔案不一定看得出來。
+3. 看過兩種語言的網站：導覽、語言選單與版本選單。
+4. 在 pull request 寫明是哪一個發行版、檔案比對一致，以及建置網站的那次 `docs-smoke` 執行。
+
+表格、提示框與導覽使用原生 Quarto 結構；來源識別與產生的呈現識別分開保存。
 
 <a id="documentation-builds"></a>
 
@@ -45,7 +52,13 @@ SCGSim 的來源、封裝欄位、撰寫規則與術語，依照 [DOCS_STYLE.md]
 
 網站有兩個版本：最新正式版來自 `main`，位於 `v<version>/`；預覽來自 `develop`，位於 `preview/`。每個安裝檔都帶著自己版本的頁面，所以不保留任何較早的版本。`scripts/build_docs_site.py` 會固定兩個來源修訂版本，在停用程式碼執行的狀態下渲染乾淨的快照，並組合完整網站；每個版本都用自己的呈現渲染。
 
-根目錄與 `/main/` 導向最新正式版，`/develop/` 導向預覽。找不到頁面時，任何其他版本根目錄之下的路徑（例如已安裝的較早版本或尚未發版的版本所產生的連結），會被導向最新正式版之下的同一路徑。切換版本時，若目前頁面存在就留在該頁，否則開啟該版本的首頁。兩個版本的選單相同：發布腳本會為每個語言專案寫入選單（`askr-versions.json`），渲染前寫一次、渲染後在頁面旁再寫一次；其中每個根目錄都相對於該專案的資料夾，這是 Askr 讀取它的方式。儲存庫中提交的 `askr-versions.json` 只供本機預覽使用。套件版本、內容修訂版本、呈現修訂版本、Askr 修訂版本與分支，在產生的建置紀錄中是分開的欄位。
+根目錄與 `/main/` 導向最新正式版，`/develop/` 導向預覽。找不到頁面時，任何其他版本根目錄之下的路徑（例如已安裝的較早版本或尚未發版的版本所產生的連結），會被導向最新正式版之下的同一路徑。切換版本時，若目前頁面存在就留在該頁，否則開啟該版本的首頁。兩個版本的選單相同：發布腳本會為每個語言專案寫入選單（`askr-versions.json`），渲染前寫一次、渲染後在頁面旁再寫一次；其中每個根目錄都相對於該專案的資料夾，這是 Askr 讀取它的方式。儲存庫中提交的 `askr-versions.json` 只供本機預覽使用。套件版本、內容修訂版本、呈現修訂版本、Askr 版本與分支，在產生的建置紀錄中是分開的欄位。
+
+pull request 在合併前由 `docs-smoke` 建置一次網站，使用的動作和 Pages 相同（`.github/actions/documentation-site`），結果也和合併後 Pages 建置的相同：GitHub 為這個 pull request 產生的合併 commit，會當作 `develop` 的最新 commit，成為 `preview/`；推進到 `main` 時，則當作 `main` 的最新 commit，成為新的 `v<version>/`。草稿以外的每個 pull request 都會建置，只改文字的變更也一樣；目標是其他分支的，視為進入 `develop`。頁面裡的程式碼區塊不會執行；`_quarto.yml` 的渲染掛鉤 `scripts/build_bilingual_docs.py` 會執行。
+
+發布腳本會從 GitHub 下載來源，所以只能建置已經推送的 commit：`python scripts/build_docs_site.py --merge develop <commit> --output <folder>` 會把其中一個建置成預覽。還在本機的變更，請用 `quarto preview` 直接渲染專案。
+
+每次執行檢查的是 pull request 與當時的 base 合在一起的狀態。之後 base 有新的 commit，或 pull request 換了 base，都不會重新檢查；兩邊可能互相影響時，請再推送一次。
 
 Documentation Pages 工作流程在推送到 `develop` 與 `main`、以及手動派送時建置；pull request 不會發布。每次部署都會取代整個網站。必要的渲染失敗時不會發布，上一次部署的網站保持不變。發布腳本的變更，以 `tests/test_docs_site_build.py` 與 `tests/test_documentation_links.py` 檢查。
 
@@ -124,20 +137,20 @@ python scripts/check_release.py --base origin/develop
 
 ## CI 工作
 
-變更經由 pull request 進入 `develop`，必須通過必要檢查，不得略過。每個 CI 工作都是獨立的檢查，失敗時會直接指出是哪一項：`change-scope`、`release-check`、`build-and-import (3.12)`、`build-and-import (3.13)`、`fast-tests`、`quality`、`docs-smoke` 與 `pdk-tests`（`.github/workflows/ci.yml`）。因條件而略過的工作（草稿 pull request，或只改文字的流程）會回報成功。分類失敗時其他工作也會略過，所以 `change-scope` 本身也是必要檢查。失敗或取消的工作都算失敗。
+變更經由 pull request 進入 `develop`，必須通過必要檢查，不得略過。每個 CI 工作都是獨立的檢查，失敗時會直接指出是哪一項：`change-scope`、`release-check`、`build-and-import (3.12)`、`build-and-import (3.13)`、`fast-tests`、`quality`、`docs-smoke` 與 `pdk-tests`（`.github/workflows/ci.yml`）。因條件而略過的工作（草稿 pull request，或只改文字的流程）會回報成功。分類失敗時產品工作也會略過，所以 `change-scope` 本身也是必要檢查。失敗或取消的工作都算失敗。
 
 `change-scope` 先判定事件比較的類型。草稿 pull request 只執行這項分類；標記為 Ready 後才會啟動其他工作。只改 `README.md` 或 `docs/**/*.md` 中 Markdown 文字的變更，會在本機檢查它的 Markdown 連結路徑，而不執行產品工作。有行內程式碼歧義的文件、可執行或不支援的內容、QMD 與 Notebook 檔案、共用設定、相依套件與來源變更，都走產品工作；無法讀取比較結果時也一樣。
 
-`release-check` 在每個非草稿 pull request 上對它的 base 執行[發版檢查](#releases)；推送到 `develop` 與 `main`、以及手動派送時，只檢查版號副本與 `CHANGELOG.md`。它不等待 `change-scope`：只改 README 文字的變更也隨安裝檔附帶，所以同樣要發版。
+`release-check` 在每個非草稿 pull request 上對它的 base 執行[發版檢查](#releases)；推送到 `develop` 與 `main`、以及手動派送時，只檢查版號副本與 `CHANGELOG.md`。它不等待 `change-scope`：只改 README 文字的變更也隨安裝檔附帶，所以同樣要發版。`docs-smoke` 也不等待它：網站也由這些文字檔建置。
 
-產品工作在非草稿 pull request、推送到 `develop` 與 `main`，以及手動派送時執行：
+產品工作與 `docs-smoke` 在非草稿 pull request、推送到 `develop` 與 `main`，以及手動派送時執行：
 
 | 工作 | 檢查什麼 |
 |---|---|
 | `build-and-import (3.12)`、`(3.13)` | 在 Python 3.12 與 3.13 上檢查發行套件建置、可編輯匯入，以及隔離環境中的 wheel 匯入。 |
 | `fast-tests` | 公開的離線測試套件，但不含 `slow`、`pdk` 與 `private_golden` 測試。 |
 | `quality` | `scripts/check_quality.py`：Ruff 格式與程式檢查、可讀性檢查、Pyright（標準模式，加上 `pyproject.toml` 列出的嚴格檔案），以及 `.importlinter` 的匯入層契約。 |
-| `docs-smoke` | 以固定版本的公開 PDK，透過純檔案準備流程執行目前來源中的範例（`scripts/check_docs_examples.py`）；它安裝與 `aedt` extra 相同版本的 OCP，因為 AEDT 的範例會匯出 STEP。 |
+| `docs-smoke` | 以固定版本的公開 PDK，透過純檔案準備流程執行目前來源中的範例（`scripts/check_docs_examples.py`）；它安裝與 `aedt` extra 相同版本的 OCP，因為 AEDT 的範例會匯出 STEP。對 pull request，它也會建置網站，[和合併後 Pages 的做法相同](#documentation-builds)。 |
 | `pdk-tests` | 以 `README.md` 安裝的公開 OrcaPen SC PDK 版本，依該 PDK 凍結的鎖定檔並搭配目前的 SCGSim wheel，執行標記為 `pdk` 的測試；它另外安裝 `aedt` extra 所用版本的 OCP，因為其中 HFSS 與 Q3D 的準備測試會匯出 STEP。 |
 
 `fast-tests` 與 `quality` 安裝 `dev` 群組，其中包含 `occt`，所以 Pyright 能解析 OCP，標記為 `occt` 的檢查也會執行。測試工作都加上 `--fail-on-skip`：它們已安裝測試需要的全部相依套件，所以任何略過都會讓執行失敗，不會無聲通過。
