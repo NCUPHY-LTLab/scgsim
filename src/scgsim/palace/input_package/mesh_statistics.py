@@ -4,7 +4,7 @@
 them.  A result shows them from there and estimates its unknowns from the corners, edges and faces.  Here they are
 taken from the file of a package without Gmsh, in the fields of that record, so the two can be compared
 (``mesh_records``).  Left out are the ``reference_coordinates`` of an element type, which are Gmsh's and not of the
-mesh.
+mesh (``meshing_record``).
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ from itertools import combinations
 from typing import Any
 
 import numpy as np
+
+from scgsim.palace.mesh.summary import EDGE_LENGTHS_ARE
 
 _NODES_END = 1 << 31
 """More than any number of a node, so that two of them fit in one 64-bit number."""
@@ -84,6 +86,7 @@ def _edge_lengths(edges: np.ndarray, places: np.ndarray) -> np.ndarray:
 def _lengths_record(lengths: np.ndarray) -> dict[str, Any]:
     return {
         "unit": "um",
+        "interpretation": EDGE_LENGTHS_ARE,
         "count": len(lengths),
         "minimum": float(lengths.min()),
         "maximum": float(lengths.max()),

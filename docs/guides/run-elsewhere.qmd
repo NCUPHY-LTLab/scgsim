@@ -344,6 +344,10 @@ To give the result back, send the whole run folder, the `.tar.gz` beside it and
 
 ### When SCGSim refuses {#package-refused}
 
+`write_input_package` can refuse too, for example a Driven sweep of more than
+1,048,576 frequencies. The message says what to change, and the reference lists
+[every such case](../reference/specs/execution-profiles.qmd#package-check).
+
 If the check refuses a package, nothing is written. The message lists what is
 wrong, each problem with the file it is in and a code in brackets:
 

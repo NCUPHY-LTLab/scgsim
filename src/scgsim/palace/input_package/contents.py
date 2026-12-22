@@ -157,7 +157,7 @@ def package_record(payload: dict[str, Any], problems: Problems) -> PackageRecord
         "problem": (payload["problem"] in tuple(PROBLEMS), f"one of {tuple(PROBLEMS)}"),
         "route": (payload["route"] in ("A", "B"), "'A' or 'B'"),
         "scgsim_version": (
-            _matches(_VERSION, payload["scgsim_version"]),
+            is_version(payload["scgsim_version"]),
             "a version number",
         ),
         "files": (
@@ -179,6 +179,11 @@ def package_record(payload: dict[str, Any], problems: Problems) -> PackageRecord
 def is_sha256(value: object) -> bool:
     """Whether ``value`` is a SHA-256 as SCGSim writes one: 64 lowercase hex digits."""
     return _matches(_SHA256, value)
+
+
+def is_version(value: object) -> bool:
+    """Whether ``value`` is the version of an SCGSim."""
+    return _matches(_VERSION, value)
 
 
 def _are_packaged_files(value: object) -> bool:
@@ -209,6 +214,7 @@ __all__ = [
     "PackageRecord",
     "PackagedFile",
     "is_sha256",
+    "is_version",
     "note_other_files",
     "optional_files",
     "package_id",

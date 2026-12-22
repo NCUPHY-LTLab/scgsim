@@ -68,6 +68,7 @@ FACE, VOLUME = (
 )
 LENGTHS = {
     "unit": "um",
+    "interpretation": "primary-corner chords, not curved edge lengths",
     "count": 6,
     "minimum": 1.0,
     "maximum": pytest.approx(sqrt(2), rel=1e-15),

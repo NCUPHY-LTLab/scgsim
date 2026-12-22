@@ -63,6 +63,7 @@ class InputPackage:
 
         Raises:
             InputPackageError: the package's file changed since it was checked.
+            FileNotFoundError: the package's file is no longer there.
             ValueError: a setting is refused, or ``output_dir`` is not free.
         """
         execution = execution_settings(
@@ -111,7 +112,8 @@ def _convergence_lines(declared: ConvergenceSummary | None) -> list[str]:
         change = criterion["measure"] == "change_from_previous_pass"
         unit = "" if criterion["unit"] == "1" else f" {criterion['unit']}"
         # repr is the shortest decimal that reads back as the same number, the one input_package.json has.
-        limit = f"at most {criterion['limit']!r}{unit}"
+        relation = "less than" if criterion["relation"] == "<" else "at most"
+        limit = f"{relation} {criterion['limit']!r}{unit}"
         lines.append(
             f"    {criterion['quantity']}: {'changes by ' if change else ''}{limit}"
         )

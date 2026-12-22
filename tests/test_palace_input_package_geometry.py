@@ -239,7 +239,7 @@ def test_a_manifest_a_report_would_show_another_mesh_from_is_refused(
         *(
             (PROVENANCE, state(field, value=value))
             for field in ("stack_path", "xao_path")
-            for value in (None, "/etc/passwd")
+            for value in (None, "../../etc/passwd")
         ),
         *(
             (MESH_MANIFEST, state("meshing", "quality_report", "path", value=value))

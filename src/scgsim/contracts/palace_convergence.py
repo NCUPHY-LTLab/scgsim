@@ -158,6 +158,11 @@ class PlannedCriterion:
         """Whether the criterion compares a pass with the one before it, so it cannot hold at pass 1."""
         return self.test != "at_most"
 
+    @property
+    def relation(self) -> Literal["<", "<="]:
+        """How what is measured must compare with ``threshold``: HFSS requires Maximum Delta S to be below it."""
+        return "<" if self.quantity == "s_matrix" else "<="
+
     def to_payload(self) -> dict[str, Any]:
         """The criterion as the plan file holds it."""
         return {
@@ -1115,10 +1120,9 @@ def _value_at_pass(
     change = _measure_change(criterion.test, current, earlier)
     if isinstance(change, str):
         return ValueAtPass(label, value, None, False, change)
-    # HFSS Maximum Delta S requires each change to be below its threshold.
     holds = (
         change < criterion.threshold
-        if criterion.quantity == "s_matrix"
+        if criterion.relation == "<"
         else change <= criterion.threshold
     )
     return ValueAtPass(label, value, change, holds)

@@ -37,6 +37,19 @@ heading decides which number of the version rises:
   [What it compares](https://ncuphy-ltlab.github.io/scgsim/v4.3.0/docs/reference/specs/execution-profiles.html#expected-palace)
   ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
 
+### Fixed
+
+- Palace: two convergence criteria on different terminals no longer have the
+  same name in a report. A terminal whose own name has a bracket, comma, colon
+  or quotation mark is now shown in quotation marks; other names are shown as
+  before, and no result changes.
+  ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
+- Palace: `metadata/mesh_manifest.json` and the route provenance no longer hold
+  the layout's cell name or the message Gmsh gave when its first algorithm
+  failed, which could name a folder of your computer. The message is in the mesh
+  quality report, as before.
+  ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
+
 ## 4.2.2
 
 ### Fixed

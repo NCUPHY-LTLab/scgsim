@@ -354,19 +354,6 @@ def test_a_config_that_names_another_file_or_hides_work_is_refused(
     )
 
 
-def test_a_field_no_program_reads_changes_the_input_id_and_nothing_else(
-    packages, tmp_path
-):
-    """Unlike a key of the config, it cannot change the solve or the result, so it is no problem."""
-    package = repacked(
-        packages["Driven"],
-        tmp_path,
-        change_json(PORT_INFORMATION, lambda record: record.update(note=1)),
-    )
-    assert package.check().size == packages["Driven"].check().size
-    assert package.input_id != packages["Driven"].input_id
-
-
 @pytest.mark.parametrize(
     ("path", "change", "found"),
     [

@@ -46,6 +46,7 @@ from .convergence import (
     SurfaceEpr,
     element_label,
     quantity_name,
+    terminal_label,
 )
 from .driven_sweep import palace_frequencies_ghz
 
@@ -139,32 +140,45 @@ def convergence_plan(
 
 
 def require_plan_of_config(plan: ConvergencePlan, context: PlanContext) -> None:
-    """Refuse a ``plan`` that ``convergence_plan`` does not make for the config of ``context``.
+    """Refuse a ``plan`` that no ``set_convergence`` and ``convergence_plan`` give for the config of ``context``.
 
     A person approves the name of a criterion and the check of a pass reads its table cells, so each name must
     stand for the cells it stands for here: Index 2 is another terminal in a config that added them in another
     order.  The names are part of ``PLAN_SCHEMA_VERSION``: a plan with an older name would be refused here.
 
     Raises:
-        ValueError: a name does not stand for the numbers of its criterion in this config.
+        ValueError: a name does not stand for the numbers of its criterion in this config, or ``set_convergence``
+            refuses a criterion.
     """
     quantities = _Quantities(context)
-    for criterion in plan.criteria:
-        # A made-up name can stand for far more numbers than the plan holds; one more is enough to tell.
-        most = len(criterion.values) + 1
-        planned = [
-            _criterion(
-                Criterion(quantity, criterion.test, criterion.threshold), context, most
-            )
-            for quantity in quantities.that_may_be(criterion)
-            if quantity.label == criterion.label
-        ]
-        if criterion not in planned:
-            here = [item.to_payload() for item in planned[:1]]
-            raise ValueError(
-                f"the criterion {criterion.name!r} does not read what config.json and the index map give for this "
-                f"name: {found_text(criterion.to_payload(), *here)}"
-            )
+    ConvergenceDeclaration.declared(
+        [_declared_as(item, quantities, context) for item in plan.criteria],
+        minimum_converged_passes=plan.minimum_converged_passes,
+        problem=palace_problem(context.problem).name,
+        simulation=f"{context.problem}Sim",
+    )
+
+
+def _declared_as(
+    criterion: PlannedCriterion, quantities: _Quantities, context: PlanContext
+) -> Criterion:
+    """What the ``criterion`` of a plan was declared as: a quantity with its name that reads its numbers."""
+    # A made-up name can stand for far more numbers than the plan holds; one more is enough to tell.
+    most = len(criterion.values) + 1
+    planned = [
+        (declared, _criterion(declared, context, most))
+        for quantity in quantities.that_may_be(criterion)
+        if quantity.label == criterion.label
+        for declared in [Criterion(quantity, criterion.test, criterion.threshold)]
+    ]
+    for declared, again in planned:
+        if again == criterion:
+            return declared
+    here = [again.to_payload() for _, again in planned[:1]]
+    raise ValueError(
+        f"the criterion {criterion.name!r} does not read what config.json and the index map give for this "
+        f"name: {found_text(criterion.to_payload(), *here)}"
+    )
 
 
 class _Quantities:
@@ -444,7 +458,9 @@ def _surface_rows(
                 f"selects terminals {unknown} the simulation does not have; it has {list(terminals)}"
             )
         )
-    return ((f"excitation {name}", terminals[name]) for name in selected)
+    return (
+        (f"excitation {terminal_label(name)}", terminals[name]) for name in selected
+    )
 
 
 def _checked_modes(

@@ -25,8 +25,11 @@ from scgsim.palace.mesh.manifest import SGB_RUNTIME_AUTHORITY, build_mesh_manife
 from scgsim.palace.mesh.physical_groups import Groups, groups_from_sidecar
 from scgsim.refusal import found_text
 
-from .contents import is_sha256
+from .contents import is_sha256, is_version
 from .problems import Problems, differences, require_equal
+
+_LAYOUT_CELL = "component_top_cell"
+"""The layout's cell, in the provenance of a mesh from before 4.3.0, which ``reuse_mesh`` copies."""
 
 
 def note_geometry_records(
@@ -52,16 +55,31 @@ def note_geometry_records(
 
 
 def _require_source_files(provenance: Mapping[str, Any], route: str) -> None:
-    """The provenance names the files of the geometry as ``mesh()`` does; ``reuse_mesh`` makes paths of the names."""
+    """The provenance names the files of the geometry as ``mesh()`` does; ``reuse_mesh`` makes paths of the names.
+
+    It alone states the SCGSim that made the mesh, which for a reused mesh is another than that of the package.
+    ``mesh_route`` compares its thin film.
+    """
     sidecar = geometry_sidecar(route)
-    for field, name in (
-        ("geometry_authority", SGB_RUNTIME_AUTHORITY),
-        ("run_dir", "."),
-        ("stack_path", SOURCE_STACK),
-        ("xao_path", sidecar.replace(".sidecar.json", ".xao")),
-        ("sidecar_path", sidecar),
-    ):
-        require_equal(field, provenance[field], name)
+    expected = {
+        "geometry_authority": SGB_RUNTIME_AUTHORITY,
+        "route": route,
+        "run_dir": ".",
+        "scgsim_version": provenance["scgsim_version"],
+        "sidecar_path": sidecar,
+        "stack_path": SOURCE_STACK,
+        "xao_path": sidecar.replace(".sidecar.json", ".xao"),
+    }
+    for field in ("route_a_thin_film", _LAYOUT_CELL):
+        if field in provenance:
+            expected[field] = provenance[field]
+    require_equal("the provenance", provenance, expected)
+    if not is_version(provenance["scgsim_version"]):
+        found = found_text(provenance["scgsim_version"], "a version number")
+        raise ValueError(f"scgsim_version: {found}")
+    cell = provenance.get(_LAYOUT_CELL, "")
+    if not isinstance(cell, str) or "/" in cell or "\\" in cell:
+        raise ValueError(f"{_LAYOUT_CELL}: {found_text(cell, 'the name of a cell')}")
 
 
 def _require_manifest(
@@ -96,7 +114,12 @@ def _require_manifest(
         meshing={},
     )
     del expected["build_input"], expected["meshing"]
-    for name, here, there in differences(manifest, expected):
+    found = {
+        field: value
+        for field, value in manifest.items()
+        if field not in ("build_input", "meshing")
+    }
+    for name, here, there in differences(found, expected):
         raise ValueError(
             f"the geometry sidecar does not give its {name}: {found_text(here, there)}"
         )

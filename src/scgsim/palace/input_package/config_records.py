@@ -20,6 +20,7 @@ from scgsim.contracts.palace_index_map import ENERGY_SECTION, TERMINAL_SECTION
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     DRIVEN,
+    EIGENMODE,
     ELECTROSTATIC,
     INDEX_MAP,
     MATERIAL_RESOLUTION,
@@ -110,10 +111,14 @@ def note_config_records(
     with problems.noted(CONFIG):
         for section in ("Boundaries", "Domains"):
             found = {section: config[section]}
-            _require_as_written(found, {section: written.config[section]}, others=True)
+            _require_as_written(found, {section: written.config[section]})
     for path, record in written.records.items():
         with problems.noted(path):
-            _require_as_written(records[path], record)
+            found = {**records[path]}
+            del found["schema_version"]  # ``check`` compares it.
+            if (path, problem) == (INDEX_MAP, EIGENMODE.name):
+                found.pop("epr_request", None)  # ``config_settings`` checks it.
+            _require_as_written(found, record)
 
 
 # ---- The numerical settings --------------------------------------------------------------------------------
@@ -124,7 +129,7 @@ def _checked_controls(
 ) -> NumericalControls:
     """The numerical settings of the record, which a simulation of ``problem`` takes."""
     controls = NumericalControls(**records[NUMERICAL_CONTROLS])
-    _require_as_written(records[NUMERICAL_CONTROLS], controls.to_payload(), others=True)
+    _require_as_written(records[NUMERICAL_CONTROLS], controls.to_payload())
     # Where a convergence is declared, write_config() refuses a tolerance that was given; the default is one
     # nobody gave.
     default = PROBLEM_DEFAULTS[problem].amr_tolerance
@@ -161,7 +166,7 @@ def _require_solve_sections(
         "Model": model,
         "Solver": config["Solver"],
     }
-    _require_as_written(found, expected, others=True)
+    _require_as_written(found, expected)
 
 
 # ---- What the caller set, from the one place that states it ---------------------------------------------------
@@ -226,7 +231,7 @@ def _require_changed_values(
         if (port.index, key) in before
         and before[port.index, key] != port.circuit.get(key)
     ]
-    require_equal("changed_values", list(changed), expected)
+    require_equal("changed_values", changed, expected)
 
 
 def _materials(
@@ -360,14 +365,9 @@ def _payloads(entries: Sequence[IndexEntry]) -> list[dict[str, Any]]:
     return [entry.to_payload() for entry in entries]
 
 
-def _require_as_written(
-    found: Mapping[str, Any], expected: Mapping[str, Any], *, others: bool = False
-) -> None:
-    """Refuse the first value of ``found`` that is not what SCGSim writes there with this model and these settings.
-
-    A field that only ``found`` has is refused when ``others`` is true.
-    """
-    for name, here, there in differences(found, expected, others=others):
+def _require_as_written(found: Mapping[str, Any], expected: Mapping[str, Any]) -> None:
+    """Refuse the first value of ``found`` that is not what SCGSim writes there with this model and these settings."""
+    for name, here, there in differences(found, expected):
         raise ValueError(
             f"this model and its settings do not give {name}: {found_text(here, there)}"
         )

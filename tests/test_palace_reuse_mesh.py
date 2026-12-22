@@ -126,7 +126,7 @@ def _without_gmsh(monkeypatch) -> None:
 
     def mesh_geometry(artifacts, paths, _controls):
         record = meshing_record(groups_from_sidecar(read_sidecar(artifacts.sidecar)))
-        report = {**record, "mesh": record["linear_mesh"], "repair": None}
+        report = {**record, "mesh": record["linear_mesh"]}
         report_path = paths.run_dir / record["quality_report"]["path"]
         report_path.write_text(json.dumps(report), encoding="utf-8")
         source = paths.mesh_dir / "stand_in.msh"
@@ -137,7 +137,7 @@ def _without_gmsh(monkeypatch) -> None:
         mesh_path.write_text(built_mesh(groups), encoding="utf-8")
         # The physical groups the lowered mesh has, which write_config() checks the config against.
         return {
-            "gmsh_version": None,
+            "gmsh_version": "4.15.2",
             "statistics": mesh_statistics(groups),
         }
 

@@ -117,7 +117,15 @@ def mesh_statistics(groups: Groups) -> dict[str, Any]:
     ``test_palace_input_package_variants.py`` have it count meshes of which Gmsh did.
     """
     text = built_mesh(groups).encode("utf-8")
-    return dict(mesh_contents(MESH, iter([text])).statistics)
+    statistics = dict(mesh_contents(MESH, iter([text])).statistics)
+    for kind in statistics["element_types"]:
+        dimension = kind["dimension"]
+        kind["reference_coordinates"] = [
+            float(corner == axis + 1)
+            for corner in range(dimension + 1)
+            for axis in range(dimension)
+        ]
+    return statistics
 
 
 def meshing_record(groups: Groups) -> dict[str, Any]:
@@ -132,7 +140,7 @@ def meshing_record(groups: Groups) -> dict[str, Any]:
         "threshold": 0.01,
         "quality_measure": "minSICN",
         "stop": "clean",
-        "rounds": 1,
+        "rounds": 0,
         "linear_mesh": {
             "tetrahedra": statistics["tetrahedral_topology"]["tetrahedra"],
             "nodes": statistics["tetrahedral_topology"]["vertices"],

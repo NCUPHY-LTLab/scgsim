@@ -134,7 +134,7 @@ class Problems:
                 "inconsistent_records",
                 f"the record is not as SCGSim writes it ({type(error).__name__}: {error})",
             )
-        except (TypeError, ValueError, OverflowError) as error:
+        except (TypeError, ValueError, ArithmeticError) as error:
             # The advice of these checks is for a run folder, and the builders of a run call wrong input a defect of
             # SCGSim; here the package is wrong.
             sentence = str(error).removeprefix(INTERNAL).strip()
@@ -160,23 +160,22 @@ def differences(
     expected: object,
     *,
     place: str = "",
-    others: bool = False,
     rounding: float = 0.0,
 ) -> Iterator[tuple[str, object, object]]:
     """Each place where ``found`` is not the ``expected`` JSON value, and what each has there.
 
-    A field that only ``found`` has counts when ``others`` is true.  Two numbers with a fraction may differ by
-    ``rounding`` of their size.
+    A field that only one of them has is such a place.  Two numbers with a fraction may differ by ``rounding`` of
+    their size.
     """
     if isinstance(found, Mapping) and isinstance(expected, Mapping):
-        for key in sorted({*expected, *(found if others else ())}):
-            yield from differences(
-                found.get(key, _ABSENT),
-                expected.get(key, _ABSENT),
-                place=f"{place}.{key}" if place else key,
-                others=others,
-                rounding=rounding,
-            )
+        for key in sorted({*expected, *found}):
+            inside = f"{place}.{key}" if place else key
+            if key in found and key in expected:
+                yield from differences(
+                    found[key], expected[key], place=inside, rounding=rounding
+                )
+            else:
+                yield inside, found.get(key, _ABSENT), expected.get(key, _ABSENT)
     elif (
         isinstance(found, list)
         and isinstance(expected, list)
@@ -184,11 +183,7 @@ def differences(
     ):
         for number, (here, there) in enumerate(zip(found, expected, strict=True)):
             yield from differences(
-                here,
-                there,
-                place=f"{place}[{number}]",
-                others=others,
-                rounding=rounding,
+                here, there, place=f"{place}[{number}]", rounding=rounding
             )
     elif isinstance(found, float) and isinstance(expected, float):
         if not math.isclose(found, expected, rel_tol=rounding):

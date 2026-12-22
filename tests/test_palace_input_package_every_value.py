@@ -1,4 +1,4 @@
-"""A package is refused when any one value of any of its records is another one.
+"""A package is refused when any one value of any of its records is another one, or a record has another field.
 
 The check writes the records again and compares them whole.  Here each value of each record is changed by itself, so a
 field that a new version adds and the check leaves out fails this test.  What the check cannot know is stated: it
@@ -64,20 +64,18 @@ STATED_ONCE = {
         "meshing.budgets.*",
         "meshing.gmsh_version",
         "meshing.linear_mesh.bad_before_moves",
-        "meshing.linear_mesh.local_sizes",
         "meshing.linear_mesh.min_gamma",
         "meshing.linear_mesh.min_quality",
         "meshing.linear_mesh.moved_nodes",
         "meshing.linear_mesh.sized_curves",
-        "meshing.linear_mesh.smallest_local_size_um",
         "meshing.mesher.algorithm_2d",
         "meshing.mesher.high_order_optimize",
         "meshing.quality_report.sha256",
         "meshing.recipe.*",
         "meshing.repair.*",
-        "meshing.rounds",
+        "meshing.threshold",
     ),
-    PROVENANCE: ("component_top_cell", "scgsim_version"),
+    PROVENANCE: ("scgsim_version",),
     # The returned run the mesh was copied from, which is not in the package.
     REUSED_MESH_RECORD: (
         "changed_values.*.from",
@@ -107,8 +105,10 @@ def another(value: object) -> object:
     """A value of the same kind."""
     if isinstance(value, bool):
         return not value
-    if isinstance(value, int | float):
+    if isinstance(value, int):
         return value + 1
+    if isinstance(value, float):
+        return 0.9 * value or 1.0
     if is_sha256(value):
         return value[::-1]
     return f"{value}x" if isinstance(value, str) else "x"
@@ -171,3 +171,45 @@ def test_no_other_value_is_accepted_than_the_stated_ones(tmp_path, name):
             if accepts(with_another(package, tmp_path, path, place))
         }
         assert accepted == stated_once, path
+
+
+def objects(record: Any, place: tuple = ()) -> Iterator[tuple]:
+    """The place of each object in ``record``, itself included."""
+    if isinstance(record, dict):
+        yield place
+    if isinstance(record, dict | list):
+        steps = record if isinstance(record, dict) else range(len(record))
+        for step in steps:
+            yield from objects(record[step], (*place, step))
+
+
+@pytest.mark.parametrize("name", PACKAGES)
+def test_a_field_scgsim_does_not_write_is_refused(tmp_path, name):
+    """Nothing reads such a field, so it could carry anything, such as a folder of the computer it was written on.
+
+    Only the parameters of a recipe have names the check cannot know: a sizing recipe can be the user's own.
+    """
+    write, records = PACKAGES[name]
+    package = write(tmp_path)
+    files = files_of(package)
+    # The check does not count the mesh again that the manifest of a reused one describes.
+    for path in sorted(files.keys() & {*records, MESH_MANIFEST}):
+        last = {name_of(place): place for place in objects(json.loads(files[path]))}
+        accepted = {
+            found
+            for found, place in last.items()
+            if accepts(
+                repacked(
+                    package,
+                    tmp_path,
+                    change_json(
+                        path,
+                        lambda record, place=place: (
+                            at(record, place) if place else record
+                        ).update(note="text"),
+                    ),
+                )
+            )
+        }
+        free = {"meshing.recipe.parameters"} if path == MESH_MANIFEST else set()
+        assert accepted == free, path

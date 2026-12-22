@@ -95,7 +95,6 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
         "scgsim_version": "4.3.0",
         "route": "B",
         "geometry_authority": SGB_RUNTIME_AUTHORITY,
-        "component_top_cell": "chip",
         "run_dir": ".",
         "stack_path": SOURCE_STACK,
         "xao_path": "geometry/semantic_geometry_route_b.xao",

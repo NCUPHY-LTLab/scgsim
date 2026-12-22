@@ -46,7 +46,7 @@ from scgsim.refusal import Declared, found_text, internal
 
 from ..source.layout_ports import GeometryBuildRequest
 from .controls import MeshControls
-from .manifest import SGB_RUNTIME_AUTHORITY, build_mesh_manifest
+from .manifest import SGB_RUNTIME_AUTHORITY, build_mesh_manifest, fallback_text
 from .physical_groups import Groups, groups_from_sidecar
 from .process import lower_mesh_in_worker
 from .source import route_a_thin_film_provenance, scgsim_version
@@ -163,7 +163,6 @@ class RouteGeometry:
     paths: BuildPaths
     artifacts: SgbArtifacts
     route: str
-    top_cell: str
     route_a_thin_film: dict[str, Any] | None
     build_input: dict[str, Any]
 
@@ -196,7 +195,7 @@ def build_route_geometry(
     )
     thin_film = route_a_thin_film_provenance(request.stack, route)
     paths = _prepare_paths(output_dir, route)
-    top_cell = _write_sources(request.written_stack(), request.gds_bytes, paths)
+    _write_sources(request.written_stack(), request.gds_bytes, paths)
     artifacts = build_banded_geometry(
         request.geometry_input,
         request.representation,
@@ -204,9 +203,7 @@ def build_route_geometry(
         surface_epr_specs=request.surface_epr_specs,
         output_dir=paths.geometry_dir,
     )
-    return RouteGeometry(
-        paths, artifacts, route, top_cell, thin_film, request.identity()
-    )
+    return RouteGeometry(paths, artifacts, route, thin_film, request.identity())
 
 
 def _refuse_bands_narrower_than_a_face(
@@ -299,8 +296,8 @@ def _prepare_paths(output_dir: str | Path, route: str) -> BuildPaths:
 
 def _write_sources(
     stack: Mapping[str, Any], source_gds_bytes: bytes, paths: BuildPaths
-) -> str:
-    """Write the plan's GDS bytes and the stack paired with them; return the plan's top cell."""
+) -> None:
+    """Write the plan's GDS bytes and the stack paired with them."""
     if not isinstance(source_gds_bytes, bytes):
         raise TypeError(
             internal(
@@ -319,15 +316,8 @@ def _write_sources(
                 + found_text(observed, wanted)
             )
         )
-    top_cell = stack.get("metadata", {}).get("top_cell_name")
-    if not isinstance(top_cell, str) or not top_cell:
-        raise ValueError(
-            internal("plan stack requires top_cell_name" + ": " + found_text(top_cell))
-        )
     paths.gds_path.write_bytes(source_gds_bytes)
     paths.stack_path.write_text(json_text(dict(stack)), encoding="utf-8")
-
-    return top_cell
 
 
 def _route_provenance(built: RouteGeometry) -> dict[str, Any]:
@@ -342,7 +332,6 @@ def _route_provenance(built: RouteGeometry) -> dict[str, Any]:
             else {}
         ),
         "geometry_authority": SGB_RUNTIME_AUTHORITY,
-        "component_top_cell": built.top_cell,
         "run_dir": ".",
         "stack_path": paths.relative(paths.stack_path),
         "xao_path": paths.relative(artifacts.xao),
@@ -370,7 +359,9 @@ def _meshing_record(
     meshed: MeshResult, observed: Mapping[str, Any], paths: BuildPaths
 ) -> dict[str, Any]:
     """The meshing section of the manifest: the settings and report of the module, and the written mesh."""
-    report = meshed.report
+    report, linear_mesh = meshed.report, dict(meshed.report["mesh"] or {})
+    if linear_mesh.get("fallback") is not None:
+        linear_mesh["fallback"] = fallback_text(report["mesher"]["algorithm_3d"])
     return {
         "recipe": report["recipe"],
         "repair": report["repair"],
@@ -380,7 +371,7 @@ def _meshing_record(
         "quality_measure": report["quality_measure"],
         "stop": report["stop"],
         "rounds": report["rounds"],
-        "linear_mesh": report["mesh"],
+        "linear_mesh": linear_mesh,
         "quality_report": {
             "path": paths.relative(meshed.report_path),
             "sha256": hashlib.sha256(meshed.report_path.read_bytes()).hexdigest(),

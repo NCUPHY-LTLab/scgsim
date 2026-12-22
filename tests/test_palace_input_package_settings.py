@@ -439,7 +439,7 @@ NEVER_WRITTEN = {
     "a sweep nobody can list": (
         "Driven",
         in_config(*SWEEP, NSample=10**12, Freq=[1.0]),
-        "more than can be checked",
+        "and a package at most 1048576",
     ),
     "a sweep of nothing": (
         "Driven",

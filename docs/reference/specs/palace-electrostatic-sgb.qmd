@@ -242,7 +242,7 @@ The numbers only show the form; the thresholds are yours.
 
 | Quantity | On | Each pass reads |
 |---|---|---|
-| `Capacitance.element(a, b)`, `.diagonal()`, `.sub_diagonal(offset=1)`, `.off_diagonal()`, `.matrix()`, `.elements([(a, b), ...])` | `ElectrostaticSim` | Elements `C[a][b]` of the Maxwell matrix in `terminal-C.csv`, named by terminal. `sub_diagonal` pairs terminals `offset` apart in the order they were added; `off_diagonal` and `matrix` take each pair of different terminals once. |
+| `Capacitance.element(a, b)`, `.diagonal()`, `.sub_diagonal(offset=1)`, `.off_diagonal()`, `.matrix()`, `.elements([(a, b), ...])` | `ElectrostaticSim` | Elements `C[a][b]` of the Maxwell matrix in `terminal-C.csv`, named by terminal. `sub_diagonal` pairs terminals `offset` apart in the order they were added; `off_diagonal` and `matrix` take each pair of different terminals once. A report puts a terminal's name in quotation marks when it has a bracket, comma, colon or quotation mark: `C["pad, left"][ground]`. |
 | `ModeFrequency(modes=None)` | `EigenmodeSim` | `Re{f}` of each selected mode in `eig.csv`, in GHz; `None` selects every computed mode. |
 | `SurfaceEpr(interface_kind, margin_um=None, modes=None, terminals=None)` | both | The participation of one interface type: the sum over its whole-surface rows, or over its margin rows at `margin_um`. One number per mode (`modes=`, Eigenmode) or per excitation (`terminals=`, Electrostatic); `None` selects all. `SurfaceEpr.each("MA", "MS", "SA")` declares one criterion per type with one threshold. |
 | `ErrorIndicator()` | both | The `Norm` Palace writes to `error-indicators.csv`. |

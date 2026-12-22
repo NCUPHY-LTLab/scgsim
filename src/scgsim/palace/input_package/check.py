@@ -3,7 +3,8 @@
 ``check_input_package`` reads the archive once.  Its files must be exactly the ones its record lists and its
 problem and route allow (``contents``), each with the listed size and SHA-256, and the record must have the
 expected id.  Then the content: every record is JSON of a version this SCGSim reads, the mesh is one
-(``mesh_file``), and ``config.json`` names no file but the run folder's own (``config_values``).  Last, the records
+(``mesh_file``), ``config.json`` names no file but the run folder's own (``config_values``), and no record names a
+folder of another computer (``record_texts``).  Last, the records
 must describe one model of one problem, by the checks a returned run folder passes (``results``), so that a package
 which passes is not refused when its result is read, and the model summary must be the one of these files
 (``summary``).  ``mesh_records`` compares the mesh with the records of it; ``geometry_records`` and
@@ -88,7 +89,8 @@ from .geometry_records import note_geometry_records
 from .mesh_file import MeshContents, mesh_contents
 from .mesh_records import note_mesh_records
 from .package import InputPackage
-from .problems import MOST_PROBLEMS, Problems, require_equal
+from .problems import MOST_PROBLEMS, Problems, differences, require_equal
+from .record_texts import note_local_paths
 from .summary import (
     ConvergenceSummary,
     InputPackageSize,
@@ -162,6 +164,7 @@ def checked_package(
         note_config_values(
             records[CONFIG], record["problem"], mesh=mesh, problems=problems
         )
+    note_local_paths(records, problems)
     # The checks across the records say nothing useful of a package that is not whole.
     problems.refuse_any()
     plan = None
@@ -285,6 +288,9 @@ def _note_model(
     with problems.noted(CONVERGENCE_PLAN):
         if plan is not None:
             require_equal("problem", plan.problem, problem)
+            stated = records[CONVERGENCE_PLAN]
+            for name, here, there in differences(stated, plan.to_payload()):
+                raise ValueError(f"{name}: {found_text(here, there)}")
             require_countable_sweep(config)
             require_plan_of_config(plan, PlanContext.of(config, index_map))
             convergence_summary(plan)  # Refuses a name that cannot be shown.

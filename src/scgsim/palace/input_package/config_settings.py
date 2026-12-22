@@ -30,7 +30,7 @@ from scgsim.palace.source.transforms import validate_positive_number
 from .problems import Problems, require_equal
 
 _MOST_FREQUENCIES = 1 << 20
-"""More frequencies than a run solves; the check lists them to compare them."""
+"""More frequencies than a run has; the check lists them to compare them."""
 _IMPEDANCE = "resistance_ohm"
 """The one circuit value of an excited port, its reference impedance."""
 
@@ -78,7 +78,7 @@ def require_countable_sweep(config: Mapping[str, Any]) -> None:
     )
     if stated > _MOST_FREQUENCIES:
         raise ValueError(
-            f"the sweep of {CONFIG} has {stated} frequencies, more than can be checked"
+            f"the sweep of {CONFIG} has {stated} frequencies, and a package at most {_MOST_FREQUENCIES}"
         )
 
 

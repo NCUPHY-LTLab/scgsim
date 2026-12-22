@@ -24,17 +24,18 @@ from scgsim.contracts.palace_run_folder import (
     iteration_number,
     mesh_input,
 )
-from scgsim.meshing.findings import QUALITY_MEASURE
-from scgsim.meshing.repair import STOP_CLEAN, STOP_REPORT_ONLY
-from scgsim.meshing.report import MEASURED_ON
 from scgsim.palace.mesh.summary import mesh_summary
 from scgsim.palace.reports.plotting import card_html, mesh_summary_html
 from scgsim.refusal import found_text
 
 from .contents import PackagedFile, is_sha256
 from .mesh_file import MeshContents, MeshGroup
+from .meshing_record import require_fields, require_meshing_record
 from .problems import Problems, differences, require_equal
 
+_REUSED_MESH = ("changed_values", "mesh", "schema", "source")
+_RETURNED_RUN = ("handoff_id", "mesh", "mesh_elements", "palace", "pass", "problem")
+_RETURNED_PALACE = ("git_tag", "release")
 _ROUNDING = 1e-9
 """Lengths are compared but for this part of them: a mean depends on the order in which its terms are added."""
 
@@ -50,8 +51,7 @@ def note_mesh_records(
     with problems.noted(MESH_MANIFEST):
         stated_order = manifest["meshing"]["mesher"]["geometry_order"]
         require_equal("meshing.mesher.geometry_order", stated_order, contents.order)
-        _require_linear_mesh(manifest["meshing"])
-        _require_delivered_mesh(manifest["meshing"])
+        require_meshing_record(manifest["meshing"])
         if mesh == MESH:
             _require_built_mesh(manifest, contents)
             _require_report_of_mesh(manifest)
@@ -61,6 +61,7 @@ def note_mesh_records(
     with problems.noted(REUSED_MESH_RECORD if reused is not None else mesh):
         require_equal("the mesh to solve", mesh, mesh_input(reused))
         if reused is not None:
+            require_fields("the record", reused, _REUSED_MESH)
             require_equal("mesh", reused["mesh"], dict(file))
             _require_returned_run(reused["source"])
             _require_copied_mesh(reused["source"], file)
@@ -69,10 +70,12 @@ def note_mesh_records(
 
 def _require_returned_run(source: Mapping[str, Any]) -> None:
     """The returned run and its Palace have the form ``reuse_mesh`` states them in; None is a Palace it did not record."""
+    require_fields("source", source, _RETURNED_RUN)
+    require_fields("source.palace", source["palace"], _RETURNED_PALACE)
     if not is_sha256(source["handoff_id"]):
         found = found_text(source["handoff_id"], "a SHA-256")
         raise ValueError(f"source.handoff_id: {found}")
-    for field in ("git_tag", "release"):
+    for field in _RETURNED_PALACE:
         stated = source["palace"][field]
         if not (stated is None or isinstance(stated, str)):
             found = found_text(stated, "a text or null")
@@ -145,54 +148,17 @@ def _require_built_mesh(manifest: Mapping[str, Any], contents: MeshContents) -> 
                 f"{_shown(expected)}, and in the mesh it is {_shown(found)}"
             )
     meshing = manifest["meshing"]
-    found, stated = contents.statistics, meshing["statistics"]
+    kinds = [dict(kind) for kind in meshing["statistics"]["element_types"]]
+    for kind in kinds:
+        del kind["reference_coordinates"]  # Of Gmsh, not of the mesh.
+    found, stated = (
+        contents.statistics,
+        {**meshing["statistics"], "element_types": kinds},
+    )
     for name, there, here in differences(stated, found, rounding=_ROUNDING):
         raise ValueError(
             f"does not describe {MESH}: statistics.{name}: {found_text(there, here)}"
         )
-
-
-def _require_linear_mesh(meshing: Mapping[str, Any]) -> None:
-    """What the manifest states of the mesh before its order was raised: the same corners and tetrahedra."""
-    stated, counted = (
-        meshing["linear_mesh"],
-        meshing["statistics"]["tetrahedral_topology"],
-    )
-    for field, expected in (
-        ("nodes", counted["vertices"]),
-        ("tetrahedra", counted["tetrahedra"]),
-        ("geometry_order", meshing["mesher"]["geometry_order"]),
-    ):
-        require_equal(f"meshing.linear_mesh.{field}", stated[field], expected)
-
-
-def _require_delivered_mesh(meshing: Mapping[str, Any]) -> None:
-    """What the manifest states of the meshing is what ``mesh()`` records of a mesh it delivers.
-
-    It delivers a mesh within the budgets whose elements all reach the threshold; only a recipe that reports the
-    quality without requiring it (``GmshDefaultRecipe``) has one with elements below.
-    """
-    stated, budgets = meshing["linear_mesh"], meshing["budgets"]
-    clean = stated["min_quality"] >= meshing["threshold"]
-    same_algorithm = stated["algorithm_3d"] == meshing["mesher"]["algorithm_3d"]
-    for field, found, expected in (
-        ("quality_measure", meshing["quality_measure"], QUALITY_MEASURE),
-        ("linear_mesh.measured_on", stated["measured_on"], MEASURED_ON),
-        ("stop", meshing["stop"], STOP_CLEAN if clean else STOP_REPORT_ONLY),
-        ("whether linear_mesh.bad_count is 0", stated["bad_count"] == 0, clean),
-        (
-            "whether linear_mesh.fallback is None",
-            stated["fallback"] is None,
-            same_algorithm,
-        ),
-    ):
-        require_equal(f"meshing.{field}", found, expected)
-    for field, found, most in (
-        ("rounds", meshing["rounds"], budgets["max_rounds"]),
-        ("linear_mesh.tetrahedra", stated["tetrahedra"], budgets["max_tetrahedra"]),
-    ):
-        if not 0 <= found <= most:
-            raise ValueError(f"meshing.{field}: {found_text(found, f'at most {most}')}")
 
 
 def _require_report_of_mesh(manifest: Mapping[str, Any]) -> None:

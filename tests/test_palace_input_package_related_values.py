@@ -20,7 +20,7 @@ from palace_input_package_support import (
     simulation,
 )
 from palace_sgb_support import FILM
-from test_palace_input_package_variants import Model, meshed
+from test_palace_input_package_variants import MODELS, Model, meshed
 from test_palace_reuse_mesh import returned_run, reused_package
 
 from scgsim.contracts.palace_run_folder import (
@@ -121,17 +121,22 @@ def with_meshing(package: Packed, directory, changed: dict[str, object]) -> Pack
     return repacked(package, directory, change_json(MESH_MANIFEST, change))
 
 
-BELOW = {"linear_mesh.min_quality": 0.001, "linear_mesh.bad_count": 3}
+BELOW = {"linear_mesh.min_quality": 0.001, "linear_mesh.bad_count": 1}
+REPAIRED = {
+    "rounds": 2,
+    "linear_mesh.local_sizes": 3,
+    "linear_mesh.smallest_local_size_um": 0.5,
+}
+OTHER_ALGORITHM = {
+    "linear_mesh.algorithm_3d": 10,
+    "linear_mesh.fallback": "algorithm 1 made no mesh",
+}
 
 
 @pytest.mark.parametrize(
     "changed",
-    [
-        {**BELOW, "stop": "report_only"},
-        {"linear_mesh.algorithm_3d": 10, "linear_mesh.fallback": "it crashed"},
-        {"rounds": 0, "budgets.max_rounds": 0},
-    ],
-    ids=["a recipe that only reports", "the other algorithm", "no repair"],
+    [OTHER_ALGORITHM, REPAIRED, {"budgets.max_rounds": 0}],
+    ids=["the other algorithm", "a repair", "no repair"],
 )
 def test_the_record_of_a_mesh_that_is_delivered_is_accepted(package, tmp_path, changed):
     """``mesh()`` can record each of these."""
@@ -144,12 +149,26 @@ def test_the_record_of_a_mesh_that_is_delivered_is_accepted(package, tmp_path, c
         BELOW,
         {"stop": "report_only"},
         {"stop": "rounds"},
-        {"linear_mesh.bad_count": 3},
+        {**BELOW, "stop": "report_only"},  # The recipe does not only report.
+        {"linear_mesh.bad_count": 1},
         {"linear_mesh.min_quality": 0.001},
         {"threshold": 0.9},
         {"linear_mesh.algorithm_3d": 10},
-        {"linear_mesh.fallback": "it crashed"},
-        {"budgets.max_rounds": 0},
+        {"linear_mesh.fallback": "algorithm 1 made no mesh"},
+        {**OTHER_ALGORITHM, "linear_mesh.fallback": None},
+        # What Gmsh said can name a folder.
+        {**OTHER_ALGORITHM, "linear_mesh.fallback": 'File "/home/user/a.py"'},
+        {**REPAIRED, "budgets.max_rounds": 1},
+        {**REPAIRED, "rounds": 0},
+        {**REPAIRED, "linear_mesh.local_sizes": 0},
+        {**REPAIRED, "linear_mesh.smallest_local_size_um": None},
+        {**REPAIRED, "linear_mesh.smallest_local_size_um": -1.0},
+        {"linear_mesh.bad_before_moves": 10**9},
+        {"linear_mesh.moved_nodes": 10**9},
+        {"linear_mesh.sized_curves": "many"},
+        {"linear_mesh.min_quality": 1.5},
+        {"linear_mesh.min_gamma": "good"},
+        {"gmsh_version": 4.15},
         {"budgets.max_tetrahedra": 1},
         {"rounds": -1},
         {"quality_measure": "gamma"},
@@ -162,6 +181,53 @@ def test_the_record_of_a_mesh_that_is_not_delivered_is_refused(
     """``mesh()`` stops with an error then, or records it otherwise; a report would show the numbers."""
     problems = with_meshing(package, tmp_path, changed).problems()
     assert problems == [(MESH_MANIFEST, "inconsistent_records")]
+
+
+@pytest.fixture(scope="module")
+def reported(tmp_path_factory):
+    """A package whose recipe only reports the quality, with elements of its mesh below the threshold."""
+    directory = tmp_path_factory.mktemp("reported")
+    model = MODELS["Eigenmode"]["a mesh of any quality"]
+    sim = meshed("Eigenmode", "B", model, directory)
+    sim.write_config()
+    meshing = sim.mesh_summary()["meshing"]
+    assert meshing["stop"] == "report_only"
+    assert meshing["linear_mesh"]["bad_count"] > 0
+    return packed(sim, directory / "input.tar.gz")
+
+
+def test_a_mesh_below_the_threshold_is_of_the_recipe_that_only_reports(
+    reported, tmp_path
+):
+    """``GmshDefaultRecipe`` meshes once, and counts the elements that are below."""
+    reported.check()
+    for changed in (
+        {"recipe.name": "features"},
+        {"stop": "clean"},
+        REPAIRED,
+        *({"linear_mesh.bad_count": count} for count in (0, -1, 1.5, 10**9, True)),
+    ):
+        problems = with_meshing(reported, tmp_path, changed).problems()
+        assert problems == [(MESH_MANIFEST, "inconsistent_records")], changed
+
+
+@pytest.mark.parametrize("kind", [0, 1], ids=["triangle", "tetrahedron"])
+def test_the_reference_points_are_the_nodes_of_the_element(package, tmp_path, kind):
+    """A view of the fields puts the nodes of a curved element in place by them."""
+    for spoil in (
+        lambda points: points.reverse(),
+        lambda points: points.pop(),
+        lambda points: points.extend([0.0] * 3),
+        lambda points: points.__setitem__(-1, 0.5),
+        lambda points: points.__setitem__(0, "0"),
+    ):
+
+        def change(manifest: Any, spoil: Any = spoil) -> None:
+            types = manifest["meshing"]["statistics"]["element_types"]
+            spoil(types[kind]["reference_coordinates"])
+
+        changed = repacked(package, tmp_path, change_json(MESH_MANIFEST, change))
+        assert changed.problems() == [(MESH_MANIFEST, "inconsistent_records")]
 
 
 # ---- The pass of a reused mesh -----------------------------------------------------------------------------
@@ -223,7 +289,7 @@ def test_the_mesh_of_a_pass_is_where_a_run_has_it(
         (2, 1, "results/palace/iteration1/palace.meshgz"),
         (2, 1, "results/palace/palace.meshgz"),
         (2, 2, "elsewhere/iteration2/palace.meshgz"),
-        (2, 2, "/results/palace/iteration2/palace.meshgz"),
+        (2, 2, "../results/palace/iteration2/palace.meshgz"),
     ],
 )
 def test_a_pass_no_run_has_that_mesh_of_is_refused(
@@ -280,6 +346,8 @@ def set_palace(**stated: object) -> Callable[[Any], None]:
         lambda record: record["source"].pop("palace"),
         lambda record: record["source"].update(handoff_id="none"),
         lambda record: record["source"].pop("handoff_id"),
+        lambda record: record.update(changed_values=""),
+        lambda record: record.update(changed_values={}),
     ],
 )
 def test_a_returned_run_that_is_not_stated_as_one_is_refused(reused, tmp_path, change):
