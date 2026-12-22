@@ -175,7 +175,8 @@ to three headings, `### Breaking`, `### Added` and `### Fixed`, each a list.
 The most severe heading decides which number rises from the section below:
 Breaking the first, Added the middle, Fixed the last, and the numbers after it
 go to 0. The section, from its first line to its last item, is the notes of its
-GitHub Release, so write its links as full URLs.
+GitHub Release, so write its links as full URLs; for a documentation page, this
+version's: `https://ncuphy-ltlab.github.io/scgsim/v<version>/docs/...`.
 
 **A changed contract is Breaking.** A result or run contract states its version
 in `src/` in one of three forms: a string `<name>.v<N>` (or
@@ -209,7 +210,8 @@ Without `--base` it checks only the copies and `CHANGELOG.md`.
    finds a version without its tag. It builds the wheel from the commit,
    installs it in a clean environment, imports it and checks that the packaged
    documentation is this version's; then it makes the tag `v<version>` and the
-   GitHub Release, whose notes come from `CHANGELOG.md`. A push whose version
+   GitHub Release, whose notes come from `CHANGELOG.md` and which carries the
+   [files that were checked](#install-from-the-release-files). A push whose version
    already has its tag does nothing. The Documentation Pages workflow publishes
    the release's pages from the same push.
 4. Downstream projects pin the tag.
@@ -217,7 +219,65 @@ Without `--base` it checks only the copies and `CHANGELOG.md`.
 When two releases merge into `develop` before one promotion, only the higher
 one gets a tag, and its Release notes carry the lower one's section as well. A
 manual run of the Release workflow, and a pull request that changes the
-workflow or the check, runs every step except the tag and the Release.
+workflow, the check, `pyproject.toml` or `uv.lock`, runs every step except the
+tag and the Release.
+
+### Install from the Release files
+
+From 4.3.0, each GitHub Release carries three files, for a host that installs
+only versions it has registered:
+
+| File | What it is |
+|---|---|
+| `scgsim-<version>-py3-none-any.whl` | the wheel the Release workflow built and checked |
+| `scgsim-<version>-requirements.txt` | the base dependencies, each locked to the version and the SHA-256 in `uv.lock` |
+| `SHA256SUMS` | the SHA-256 of the two files above |
+
+When the host registers a version, it checks the download with `SHA256SUMS` and
+writes the two SHA-256 values into its own records. It installs with those
+recorded values, never with a `SHA256SUMS` downloaded later: that file comes
+from the same Release as the files, so it finds a damaged download, not a
+replaced one.
+
+The steps need Bash, GNU `sha256sum`, and a `python3` that is 3.12 or 3.13 and
+whose `venv` makes an environment with pip; on Debian and Ubuntu that takes the
+`python3-venv` package. Run them where the two files are, in a folder that only
+the installing user can write to:
+
+```bash
+mkdir -m 700 scgsim-<version> &&
+cp scgsim-<version>-py3-none-any.whl scgsim-<version>-requirements.txt scgsim-<version>/ &&
+sha256sum --check --strict <<'RECORDED' &&
+<recorded SHA-256 of the wheel>  scgsim-<version>/scgsim-<version>-py3-none-any.whl
+<recorded SHA-256 of the list>  scgsim-<version>/scgsim-<version>-requirements.txt
+RECORDED
+python3 -I -m venv scgsim-<version> &&
+PIP_CONFIG_FILE=/dev/null scgsim-<version>/bin/python -I -m pip --isolated install --require-hashes --only-binary :all: -r scgsim-<version>/scgsim-<version>-requirements.txt &&
+PIP_CONFIG_FILE=/dev/null scgsim-<version>/bin/python -I -m pip --isolated install --no-deps scgsim-<version>/scgsim-<version>-py3-none-any.whl &&
+scgsim-<version>/bin/python -I -c "import scgsim"
+```
+
+Each step runs only when the one before it succeeded. Every install gets a
+folder of its own, and `mkdir` stops when the folder exists: earlier installs
+stay as they are, and pip never meets a dependency that is already installed,
+which it would keep without checking its hash. The files are copied there first,
+and the copies are both compared and installed, so a download that is replaced
+meanwhile changes nothing. `-m 700` keeps other users out of the folder; if they
+need this SCGSim, open it to them after the last step. `--only-binary :all:`
+keeps pip from building a dependency from its source, which would download build
+tools that the list does not lock. `-I`, `--isolated` and
+`PIP_CONFIG_FILE=/dev/null` keep the host's `PYTHONPATH`, `PIP_*` variables and
+pip configuration files from sending the install elsewhere; a host that reaches
+PyPI through a mirror adds `--index-url` to the first `pip` line. The last line
+fails unless SCGSim is in the new folder. If a step after `mkdir` fails, remove
+that folder before you try again. The list covers the base package only, without
+the extras that build a mesh or start a solver's application.
+
+The `publish` job uses the files the `build` job checked, which GitHub keeps for
+7 days. If `publish` fails, rerun it within that time; later, rerun all jobs of
+the run, which builds and checks the files again from the same commit. A job
+that was cut off while it uploaded can leave a draft of the Release, which has
+no tag yet: delete that draft on the Releases page before you rerun.
 
 <a id="engineering-convergence"></a>
 
