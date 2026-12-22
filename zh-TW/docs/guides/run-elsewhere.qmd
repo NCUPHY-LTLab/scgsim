@@ -1,7 +1,7 @@
 ---
 lang: zh-TW
 title: "執行已準備的模型"
-description: "已準備的模型附帶的執行腳本、各 Palace 執行設定產生的命令列，如何在另一台電腦執行並取回結果，以及如何用不含腳本的輸入套件，讓別人執行你的模型。"
+description: "已準備的模型附帶的執行腳本、各 Palace 執行設定產生的命令列，如何在已有的 Slurm 作業裡執行，如何在另一台電腦執行並取回結果，以及如何用不含腳本的輸入套件，讓別人執行你的模型。"
 scgsim-kind: "course"
 scgsim-status: "CONVERGING"
 scgsim-id: "docs/course/execute"
@@ -15,9 +15,10 @@ aliases:
 |---|---|
 | 在這台電腦執行 Palace（`direct-local`） | `bash run_palace.sh` |
 | 以 Slurm 執行 Palace（`slurm-single-node`、`slurm-multi-node`） | `sbatch run_palace.sbatch` |
+| 同上，但[在已有的 Slurm 作業裡](#inside-a-job)執行 | `bash run_palace.sbatch` |
 | AEDT（HFSS、Q3D、Q2D） | `bash run_aedt.sh` |
 
-腳本會先確認求解器接受這份輸入，再開始求解，並記錄執行如何結束。在多個 Slurm 節點上，它還會先檢查節點。本頁列出各種 Palace 執行設定（profile）產生的命令列、求解器電腦需要什麼、如何把執行資料夾搬過去再搬回來，以及如何[讓別人執行你的模型](#input-package)，由他用自己的設定執行。
+腳本會先確認求解器接受這份輸入，再開始求解，並記錄執行如何結束。在多個 Slurm 節點上，它還會先檢查節點。本頁列出各種 Palace 執行設定（profile）產生的命令列、如何在已有的 Slurm 作業裡執行、求解器電腦需要什麼、如何把執行資料夾搬過去再搬回來，以及如何[讓別人執行你的模型](#input-package)，由他用自己的設定執行。
 
 ## 一個例子 {#example}
 
@@ -78,8 +79,10 @@ PALACE_PROCESSES=16
 PALACE_THREADS=1
 PALACE_COMMAND_STYLE=binary
 { module load palace/0.18.1; } || { echo 'setup command failed' >&2; exit 2; }
-srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
+logged srun $STEP_LAYOUT "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 ```
+
+`logged` 與 `$STEP_LAYOUT` 只有[在已有的作業裡執行](#inside-a-job)時才有作用。以 `sbatch` 提交時，最後一行就是上表的 `srun` 命令。
 
 上表背後的規則：
 
@@ -88,6 +91,29 @@ srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 - 在 Slurm 下，由 `srun` 在作業內啟動 Palace 程式。Slurm 設定只接受 `"binary"`；`resources={"launcher": ...}` 可以換掉 `srun`。`slurm-single-node` 需要 `nodes=1`；`slurm-multi-node` 至少要兩個節點，並要求 `mem` 或 `mem_per_cpu`。其他鍵，例如 `partition` 或 `account`，也會成為 `#SBATCH` 行。
 - `setup_commands` 依序在 Palace 之前執行；任一條失敗，腳本就停止。
 - 這些數字依你的電腦或配額決定，SCGSim 不給建議值。[執行設定參考](../reference/specs/execution-profiles.qmd)列出每個鍵，並說明哪些設定實際執行過。
+
+## 在已有的 Slurm 作業裡執行 {#inside-a-job}
+
+已經有一個執行中的 Slurm 作業時，不必再提交腳本，在作業裡用 `bash` 啟動它就可以。這樣可以在一個作業裡做好幾次執行，也適合先給你一個作業、再在裡面執行你的命令的平台：
+
+```bash
+#!/bin/bash
+#SBATCH --nodes=1
+#SBATCH --ntasks=16
+#SBATCH --cpus-per-task=1
+#SBATCH --time=04:00:00
+
+bash runs/attempt-01/run_palace.sbatch
+bash runs/attempt-02/run_palace.sbatch
+```
+
+用 `salloc` 開啟的作業，直接輸入同樣的 `bash` 命令。從哪個資料夾啟動都可以：每次執行都讀寫腳本所在的那個執行資料夾。記錄檔照常寫在該資料夾的 `logs/`，同時也出現在作業的輸出。
+
+- **資源由作業決定。** `run_palace.sbatch` 裡的 `#SBATCH` 行在這裡沒有作用，時限也是。作業的節點、行程、CPU 與記憶體，至少要有你準備時指定的數量。作業比較大時，Palace 仍使用你準備時的數字。
+- **作業太小時，Palace 不會啟動。** 腳本以代碼 5 結束，記錄檔的最後一行說明缺少什麼。
+- **啟動時不要加 `srun`。** `srun` 以及 `srun --pty bash` 開啟的 shell，已經占用 Palace 需要的 CPU，所以腳本會拒絕在那裡啟動。不在 Slurm 作業裡時，它也會拒絕。
+
+比較的確切內容，以及和 `sbatch` 不同的地方，見[執行設定參考](../reference/specs/execution-profiles.qmd#inside-a-job)。
 
 ## 節點檢查 {#node-check}
 

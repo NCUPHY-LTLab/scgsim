@@ -16,6 +16,21 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.4.0
+
+### Added
+
+- Palace: a Slurm run script also runs inside a job you already have. Start it
+  there with `bash <run folder>/run_palace.sbatch`, from any folder; one job can
+  do several runs this way. The job decides the resources, and Palace still gets
+  the processes and CPUs the run was prepared with. When the job has fewer nodes,
+  processes, CPUs or less memory than that, Palace does not start: the script
+  exits 5, and the receipt has the new `execution_stage="job_allocation"`.
+  `sbatch run_palace.sbatch` works as before. The script now refuses to run from
+  a copy outside its run folder.
+  [How to use it](https://ncuphy-ltlab.github.io/scgsim/v4.4.0/docs/guides/run-elsewhere.html#inside-a-job)
+  ([#386](https://github.com/NCUPHY-LTLab/scgsim/issues/386))
+
 ## 4.3.0
 
 ### Added

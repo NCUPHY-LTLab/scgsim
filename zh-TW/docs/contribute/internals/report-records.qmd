@@ -76,6 +76,14 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 
 `metadata/source_input.json`（`SourceInput`）是只有這種執行資料夾才有的封存輸入，就像重用網格時的 `reused_mesh.json`。因此交接 ID、憑證與 `resolve_palace_result()` 都會綁定它，不需要更改其他紀錄。
 
+### 在作業裡啟動的 Slurm 腳本 {#palace-direct-start}
+
+`run_palace.sbatch` 由 bash 正在執行的檔案路徑，判斷自己是怎麼啟動的（`palace/run/script.py` 的 `_run_folder_lines`）。旁邊有交接 metadata 時，它就是執行資料夾裡的檔案，是直接啟動的。檔名是 Slurm 給自己那份副本的名稱時，它是以 `sbatch` 提交的，執行資料夾是 `SLURM_SUBMIT_DIR`。其他檔案一律拒絕。環境變數不能用來判斷：直接啟動的腳本會繼承外層作業的所有變數，`SLURM_SUBMIT_DIR` 也在內。Slurm 的手冊沒有寫明副本的名稱，原始碼則有：作業 spool 資料夾裡的 `slurm_script`，以及 `sbatch --container` 時的 `/tmp/slurm/startup`；讀過的版本（21.08 到 25.05）都相同。
+
+直接啟動時，腳本自己完成 `sbatch` 會替它做的事：移除會被 `srun` 當成選項的外層作業變數，依 `resources` 設定 `sbatch` 會設定的變數，把節點數、行程數與 CPU 數寫在 `srun` 的命令列，並讓每個命令經由 `tee` 寫進記錄檔。這條管線在記錄器執行之前就結束，所以憑證記下的是完整記錄檔的雜湊；腳本保留的是命令的結束碼，不是 `tee` 的。記錄檔從空的開始，因為同一個作業裡的第二次執行有相同的作業 ID，而自適應掃頻是否收斂、記憶體是否不足，都是從記錄檔讀出的。
+
+接著，記錄器的 `check-job` 依 `scgsim.contracts.palace_job_allocation` 的規則，把作業和交接的 `requested_resources` 相比，再以求解器的啟動器與配置啟動一次 `true`。任一步失敗時，憑證為 `execution_stage="job_allocation"`、`solver_invoked=false`、`preflight_exit_code` 為 5、`solver_exit_code=null` 與 `ending="not_started"`，腳本以 5 結束；失敗診斷的類別為 `job_allocation`。以 `sbatch` 提交的腳本不執行這一步。
+
 ### 節點檢查 {#palace-node-check}
 
 開啟節點檢查時，腳本在清除舊輸出之後、dry run 之前，執行 `metadata/node_check.py`；它是 `scgsim.palace.run.node_check` 的獨立副本，寫法與憑證記錄器相同。檢查失敗時，記錄器寫出的回傳憑證為 `execution_stage="node_check"`、`solver_invoked=false`、`preflight_exit_code` 為檢查的結束碼（3）、`solver_exit_code=null` 與 `ending="not_started"`，腳本以 3 結束。交接 metadata 的 `node_check` 設定，以及副本的路徑與 SHA-256（`node_check_script`），都屬於執行身分：交接 ID 綁定它們，`resolve_palace_result()` 會拒絕被改過的副本。這種交接的每份回傳憑證，無論寫在檢查之後還是之後的階段，都把 `metadata/node_check.json` 和其他輸出一樣，連同大小與 SHA-256 列在 `output_files` 中（執行資料夾合約的 `node_check_outputs`）。因此 `resolve_palace_result()` 會要求它存在，它和信任報告也都會拒絕遺失或被改過的紀錄。憑證的 `node_check` 摘要這個設定與判定，並寫出紀錄的路徑，本身不另帶雜湊。`node_check` 憑證的失敗診斷，類別為 `node_check`；只有在紀錄已被綁定且與資料夾相符時，才從紀錄讀出證據。檢查的條件與紀錄見[執行設定檔](../../reference/specs/execution-profiles.qmd#node-check)。
@@ -183,5 +191,5 @@ Palace 0.18.1 先在 `iteration<k>/` 完成第 $k$ 回合，才為第 $k+1$ 回�
 - 沒有計畫卻有決定紀錄，或有計畫卻沒有決定紀錄；
 - 結果的某張表格（在頂層或在 `iteration<k>/`）不在回執記載的輸出之中。
 
-在 Slurm 上，`--` 之後的指令是 `srun` 那一行，日誌由排程器寫出。執行器在它自己的 session 中啟動那個指令，並在宣告的準則收斂後以 SIGTERM 停止它；`srun` 的回應是結束它的 step，所以 Palace 的任務會被終止，`srun` 以 137 結束。接著指令碼以回執的判定結束（完成的執行為 0），因為在收斂時停止的求解器即使執行已完成，結束碼也不是 0。它也會在求解前移除先前的 `metadata/palace_convergence_decision.json`。沒有宣告時，指令碼不變：由它自己啟動求解指令。
+在 Slurm 上，`--` 之後的指令是 `srun` 那一行，日誌由排程器寫出；[在作業裡啟動](#palace-direct-start)的腳本則由 `tee` 寫出。執行器在它自己的 session 中啟動那個指令，並在宣告的準則收斂後以 SIGTERM 停止它；`srun` 的回應是結束它的 step，所以 Palace 的任務會被終止，`srun` 以 137 結束。接著指令碼以回執的判定結束（完成的執行為 0），因為在收斂時停止的求解器即使執行已完成，結束碼也不是 0。它也會在求解前移除先前的 `metadata/palace_convergence_decision.json`。沒有宣告時，指令碼不變：由它自己啟動求解指令。
 

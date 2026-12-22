@@ -1,6 +1,6 @@
 ---
 title: "執行設定檔：Palace 在哪裡執行"
-description: "三種 Palace 啟動設定檔，各附一個 resources 範例與它產生的命令，只接受一份 Palace 的設定，Slurm 作業求解前的節點檢查，收斂執行器，交接如何帶出、執行並讀回，以及讓另一台電腦執行模型的輸入套件。"
+description: "三種 Palace 啟動設定檔，各附一個 resources 範例與它產生的命令，在已有的 Slurm 作業裡啟動腳本，只接受一份 Palace 的設定，Slurm 作業求解前的節點檢查，收斂執行器，交接如何帶出、執行並讀回，以及讓另一台電腦執行模型的輸入套件。"
 scgsim-kind: "contract"
 scgsim-status: "STABILIZED"
 scgsim-id: "docs/execution-profiles"
@@ -9,15 +9,15 @@ aliases:
   - ../../execution-profiles.html
 ---
 
-`prepare_handoff(profile=..., executable=..., resources=...)` 寫出執行 Palace 的腳本。三種設定檔擇一：`direct-local` 在一台機器上執行腳本，`slurm-single-node` 與 `slurm-multi-node` 把它提交給 Slurm。本頁列出每種設定檔需要你提供的資源，以及腳本因此執行的命令。SCGSim 從不自行提交工作或啟動 Palace；腳本由你執行。完整的來回流程見[執行已準備的模型](../../guides/run-elsewhere.qmd)。
+`prepare_handoff(profile=..., executable=..., resources=...)` 寫出執行 Palace 的腳本。三種設定檔擇一：`direct-local` 在一台機器上執行腳本，`slurm-single-node` 與 `slurm-multi-node` 在 Slurm 作業裡執行它。本頁列出每種設定檔需要你提供的資源，以及腳本因此執行的命令。SCGSim 從不自行提交工作或啟動 Palace；腳本由你執行。完整的來回流程見[執行已準備的模型](../../guides/run-elsewhere.qmd)。
 
 ## 設定檔 {#fixed-handoff-profiles}
 
 | 設定檔 | 用途 | 你在 `resources` 提供 |
 |---|---|---|
 | `direct-local` | 在一台主機上執行 `run_palace.sh` | 可選的 `processes` 與 `threads`（預設各為 1）及 `command_style` |
-| `slurm-single-node` | 為一個節點提交 `run_palace.sbatch` | `nodes=1`、`ntasks`、`cpus_per_task` |
-| `slurm-multi-node` | 為兩個以上節點提交 `run_palace.sbatch` | 至少 2 的 `nodes`、`ntasks`、`cpus_per_task`，以及 `mem` 或 `mem_per_cpu` |
+| `slurm-single-node` | 在一個節點上執行 `run_palace.sbatch`：提交它，或[在已有的作業裡啟動](#inside-a-job) | `nodes=1`、`ntasks`、`cpus_per_task` |
+| `slurm-multi-node` | 在兩個以上的節點上執行 `run_palace.sbatch`，方式同上 | 至少 2 的 `nodes`、`ntasks`、`cpus_per_task`，以及 `mem` 或 `mem_per_cpu` |
 
 `resources` 不可為空。資源大小由你決定；SCGSim 沒有全站的預設值。你還要提供 Palace 的 `executable`，以及可選的 `setup_commands`（在 Palace 之前執行的 shell 命令，例如載入模組）與 `petsc_options`。
 
@@ -60,12 +60,14 @@ Palace 的 `palace` 腳本會自行啟動 MPI 啟動器（預設為 `mpirun`）�
 PALACE_PROCESSES=16
 PALACE_THREADS=1
 export OMP_NUM_THREADS="$PALACE_THREADS"
-srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
+logged srun $STEP_LAYOUT "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 ```
+
+以 `sbatch` 提交時，`logged` 只是執行它後面的命令，`$STEP_LAYOUT` 是空的，所以啟動 Palace 的就是 `srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"`。只有[在已有的作業裡啟動](#inside-a-job)時，這兩者才有作用。
 
 **`slurm-multi-node`**：`resources={"nodes": 2, "ntasks": 64, "cpus_per_task": 1, "mem_per_cpu": "4G"}` 產生同樣的腳本，但為 `#SBATCH --nodes=2`、`--ntasks=64` 與 `--mem-per-cpu=4G`，並在求解前加上[節點檢查](#node-check)。
 
-`resources` 的其他鍵都成為一行 `#SBATCH`，就像這裡的 `time`，並依名稱排序，所以你給它們的順序不會改變腳本或交接 ID；`launcher`、`command_style`、`threads` 與 `processes` 由腳本自己使用，`output`、`error` 與 `open_mode` 則固定綁定到計算的記錄檔。請以 `sbatch` 提交腳本。`srun` 是啟動器（可用 `launcher` 換成別的），所以 Slurm 設定檔使用 Palace 執行檔與 `command_style="binary"`；包裝腳本在這裡會被拒絕。除非你給 `threads`，`OMP_NUM_THREADS` 就是 `cpus_per_task`。執行檔、啟動器與設定命令都必須符合目標主機；SCGSim 不猜測 MPI 設定。
+`resources` 的其他鍵都成為一行 `#SBATCH`，就像這裡的 `time`，並依名稱排序，所以你給它們的順序不會改變腳本或交接 ID；`launcher`、`command_style`、`threads` 與 `processes` 由腳本自己使用，`output`、`error` 與 `open_mode` 則固定綁定到計算的記錄檔。請在執行資料夾內以 `sbatch` 提交腳本，或[在已有的作業裡啟動它](#inside-a-job)。`srun` 是啟動器（可用 `launcher` 換成別的），所以 Slurm 設定檔使用 Palace 執行檔與 `command_style="binary"`；包裝腳本在這裡會被拒絕。除非你給 `threads`，`OMP_NUM_THREADS` 就是 `cpus_per_task`。執行檔、啟動器與設定命令都必須符合目標主機；SCGSim 不猜測 MPI 設定。
 
 求解之前，每個腳本都以 `--dry-run` 讓 Palace 檢查複製過去的 `config.json`；Palace 拒絕時就不會求解，收據會記錄原因（[細節](palace-electrostatic-sgb.qmd#electrostatic-calls)）。在 `slurm-multi-node` 上，節點檢查先於它執行。
 
@@ -76,14 +78,59 @@ srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 | 結束代碼 | 發生什麼 | 收據 |
 |---|---|---|
 | 0 | 執行完成。 | `status="completed"` |
-| 2 | 執行資料夾不完整、資源紀錄缺少或屬於另一次執行、某個設定命令失敗，或從輸入套件準備的執行遇到 [PETSc 選項檔](#package-petsc)。Palace 沒有啟動。 | 沒有 |
+| 2 | 執行資料夾不完整、資源紀錄缺少或屬於另一次執行、某個設定命令失敗、從輸入套件準備的執行遇到 [PETSc 選項檔](#package-petsc)，或在[不能執行的地方](#inside-a-job-refused)啟動了 Slurm 腳本。Palace 沒有啟動。 | 沒有 |
 | 3 | [節點檢查](#node-check)不通過。Palace 沒有啟動。 | `execution_stage="node_check"` |
 | 3 | Palace 沒有回報錯誤就結束，但執行不完整：缺少某個輸出檔，或某個輸入已改變。 | `execution_stage="solver"` |
 | 4 | 找到的 Palace 不是 [`expected_palace`](#expected-palace) 指定的那一份。沒有求解。 | `execution_stage="config_compatibility"` |
+| 5 | 腳本所在的 Slurm 作業[容不下這次執行](#inside-a-job-check)。Palace 沒有啟動。 | `execution_stage="job_allocation"` |
 | 78 | Palace 在 dry run 中不接受 `config.json`。沒有求解。 | `execution_stage="config_compatibility"` |
 | 其他 | 求解失敗。詳情見記錄檔與收據的 `solver_exit_code`。 | `execution_stage="solver"` |
 
 結束代碼不是 0 的收據都是 `status="failed"`，在求解前寫出的收據則是 `solver_invoked=false`。求解器自己也可能以其中某個數字結束。收據的 `execution_stage` 說明執行停在哪一步。
+
+## 在已有的 Slurm 作業裡執行 {#inside-a-job}
+
+`bash <執行資料夾>/run_palace.sbatch` 會在一個已經開始的 Slurm 作業裡執行這支腳本：可以寫在那個作業的批次腳本裡，也可以在 `salloc` 開啟的 shell 裡輸入。結果、收據與結束代碼都和 `sbatch` 相同，不同的是這些：
+
+| | `sbatch run_palace.sbatch` | 在作業裡 `bash <執行資料夾>/run_palace.sbatch` |
+|---|---|---|
+| 執行資料夾 | 提交時所在的資料夾 | 腳本所在的資料夾，與目前的工作目錄無關 |
+| 節點、CPU、記憶體與時限 | 由 `#SBATCH` 行要求 | 就是那個作業的；`#SBATCH` 行沒有作用 |
+| Palace 的行程數與 CPU 數 | `ntasks` 與 `cpus_per_task` | 相同，作業比較大時也一樣 |
+| 記錄檔 | `logs/palace-<作業 ID>.log` | 同一個檔案，並且也出現在作業自己的輸出 |
+
+腳本由自己所在的位置分辨這兩種方式。以 `sbatch` 提交時，Slurm 執行的是放在執行資料夾之外的一份副本；以 `bash` 啟動時，執行的就是執行資料夾裡的那個檔案。這時它絕不採用作業提交時所在的資料夾，因為那可能是另一次執行的資料夾。
+
+這種啟動方式已用代替 Slurm 命令的測試程式驗證過，還沒有在真正的 Slurm 作業裡執行過。
+
+### 作業必須夠大 {#inside-a-job-check}
+
+在設定命令之後、節點檢查與 Palace 之前，腳本會把作業和交接的 `resources` 相比。作業有下列任一種情形，腳本就停止：
+
+- 節點數少於 `nodes`；
+- 行程或 CPU 不足：作業提交時的 `--ntasks` 或 `--cpus-per-task` 比較小，或它的節點沒有足夠的 CPU 容納 `ntasks` 個各用 `cpus_per_task` 個 CPU 的行程；你設了 `ntasks_per_node` 時，每個節點最多只計這麼多個行程；
+- 節點的記憶體少於 `mem`，或少於這次執行在該節點使用的 CPU 所需的 `mem_per_cpu`。只有你和 Slurm 都寫明記憶體時才會比較。
+
+作業比需要的大沒有關係。接著，腳本會以這次執行的行程配置啟動一個什麼都不做的命令，最多等 120 秒。Slurm 當下無法啟動這些行程時，這一步就會失敗，例如同一個作業裡的另一個 `srun` 正占用那些 CPU。
+
+作業容不下這次執行時，腳本以 5 結束，Palace 不會啟動。記錄檔的最後一行說明缺少什麼；收據是 `status="failed"`、`execution_stage="job_allocation"` 與 `solver_invoked=false`。
+
+### Palace 使用 `resources` 的數字 {#inside-a-job-layout}
+
+`$STEP_LAYOUT` 把這次執行自己的數字交給 `srun`，以上面的例子就是 `--nodes=1 --ntasks=16 --cpus-per-task=1 --mem=0`；其中 `--mem=0` 表示作業在每個節點上的全部記憶體。作業的設定若會改變行程的啟動方式，例如 `SLURM_CPU_BIND`、`SLURM_OVERCOMMIT` 或 `SLURM_HOSTFILE`，這次執行會把它們移除。想為 Palace 指定其中某一項時，請寫在 `setup_commands`，或把選項加進 `launcher`。
+
+`srun` 以外的 `launcher` 會從作業讀取行程數，所以作業提交時的節點數、行程數與每個行程的 CPU 數，必須和這次執行的 `nodes`、`ntasks`、`cpus_per_task` 完全相同，否則腳本以 5 結束。
+
+### 腳本拒絕啟動的情形 {#inside-a-job-refused}
+
+遇到下列情形時，腳本以 2 結束並說明原因，執行資料夾維持原樣：
+
+- 不在 Slurm 作業裡。
+- 由 `srun` 啟動，或在 `srun --pty bash` 的 shell 裡啟動。那個 shell 占用了 Palace 需要的 CPU；請改從作業的批次腳本或 `salloc` 啟動。
+- 它是執行資料夾之外的一份副本，無法知道自己屬於哪一次執行。
+- 作業自己的輸出就寫在這次執行的記錄檔。請為作業設定另一個 `--output`。
+
+在同一個作業裡再次執行同一個資料夾，會取代它的結果、收據與該作業的記錄檔；作業自己的輸出則保留兩次執行。`setup_commands` 印出的內容只會出現在作業的輸出。
 
 ## 只接受一份 Palace：`expected_palace` {#expected-palace}
 
@@ -136,14 +183,14 @@ SCGSim 本身不需要這樣指定：交接 ID 已經涵蓋準備它的 SCGSim �
 
 在 `slurm-multi-node` 上，腳本會在 Palace 啟動前檢查每個 rank 所在的節點；有節點不符配置，或比其他節點慢得多時，就停下這個作業。一個壞節點就可能讓整個作業一路跑到時限：曾經有一個節點，記憶體複製比相鄰節點慢 26 倍，而它的核配置、單核速度和網路都正常。檢查約需半分鐘。
 
-它在設定命令、resource record 檢查和清除前一次的輸出之後執行，在 dry run 之前。啟動 Palace 的啟動器（`srun`，或你設定的 `launcher`）會在每個 rank 上各啟動一次 `metadata/node_check.py`，所以每個 rank 量到的，正是 Palace 的 rank 會拿到的節點、核與綁定。以上面的 `slurm-multi-node` 例子，腳本執行
+它在設定命令、resource record 檢查和清除前一次的輸出之後執行，在 dry run 之前；在已有的作業裡啟動時，也在[作業的檢查](#inside-a-job-check)之後。啟動 Palace 的啟動器（`srun`，或你設定的 `launcher`）會在每個 rank 上各啟動一次 `metadata/node_check.py`，所以每個 rank 量到的，正是 Palace 的 rank 會拿到的節點、核與綁定。以上面的 `slurm-multi-node` 例子，腳本執行
 
 ```sh
 mkdir -p metadata/node_check_probes
 NODE_CHECK_START=$(( $(date +%s) + 25 ))
-timeout 120 srun python3 metadata/node_check.py probe metadata/node_check_probes "$NODE_CHECK_START"
+logged timeout 120 srun $STEP_LAYOUT python3 metadata/node_check.py probe metadata/node_check_probes "$NODE_CHECK_START"
 NODE_CHECK_LAUNCH_EXIT=$?
-python3 metadata/node_check.py judge "$(pwd)" --ranks 64 --cores-per-rank 1 --slowdown-limit 3.0 --launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"
+logged python3 metadata/node_check.py judge "$(pwd)" --ranks 64 --cores-per-rank 1 --slowdown-limit 3.0 --launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"
 ```
 
 每個 rank 記錄自己的節點、rank 編號，以及可以使用的邏輯 CPU。到了共同的開始時間（啟動後 25 秒，讓每個 rank 都已啟動），所有 rank 同時量一段 1500 萬次的單核純 Python 迴圈，10 秒後再量 512 MiB 緩衝區的四次複製；這段時間每個 rank 約用掉 1 GiB。啟動器最多執行 120 秒，到時還沒回報的 rank 就算缺少。符合下列任一條，檢查就不通過：
@@ -188,7 +235,7 @@ handoff = sim.prepare_handoff(
 python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" -np "$PALACE_PROCESSES" -nt "$PALACE_THREADS" "$PALACE_CONFIG" 2>&1 | tee -a "$PALACE_LOG"
 ```
 
-在 Slurm 上，`--` 之後的命令是 `srun` 那一行，記錄檔由 Slurm 寫出。收斂時被停止的工作仍以完成結束，腳本以 0 結束，雖然求解器被停止時的結束代碼不是 0。一個執行資料夾一次只執行一次：同一資料夾執行兩次會寫進同一個結果資料夾，兩者都不可信。同時執行的工作，各自使用自己的 `prepare_handoff()` 產生的執行資料夾。執行器如何監看並停止 Palace，見[內部實作](../../contribute/internals/report-records.qmd#convergence-runner)。
+在 Slurm 上，`--` 之後的命令是 `srun` 那一行，記錄檔由 Slurm 寫出；[在已有的作業裡啟動](#inside-a-job)時，則由腳本寫出。收斂時被停止的執行仍以完成結束，腳本以 0 結束，雖然求解器被停止時的結束代碼不是 0。一個執行資料夾一次只執行一次：同一資料夾執行兩次會寫進同一個結果資料夾，兩者都不可信。同時執行的工作，各自使用自己的 `prepare_handoff()` 產生的執行資料夾。執行器如何監看並停止 Palace，見[內部實作](../../contribute/internals/report-records.qmd#convergence-runner)。
 
 `slurm-single-node` 已在 Slurm 上以收斂宣告執行過；以 `scancel` 結束的工作不留收據，所以結果讀取會拒絕它的資料夾。`slurm-multi-node` 走同一條路徑，但尚未在多於一個節點上執行過。
 

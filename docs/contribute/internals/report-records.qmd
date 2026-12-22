@@ -231,6 +231,35 @@ run folder has, as `reused_mesh.json` is for a reused mesh. The handoff ID, the
 receipt and `resolve_palace_result()` therefore bind it without a change to any
 other record.
 
+### A Slurm script started inside a job {#palace-direct-start}
+
+`run_palace.sbatch` reads which way it was started from the path of the file bash
+runs (`_run_folder_lines` in `palace/run/script.py`). With the handoff metadata
+beside it, it is the file in the run folder, started directly. Under the name
+Slurm gives its own copy, it was submitted with `sbatch`, and the run folder is
+`SLURM_SUBMIT_DIR`. Any other file is refused. No environment variable can
+decide this: a script started directly inherits every variable of the outer job,
+`SLURM_SUBMIT_DIR` included. Slurm's manual does not give the copy's name; its
+source does, `slurm_script` in the job's spool folder and `/tmp/slurm/startup`
+for `sbatch --container`, the same in the versions read (21.08 to 25.05).
+
+Started directly, the script does what `sbatch` would have done for it: it
+removes the variables `srun` would read as options of the outer job, sets the
+ones `sbatch` sets from `resources`, puts the nodes, processes and CPUs on
+`srun`'s command line, and pipes each command through `tee` into the log. The
+pipe ends before the recorder runs, so the receipt has the hash of the complete
+log, and the script keeps the command's exit code, not `tee`'s. The log starts
+empty, because a second run in the same job has the same job ID, and the adaptive
+sweep's convergence and an out-of-memory message are read from it.
+
+The recorder's `check-job` step then compares the job with the handoff's
+`requested_resources`, by the rules of `scgsim.contracts.palace_job_allocation`,
+and starts `true` with the solver's launcher and layout. When either fails, the
+receipt has `execution_stage="job_allocation"`, `solver_invoked=false`,
+`preflight_exit_code` 5, `solver_exit_code=null` and `ending="not_started"`, and
+the script exits 5. The failure diagnosis has the category `job_allocation`. A
+script submitted with `sbatch` skips this step.
+
 ### The node check {#palace-node-check}
 
 With the node check on, the script runs `metadata/node_check.py`, the
@@ -522,7 +551,7 @@ the run, naming what disagrees, when:
   the outputs the receipt records.
 
 On Slurm the command after `--` is the `srun` line, and the scheduler writes
-the log. The runner starts that command in a session of its own and stops it
+the log, or `tee` in a script [started inside a job](#palace-direct-start). The runner starts that command in a session of its own and stops it
 with SIGTERM once the declared criteria have converged; `srun` answers by
 ending its step, so the Palace tasks are killed and `srun` exits with 137. The
 script then exits with the receipt's verdict (0 for a

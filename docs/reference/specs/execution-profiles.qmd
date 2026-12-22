@@ -1,6 +1,6 @@
 ---
 title: "Execution profiles: where Palace runs"
-description: "The three Palace launch profiles with an example resources mapping and the command each generates, the Palace a handoff may be limited to, the node check before a Slurm job's solve, the convergence runner, how a handoff is carried, run and read back, and the input package that lets another computer run a model."
+description: "The three Palace launch profiles with an example resources mapping and the command each generates, a Slurm script started inside a job you already have, the Palace a handoff may be limited to, the node check before a Slurm job's solve, the convergence runner, how a handoff is carried, run and read back, and the input package that lets another computer run a model."
 scgsim-kind: "contract"
 scgsim-status: "STABILIZED"
 scgsim-id: "docs/execution-profiles"
@@ -10,7 +10,8 @@ aliases:
 
 `prepare_handoff(profile=..., executable=..., resources=...)` writes the script
 that runs Palace. Choose one of three profiles: `direct-local` runs the script
-on one machine, `slurm-single-node` and `slurm-multi-node` submit it to Slurm.
+on one machine, `slurm-single-node` and `slurm-multi-node` run it in a Slurm
+job.
 This page gives, for each, the resources you supply and the command the script
 then runs. SCGSim never submits a job or starts Palace itself; you run the
 script. [Run a prepared model](../../guides/run-elsewhere.qmd) walks through
@@ -21,8 +22,8 @@ the whole round trip.
 | Profile | Use it to | You supply in `resources` |
 |---|---|---|
 | `direct-local` | Run `run_palace.sh` on one host | Optionally `processes` and `threads` (1 each by default) and `command_style` |
-| `slurm-single-node` | Submit `run_palace.sbatch` for one node | `nodes=1`, `ntasks`, `cpus_per_task` |
-| `slurm-multi-node` | Submit `run_palace.sbatch` for two or more nodes | `nodes` of at least 2, `ntasks`, `cpus_per_task`, and `mem` or `mem_per_cpu` |
+| `slurm-single-node` | Run `run_palace.sbatch` on one node, submitted or [inside a job you already have](#inside-a-job) | `nodes=1`, `ntasks`, `cpus_per_task` |
+| `slurm-multi-node` | Run `run_palace.sbatch` on two or more nodes, in the same two ways | `nodes` of at least 2, `ntasks`, `cpus_per_task`, and `mem` or `mem_per_cpu` |
 
 `resources` must not be empty. Sizing it is your choice; SCGSim has no
 site-wide default. You also give the Palace `executable`, and optionally
@@ -77,8 +78,13 @@ gives
 PALACE_PROCESSES=16
 PALACE_THREADS=1
 export OMP_NUM_THREADS="$PALACE_THREADS"
-srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
+logged srun $STEP_LAYOUT "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 ```
+
+In a script submitted with `sbatch`, `logged` only runs the command after it and
+`$STEP_LAYOUT` is empty, so Palace is started by
+`srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"`. Both have work to do only
+[inside a job you already have](#inside-a-job).
 
 **`slurm-multi-node`**:
 `resources={"nodes": 2, "ntasks": 64, "cpus_per_task": 1, "mem_per_cpu": "4G"}`
@@ -90,7 +96,8 @@ sorted by name, so the order you give them in changes neither the script nor
 the handoff ID;
 `launcher`, `command_style`, `threads` and `processes` are the script's own,
 and `output`, `error` and `open_mode` stay bound to the run's log.
-Submit the script with `sbatch`. `srun` is the launcher (set another with
+Submit the script with `sbatch` from inside the run folder, or start it
+[inside a job you already have](#inside-a-job). `srun` is the launcher (set another with
 `launcher`), so the Slurm profiles take the Palace binary and
 `command_style="binary"`; the wrapper is refused there. `OMP_NUM_THREADS` is
 `cpus_per_task` unless you give `threads`. The executable, launcher and setup
@@ -118,10 +125,11 @@ only, [pin it](#expected-palace).
 | Exit code | What happened | Receipt |
 |---|---|---|
 | 0 | The run completed. | `status="completed"` |
-| 2 | The run folder is incomplete, its resource record is missing or another run's, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
+| 2 | The run folder is incomplete, its resource record is missing or another run's, a setup command failed, a run prepared from an input package met a [PETSc options file](#package-petsc), or a Slurm script was started [where it cannot run](#inside-a-job-refused). Palace was not started. | none |
 | 3 | The [node check](#node-check) failed. Palace was not started. | `execution_stage="node_check"` |
 | 3 | Palace ended without an error, but the run is not complete: an output file is missing, or an input changed. | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |
+| 5 | The Slurm job the script was started in [cannot hold the run](#inside-a-job-check). Palace was not started. | `execution_stage="job_allocation"` |
 | 78 | Palace did not accept `config.json` in its dry run. Nothing was solved. | `execution_stage="config_compatibility"` |
 | another | The solve failed. The log and the receipt's `solver_exit_code` say more. | `execution_stage="solver"` |
 
@@ -129,6 +137,79 @@ Every receipt of a code other than 0 has `status="failed"`, and one written
 before the solve has `solver_invoked=false`. A solver may also exit with one
 of these numbers itself. The receipt's `execution_stage` says at which step the
 run ended.
+
+## Inside a Slurm job you already have {#inside-a-job}
+
+`bash <run folder>/run_palace.sbatch` runs the script inside a Slurm job that is
+already running: from the job's batch script, or in the shell `salloc` opens. The
+results, the receipt and the exit codes are the same as with `sbatch`. These
+things differ:
+
+| | `sbatch run_palace.sbatch` | `bash <run folder>/run_palace.sbatch` in a job |
+|---|---|---|
+| Run folder | the folder you submit from | the folder the script is in, whatever the working directory |
+| Nodes, CPUs, memory and time | requested by the `#SBATCH` lines | those of the job; the `#SBATCH` lines have no effect |
+| Palace's processes and CPUs | `ntasks` and `cpus_per_task` | the same, also in a larger job |
+| Log | `logs/palace-<job ID>.log` | the same file, and the job's own output as well |
+
+The script tells the two apart by its own place. For `sbatch`, Slurm runs a copy
+of the script that lies outside the run folder; started with `bash`, the script
+is the file in the run folder. It never takes the folder the job was submitted
+from, which may be another run's.
+
+Starting the script this way has been tested with stand-ins for Slurm's
+commands, and not yet in a real Slurm job.
+
+### The job must be large enough {#inside-a-job-check}
+
+After the setup commands, and before the node check and Palace, the script
+compares the job with the `resources` of the handoff. It stops when the job has
+
+- fewer nodes than `nodes`;
+- fewer processes or CPUs: it was submitted with a smaller `--ntasks` or
+  `--cpus-per-task`, or its nodes do not have the CPUs for `ntasks` processes of
+  `cpus_per_task` each, with at most `ntasks_per_node` on one node when you set
+  that;
+- less memory on a node than `mem`, or than `mem_per_cpu` for the CPUs the run
+  uses there. Memory is compared only when both you and Slurm state it.
+
+More than the run needs is fine. The script then starts the run's processes once
+with a command that does nothing, for at most 120 s. That fails when Slurm cannot
+start them now, for example because another `srun` of the same job holds the CPUs.
+
+When the job cannot hold the run, the script exits 5 and Palace does not start.
+The last line of the log says what is missing, and the receipt has
+`status="failed"`, `execution_stage="job_allocation"` and
+`solver_invoked=false`.
+
+### Palace gets the numbers of `resources` {#inside-a-job-layout}
+
+`$STEP_LAYOUT` gives `srun` the run's own numbers, for the example above
+`--nodes=1 --ntasks=16 --cpus-per-task=1 --mem=0`, where `--mem=0` stands for all
+the memory the job has on each node. Settings of the job that would start the
+processes in another way, such as `SLURM_CPU_BIND`, `SLURM_OVERCOMMIT` or
+`SLURM_HOSTFILE`, are removed for the run. To choose one for Palace, set it in
+`setup_commands` or add the option to `launcher`.
+
+A `launcher` other than `srun` reads the number of processes from the job. The
+job must then be submitted for exactly the run's `nodes`, `ntasks` and
+`cpus_per_task`; otherwise the script exits 5.
+
+### Where the script refuses to start {#inside-a-job-refused}
+
+In these cases it exits 2, says why, and leaves the run folder as it was:
+
+- It is not in a Slurm job.
+- It was started by `srun`, or in the shell of `srun --pty bash`. That shell
+  holds the CPUs Palace needs. Start the script from the job's batch script or
+  from `salloc`.
+- It is a copy outside its run folder, so it does not know which run it is.
+- The job writes its own output to the run's log. Give the job another
+  `--output`.
+
+Running the same folder again in the same job replaces its results, its receipt
+and that job's log, while the job's own output keeps both runs. What
+`setup_commands` print goes to the job's output only.
 
 ## Accept one Palace only: `expected_palace` {#expected-palace}
 
@@ -216,8 +297,9 @@ seen whose memory copies ran 26 times slower than its neighbours', with its
 cores, its single-core speed and its network normal. The check takes about
 half a minute.
 
-It runs after the setup commands, the resource-record check and the removal of
-an earlier run's outputs, and before the dry run. The launcher that starts
+It runs after the setup commands, the resource-record check, the removal of
+an earlier run's outputs and, inside a job you already have, the
+[check of that job](#inside-a-job-check), and before the dry run. The launcher that starts
 Palace (`srun`, or the `launcher` you set) starts `metadata/node_check.py` once
 per rank, so each rank measures the node, the cores and the binding Palace's
 rank would get. For the `slurm-multi-node` example above the script runs
@@ -225,9 +307,9 @@ rank would get. For the `slurm-multi-node` example above the script runs
 ```sh
 mkdir -p metadata/node_check_probes
 NODE_CHECK_START=$(( $(date +%s) + 25 ))
-timeout 120 srun python3 metadata/node_check.py probe metadata/node_check_probes "$NODE_CHECK_START"
+logged timeout 120 srun $STEP_LAYOUT python3 metadata/node_check.py probe metadata/node_check_probes "$NODE_CHECK_START"
 NODE_CHECK_LAUNCH_EXIT=$?
-python3 metadata/node_check.py judge "$(pwd)" --ranks 64 --cores-per-rank 1 --slowdown-limit 3.0 --launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"
+logged python3 metadata/node_check.py judge "$(pwd)" --ranks 64 --cores-per-rank 1 --slowdown-limit 3.0 --launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"
 ```
 
 Each rank records its node, its rank number and the logical CPUs it may run
@@ -310,7 +392,8 @@ Palace once the criteria hold:
 python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" -np "$PALACE_PROCESSES" -nt "$PALACE_THREADS" "$PALACE_CONFIG" 2>&1 | tee -a "$PALACE_LOG"
 ```
 
-On Slurm the command after `--` is the `srun` line, and Slurm writes the log. A job stopped at
+On Slurm the command after `--` is the `srun` line, and Slurm writes the log, or
+the script does [inside a job you already have](#inside-a-job). A run stopped at
 convergence still ends as completed, and the script exits 0, although the
 solver itself exited non-zero when it was stopped. Run a run folder once at a
 time: two runs of one folder would write one results folder, and neither could

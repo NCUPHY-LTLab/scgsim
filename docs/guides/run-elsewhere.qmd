@@ -1,6 +1,6 @@
 ---
 title: "Run a prepared model"
-description: "The script a prepared model carries, the command line it runs for each Palace profile, how to run it on another computer and bring the results back, and how to let someone else run your model from an input package, which holds no script."
+description: "The script a prepared model carries, the command line it runs for each Palace profile, how to run it inside a Slurm job you already have or on another computer and bring the results back, and how to let someone else run your model from an input package, which holds no script."
 scgsim-kind: "course"
 scgsim-status: "CONVERGING"
 scgsim-id: "docs/course/execute"
@@ -16,12 +16,14 @@ solver:
 |---|---|
 | Palace on this computer (`direct-local`) | `bash run_palace.sh` |
 | Palace under Slurm (`slurm-single-node`, `slurm-multi-node`) | `sbatch run_palace.sbatch` |
+| The same, [inside a Slurm job you already have](#inside-a-job) | `bash run_palace.sbatch` |
 | AEDT (HFSS, Q3D, Q2D) | `bash run_aedt.sh` |
 
 The script first checks that the solver accepts the input, then solves and
 records how the run ended. On several Slurm nodes it also checks the nodes
 first. This page shows the command line the Palace script runs for each launch
-profile, what the solver computer needs, how to move a run folder there
+profile, how to run it inside a Slurm job you already have, what the solver
+computer needs, how to move a run folder there
 and back, and how to [let someone else run your model](#input-package) with
 settings of their own.
 
@@ -96,8 +98,12 @@ PALACE_PROCESSES=16
 PALACE_THREADS=1
 PALACE_COMMAND_STYLE=binary
 { module load palace/0.18.1; } || { echo 'setup command failed' >&2; exit 2; }
-srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
+logged srun $STEP_LAYOUT "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 ```
+
+`logged` and `$STEP_LAYOUT` matter only
+[inside a job you already have](#inside-a-job). With `sbatch`, the last line is
+the `srun` line of the table.
 
 The rules behind the table:
 
@@ -118,6 +124,40 @@ The rules behind the table:
   no recommended values. The
   [execution profiles reference](../reference/specs/execution-profiles.qmd)
   lists every key and says which profiles have been run.
+
+## Inside a Slurm job you already have {#inside-a-job}
+
+When a Slurm job is already running, start the script in it with `bash` instead of
+submitting it. This lets one job do several runs, and it fits a platform that
+gives you a job and runs your commands inside it:
+
+```bash
+#!/bin/bash
+#SBATCH --nodes=1
+#SBATCH --ntasks=16
+#SBATCH --cpus-per-task=1
+#SBATCH --time=04:00:00
+
+bash runs/attempt-01/run_palace.sbatch
+bash runs/attempt-02/run_palace.sbatch
+```
+
+In a job opened with `salloc`, type the same `bash` line. You can start it from
+any folder: each run reads and writes the run folder its script is in. The log
+goes to that folder's `logs/` as usual, and also to the output of the job.
+
+- **The job decides the resources.** The `#SBATCH` lines in `run_palace.sbatch`
+  have no effect here, the time limit included. Ask for at least the nodes,
+  processes, CPUs and memory you prepared the run with. In a larger job, Palace
+  still uses the numbers you prepared.
+- **A job that is too small does not start Palace.** The script ends with exit
+  code 5, and the last line of the log says what is missing.
+- **Start it without `srun`.** `srun` and the shell of `srun --pty bash` already
+  hold the CPUs that Palace needs, so the script refuses to start there. It also
+  refuses outside a Slurm job.
+
+The [execution profiles reference](../reference/specs/execution-profiles.qmd#inside-a-job)
+says exactly what is compared, and what differs from `sbatch`.
 
 ## The check of the nodes {#node-check}
 
