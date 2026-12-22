@@ -5,7 +5,6 @@ Portions adapted from gsim portable fixes, revision 8cf5fa79fa3abb176940dbfc520f
 
 from __future__ import annotations
 
-import math
 import shutil
 import tarfile
 from collections.abc import Mapping, Sequence
@@ -58,7 +57,7 @@ from .archive import (
     sibling_run_archive_path,
     sibling_run_archive_relative,
 )
-from .node_check import SLOWDOWN_LIMIT
+from .node_check import SLOWDOWN_LIMIT, is_slowdown_limit
 from .script import ExecutionSettings, positive_int, render_script, single_line
 from .standalone_copy import write_standalone
 
@@ -181,8 +180,8 @@ def prepare_handoff(  # noqa: PLR0913 -- established public handoff API
 
     ``node_check`` turns on the check of the job's nodes before the solve (``scgsim.palace.run.node_check``);
     None leaves it to the profile, on for ``slurm-multi-node`` and off otherwise.  A rank fails it when its
-    loop or memory copy takes more than ``node_check_slowdown_limit`` times the median of all ranks.  Nothing
-    here starts Palace.
+    loop or memory copy takes more than ``node_check_slowdown_limit`` times its reference: what the fastest
+    quarter of the ranks take, for the copy adjusted to how many ranks share its node.  Nothing here starts Palace.
     """
     if profile not in _PROFILES:
         raise ValueError(
@@ -554,8 +553,8 @@ def _node_check_setting(
 ) -> NodeCheckSetting:
     """Whether the script checks the nodes, who decided it, and the limit; a check that cannot run is refused.
 
-    The limit is a ratio to the median of all ranks, so a limit of 1 or less fails about half the ranks of any
-    job, however healthy: it must be more than 1.
+    The limit is a ratio to the time the fastest quarter of the ranks stay within, so at 1 or less healthy ranks
+    fail for the small differences between them: it must be more than 1.
     """
     if requested is not None and not isinstance(requested, bool):
         raise TypeError(
@@ -563,16 +562,11 @@ def _node_check_setting(
                 f"must be True, False or None (the profile's default), {found_text(requested)}"
             )
         )
-    if (
-        isinstance(slowdown_limit, bool)
-        or not isinstance(slowdown_limit, (int, float))
-        or not math.isfinite(slowdown_limit)
-        or slowdown_limit <= 1
-    ):
+    if not is_slowdown_limit(slowdown_limit):
         raise ValueError(
             Declared("node_check_slowdown_limit", _WHERE_HANDOFF_CALL).refusal(
-                "must be a number more than 1: a rank fails when it is that many times slower than the median "
-                f"of all ranks, so at 1 or less half the ranks fail, {found_text(slowdown_limit)}"
+                "must be a number more than 1: a rank fails when it is that many times slower than the fastest "
+                f"quarter of the ranks, so at 1 or less healthy ranks fail too, {found_text(slowdown_limit)}"
             )
         )
     if requested and profile == "direct-local":
