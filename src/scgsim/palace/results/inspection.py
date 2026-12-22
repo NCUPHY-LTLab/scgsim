@@ -429,16 +429,20 @@ def _failure_cause(
         return _FailureCause("out_of_memory", "Slurm reported an out-of-memory event.")
     if ending in _STOP_FAILURES:
         return _FailureCause("convergence_stop", _STOP_FAILURES[ending])
-    if state.solver_exit_code == 137 or state.exit_code == 137:
+    # The code of a Palace stopped at convergence is the stop's, not an error of Palace.
+    solver_exit_code = (
+        0 if ending == "stopped_at_convergence" else state.solver_exit_code
+    )
+    if solver_exit_code == 137:
         return _FailureCause(
             "signal_killed",
             "The solver was killed with exit 137; out of memory is possible but "
             "not confirmed by scheduler evidence.",
         )
-    if state.solver_exit_code != 0:
+    if solver_exit_code != 0:
         return _FailureCause(
             "solver_error",
-            f"The Palace solver exited with status {state.solver_exit_code}.",
+            f"The Palace solver exited with status {solver_exit_code}.",
         )
     if state.tee_exit_code != 0:
         return _FailureCause(
