@@ -135,7 +135,7 @@ python scripts/check_release.py --base origin/develop
 
 變更經由 pull request 進入 `develop`，必須通過必要檢查，不得略過。每個 CI 工作都是獨立的檢查，失敗時會直接指出是哪一項：`change-scope`、`release-check`、`build-and-import (3.12)`、`build-and-import (3.13)`、`fast-tests`、`quality`、`docs-smoke` 與 `pdk-tests`（`.github/workflows/ci.yml`）。因條件而略過的工作（草稿 pull request，或只改文字的流程）會回報成功。分類失敗時其他工作也會略過，所以 `change-scope` 本身也是必要檢查。失敗或取消的工作都算失敗。
 
-`change-scope` 先判定事件比較的類型。草稿 pull request 只執行這項分類；標記為 Ready 後才會啟動其他工作。只改 `README.md` 或 `docs/**/*.md` 中 Markdown 文字的變更，會在本機檢查它的 Markdown 連結路徑，而不執行產品工作。有行內程式碼歧義的文件、可執行或不支援的內容、QMD 與 Notebook 檔案、共用設定、相依套件與來源變更，都走產品工作；無法讀取比較結果時也一樣。
+`change-scope` 先判定事件比較的類型。草稿 pull request 只執行這項分類；標記為 Ready 後才會啟動其他工作。只改既有 `README.md` 或 `docs/**/*.md` 中 Markdown 文字的變更，會在本機檢查它的 Markdown 連結路徑，而不執行產品工作。新增、刪除或改名這類檔案則走產品工作，因為網站的頁面可能引用它。有行內程式碼歧義的文件、可執行或不支援的內容、QMD 與 Notebook 檔案、共用設定、相依套件與來源變更，都走產品工作；無法讀取比較結果時也一樣。
 
 `release-check` 在每個非草稿 pull request 上對它的 base 執行[發版檢查](#releases)；推送到 `develop` 與 `main`、以及手動派送時，只檢查版號副本與 `CHANGELOG.md`。它不等待 `change-scope`：只改 README 文字的變更也隨安裝檔附帶，所以同樣要發版。
 

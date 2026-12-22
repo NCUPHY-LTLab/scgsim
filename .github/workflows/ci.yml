@@ -60,15 +60,14 @@ jobs:
               return git("ls-tree", "-z", revision, "--", path)
 
           def regular_file(revision, path):
+              # An added or deleted file is no change of prose: a page of the site may include it.
               entry = tree_entry(revision, path)
               if not entry:
-                  return True
+                  return False
               metadata = entry.split(b"\t", 1)[0].split()
               return len(metadata) == 3 and metadata[0] == b"100644" and metadata[1] == b"blob"
 
           def read_at(revision, path):
-              if not tree_entry(revision, path):
-                  return ""
               return git("show", f"{revision}:{path}").decode("utf-8")
 
           def safe_link_syntax(line):
@@ -178,11 +177,10 @@ jobs:
                           if not prose_change(before, after):
                               lane = "product"
                               break
-                          postimages[path] = after if tree_entry(head, path) else None
+                          postimages[path] = after
                       if lane == "docs" and not (event == "pull_request" and os.environ.get("IS_DRAFT") == "true"):
                           for path, content in postimages.items():
-                              if content is not None:
-                                  local_links(path, content, root)
+                              local_links(path, content, root)
               except (subprocess.CalledProcessError, UnicodeDecodeError, OSError):
                   lane = "product"
 

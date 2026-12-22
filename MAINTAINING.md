@@ -312,8 +312,10 @@ cancelled jobs are failures.
 
 `change-scope` classifies the exact event comparison first. A Draft pull
 request runs only this classification; marking it Ready starts the other
-jobs. A change of Markdown prose only, in `README.md` or `docs/**/*.md`, gets
-a local check of its Markdown link paths instead of the product jobs.
+jobs. A change of Markdown prose only, in an existing `README.md` or
+`docs/**/*.md`, gets a local check of its Markdown link paths instead of the
+product jobs. Adding, deleting or renaming such a file takes the product jobs,
+because a page of the site may include it.
 Documents with inline-code ambiguity, executable or unsupported content, QMD
 and notebook files, shared settings, dependencies and source changes take the
 product jobs, and so does a comparison that cannot be read.
