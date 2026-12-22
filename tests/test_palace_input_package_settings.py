@@ -21,6 +21,7 @@ from palace_input_package_support import (
     Packed,
     change_json,
     files_of,
+    little_memory,
     packed,
     repacked,
     simulation,
@@ -361,7 +362,7 @@ NEVER_WRITTEN = {
                 union_attributes=[1, 2, 3],
             ),
         },
-        "ground_boundary.physical_net_ids",
+        "are bound to no Terminal and no Ground",
     ),
     "conductors that are no metal, Eigenmode": (
         "Eigenmode",
@@ -471,7 +472,8 @@ def test_a_package_of_a_config_no_simulation_writes_is_refused(
         with contextlib.suppress(ValueError, KeyError):
             state_contents(files)
 
-    problems = repacked(package, tmp_path, change).refusal().problems
+    with little_memory():
+        problems = repacked(package, tmp_path, change).refusal().problems
     assert {problem["code"] for problem in problems} == {"inconsistent_records"}
     assert message in " ".join(problem["message"] for problem in problems)
 

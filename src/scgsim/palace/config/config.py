@@ -54,8 +54,6 @@ __all__ = [
     "build_driven_config",
     "build_eigenmode_config",
     "build_electrostatic_config",
-    "material_rows_of_volumes",
-    "refuse_ports_on_loss_groups",
     "solve_sections",
 ]
 
@@ -86,7 +84,7 @@ def build_electrostatic_config(
         electrostatic=electrostatic,
     )
     domain_volumes = _domains_from_solution_volumes(common.groups.get("volumes", {}))
-    material_rows = material_rows_of_volumes(domain_volumes, common.materials)
+    material_rows = _materials_from_solution_volumes(domain_volumes, common.materials)
     epr = _surface_epr_rows(common)
     energy = _domain_energy_rows(domain_volumes, common.materials)
     config = _config(
@@ -144,11 +142,11 @@ def _lumped_port_config(
     """The config of a problem with lumped ports and its solver ``settings``, with its index entries and records."""
     groups = common.groups
     domain_volumes = _domains_from_solution_volumes(groups.get("volumes", {}))
-    material_rows = material_rows_of_volumes(domain_volumes, common.materials)
+    material_rows = _materials_from_solution_volumes(domain_volumes, common.materials)
     energy = _domain_energy_rows(domain_volumes, common.materials)
     epr = _surface_epr_rows(common)
     ports_rows = _lumped_ports(groups, ports)
-    refuse_ports_on_loss_groups(ports_rows.rows, epr.rows)
+    _refuse_ports_on_loss_groups(ports_rows.rows, epr.rows)
     boundaries: dict[str, Any] = {
         "PEC": {"Attributes": _pec_attributes(groups, common.problem)}
     }
@@ -304,7 +302,7 @@ def _pec_attributes(groups: Groups, problem: str) -> list[int]:
     return attributes
 
 
-def refuse_ports_on_loss_groups(
+def _refuse_ports_on_loss_groups(
     port_rows: Sequence[Mapping[str, Any]], epr_rows: Sequence[Mapping[str, Any]]
 ) -> None:
     """Refuse a lumped port whose attributes are also a Surface-EPR ``Dielectric`` row's."""
@@ -389,8 +387,12 @@ def _lumped_ports(groups: Groups, ports: Sequence[LayoutPortBinding]) -> LumpedP
     entries: list[PortEntry] = []
     for port in ports:
         bound = _bound_port_group(groups, port)
-        directions = port_directions(bound.group)
-        direction = directions[1 if port.reverses_direction else 0]
+        # 0.0 - value rather than -value, so a zero component is written 0.0, not -0.0.
+        direction = (
+            [0.0 - value for value in bound.direction]
+            if port.reverses_direction
+            else list(bound.direction)
+        )
         rows.append(
             {
                 "Index": port.index,
@@ -400,8 +402,19 @@ def _lumped_ports(groups: Groups, ports: Sequence[LayoutPortBinding]) -> LumpedP
                 **port.circuit,
             }
         )
-        information.append(port_information(bound.group, direction))
-        entries.append(port_entry(bound.group))
+        information.append(
+            {
+                "portnumber": port.index,
+                "name": port.name,
+                "type": "lumped_sheet",
+                "direction": direction,
+                "physical_name": bound.group["group"],
+                "attributes": bound.attributes,
+                "source_layer": port.source_layer,
+                "target_layer": port.target_layer,
+            }
+        )
+        entries.append(_port_entry(port, bound))
     if len(groups.get("port_surfaces", {})) != len(ports):
         raise ValueError(
             internal(
@@ -415,37 +428,12 @@ def _lumped_ports(groups: Groups, ports: Sequence[LayoutPortBinding]) -> LumpedP
     return LumpedPortRows(rows, entries, information)
 
 
-def port_directions(group: Mapping[str, Any]) -> tuple[list[float], list[float]]:
-    """The two directions the row of a port on the sheet ``group`` can have: the authored one, and its reverse."""
-    authored = [float(value) for value in group["direction"]]
-    # 0.0 - value rather than -value, so a zero component is written 0.0, not -0.0.
-    return authored, [0.0 - value for value in authored]
-
-
-def port_information(
-    group: Mapping[str, Any], direction: list[float]
-) -> dict[str, Any]:
-    """The port record's entry of the port on the sheet ``group``, whose ``LumpedPort`` row has ``direction``."""
-    return {
-        "portnumber": group["port_index"],
-        "name": group["source_name"],
-        "type": "lumped_sheet",
-        "direction": direction,
-        "physical_name": group["group"],
-        "attributes": _port_attributes(group),
-        "source_layer": group["source_layer"],
-        "target_layer": group["target_layer"],
-    }
-
-
-def _port_attributes(group: Mapping[str, Any]) -> list[int]:
-    return sorted(int(value) for value in group["attributes"])
-
-
 class _BoundPortGroup(NamedTuple):
-    """The SGB group a layout-sheet port binds to, once its direction is checked, and its attributes."""
+    """The SGB group a layout-sheet port binds to, with its checked direction and its attributes."""
 
+    key: str
     group: Mapping[str, Any]
+    direction: tuple[float, float, float]
     attributes: list[int]
 
 
@@ -494,19 +482,20 @@ def _bound_port_group(groups: Groups, port: LayoutPortBinding) -> _BoundPortGrou
                 )
             )
         )
-    return _BoundPortGroup(group, _port_attributes(group))
+    attributes = sorted(int(value) for value in group["attributes"])
+    return _BoundPortGroup(key, group, direction, attributes)
 
 
-def port_entry(group: Mapping[str, Any]) -> PortEntry:
-    """The index-map entry of the port on the sheet ``group``: its row, its group and the sheet SGB cut for it."""
+def _port_entry(port: LayoutPortBinding, bound: _BoundPortGroup) -> PortEntry:
+    """The index-map entry of one lumped port: its row, its group and the sheet SGB cut for it."""
     return PortEntry(
-        index=group["port_index"],
-        entry_name=f"P{group['port_index']}",
-        attributes=_port_attributes(group),
-        physical_names=[group["group"]],
-        port_name=group["source_name"],
+        index=port.index,
+        entry_name=bound.key,
+        attributes=bound.attributes,
+        physical_names=[bound.group["group"]],
+        port_name=port.name,
         sheet={
-            field: group[field]
+            field: bound.group[field]
             for field in (
                 "port_sheet_id",
                 "host_entity_ids",
@@ -541,7 +530,7 @@ def _domains_from_solution_volumes(
     return {name: dict(groups[name]) for name in sorted(groups)}
 
 
-def material_rows_of_volumes(
+def _materials_from_solution_volumes(
     domain_volumes: Mapping[str, Mapping[str, Any]],
     materials: Mapping[str, Mapping[str, Any]],
 ) -> list[dict[str, Any]]:

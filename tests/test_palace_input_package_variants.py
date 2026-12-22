@@ -101,6 +101,18 @@ FILMS_AND_MESHES = {
     "Surface EPR without a loss": Model(
         (JUNCTION,), {"MA": {**BANDED, "loss_tangent": None}, "SA": FILM}
     ),
+    "Surface EPR of a material, in metres, with margins of one conductor": Model(
+        (JUNCTION,),
+        {
+            "MA": {
+                "film_thickness_m": 3e-9,
+                "material_id": "Si",
+                "inset_margins_um": [0.5],
+                "inset_margins_by_entity_um": {"chip/pad_0000": [0.25, 1.0]},
+            },
+            "SA": {**FILM, "required": False},
+        },
+    ),
     "Surface EPR of the top faces": Model(
         (JUNCTION,), {"MA": {**BANDED, "face_kinds": ["top"]}}
     ),

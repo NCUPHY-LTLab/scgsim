@@ -13,6 +13,7 @@ from palace_convergence_support import driven, eigenmode, electrostatic
 from palace_input_package_support import (
     change_json,
     files_of,
+    little_memory,
     packed,
     repacked,
     state_contents,
@@ -203,7 +204,8 @@ def test_a_count_no_run_has_is_refused_without_listing_it(simulations, tmp_path)
         sim.write_config()
         package = packed(sim, tmp_path / f"{problem}.tar.gz")
         changed = repacked(package, tmp_path, change_json(CONFIG, change))
-        assert (CONVERGENCE_PLAN, "inconsistent_records") in changed.problems()
+        with little_memory():
+            assert (CONVERGENCE_PLAN, "inconsistent_records") in changed.problems()
 
 
 def test_a_forged_plan_is_compared_number_by_number(simulations, tmp_path):

@@ -227,20 +227,27 @@ does not show. `input_package/config_values.py` adds which values a package may
 have in these places.
 
 Two files that are each valid can still be of two models, so each record is
-compared with the file it describes. `config_records.py` compares `config.json`
-with the record of its materials. Where a file was computed from another, the
+compared with the file it describes. Where a file was computed from another, the
 check computes it again and compares the whole, not the fields someone thought
 of:
 
 | What is written again | From | By |
 |---|---|---|
 | the mesh manifest, apart from `meshing` and `build_input` | the geometry sidecar | `build_mesh_manifest` in `palace/mesh/manifest.py` |
-| the ports of the index map and of `port_information.json` | the geometry sidecar, and the `Direction` in `config.json` | `port_entry` and `port_information` in `palace/config/config.py`; `port_directions` gives the two a port may have |
-| the blocks of `config.json` that the numerical settings give | the record of the settings | `solve_sections` in `palace/config/config.py` |
+| `config.json`, the index map, the materials and `port_information.json` | the geometry sidecar, the record of the numerical settings, and what the caller set | the config builders in `palace/config/config.py` |
 | the values of a convergence plan | `config.json` | `require_plan_of_config` in `palace/config/convergence_plan.py` |
 | `meshing.statistics` in the mesh manifest | `palace.msh` | `mesh_statistics.py` |
 
-A new field or setting is therefore compared without a change to the check. If a
+What the caller set has no file of its own: `config_records.py` takes each value
+from the one place that states it, such as the name of a terminal from the index
+map and the circuit of a lumped element from `config.json`, and gives it to the
+builders `write_config()` calls. A value that is stated in two places, or that
+follows from the model, is then compared; one that is stated once is equal to
+itself. Only the solver block of the problem is taken as it is, because the
+builders copy it from the settings: `config_settings.py` checks it.
+
+A new field is therefore compared without a change to the check. A new argument
+of a builder is one more value to take from the package. If a
 later SCGSim writes other values for the same input, though, it refuses the
 packages of an earlier one, so such a change needs a new version of the package.
 
@@ -255,10 +262,12 @@ check only requires what a report reads, by writing that part of the report.
 `check_controls_fit` in `palace/config/controls_fit.py` holds the ones between
 the numerical settings, a declared convergence and a reused mesh.
 `config_settings.py` applies to the config the rules of the settings that no
-other file states, and `geometry_records.py` the ones of conductors. A new
-precondition of `write_config()` goes into a function both call.
+other file states; the builders themselves refuse the rest. A new precondition of
+`write_config()` goes into a function both call.
 `tests/test_palace_input_package_settings.py` changes each value of a config and
-lists the ones that only the config has.
+lists the ones that only the config has, and
+`tests/test_palace_input_package_every_value.py` does the same with every other
+record. A value the check leaves out fails there.
 
 `tests/test_palace_input_package_pairing.py` puts each file of one package into
 another that differs in one choice of the user; a pair that passes is listed
@@ -267,10 +276,10 @@ there with the reason. A new record, or a new setting, gets its case there.
 [supported calculation](../../reference/supported-calculations.qmd), so that the
 check refuses no valid one; a new kind of model gets its case there.
 
-`geometry_records.py` compares the geometry sidecar with the mesh manifest and
-the index map. A surface row must cover the same faces in the index map and in
-the sidecar, not only have the same name: two layouts of one study often share
-every name, and the face ids are made from the geometry.
+A surface row of the index map must cover the same faces as in the sidecar, not
+only have the same name: two layouts of one study often share every name, and the
+face ids are made from the geometry. The builders write these ids too, so the
+comparison covers them.
 
 A finished package and the archive of a new run folder get their names from
 `publish.py`, by a hard link, which fails when the name is taken. A rename would

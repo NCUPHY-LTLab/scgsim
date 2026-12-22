@@ -20,6 +20,7 @@ from palace_input_package_support import (
     repacked,
     simulation,
 )
+from test_palace_input_package_variants import MODELS, meshed
 
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
@@ -200,7 +201,11 @@ CHORDS = "corner_chord_edge_lengths"
         lambda manifest: manifest["meshing"]["statistics"]["physical_regions"].append(
             manifest["meshing"]["statistics"]["physical_regions"][0]
         ),
+        # The mesh before its order was raised has the same corners and tetrahedra, and the order it was raised to.
         state("meshing", "linear_mesh", "tetrahedra", value=7),
+        state("meshing", "linear_mesh", "nodes", value=7),
+        state("meshing", "linear_mesh", "geometry_order", value=2),
+        state("meshing", "mesher", "geometry_order", value=2),
         # A report needs these, and the result would be read after the solve only.
         *(
             state("meshing", field, value=None)
@@ -268,16 +273,16 @@ def with_a_port(tmp_path_factory):
     }
 
 
-def pointed(direction: list[float]):
-    """The change that gives the port ``direction`` in the config and in the record of the ports."""
+def pointed(direction: list[float], row: int = 0):
+    """The change that gives the port of ``row`` ``direction`` in the config and in the record of the ports."""
 
     def change(files: dict) -> None:
         for path, change_record in (
             (
                 CONFIG,
-                state("Boundaries", "LumpedPort", 0, "Direction", value=direction),
+                state("Boundaries", "LumpedPort", row, "Direction", value=direction),
             ),
-            (PORT_INFORMATION, state("ports", 0, "direction", value=direction)),
+            (PORT_INFORMATION, state("ports", row, "direction", value=direction)),
         ):
             change_json(path, change_record)(files)
 
@@ -294,17 +299,49 @@ def test_a_port_that_points_away_from_its_sheet_is_refused(
     """Palace takes a port across the sheet and solves another circuit, so two records that agree are not enough."""
     package = repacked(with_a_port[problem], tmp_path, pointed(direction))
     refusal = package.refusal()
-    assert [(item["path"], item["code"]) for item in refusal.problems] == [
-        (CONFIG, "inconsistent_records")
-    ]
-    assert "Direction of the port 'P1'" in refusal.problems[0]["message"]
+    assert {(item["path"], item["code"]) for item in refusal.problems} == {
+        (CONFIG, "inconsistent_records"),
+        (PORT_INFORMATION, "inconsistent_records"),
+    }
+    assert "LumpedPort[0].Direction" in refusal.problems[0]["message"]
+
+
+def reversed_row(row: int):
+    """The change that turns the port of ``row`` around in the config and in the record of the ports."""
+
+    def change(files: dict) -> None:
+        way = json.loads(files[PORT_INFORMATION])["ports"][row]["direction"]
+        pointed([0.0 - value for value in way], row)(files)
+
+    return change
+
+
+@pytest.fixture(scope="module")
+def port_and_load(tmp_path_factory):
+    """A Driven package of an excited port, the first row, and of a lumped element, the second."""
+    root = tmp_path_factory.mktemp("port_and_load")
+    model = MODELS["Driven"]["a port and a load"]
+    sim = meshed("Driven", "B", model, root)
+    sim.write_config()
+    return packed(sim, root / "package.tar.gz")
+
+
+def test_an_excited_port_may_point_either_way_along_its_sheet(port_and_load, tmp_path):
+    """Driven points it from its signal conductor to its reference, which only the config says."""
+    package = repacked(port_and_load, tmp_path, reversed_row(0))
+    assert package.check().problem == "Driven"
 
 
 @pytest.mark.parametrize("problem", ["Eigenmode", "Driven"])
-def test_a_port_may_point_either_way_along_its_sheet(with_a_port, tmp_path, problem):
-    """A Driven port points from its reference to its signal conductor, which only the config says."""
-    package = repacked(with_a_port[problem], tmp_path, pointed([-1.0, 0.0, 0.0]))
-    assert package.check().problem == problem
+def test_a_port_that_is_not_excited_points_as_its_sheet_was_drawn(
+    with_a_port, port_and_load, tmp_path, problem
+):
+    """No simulation turns a lumped element around, so the records are not the ones it writes."""
+    package, row = (
+        (with_a_port[problem], 0) if problem == "Eigenmode" else (port_and_load, 1)
+    )
+    changed = repacked(package, tmp_path, reversed_row(row))
+    assert (CONFIG, "inconsistent_records") in changed.problems()
 
 
 @pytest.mark.parametrize("problem", ["Eigenmode", "Driven"])

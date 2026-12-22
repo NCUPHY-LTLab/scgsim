@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from typing import Literal, NoReturn, TypedDict
 
 from scgsim.contracts.palace_run_folder import canonical_json
-from scgsim.refusal import found_text
+from scgsim.refusal import INTERNAL, found_text
 
 MOST_PROBLEMS = 20
 """How many problems an error lists unless the caller asks for another number."""
@@ -135,8 +135,11 @@ class Problems:
                 f"the record is not as SCGSim writes it ({type(error).__name__}: {error})",
             )
         except (TypeError, ValueError, OverflowError) as error:
-            # The advice of these checks is for a run folder, not for a package.
-            sentence = str(error).partition(". Change it in ")[0]
+            # The advice of these checks is for a run folder, and the builders of a run call wrong input a defect of
+            # SCGSim; here the package is wrong.
+            sentence = str(error).removeprefix(INTERNAL).strip()
+            for advice in (". Change it in ", ". Nothing in the input is to blame"):
+                sentence = sentence.partition(advice)[0]
             self.add(path, "inconsistent_records", sentence)
 
 

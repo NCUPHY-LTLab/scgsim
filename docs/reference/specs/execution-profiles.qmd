@@ -522,8 +522,8 @@ took.
   requires of a returned run: the mesh manifest and the geometry sidecar name
   the same model and groups, the surfaces the result is read with are in both,
   and the summary is that of the files. What the manifest and the index map say
-  of the groups and ports is what the sidecar gives, and a port points along its
-  sheet, from either conductor to the other. The mesh file has the groups its
+  of the groups and ports is what the sidecar gives. A port points as its sheet was
+  drawn; only an excited port of a Driven run may point the other way. The mesh file has the groups its
   manifest states and elements of the order it states, and every number the
   manifest states of the mesh, such as the edges of its tetrahedra and their
   lengths, is counted again in the file. Of a mesh Palace refined, the elements
@@ -535,7 +535,9 @@ took.
   the file holds, when it states them.
 - **`write_config()` would write this `config.json`.** The numerical settings in
   their record give exactly what `Problem`, `Model` and `Solver` hold, apart from
-  the problem's own block, such as `Solver.Eigenmode`. What a simulation refuses
+  the problem's own block, such as `Solver.Eigenmode`. The geometry sidecar, with
+  the names, films and constants the package states, gives exactly what
+  `Boundaries` and `Domains` hold. What a simulation refuses
   is refused here too, such as a refinement of a reused mesh, a declared
   convergence that the refinement passes cannot reach, a conductor that is
   neither a terminal nor ground, or a sweep Palace could not solve.

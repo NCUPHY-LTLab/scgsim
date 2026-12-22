@@ -1,9 +1,8 @@
 """Whether ``config.json`` holds settings ``write_config()`` would write.
 
-Some values stand in the config only, so no other record can tell a changed one: the constants of the materials, the
-circuits of the lumped elements, the modes, the saved fields and the sweep.  A simulation checks them when they are
-set or written, and the same checks are applied to them here, so that a package holds no calculation SCGSim would
-not have written.  Only one of them is not the caller's to choose: the constants of the vacuum around a model.
+Some values stand in the config only, so no other record can tell a changed one: the circuits of the lumped
+elements, the modes, the saved fields and the sweep.  A simulation checks them when they are set or written, and the
+same checks are applied to them here, so that a package holds no calculation SCGSim would not have written.
 """
 
 from __future__ import annotations
@@ -11,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from scgsim.contracts.palace_index_map import ENERGY_SECTION
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     DRIVEN,
@@ -20,11 +18,6 @@ from scgsim.contracts.palace_run_folder import (
     INDEX_MAP,
 )
 from scgsim.geometry import LumpedElement
-from scgsim.geometry.source.vacuum import VACUUM_MATERIAL, VACUUM_MATERIAL_ID
-from scgsim.palace.config.config import (
-    material_rows_of_volumes,
-    refuse_ports_on_loss_groups,
-)
 from scgsim.palace.config.config_records import (
     EigenmodeSettings,
     ElectrostaticSettings,
@@ -40,8 +33,6 @@ _MOST_FREQUENCIES = 1 << 20
 """More frequencies than a run solves; the check lists them to compare them."""
 _IMPEDANCE = "resistance_ohm"
 """The one circuit value of an excited port, its reference impedance."""
-_VACUUM = {"material_id": VACUUM_MATERIAL_ID, "kind": VACUUM_MATERIAL["kind"]}
-"""The material of the automatic vacuum region, as the index map names it."""
 
 
 def note_config_settings(
@@ -52,13 +43,7 @@ def note_config_settings(
     with problems.noted(CONFIG):
         _require_solver_settings(config, problem)
     with problems.noted(CONFIG):
-        _require_domains(config["Domains"], index_map)
-    with problems.noted(CONFIG):
-        boundaries = config["Boundaries"]
-        ports = boundaries.get("LumpedPort", [])
-        _require_lumped_elements(ports, problem)
-        losses = boundaries.get("Postprocessing", {}).get("Dielectric", [])
-        refuse_ports_on_loss_groups(ports, losses)
+        _require_lumped_elements(config["Boundaries"].get("LumpedPort", []), problem)
     with problems.noted(INDEX_MAP):
         selected_outputs(index_map)
 
@@ -95,59 +80,6 @@ def require_countable_sweep(config: Mapping[str, Any]) -> None:
         raise ValueError(
             f"the sweep of {CONFIG} has {stated} frequencies, more than can be checked"
         )
-
-
-def _require_domains(domains: Mapping[str, Any], index_map: Mapping[str, Any]) -> None:
-    """Each volume has the constants of a dielectric or of vacuum, and volumes of one material have the same.
-
-    ``GeometryPlan.set_vacuum_region`` gives the material ``vacuum`` its constants.  No record of a package tells such
-    a region from a stack's own, so that material has them in every package.
-    """
-    rows = domains["Materials"]
-    volumes = {
-        entry["entry_name"]: entry
-        for entry in index_map["entries"]
-        if entry["section"] == ENERGY_SECTION
-    }
-    require_equal("the number of Domains.Materials", len(rows), len(volumes))
-    materials: dict[str, dict[str, Any]] = {}
-    for entry, row in zip(volumes.values(), rows, strict=True):
-        material = entry["metadata"]["material"]
-        constants = {
-            "kind": material["kind"],
-            "permittivity": row["Permittivity"],
-            "loss_tangent": row["LossTan"],
-        }
-        if material == _VACUUM:
-            require_equal(
-                f"the material {VACUUM_MATERIAL_ID!r} of Domains.Materials",
-                constants,
-                dict(VACUUM_MATERIAL),
-            )
-        materials.setdefault(material["material_id"], constants)
-    require_equal(
-        "Domains.Materials",
-        rows,
-        material_rows_of_volumes(
-            {
-                name: {
-                    "attributes": entry["attributes"],
-                    "material": entry["metadata"]["material"]["material_id"],
-                }
-                for name, entry in volumes.items()
-            },
-            materials,
-        ),
-    )
-    energy = [
-        {"Index": entry["index"], "Attributes": entry["attributes"]}
-        for entry in volumes.values()
-    ]
-    require_equal(
-        "Domains.Postprocessing",
-        domains["Postprocessing"],
-        {"Energy": energy, "Probe": []},
-    )
 
 
 def _require_lumped_elements(rows: Sequence[Mapping[str, Any]], problem: str) -> None:

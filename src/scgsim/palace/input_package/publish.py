@@ -45,6 +45,12 @@ def publish(staged: Path, target: Path) -> os.stat_result:
 
 
 def _copy_to_new_file(source: Path, target: Path) -> os.stat_result:
+    """Copy ``source`` into a file that is created here, only when nothing has the name ``target``.
+
+    A copy that fails is removed: by its identity (``remove_published``), or by its name when the file system did not
+    even tell the identity of the file just created.  Both assume that nobody removes the unfinished file and puts
+    another of the same name in its place before the removal; that file would be lost.
+    """
     copy = created = None
     try:
         with source.open("rb") as content:

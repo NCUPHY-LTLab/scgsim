@@ -1,80 +1,135 @@
-"""Whether the records ``write_config()`` writes beside ``config.json`` are of that config.
+"""Whether ``write_config()`` would write the config and the records of an input package.
 
-They say in the user's words what the config was made from: the material of each volume and the numerical
-settings; ``geometry_records`` has the ports.  Palace and the programs that read a result use the config, so a person who reads the record of
-another config would be told of a calculation that was not run.
-
-The numerical settings are not compared one by one: the functions that write a config from them write it again here
-(``config.config.solve_sections``), so a setting cannot be left out.
+``write_config()`` makes them all at once from the physical groups of the mesh and from what the caller set.  The
+groups are in the geometry sidecar.  What the caller set is in the package too, each in one place: the numerical
+settings in their record, the names and Nets of the terminals and the films of the surfaces in the index map, and the
+constants, circuits and solver settings in the config.  So the builders of ``write_config()`` write everything again
+here, and each file is compared whole.  A field that is stated twice, or that follows from the model, cannot be left
+out; what the caller chose is equal to itself, and only the input id tells that it is the expected one.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any, NamedTuple
 
 from scgsim.contracts.palace_convergence import ConvergencePlan
-from scgsim.contracts.palace_index_map import ENERGY_SECTION
+from scgsim.contracts.palace_index_map import ENERGY_SECTION, TERMINAL_SECTION
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
+    DRIVEN,
+    ELECTROSTATIC,
     INDEX_MAP,
     MATERIAL_RESOLUTION,
     NUMERICAL_CONTROLS,
+    PORT_INFORMATION,
     REUSED_MESH_RECORD,
     ProblemName,
 )
-from scgsim.palace.config.config import solve_sections
+from scgsim.geometry.source.surface_epr_specs import normalize_surface_epr_specs
+from scgsim.geometry.source.vacuum import VACUUM_MATERIAL, VACUUM_MATERIAL_ID
+from scgsim.palace.config.config import (
+    build_driven_config,
+    build_eigenmode_config,
+    build_electrostatic_config,
+    solve_sections,
+)
+from scgsim.palace.config.config_records import (
+    ConfigInput,
+    EigenmodeSettings,
+    ElectrostaticSettings,
+    TerminalBinding,
+)
 from scgsim.palace.config.controls_fit import check_controls_fit
+from scgsim.palace.config.driven_sweep import DrivenSweep, Points
+from scgsim.palace.config.index import IndexEntry
 from scgsim.palace.config.numerical import PROBLEM_DEFAULTS, NumericalControls
+from scgsim.palace.mesh.physical_groups import Groups
+from scgsim.palace.results.surface_contract import entry_rows, surface_epr_entries
+from scgsim.palace.source.lumped_elements import PALACE_CIRCUIT_KEYS
+from scgsim.palace.source.ports import LayoutPortBinding
+from scgsim.palace.source.surface_epr import SurfaceEprSpecs
 from scgsim.refusal import found_text
 
 from .problems import Problems, differences, require_equal
 
 _CRACKING = "CrackInternalBoundaryElements"
+_VACUUM = {"material_id": VACUUM_MATERIAL_ID, "kind": VACUUM_MATERIAL["kind"]}
+"""The material of the automatic vacuum region, as the index map names it."""
+_SPEC_FIELDS_OF_THE_ROWS = ("film_thickness_m", "model_l0_m", "schema_version")
+"""What the index map adds to a Surface-EPR spec; it states the thickness in both units."""
+
+_ANY_SWEEP = DrivenSweep([Points([1e9])])
+
+Records = Mapping[str, dict[str, Any]]
 
 
 def note_config_records(
-    records: Mapping[str, dict[str, Any]],
+    records: Records,
     problem: ProblemName,
+    groups: Groups,
     plan: ConvergencePlan | None,
     problems: Problems,
 ) -> None:
-    """Note each record that is not of the config of ``problem``, whose declared convergence is ``plan``."""
-    config, index_map = records[CONFIG], records[INDEX_MAP]
-    with problems.noted(MATERIAL_RESOLUTION):
-        _require_materials(records[MATERIAL_RESOLUTION], index_map)
+    """Note each file ``write_config()`` would write otherwise, for the mesh with ``groups`` and the convergence ``plan``."""
+    controls = None
     with problems.noted(NUMERICAL_CONTROLS):
-        controls = NumericalControls(**records[NUMERICAL_CONTROLS])
-        _require_as_written(records[NUMERICAL_CONTROLS], controls.to_payload())
-        # Where a convergence is declared, write_config() refuses a tolerance that was given; the default is one
-        # nobody gave.
-        default = PROBLEM_DEFAULTS[problem].amr_tolerance
-        check_controls_fit(
-            controls,
-            problem,
-            convergence=plan,
-            amr_tolerance_stated=controls.amr_tolerance != default,
-            reuses_mesh=REUSED_MESH_RECORD in records,
+        controls = _checked_controls(records, problem, plan)
+        _require_solve_sections(records[CONFIG], problem, plan, controls)
+    config, index_map = records[CONFIG], records[INDEX_MAP]
+    ports = None
+    with problems.noted(CONFIG):  # Electrostatic leaves every port sheet open.
+        sheets = {} if problem == ELECTROSTATIC.name else groups["port_surfaces"]
+        ports = _ports(config, sheets)
+    if controls is None or ports is None:
+        return
+    written = None
+    with problems.noted(INDEX_MAP):
+        common = ConfigInput(
+            problem=problem,
+            groups=groups,
+            mesh_path=Path(config["Model"]["Mesh"]),
+            materials=_materials(config, index_map),
+            surface_epr_specs=_surface_epr_specs(index_map),
+            numerical=controls,
+            convergence_declared=plan is not None,
         )
-        _require_solve_sections(config, problem, plan, controls)
+        if problem == ELECTROSTATIC.name:
+            written = _electrostatic_again(common, config, index_map)
+        else:
+            written = _ports_again(common, ports)
+    if written is None:
+        return
+    with problems.noted(CONFIG):
+        for section in ("Boundaries", "Domains"):
+            found = {section: config[section]}
+            _require_as_written(found, {section: written.config[section]}, others=True)
+    for path, record in written.records.items():
+        with problems.noted(path):
+            _require_as_written(records[path], record)
 
 
-def _require_materials(
-    resolution: Mapping[str, Any], index_map: Mapping[str, Any]
-) -> None:
-    """The volumes are the ones the index map gives an energy, each of the same material."""
-    require_equal(
-        "the material of each volume",
-        [
-            (volume["solution_volume"], volume["attributes"], volume["material"])
-            for volume in resolution["solution_volumes"]
-        ],
-        [
-            (entry["entry_name"], entry["attributes"], entry["metadata"]["material"])
-            for entry in index_map["entries"]
-            if entry["section"] == ENERGY_SECTION
-        ],
+# ---- The numerical settings --------------------------------------------------------------------------------
+
+
+def _checked_controls(
+    records: Records, problem: ProblemName, plan: ConvergencePlan | None
+) -> NumericalControls:
+    """The numerical settings of the record, which a simulation of ``problem`` takes."""
+    controls = NumericalControls(**records[NUMERICAL_CONTROLS])
+    _require_as_written(records[NUMERICAL_CONTROLS], controls.to_payload(), others=True)
+    # Where a convergence is declared, write_config() refuses a tolerance that was given; the default is one
+    # nobody gave.
+    default = PROBLEM_DEFAULTS[problem].amr_tolerance
+    check_controls_fit(
+        controls,
+        problem,
+        convergence=plan,
+        amr_tolerance_stated=controls.amr_tolerance != default,
+        reuses_mesh=REUSED_MESH_RECORD in records,
     )
+    return controls
 
 
 def _require_solve_sections(
@@ -100,14 +155,184 @@ def _require_solve_sections(
         "Model": model,
         "Solver": config["Solver"],
     }
-    _require_as_written(found, expected)
+    _require_as_written(found, expected, others=True)
 
 
-def _require_as_written(found: Mapping[str, Any], expected: Mapping[str, Any]) -> None:
-    """Refuse the first value of ``found`` that is not what SCGSim writes there with these settings."""
-    for name, here, there in differences(found, expected, others=True):
+# ---- What the caller set, from the one place that states it ---------------------------------------------------
+
+
+def _ports(
+    config: Mapping[str, Any], sheets: Mapping[str, Mapping[str, Any]]
+) -> list[LayoutPortBinding]:
+    """The ports of the port ``sheets`` in the mesh, each with the circuit and the excitation its config row has.
+
+    Only an excited port may point against its sheet: from its signal conductor to its reference, which no other
+    record states.
+    """
+    rows = config["Boundaries"].get("LumpedPort", [])  # A model may have none.
+    drawn = sorted(sheets.values(), key=lambda sheet: sheet["port_index"])
+    require_equal(
+        "the Index of each LumpedPort",
+        [row["Index"] for row in rows],
+        [sheet["port_index"] for sheet in drawn],
+    )
+    ports = []
+    for row, sheet in zip(rows, drawn, strict=True):
+        x, y, z = (float(value) for value in sheet["direction"])
+        excited = row["Excitation"] is not False
+        ports.append(
+            LayoutPortBinding(
+                index=sheet["port_index"],
+                name=sheet["source_name"],
+                target_layer=sheet["target_layer"],
+                source_layer=sheet["source_layer"],
+                direction=(x, y, z),
+                circuit={
+                    key: row[key] for key in PALACE_CIRCUIT_KEYS.values() if key in row
+                },
+                excited=excited,
+                reverses_direction=excited
+                and tuple(row["Direction"]) == (0.0 - x, 0.0 - y, 0.0 - z),
+            )
+        )
+    return ports
+
+
+def _materials(
+    config: Mapping[str, Any], index_map: Mapping[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """The constants the config gives the material of each volume.
+
+    ``GeometryPlan.set_vacuum_region`` gives the material ``vacuum`` its constants.  No record of a package tells such
+    a region from a stack's own, so that material has them in every package.
+    """
+    volumes = [
+        entry["metadata"]["material"]
+        for entry in index_map["entries"]
+        if entry["section"] == ENERGY_SECTION
+    ]
+    rows = config["Domains"]["Materials"]
+    require_equal("the number of volumes", len(volumes), len(rows))
+    materials: dict[str, dict[str, Any]] = {}
+    for material, row in zip(volumes, rows, strict=True):
+        constants = {
+            "kind": material["kind"],
+            "permittivity": row["Permittivity"],
+            "loss_tangent": row["LossTan"],
+        }
+        materials.setdefault(material["material_id"], constants)
+        if material == _VACUUM:
+            require_equal(
+                f"the material {VACUUM_MATERIAL_ID!r} of Domains.Materials",
+                constants,
+                dict(VACUUM_MATERIAL),
+            )
+    return materials
+
+
+def _surface_epr_specs(index_map: Mapping[str, Any]) -> SurfaceEprSpecs | None:
+    """The films and margins the rows of each interface type were written with, by the rules of ``set_surface_epr``."""
+    specs: dict[str, dict[str, Any]] = {}
+    films: dict[str, dict[str, Any]] = {}
+    for entry in surface_epr_entries(index_map):
+        spec = dict(entry["epr_spec"])
+        for field in _SPEC_FIELDS_OF_THE_ROWS:
+            del spec[field]
+        if "material_id" in spec:
+            films[spec["material_id"]] = {
+                "kind": "dielectric",
+                "permittivity": spec.pop("permittivity"),
+            }
+        specs.setdefault(entry_rows(entry)[0]["interface_type"], spec)
+    if not specs:
+        return None
+    return SurfaceEprSpecs.of_normalized(
+        normalize_surface_epr_specs(specs, materials=films)
+    )
+
+
+# ---- The files written again ----------------------------------------------------------------------------------
+
+
+class _Written(NamedTuple):
+    """The config and, by path, the records ``write_config()`` writes with it, but for what each says of itself."""
+
+    config: Mapping[str, Any]
+    records: Mapping[str, Mapping[str, Any]]
+
+
+def _electrostatic_again(
+    common: ConfigInput, config: Mapping[str, Any], index_map: Mapping[str, Any]
+) -> _Written:
+    """With the terminals and the grounded Nets of the index map.
+
+    Where the outer faces are grounded, ``write_config()`` requires every conductor to be named; elsewhere a
+    conductor nobody named is ground, as the default is.
+    """
+    ground = index_map["ground_boundary"]
+    outer = bool(ground["exterior_attributes"])
+    built = build_electrostatic_config(
+        common,
+        terminals=[
+            TerminalBinding(entry["entry_name"], entry["net_id"])
+            for entry in index_map["entries"]
+            if entry["section"] == TERMINAL_SECTION
+        ],
+        ground_net_ids=ground["requested_net_ids"],
+        electrostatic=ElectrostaticSettings(
+            save_fields=config["Solver"][common.problem]["Save"],
+            unassigned_conductor_policy="error" if outer else "ground",
+            exterior_boundary_policy="ground" if outer else "none",
+        ),
+    )
+    return _Written(
+        built.config,
+        {
+            INDEX_MAP: {
+                "entries": _payloads(built.index_entries),
+                "ground_boundary": built.ground_boundary_resolution,
+            },
+            MATERIAL_RESOLUTION: {"solution_volumes": built.material_resolution},
+        },
+    )
+
+
+def _ports_again(common: ConfigInput, ports: Sequence[LayoutPortBinding]) -> _Written:
+    """With the ``ports`` of the config.
+
+    The modes and the sweep are in ``Solver`` alone, which ``config_settings`` checks, so any do here.  Those of the
+    package are not listed: a made-up sweep can state more frequencies than fit in memory.
+    """
+    if common.problem == DRIVEN.name:
+        built = build_driven_config(common, ports=ports, sweep=_ANY_SWEEP)
+    else:
+        built = build_eigenmode_config(
+            common, ports=ports, eigenmode=EigenmodeSettings()
+        )
+    return _Written(
+        built.config,
+        {
+            INDEX_MAP: {"entries": _payloads(built.index_entries)},
+            MATERIAL_RESOLUTION: {"solution_volumes": built.material_resolution},
+            PORT_INFORMATION: {"ports": built.port_information},
+        },
+    )
+
+
+def _payloads(entries: Sequence[IndexEntry]) -> list[dict[str, Any]]:
+    return [entry.to_payload() for entry in entries]
+
+
+def _require_as_written(
+    found: Mapping[str, Any], expected: Mapping[str, Any], *, others: bool = False
+) -> None:
+    """Refuse the first value of ``found`` that is not what SCGSim writes there with this model and these settings.
+
+    A field that only ``found`` has is refused when ``others`` is true.
+    """
+    for name, here, there in differences(found, expected, others=others):
         raise ValueError(
-            f"these settings do not give the {name} of the package: {found_text(here, there)}"
+            f"this model and its settings do not give {name}: {found_text(here, there)}"
         )
 
 

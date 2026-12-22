@@ -45,6 +45,7 @@ def note_mesh_records(
     with problems.noted(MESH_MANIFEST):
         stated_order = manifest["meshing"]["mesher"]["geometry_order"]
         require_equal("meshing.mesher.geometry_order", stated_order, contents.order)
+        _require_linear_mesh(manifest["meshing"])
         if mesh == MESH:
             _require_built_mesh(manifest, contents)
             _require_report_of_mesh(manifest)
@@ -89,11 +90,20 @@ def _require_built_mesh(manifest: Mapping[str, Any], contents: MeshContents) -> 
         raise ValueError(
             f"does not describe {MESH}: statistics.{name}: {found_text(there, here)}"
         )
-    require_equal(
-        "linear_mesh.tetrahedra",
-        meshing["linear_mesh"]["tetrahedra"],
-        contents.tetrahedra,
+
+
+def _require_linear_mesh(meshing: Mapping[str, Any]) -> None:
+    """What the manifest states of the mesh before its order was raised: the same corners and tetrahedra."""
+    stated, counted = (
+        meshing["linear_mesh"],
+        meshing["statistics"]["tetrahedral_topology"],
     )
+    for field, expected in (
+        ("nodes", counted["vertices"]),
+        ("tetrahedra", counted["tetrahedra"]),
+        ("geometry_order", meshing["mesher"]["geometry_order"]),
+    ):
+        require_equal(f"meshing.linear_mesh.{field}", stated[field], expected)
 
 
 def _require_report_of_mesh(manifest: Mapping[str, Any]) -> None:

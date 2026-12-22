@@ -16,7 +16,8 @@ from palace_sgb_support import physical_groups_of
 
 from scgsim.contracts.palace_run_folder import MESH
 from scgsim.meshing import Budgets, FeatureRecipe, MesherOptions
-from scgsim.meshing.report import recipe_record
+from scgsim.meshing.repair import RepairPolicy
+from scgsim.meshing.report import MEASURED_ON, recipe_record
 from scgsim.palace.input_package.mesh_file import mesh_contents
 
 MESHER = asdict(MesherOptions())
@@ -125,6 +126,7 @@ def meshing_record(groups: Groups) -> dict[str, Any]:
     statistics = mesh_statistics(groups)
     return {
         "recipe": recipe_record(FeatureRecipe()),
+        "repair": asdict(RepairPolicy()),
         "mesher": MESHER,
         "budgets": asdict(Budgets()),
         "threshold": 0.01,
@@ -133,8 +135,19 @@ def meshing_record(groups: Groups) -> dict[str, Any]:
         "rounds": 1,
         "linear_mesh": {
             "tetrahedra": statistics["tetrahedral_topology"]["tetrahedra"],
+            "nodes": statistics["tetrahedral_topology"]["vertices"],
             "min_quality": 0.5,
+            "min_gamma": 0.5,
             "bad_count": 0,
+            "bad_before_moves": 0,
+            "moved_nodes": 0,
+            "measured_on": MEASURED_ON,
+            "geometry_order": 1,
+            "algorithm_3d": 1,
+            "fallback": None,
+            "sized_curves": 0,
+            "local_sizes": 0,
+            "smallest_local_size_um": None,
         },
         "quality_report": {
             "path": "mesh/semantic_geometry_route_b.quality.json",
