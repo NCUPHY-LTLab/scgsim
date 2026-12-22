@@ -27,7 +27,7 @@ from ..config.config import build_driven_config
 from ..config.config_records import PortConfigBuildResult
 from ..config.driven_sweep import DrivenSweep, FrequencyRange
 from ..config.files import MetadataFile
-from ..config.numerical import ProblemDefaults
+from ..config.numerical import PROBLEM_DEFAULTS, ProblemDefaults
 from ..source.lumped_elements import (
     driven_ports,
     driven_realization,
@@ -67,13 +67,7 @@ class DrivenSim(PalaceSimulation):
     sweep: DrivenSweep | None = None
 
     problem = "Driven"
-    # Second-order elements and no AMR by default (both accepted on issue 187): the run solves on the mesh mesh()
-    # writes, where first-order elements make the phase of a through line's S21 about 7 % too large and
-    # second-order ones about 1 %.  Enabled AMR refines nonconformally, as Eigenmode does, with the tolerance
-    # left for the user to choose.
-    numerical_defaults: ClassVar[ProblemDefaults] = ProblemDefaults(
-        order=2, amr_max_passes=0, amr_nonconformal=True, amr_tolerance=None
-    )
+    numerical_defaults: ClassVar[ProblemDefaults] = PROBLEM_DEFAULTS[problem]
 
     def set_driven(
         self,

@@ -4,14 +4,13 @@ The site holds two versions, each from a frozen Git archive: the latest release,
 ``main``, at ``v<version>/``, and the preview, ``develop``, at ``preview/``. Each
 installed package carries its own version's pages, so no earlier version is kept;
 the missing page sends a link into an earlier version's root to the same page of
-the latest release. An explicit clean export is supported for unpublished
-previews, with its own inventory identity.
+the latest release. ``--merge BRANCH COMMIT`` builds the site as it will be once
+COMMIT, the merge of a pull request, is the head of that branch.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import html
 import json
 import os
@@ -32,7 +31,6 @@ REPO_URL = f"https://github.com/{REPOSITORY}"
 SITE_URL = "https://ncuphy-ltlab.github.io/scgsim/"
 PREFIX = "/scgsim/"
 QUARTO_VERSION = "1.10.18"
-ASKR_COMMIT = "ab12c10b61d590c00ce1316f700ed56227027d71"
 # The Quarto projects of one version: English at its root, Traditional Chinese below it.
 LANGUAGE_PROJECTS = ("", "zh-TW/")
 DEVELOPMENT_REF = "develop"
@@ -46,36 +44,14 @@ GOOGLE_VERIFICATION_FILE = (
 )
 
 
-@dataclass(frozen=True)
-class SourceSelection:
-    """Choose an unpublished development export or immutable presentation source."""
-
-    candidate_source: Path | None = None
-    presentation_commit: str | None = None
-
-
-class _SourceIdentity(TypedDict, total=False):
-    content_commit: str
-    candidate_export_sha256: str
-    candidate_inventory: dict[str, str]
-    presentation_commit: str
-    presentation_export_sha256: str
-
-
-class _CandidateExport(TypedDict):
-    candidate_export_sha256: str
-
-
-class _PresentationExport(TypedDict):
-    presentation_export_sha256: str
-
-
-class _VersionEntry(_SourceIdentity):
+class _VersionEntry(TypedDict):
     slug: str
     root: str
     package_version: str
     label: str
     branches: list[str]
+    content_commit: str
+    presentation_commit: str
     askr_version: NotRequired[str]
 
 
@@ -92,7 +68,7 @@ class _VersionManifest(TypedDict):
 
 _WebsiteSettings = TypedDict(
     "_WebsiteSettings",
-    {"site-url": str, "page-footer": dict[str, str], "repo-branch": NotRequired[str]},
+    {"site-url": str, "page-footer": dict[str, str], "repo-branch": str},
 )
 
 
@@ -100,32 +76,26 @@ def build(
     branches: dict[str, str],
     output: Path,
     quarto: str = "quarto",
-    *,
-    source_selection: SourceSelection | None = None,
 ) -> None:
-    """Stage both versions before exposing the combined publication."""
+    """Stage both versions before exposing the combined publication.
+
+    ``branches`` has the commit of ``develop``, the preview, and of ``main``, the latest release.  Each is a full
+    SHA: the build record names it, so a branch, or the empty value of a variable that is not set, is refused.
+    ``develop`` also states which folders of the pages moved; the checkout gives only this script and the
+    verification file.
+    """
     _check_quarto_version(quarto)
-    source_selection = source_selection or SourceSelection()
     if output.exists():
         raise FileExistsError(output)
+    for name, commit in branches.items():
+        if re.fullmatch(r"[0-9a-f]{40}", commit) is None:
+            raise ValueError(f"{name}: not a full commit SHA: {commit!r}")
     output.parent.mkdir(parents=True, exist_ok=True)
-    # Presentation has an explicit immutable authority; preview uses its exact export.
-    if (
-        source_selection.candidate_source is None
-        and source_selection.presentation_commit is None
-    ):
-        source_selection = SourceSelection(
-            presentation_commit=subprocess.check_output(
-                ["git", "rev-parse", "HEAD"],
-                cwd=Path(__file__).resolve().parents[1],
-                text=True,
-            ).strip()
-        )
     with tempfile.TemporaryDirectory(
         prefix="scgsim-pages-", dir=output.parent
     ) as temporary:
         work = Path(temporary)
-        sources = _SourceCatalog(branches, work, source_selection)
+        sources = _SourceCatalog(branches, work)
         sources.collect()
         site = _stage_publication(sources, work, quarto)
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -188,27 +158,6 @@ def snapshot(sha: str, directory: Path) -> Path:
     return root
 
 
-def export_inventory(source: Path) -> dict[str, str]:
-    """Bind an explicit export without attributing it to a published commit."""
-    if (
-        (source / ".git").exists()
-        or (source / "_site").exists()
-        or (source / ".quarto").exists()
-    ):
-        raise ValueError(
-            "candidate must be a clean source export, not a checkout or render"
-        )
-    rows = {}
-    for path in sorted(source.rglob("*")):
-        if path.is_symlink():
-            raise ValueError(f"candidate export contains a symbolic link: {path}")
-        if path.is_file():
-            rows[path.relative_to(source).as_posix()] = hashlib.sha256(
-                path.read_bytes()
-            ).hexdigest()
-    return rows
-
-
 def package_version(source: Path) -> str:
     """Read the package version from its original source metadata."""
     return tomllib.loads((source / "pyproject.toml").read_text())["project"]["version"]
@@ -230,7 +179,7 @@ def _aliases(page: Path) -> list[str]:
     return re.findall(r"(?m)^  - (\S+)", block[1]) if block else []
 
 
-def moved_folders(presentation: Path) -> dict[str, str]:
+def moved_folders(source: Path) -> dict[str, str]:
     """Old folder -> new folder, for each folder whose aliased pages all moved to one folder.
 
     At least one of those pages must keep its name: then the folder moved as a whole, and the files beside the
@@ -241,10 +190,10 @@ def moved_folders(presentation: Path) -> dict[str, str]:
     """
     targets: dict[str, set[str]] = {}
     named: set[str] = set()
-    for page in sorted(presentation.glob("docs/**/*.qmd")) + sorted(
-        presentation.glob("zh-TW/docs/**/*.qmd")
+    for page in sorted(source.glob("docs/**/*.qmd")) + sorted(
+        source.glob("zh-TW/docs/**/*.qmd")
     ):
-        folder = page.parent.relative_to(presentation).as_posix()
+        folder = page.parent.relative_to(source).as_posix()
         for alias in _aliases(page):
             old = posixpath.normpath(posixpath.join(folder, alias))
             old_folder = posixpath.dirname(old) + "/"
@@ -266,9 +215,10 @@ def _moved_folder_routes(sources: _SourceCatalog) -> dict[str, str]:
     it under the same names and have none, so a request for one reaches the missing page.
     """
     routes = {}
+    moved = moved_folders(sources.sources[PREVIEW_SLUG])
     for entry in sources.entries:
         source = sources.sources[entry["slug"]]
-        for old, new in moved_folders(sources.presentation).items():
+        for old, new in moved.items():
             if (source / new).is_dir() and not (source / old).exists():
                 routes[entry["root"] + old] = entry["root"] + new
     return routes
@@ -366,79 +316,35 @@ class _SourceCatalog:
 
     branches: dict[str, str]
     work: Path
-    selection: SourceSelection
     entries: list[_VersionEntry] = field(default_factory=list, init=False)
     sources: dict[str, Path] = field(default_factory=dict, init=False)
-    presentation: Path = field(init=False)
-    presentation_identity: _SourceIdentity = field(init=False)
 
     def collect(self) -> None:
-        """Acquire the preview, then the latest release."""
-        development, identity = self.prepare_development()
+        """Acquire the preview, then the latest release, which ``main`` must hold."""
+        preview = snapshot(self.branches[DEVELOPMENT_REF], self.work / "development")
         self.add(
-            development, PREVIEW_SLUG, PREVIEW_LABELS[""], identity, DEVELOPMENT_REF
+            preview, PREVIEW_SLUG, PREVIEW_LABELS[""], self.branches[DEVELOPMENT_REF]
         )
-        self.include_stable()
-
-    def prepare_development(self) -> tuple[Path, _SourceIdentity]:
-        """Bind either the clean preview inventory or immutable source archives."""
-        candidate_source = self.selection.candidate_source
-        if candidate_source is not None:
-            rows = export_inventory(candidate_source)
-            digest = hashlib.sha256(
-                json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
-            ).hexdigest()
-            development = self.work / "candidate"
-            shutil.copytree(candidate_source, development)
-            self.presentation = development
-            self.presentation_identity = {"presentation_export_sha256": digest}
-            development_identity: _SourceIdentity = {
-                "candidate_export_sha256": digest,
-                "candidate_inventory": rows,
-            }
-        else:
-            development = snapshot(
-                self.branches[DEVELOPMENT_REF], self.work / "development"
-            )
-            presentation_commit = cast(str, self.selection.presentation_commit)
-            self.presentation = snapshot(
-                presentation_commit, self.work / "presentation"
-            )
-            self.presentation_identity = {"presentation_commit": presentation_commit}
-            development_identity = {"content_commit": self.branches[DEVELOPMENT_REF]}
-        return development, development_identity
-
-    def add(
-        self,
-        source: Path,
-        slug: str,
-        label: str,
-        identity: _SourceIdentity,
-        branch: str,
-    ) -> None:
-        """Record one version of the site under its root."""
-        entry: _VersionEntry = {
-            "slug": slug,
-            "root": PREFIX + slug + "/",
-            "package_version": package_version(source),
-            "label": label,
-            "branches": [branch],
-            **identity,
-        }
-        self.entries.append(entry)
-        self.sources[slug] = source
-
-    def include_stable(self) -> None:
-        """Include ``main``, which must hold a release, under its version's root."""
         stable = snapshot(self.branches[STABLE_REF], self.work / "stable")
         version = package_version(stable)
-        self.add(
-            stable,
-            release_slug(version),
-            version,
-            {"content_commit": self.branches[STABLE_REF]},
-            STABLE_REF,
+        self.add(stable, release_slug(version), version, self.branches[STABLE_REF])
+
+    def add(self, source: Path, slug: str, label: str, commit: str) -> None:
+        """Record one version of the site under its root; each renders with the presentation of its own commit."""
+        self.entries.append(
+            {
+                "slug": slug,
+                "root": PREFIX + slug + "/",
+                "package_version": package_version(source),
+                "label": label,
+                "branches": [
+                    name for name, head in self.branches.items() if head == commit
+                ],
+                "content_commit": commit,
+                "presentation_commit": commit,
+            }
         )
+        self.sources[slug] = source
 
     @property
     def latest(self) -> _VersionEntry:
@@ -463,8 +369,7 @@ def _stage_publication(sources: _SourceCatalog, work: Path, quarto: str) -> Path
     _render_versions(sources, site, menus, quarto)
     _write_routes(site, sources.entries, latest, aliases, folders)
     _write_build_manifest(site, sources, latest)
-    if sources.selection.candidate_source is None:
-        shutil.copyfile(GOOGLE_VERIFICATION_FILE, site / GOOGLE_VERIFICATION_FILE.name)
+    shutil.copyfile(GOOGLE_VERIFICATION_FILE, site / GOOGLE_VERIFICATION_FILE.name)
     return site
 
 
@@ -512,16 +417,6 @@ def _render_versions(
     """Bind each original source to its presentation and copy its completed render."""
     for entry in sources.entries:
         source = sources.sources[entry["slug"]]
-        actual_presentation: _SourceIdentity
-        if "content_commit" in entry:
-            actual_presentation = {"presentation_commit": entry["content_commit"]}
-        else:
-            actual_presentation = {
-                "presentation_export_sha256": cast(_CandidateExport, entry)[
-                    "candidate_export_sha256"
-                ]
-            }
-        cast(dict[str, object], entry).update(actual_presentation)
         languages = [
             language
             for language in LANGUAGE_PROJECTS
@@ -530,7 +425,7 @@ def _render_versions(
         # Askr embeds each project's menu in its pages when it renders them, for the first paint, and the
         # browser then reads the menu published beside the pages; both are the publisher's, not the source's.
         _write_menus(source, menus, languages)
-        render_source(source, entry, actual_presentation, quarto)
+        render_source(source, entry, quarto)
         destination = site / entry["slug"]
         shutil.copytree(source / "_site", destination)
         _write_menus(destination, menus, languages)
@@ -575,18 +470,16 @@ def _write_routes(
 def _write_build_manifest(
     site: Path, sources: _SourceCatalog, latest: _VersionEntry
 ) -> None:
-    """Record source identities and preview status beside the complete publication."""
+    """Record source identities beside the complete publication."""
     (site / "build.json").write_text(
         json.dumps(
             {
                 "repository": REPOSITORY,
                 "quarto_version": QUARTO_VERSION,
-                "askr_commit": ASKR_COMMIT,
-                **sources.presentation_identity,
+                "presentation_commit": sources.branches[DEVELOPMENT_REF],
                 "branches": sources.branches,
                 "versions": sources.entries,
                 "latest_stable": latest["root"],
-                "preview": sources.selection.candidate_source is not None,
             },
             indent=2,
         )
@@ -594,15 +487,10 @@ def _write_build_manifest(
     )
 
 
-def render_source(
-    source: Path,
-    entry: _VersionEntry,
-    presentation_identity: _SourceIdentity,
-    quarto: str,
-) -> None:
+def render_source(source: Path, entry: _VersionEntry, quarto: str) -> None:
     """Bind source identity, write Pages profiles and require a rendered home page."""
-    website = _render_website(source, entry, presentation_identity)
-    _write_render_profiles(source, website, entry.get("content_commit"), entry["root"])
+    website = _render_website(source, entry)
+    _write_render_profiles(source, website, entry["content_commit"], entry["root"])
     subprocess.run(
         [quarto, "render", str(source), "--profile", "pages", "--no-execute"],
         check=True,
@@ -611,31 +499,17 @@ def render_source(
         raise RuntimeError("render did not produce its home page")
 
 
-def _render_website(
-    source: Path, entry: _VersionEntry, presentation_identity: _SourceIdentity
-) -> _WebsiteSettings:
-    """Bind original content and presentation identities to the source theme metadata."""
+def _render_website(source: Path, entry: _VersionEntry) -> _WebsiteSettings:
+    """Bind the content and presentation commits to the source theme metadata."""
     root = entry["root"]
 
-    content = entry.get("content_commit")
-
-    if content:
-        attribution = f'content <a href="{REPO_URL}/tree/{content}">{display_identity(content)}</a>'
-    else:
-        attribution = "unpublished candidate · export " + display_identity(
-            cast(_CandidateExport, entry)["candidate_export_sha256"]
+    attribution, display = (
+        f'{what} <a href="{REPO_URL}/tree/{commit}">{display_identity(commit)}</a>'
+        for what, commit in (
+            ("content", entry["content_commit"]),
+            ("presentation", entry["presentation_commit"]),
         )
-
-    presentation = presentation_identity.get("presentation_commit")
-
-    if presentation:
-        display = f'presentation <a href="{REPO_URL}/tree/{presentation}">{display_identity(presentation)}</a>'
-    else:
-        display = "unpublished presentation · export " + display_identity(
-            cast(_PresentationExport, presentation_identity)[
-                "presentation_export_sha256"
-            ]
-        )
+    )
 
     extension = (source / "_extensions/arfiligol/askr/_extension.yml").read_text()
 
@@ -648,21 +522,17 @@ def _render_website(
 
     entry["askr_version"] = theme_version
 
-    website: _WebsiteSettings = {
+    return {
         "site-url": "https://ncuphy-ltlab.github.io" + root,
         "page-footer": {
             "center": f"SCGSim {entry['package_version']} · {attribution} · {display} · Askr {theme_version}"
         },
+        "repo-branch": entry["content_commit"],
     }
-
-    if content:
-        website["repo-branch"] = content
-
-    return website
 
 
 def _write_render_profiles(
-    source: Path, website: _WebsiteSettings, content: str | None, root: str
+    source: Path, website: _WebsiteSettings, content: str, root: str
 ) -> None:
     """Configure both language projects without replacing source-owned profiles."""
     _bind_project(source / "_quarto.yml", root, content)
@@ -698,20 +568,17 @@ def _write_render_profiles(
     profile.write_text(json.dumps(profile_data))
 
 
-def _bind_project(config_path: Path, root: str, content: str | None) -> None:
+def _bind_project(config_path: Path, root: str, content: str) -> None:
     # Bind arrays in the base mapping: profile arrays append in Quarto.
     """Bind array settings in the base project because Quarto profiles append arrays."""
     config = config_path.read_text()
     config = re.sub(
         r"(?m)^  repo-actions:[^\n]*(?:\n[ ]{2,4}-[^\n]*)*\n?",
-        "  repo-actions: [source, issue]\n" if content else "  repo-actions: [issue]\n",
+        "  repo-actions: [source, issue]\n",
         config,
     )
-    if content:
-        config = re.sub(r"(?m)^  repo-branch:.*\n", "", config)
-        config = re.sub(
-            r"(?m)^(  repo-url:.*)$", r"\1\n  repo-branch: " + content, config
-        )
+    config = re.sub(r"(?m)^  repo-branch:.*\n", "", config)
+    config = re.sub(r"(?m)^(  repo-url:.*)$", r"\1\n  repo-branch: " + content, config)
 
     def language_roots(block: re.Match[str]) -> str:
         return re.sub(
@@ -730,20 +597,19 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--quarto", default="quarto")
     parser.add_argument(
-        "--candidate-source",
-        type=Path,
-        help="explicit clean exported development preview, never published-commit attribution",
+        "--merge",
+        nargs=2,
+        metavar=("BRANCH", "COMMIT"),
+        help="build as if COMMIT, which GitHub has, were the head of BRANCH, develop or main",
     )
-    parser.add_argument("--presentation-commit")
     arguments = parser.parse_args()
-    build(
-        resolve_branches(),
-        arguments.output,
-        arguments.quarto,
-        source_selection=SourceSelection(
-            arguments.candidate_source, arguments.presentation_commit
-        ),
-    )
+    branches = resolve_branches()
+    if arguments.merge:
+        branch, commit = arguments.merge
+        if branch not in branches:
+            parser.error(f"--merge: the site is built from {' and '.join(branches)}")
+        branches[branch] = commit
+    build(branches, arguments.output, arguments.quarto)
 
 
 if __name__ == "__main__":

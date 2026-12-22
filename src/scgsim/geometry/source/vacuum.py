@@ -4,11 +4,19 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from scgsim.geometry.models.input import VacuumRegionSpec
 from scgsim.refusal import Declared
 from scgsim.semantics.route_a import geometry_z_range, record_geometry
+
+VACUUM_MATERIAL_ID = "vacuum"
+"""The material of the automatic vacuum region, and of every other vacuum of a stack that has one."""
+VACUUM_MATERIAL: Mapping[str, Any] = MappingProxyType(
+    {"kind": "vacuum", "permittivity": 1.0, "loss_tangent": 0.0}
+)
+"""The record of that material: a stack may state these values and no others."""
 
 _CALL = Declared(
     "apply_vacuum_region_to_stack", "the call to apply_vacuum_region_to_stack"
@@ -163,40 +171,21 @@ def _vacuum_region_record(
 def _materialize_locked_vacuum_material(
     regions: Mapping[str, Mapping[str, Any]], materials: dict[str, Any]
 ) -> str:
-    record = materials.get("vacuum")
-    if record is None:
-        materials["vacuum"] = {
-            "kind": "vacuum",
-            "permittivity": 1.0,
-            "loss_tangent": 0.0,
-        }
-    elif not isinstance(record, Mapping):
+    record = materials.get(VACUUM_MATERIAL_ID, VACUUM_MATERIAL)
+    if not isinstance(record, Mapping):
         raise TypeError(_MATERIALS.expected("material 'vacuum'", "a mapping", record))
-    else:
-        normalized = dict(record)
-        if normalized.get("permittivity") is None:
-            normalized["permittivity"] = 1.0
-        if normalized.get("loss_tangent") is None:
-            normalized["loss_tangent"] = 0.0
-        if normalized.get("kind") != "vacuum":
+    normalized = dict(record)
+    for constant in ("permittivity", "loss_tangent"):
+        if normalized.get(constant) is None:
+            normalized[constant] = VACUUM_MATERIAL[constant]
+    for field, value in VACUUM_MATERIAL.items():
+        if normalized.get(field) != value:
             raise ValueError(
                 _MATERIALS.expected(
-                    "material 'vacuum' kind", "vacuum", normalized.get("kind")
+                    f"material 'vacuum' {field}", str(value), normalized.get(field)
                 )
             )
-        if normalized["permittivity"] != 1.0:
-            raise ValueError(
-                _MATERIALS.expected(
-                    "material 'vacuum' permittivity", "1.0", normalized["permittivity"]
-                )
-            )
-        if normalized["loss_tangent"] != 0.0:
-            raise ValueError(
-                _MATERIALS.expected(
-                    "material 'vacuum' loss_tangent", "0.0", normalized["loss_tangent"]
-                )
-            )
-        materials["vacuum"] = normalized
+    materials[VACUUM_MATERIAL_ID] = normalized
     for semantic_id, region in regions.items():
         material_id = _material_id_for_region(region)
         material = materials.get(material_id)
@@ -206,7 +195,7 @@ def _materialize_locked_vacuum_material(
                     "material", "a material of the stack", material_id
                 )
             )
-        if material.get("kind") == "vacuum" and material_id != "vacuum":
+        if material.get("kind") == "vacuum" and material_id != VACUUM_MATERIAL_ID:
             raise ValueError(
                 _region(semantic_id).expected(
                     "material",
@@ -214,7 +203,7 @@ def _materialize_locked_vacuum_material(
                     material_id,
                 )
             )
-    return "vacuum"
+    return VACUUM_MATERIAL_ID
 
 
 def _auto_vacuum_bounds(

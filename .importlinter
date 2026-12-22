@@ -18,7 +18,7 @@ layers =
     presentation
     semantics
     preparation | diagnostics
-    contracts | refusal | documentation
+    contracts | refusal | publish | documentation
 # Every package and module of scgsim is in this list: a new one has to take its place in the order.
 exhaustive = true
 
@@ -200,10 +200,6 @@ layers =
     source
 # Every folder of scgsim.palace is in this list: a new one has to take its place in the order.
 exhaustive = true
-# publish() is the one way SCGSim gives a finished file a new name without replacing one. It reads no stage, so it
-# belongs below them all; it stays in input_package until the open change of that folder is merged (#394).
-ignore_imports =
-    scgsim.palace.result_summary.write -> scgsim.palace.input_package.publish
 
 # AEDT records the sources its run can import, and that record includes the visualization loaders. They
 # read a Palace run folder through scgsim.contracts alone, so a Palace change never alters AEDT provenance.

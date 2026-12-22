@@ -345,6 +345,15 @@ def test_a_file_that_is_there_is_not_replaced(solved, tmp_path):
     assert list(tmp_path.iterdir()) == [taken]
 
 
+def test_a_link_that_leads_nowhere_is_not_a_free_name(solved, tmp_path):
+    """As the input package's writer: the link has the name, and no file is made where it leads."""
+    link = tmp_path / "s.json"
+    link.symlink_to(tmp_path / "elsewhere.json")
+    with pytest.raises(FileExistsError, match="is not replaced"):
+        solved.result.write_summary(link)
+    assert list(tmp_path.iterdir()) == [link] and link.is_symlink()
+
+
 def test_a_folder_that_is_not_there_is_refused(solved, tmp_path):
     """The folder is the caller's: it is not made for a path that may be mistyped."""
     with pytest.raises(FileNotFoundError):

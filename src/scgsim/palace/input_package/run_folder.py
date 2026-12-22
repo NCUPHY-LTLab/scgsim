@@ -2,7 +2,8 @@
 
 The folder is built beside its final place under a temporary name: the package's files, read again and compared
 with the id the check read, the record of the package, and then the handoff itself, written by the code every
-handoff is written by (``run.handoff``).  Only a finished folder is moved into place, with its archive.
+handoff is written by (``run.handoff``).  Only a finished folder is moved into place, after its archive, and that is
+the last step that can fail.
 """
 
 from __future__ import annotations
@@ -22,12 +23,18 @@ from scgsim.contracts.palace_run_folder import (
 from scgsim.palace.run.archive import sibling_run_archive_path
 from scgsim.palace.run.handoff import HandoffPlan, handoff_plan, write_handoff
 from scgsim.palace.run.settings import WHERE_HANDOFF_CALL, ExecutionSettings
+from scgsim.publish import (
+    final_path,
+    is_taken,
+    publish,
+    publish_folder,
+    remove_published,
+)
 from scgsim.refusal import Declared
 
 from .archive import listed_files, open_archive, read_record
 from .contents import package_id
 from .problems import Problems
-from .publish import publish
 
 
 def write_run_folder(
@@ -42,25 +49,26 @@ def write_run_folder(
 
     Raises:
         InputPackageError: the package is not the one ``source`` names any more.
-        ValueError: ``output_dir`` is not empty, lies inside another run folder or has an archive beside it
+        ValueError: ``output_dir`` exists, lies inside another run folder or has an archive beside it
             already.
-        FileExistsError: the archive appeared while the handoff was prepared.
+        FileExistsError: the folder or the archive appeared while the handoff was prepared.
     """
     target = _new_folder(output_dir)
     with _staging(target) as staged:
         _extract(archive, source["input_id"], staged)
         write_json(staged / SOURCE_INPUT_RECORD, source)
-        plan = write_handoff(staged, problem=problem, execution=execution)
+        written = write_handoff(staged, problem=problem, execution=execution)
+        plan = handoff_plan(target, execution.profile, written.handoff_id)
         _move_into_place(staged, target)
-    return handoff_plan(target, execution.profile, plan.handoff_id)
+    return plan
 
 
 def _new_folder(output_dir: str | Path) -> Path:
     """The resolved ``output_dir``, refused before anything is created when a file is or would be in the way."""
-    target = Path(output_dir).expanduser().resolve()
+    target = final_path(output_dir)
     declared = _output_dir(target)
-    if target.exists() and (not target.is_dir() or any(target.iterdir())):
-        raise ValueError(declared.refusal("must be a new or an empty folder"))
+    if is_taken(target):
+        raise ValueError(_folder_in_the_way(target))
     for parent in target.parents:
         if any((parent / record).is_file() for record in _RUN_FOLDER_RECORDS):
             raise ValueError(
@@ -69,9 +77,13 @@ def _new_folder(output_dir: str | Path) -> Path:
                 )
             )
     archive = sibling_run_archive_path(target)
-    if archive.exists() or archive.is_symlink():
+    if is_taken(archive):
         raise ValueError(_archive_in_the_way(target, archive))
     return target
+
+
+def _folder_in_the_way(target: Path) -> str:
+    return _output_dir(target).refusal("exists already; name a folder that does not")
 
 
 def _archive_in_the_way(target: Path, archive: Path) -> str:
@@ -92,14 +104,15 @@ _RUN_FOLDER_RECORDS = (HANDOFF_METADATA, MESH_MANIFEST)
 def _staging(target: Path) -> Iterator[Path]:
     """A folder named like ``target`` in a temporary folder beside it, on the same file system.
 
-    The name matters: a run folder's archive holds it.  The temporary folder is always removed, and when the
-    work fails so are the parent folders of ``target`` that were created for it.
+    The name matters: a run folder's archive holds it.  The temporary folder is removed, and when the work fails
+    so are the parent folders of ``target`` that were created for it.  A temporary folder the file system does not
+    let go of hides neither the error of the work nor its success.
     """
     created = [parent for parent in target.parents if not parent.exists()]
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(
-            prefix=f".{target.name}.", dir=target.parent
+            prefix=f".{target.name}.", dir=target.parent, ignore_cleanup_errors=True
         ) as temporary:
             staged = Path(temporary) / target.name
             staged.mkdir()
@@ -135,22 +148,22 @@ def _extract(archive: Path, input_id: str, folder: Path) -> None:
 
 
 def _move_into_place(staged: Path, target: Path) -> None:
-    """Move the finished folder, then its archive; neither replaces a file someone else made meanwhile.
+    """Give the archive its name, then the finished folder; neither replaces a file someone else made meanwhile.
 
-    Moving the folder fails when ``target`` is not empty any more.  When the archive's name was taken, the folder
-    is taken back, so the call leaves nothing behind.
+    When the folder does not get its name, the archive is removed, so the call leaves nothing behind.
     """
-    was_there = target.exists()
     archive = sibling_run_archive_path(target)
-    staged.replace(target)
     try:
-        publish(sibling_run_archive_path(staged), archive)
-    except BaseException as error:
-        target.replace(staged)
-        if was_there:
-            target.mkdir()
-        if isinstance(error, FileExistsError):
-            raise FileExistsError(_archive_in_the_way(target, archive)) from error
+        published = publish(sibling_run_archive_path(staged), archive)
+    except FileExistsError as error:
+        raise FileExistsError(_archive_in_the_way(target, archive)) from error
+    try:
+        publish_folder(staged, target)
+    except FileExistsError as error:
+        remove_published(archive, published)
+        raise FileExistsError(_folder_in_the_way(target)) from error
+    except BaseException:
+        remove_published(archive, published)
         raise
 
 

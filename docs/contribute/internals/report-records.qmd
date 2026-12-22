@@ -189,13 +189,33 @@ result reads is therefore added to that list, with its version in `check.py`.
 shows between a run prepared directly and one prepared from a package.
 
 The archive is read by SCGSim's own reader (`archive.py`), because `tarfile`
-loads an extended header into memory however long it says it is. The model
+loads an extended header into memory however long it says it is, and `gzip`
+takes any header and any data after the first gzip member. The model
 summary has one function for the writer and the check (`summary.py`), and the
 mesh is read for its elements and physical groups in the same pass as for its
 hash, to the end of the file (`mesh_file.py`). A mesh Palace saved is MFEM
 text; the reader knows the one format Palace writes for the nonconforming
 refinement that `reuse_mesh` requires, and refuses any other, so an MFEM that
-writes a new one needs a change there.
+writes a new one, or another comment in it, needs a change there.
+
+Nothing in a mesh file is passed over. Each line has one form or is refused,
+and what it says is compared with a record or with the rest of the file.
+`refined_mesh.py` does the second for a mesh Palace saved: MFEM reads a wrong
+surface triangle or a wrong node between two others without a message, and
+Palace then solves another model. The elements fix both, and the number of
+nodes for each order, by the rules of MFEM's `NCMesh` and `H1_FECollection`.
+Only the numbers Gmsh gives the elements of `palace.msh`, and the coordinates,
+have nothing to be compared with. A mesh Palace saved is the exception: its
+elements must have had a positive volume before the refinement, because MFEM does
+not turn round one that is inside out in that format, and a node the refinement
+of straight elements made must be in the middle of the two it lies between.
+
+Rows that are each correct can together be no mesh. Where MFEM or Palace stops
+at such a file, the check has no rule for it. The rules in `closed_mesh.py` are
+for what they would solve as another model: an element that names a node twice,
+and a face that is on no surface and belongs to one tetrahedron only. The second
+holds because the geometry puts every outer face of a model in a group; a
+geometry that leaves one out would need a change there.
 
 The keys `config.json` may have are one table, `palace/config/config_keys.py`.
 `write_config()` refuses a key the config builders write and the table lacks,
@@ -207,24 +227,44 @@ have in these places.
 
 Two files that are each valid can still be of two models, so each record is
 compared with the file it describes. `mesh_records.py` compares the groups of
-the mesh with the mesh manifest, `config_records.py` compares `config.json`
-with the records of its materials, ports and numerical settings, and
-`require_plan_of_config` in `palace/config/convergence_plan.py` makes the values
-of a convergence plan again, by the functions that wrote them.
+the mesh and the order of its elements with the mesh manifest, and `config_records.py` compares `config.json`
+with the records of its materials and ports. Where a file was computed from
+another, the check computes it again by the functions that wrote it:
+`require_plan_of_config` in `palace/config/convergence_plan.py` for the values
+of a convergence plan, and `solve_sections` in `palace/config/config.py` for the
+blocks of `config.json` that the numerical settings give. A new setting is
+therefore compared without a change to the check. If a later SCGSim writes other
+values for the same settings, though, it refuses the packages of an earlier one,
+so such a change needs a new version of the package.
+
+`write_config()` and the check share the rules of what may be written.
+`check_controls_fit` in `palace/config/controls_fit.py` holds the ones between
+the numerical settings, a declared convergence and a reused mesh.
+`config_settings.py` applies to the config the rules of the settings that no
+other file states, and `geometry_records.py` the ones of conductors. A new
+precondition of `write_config()` goes into a function both call.
+`tests/test_palace_input_package_settings.py` changes each value of a config and
+lists the ones that only the config has.
+
 `tests/test_palace_input_package_pairing.py` puts each file of one package into
 another that differs in one choice of the user; a pair that passes is listed
 there with the reason. A new record, or a new setting, gets its case there.
+`tests/test_palace_input_package_variants.py` writes and checks a package of each
+[supported calculation](../../reference/supported-calculations.qmd), so that the
+check refuses no valid one; a new kind of model gets its case there.
 
 `geometry_records.py` compares the geometry sidecar with the mesh manifest and
 the index map. A surface row must cover the same faces in the index map and in
 the sidecar, not only have the same name: two layouts of one study often share
 every name, and the face ids are made from the geometry.
 
-A finished package and the archive of a new run folder get their names from
-`publish.py`, by a hard link, which fails when the name is taken. A rename would
+A finished package, a result summary and the archive of a new run folder get
+their names from `scgsim/publish.py`, by a hard link, which fails when the name is taken. A rename would
 replace the other file, and looking first leaves a moment in which one can
 appear. Without hard links, the content is copied into a file that is created
-only when nothing has the name.
+only when nothing has the name. The archive of a run folder gets its name before
+the folder is moved, so a name that is taken is found while the caller's folder
+is untouched.
 
 `metadata/source_input.json` (`SourceInput`) is a sealed input that only such a
 run folder has, as `reused_mesh.json` is for a reused mesh. The handoff ID, the

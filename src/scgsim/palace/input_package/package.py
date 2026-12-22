@@ -25,10 +25,11 @@ from .summary import (
 class InputPackage:
     """A checked input package; ``print(package)`` shows it to a person.
 
-    ``input_id`` is the SHA-256 of the package's ``input_package.json``, which lists every other file: the same
-    inputs, written again by the same SCGSim, have the same id.  ``size`` holds the numbers of the model summary
-    in that file.  ``convergence`` is the declared convergence that can end the run before
-    ``size.max_refinement_passes``, None when none is declared.
+    ``input_id`` is the SHA-256 of the package's ``input_package.json``, which lists every other file.  Written
+    again from the same meshed simulation with the same settings and SCGSim, a package has the same id; ``mesh()``
+    run again gives a new one, since the mesh manifest names the quality report, which holds the time it took.
+    ``size`` holds the numbers of the model summary in that file.  ``convergence`` is the declared convergence that
+    can end the run before ``size.max_refinement_passes``, None when none is declared.
     """
 
     archive: Path
@@ -56,7 +57,7 @@ class InputPackage:
         The settings are those of a simulation's ``prepare_handoff`` and all come from this call; the scripts come
         from the SCGSim installed here.  A package takes no PETSc options, which would change what is solved.
 
-        ``output_dir`` is a new or an empty folder.  A refused or failed call leaves nothing behind.  The new
+        ``output_dir`` must not exist yet.  A refused or failed call leaves nothing behind.  The new
         folder's ``metadata/source_input.json`` names the package, and ``resolve_palace_result`` reads it back as
         ``result.source_input``.
 
@@ -109,8 +110,10 @@ def _convergence_lines(declared: ConvergenceSummary | None) -> list[str]:
     for criterion in declared["criteria"]:
         change = criterion["measure"] == "change_from_previous_pass"
         unit = "" if criterion["unit"] == "1" else f" {criterion['unit']}"
+        # repr is the shortest decimal that reads back as the same number, the one input_package.json has.
+        limit = f"at most {criterion['limit']!r}{unit}"
         lines.append(
-            f"    {criterion['quantity']}: {'changes by ' if change else ''}at most {criterion['limit']:g}{unit}"
+            f"    {criterion['quantity']}: {'changes by ' if change else ''}{limit}"
         )
     return lines
 

@@ -243,7 +243,37 @@ check fails when
 2. a rank may run on fewer logical CPUs than `cpus_per_task`;
 3. two ranks on one node may run on the same logical CPU;
 4. a rank's loop or its copies take more than `node_check_slowdown_limit`
-   times the median of all ranks, 3 unless you set it.
+   times its reference, 3 unless you set it. The reference is the time that the
+   fastest quarter of the ranks stay within.
+
+It also fails when a measurement cannot be read, or holds a time that no rank
+can take: one that is not a finite number, 0 s or less, or more than the 120 s
+the launcher has. The log then names the measurement's file, which begins with
+the name of its node.
+
+The ranks on one node share its memory, so on a node with more ranks each
+healthy rank copies more slowly. For the copies, the time of a rank on a node
+with fewer ranks therefore counts as longer, by the ratio of the two numbers
+of ranks: for a rank on a node with 48 ranks, 1 s on a node with 16 counts as
+3 s.
+
+With different numbers of ranks, the check therefore finds slow copies later.
+Take a node with 48 ranks where healthy copies take 4 s, and one with 16 ranks
+where they take 1 s. If the node with 16 becomes slow, its ranks are held
+against the 4 s of the full node: they fail above 12 s, and at 10 s, 10 times
+their usual time, they pass. If the node with 48 becomes slow, its ranks are
+held against 3 s and fail above 9 s. A limit below 4/3 fails this job when it
+is healthy, since its full node takes 4 s against a reference of 3 s. Put the
+same number of ranks on every node to avoid all this. The short calculation shares nothing and is compared as it is.
+
+The check compares the ranks of one job with one another, so it needs healthy
+ones among them. With the same number of ranks on every node, it finds slow
+nodes as long as at least a quarter of the ranks are healthy, such as one slow
+node of two. When fewer are healthy, the reference can be the time of a slow
+rank, and other slow ranks can pass. When all ranks are equally slow, as in a
+job on one slow node, the check passes. To see either, compare `median_cpu_s` and
+`median_memory_s` in `metadata/node_check.json` with those of an earlier job
+with as many ranks per node on the same kind of node.
 
 The counts are the job's allocation, `ntasks` and `cpus_per_task`, also when
 you set `threads` or `processes`. A rank with more logical CPUs than
@@ -254,16 +284,18 @@ node, as an unbound one does, shares them with the other ranks there and fails
 condition 3.
 
 The limit is a limit on the machine's health, not a scientific threshold: the
-slow node above took 26 times the median, and in the run on one node below the
-slowest rank took 1.02 times it. It must be more than 1, because at 1 or less
-about half the ranks of any job are slower than the limit.
+slow node above took 26 times the median of its job, and in the run on one node
+below the slowest rank took 1.02 times the median. It must be more than 1,
+because at 1 or less healthy ranks would fail for the small differences between
+them.
 
 When the check fails, the script exits 3 and Palace does not start. The job's
 log names each failing rank, its node and why, and ends with the verdict. The
 receipt records `execution_stage="node_check"`, `status="failed"` and
 `solver_invoked=false`, so result reading refuses the folder and
 `inspect_run_trustworthiness` names the failure `node check`. Every rank's
-measurements, its verdict and reasons, the medians, the limit and the check's
+measurements, its references (`reference_cpu_s`, `reference_memory_s`), its
+verdict and reasons, the medians of all ranks, the limit and the check's
 verdict and failing nodes are in `metadata/node_check.json`; the ranks'
 temporary files in `metadata/node_check_probes/` are removed.
 
@@ -403,8 +435,9 @@ The layout (GDS), the CAD files of the geometry (BREP, XAO, STEP), the mesh
 quality report and all logs stay with the preparer. The results, fields and
 reports of a run prepared from a package are those of one prepared directly.
 
-The archive holds plain files only, without an owner, a group or a time, so the
-same inputs give the same bytes. SCGSim takes an archive only in this form: one
+The archive holds plain files only, without an owner, a group or a time, and its
+gzip header has no file name and no time either, so the same files give the
+same bytes. SCGSim takes an archive only in this form, with nothing after it: one
 that was unpacked and packed again with another program is refused. An entry for
 a folder is refused too, because the list names files only, so the input ID
 would not cover it.
@@ -440,8 +473,8 @@ also decide how long it takes; they are not in the summary but in
 
 Nodes and tetrahedra are counted in the mesh file itself, also in a mesh Palace
 refined (`palace.meshgz`, `palace.mesh`). That file still lists the elements
-that were replaced by smaller ones; they are not solved and not counted. Its
-nodes are not counted. On Route A, Palace may split some tetrahedra at the
+that were replaced by smaller ones; they are not solved and not counted. The
+summary does not give its nodes. On Route A, Palace may split some tetrahedra at the
 conductor sheets when it reads `palace.msh`, so it can solve on slightly more
 than the file holds: in one run on 182,611 where the file has 182,593.
 
@@ -451,6 +484,12 @@ Palace, the processes or any other setting of a computer. The file has one
 form, compact JSON with sorted keys, in ASCII and without a line end; any other
 form is refused, also one with a key given twice.
 
+A package written again from the same meshed simulation, with the same settings
+and SCGSim version, has the same input ID. Meshing the same model again gives a
+new one, even when the mesh is the same: `metadata/mesh_manifest.json` holds the
+SHA-256 of the mesh quality report, and that report says how long the meshing
+took.
+
 ### What the check requires {#package-check}
 
 - **It is the package you expect:** its input ID is `expected_input_id`.
@@ -459,8 +498,18 @@ form is refused, also one with a key given twice.
   and a path with `..` are refused.
 - **Each file is what its name says.** A record is a JSON object of the version
   this SCGSim reads. A mesh is a whole mesh file, to its end, that holds as many
-  elements as it states, all of them tetrahedra and their surface triangles. A
-  script under one of these names is refused.
+  nodes and elements as it states: each node has three finite coordinates, and
+  each element is a tetrahedron or a surface triangle between different nodes of
+  the file. Each face of a tetrahedron is on a surface or belongs to a second
+  tetrahedron, so the mesh is nowhere cut open. It has no comment or other text
+  that Gmsh or Palace does not write, and a compressed one has no file name or
+  time in it. A script under one of these names is refused.
+- **A mesh Palace refined fits together.** Its elements state which ones they
+  replaced, and from these follow the nodes, the triangles a surface can have,
+  and which nodes lie between which others. Without a message, Palace would
+  leave out a triangle that is no face of an element, separate elements that
+  belong together, and subtract the energy of an element turned inside out
+  instead of adding it; the check refuses such a file.
 - **`config.json` has only what SCGSim writes.** Every key is one SCGSim writes
   for this problem, in the place where it writes it; each other key is named and
   refused, because Palace has keys that open a file, refine the mesh further or
@@ -471,19 +520,42 @@ form is refused, also one with a key given twice.
 - **Its records describe one model,** as [reading a result](#handoff-lifecycle)
   requires of a returned run: the mesh manifest and the geometry sidecar name
   the same model and groups, the surfaces the result is read with are in both,
-  and the summary is that of the files. The groups in the mesh file are those of
-  its manifest, the records of the materials, the ports and the numerical
-  settings are those of `config.json`, and a declared convergence reads the
-  numbers this `config.json` gives for each name it shows. The record of a mesh
-  Palace refined must state the tetrahedra the file holds, when it states them.
+  and the summary is that of the files. The mesh file has the groups its manifest
+  states, with as many elements in each, and elements of the order it states. Of
+  a mesh Palace refined, the elements it had before are compared; on Route A
+  there may be more of them, because Palace splits the mesh at the conductor
+  sheets. The records of the materials and the ports are those of `config.json`,
+  and a declared convergence reads the numbers this `config.json` gives for each
+  name it shows. The record of a mesh Palace refined must state the tetrahedra
+  the file holds, when it states them.
+- **`write_config()` would write this `config.json`.** The numerical settings in
+  their record give exactly what `Problem`, `Model` and `Solver` hold, apart from
+  the problem's own block, such as `Solver.Eigenmode`. What a simulation refuses
+  is refused here too, such as a refinement of a reused mesh, a declared
+  convergence that the refinement passes cannot reach, a conductor that is
+  neither a terminal nor ground, or a sweep Palace could not solve.
 
 What only one file states cannot be compared: the material constants, the
-element values, the frequencies and most solver settings are in `config.json`
-alone. Only the input ID tells you that they are the ones you expect.
+element values, the modes, the frequencies and the saved fields are in
+`config.json` alone. The check refuses a value no simulation takes, such as a
+negative permittivity; only the input ID tells you that the others are the ones
+you expect. The constants of the material named `vacuum` are not a choice: it
+has relative permittivity 1 and no loss, as
+[`plan.set_vacuum_region()`](geometry-plan.qmd#vacuum-region) requires, and a
+package with others is refused.
 
-A record in `metadata/` may have a field that no program reads. It is not
-refused: it changes neither the solve nor the result, and the input ID covers
-it.
+`write_input_package` makes the same check, so it can refuse a simulation that
+`write_config()` accepts. It does in these two cases:
+
+- The stack has a `VACUUM_REGION` of its own, and its material `vacuum` has
+  other constants. Give that material another name, such as `air`.
+- A criterion of the declared convergence names a terminal, and that name has a
+  character that cannot be printed, such as a line break or a no-break space.
+  Whoever approves the package could not see it. Rename the terminal.
+
+A record in `metadata/` may have a field that no program reads, except the
+record of the numerical settings. It is not refused: it changes neither the
+solve nor the result, and the input ID covers it.
 
 The check does not judge the mesh or the physics, and Palace reads the mesh
 itself. A platform should run Palace for a package with no more rights than the
@@ -491,8 +563,11 @@ job needs.
 
 `check_input_package` reads the JSON files into memory, at most 64 MiB of them
 together, with `input_package.json`; the largest set SCGSim has written for a design so far has 7 MB. Files
-made to take much memory made the check use 1.7 GB. The mesh is read in blocks
-and has no limit, and a small archive can unpack to a very large one, so limit
+made to take much memory made the check use 1.7 GB. `palace.msh` is read in
+blocks and has no limit. The elements of a mesh Palace refined are held in
+memory: a mesh of 7 million tetrahedra took 1.3 GB. A file that states more than
+33 million elements is refused, and one made to take much memory below that
+limit took 6 GB. A small archive can unpack to a very large mesh, so limit
 the size of what you accept and the time of the check, and compare
 `package.size.mesh_bytes` with the free disk space before the next call.
 
@@ -502,12 +577,13 @@ the file it was read from.
 
 ### Why a package is refused {#package-problems}
 
-A refused package raises `InputPackageError`, a `ValueError`. The check goes on
-after a problem where it can, so one call finds them all: `error.problems` holds
-the first 20 (`max_problems` changes that), and `error.problem_count` says how
-many there are. Each is a dictionary of at most 3,000 bytes as JSON, in
-printable ASCII, whatever the package holds, so it can be stored and shown as it
-is:
+A refused package raises `InputPackageError`, a `ValueError`. When the input ID
+is not the expected one, that is the only problem you get: it is another
+package, and no more of the file is read. After any other problem the check goes
+on where it can, so one call finds them all: `error.problems` holds the first 20
+(`max_problems` changes that), and `error.problem_count` says how many there
+are. Each is a dictionary of at most 3,000 bytes as JSON, in printable ASCII,
+whatever the package holds, so it can be stored and shown as it is:
 
 | Key | Content |
 |---|---|
@@ -519,7 +595,7 @@ is:
 | `code` | Meaning |
 |---|---|
 | `not_an_input_package` | The archive does not start with `input_package.json`. An archive of `prepare_handoff()`, of any version, is refused with this code: it holds scripts |
-| `unreadable_archive` | The file is not a complete `.tar.gz`, or holds bytes that belong to no file |
+| `unreadable_archive` | The file is not a complete `.tar.gz`, holds bytes that belong to no file, or has a file name, a time or another field in its gzip header |
 | `invalid_record` | `input_package.json` lacks a field, has an unknown one or a value of another form, or is not in its one form |
 | `unsupported_version` | A record is of a version this SCGSim does not read |
 | `input_id_mismatch` | The input ID is not the expected one |
@@ -531,9 +607,9 @@ is:
 | `changed_file` | A file has another size or SHA-256 than the list says |
 | `too_large` | The JSON files, with `input_package.json`, are larger than the limit together |
 | `invalid_json` | A record is not a JSON object, or gives a key twice |
-| `not_a_mesh` | The mesh is not a mesh file as SCGSim or Palace writes it, or does not hold the elements it states |
+| `not_a_mesh` | The mesh is not a mesh file as SCGSim or Palace writes it, or does not hold the nodes and elements it states |
 | `not_allowed_value` | `config.json` has a key SCGSim does not write there, or a value that breaks the rules above |
-| `inconsistent_records` | Two files do not describe the same model |
+| `inconsistent_records` | Two files do not describe the same model, or `write_config()` would not write such a config |
 
 A wrong argument, such as an `expected_input_id` that is no SHA-256, is an
 ordinary `ValueError`.
@@ -562,10 +638,14 @@ of its own. The script of `sim.prepare_handoff()` does none of this.
 | Run script, recorder, convergence runner, node check | The SCGSim installed here |
 | Profile, executable, resources, setup commands, node check, Palace pin | This call |
 
-`output_dir` is a new or an empty folder, outside any other run folder, and
-the `.tar.gz` beside it must not exist yet. The folder is moved into place
-only when it is finished, so a refused or failed call leaves nothing behind.
-If the package changed since it was checked, the call refuses it.
+`output_dir` and the `.tar.gz` beside it must not exist yet, and `output_dir`
+must be outside any other run folder. The folder is moved into place only when
+it is finished, so a refused or failed call leaves nothing behind. If the
+package changed since it was checked, the call refuses it.
+
+Your umask decides who may read the folder and the `.tar.gz`, as for any file
+you make. On a computer you share, name a folder inside one that only the right
+people can open.
 
 The new folder is a handoff of its own, with its own handoff ID, archive and
 resource record. The ID is computed from the inputs, your settings and the

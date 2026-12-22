@@ -6,12 +6,12 @@ import json
 import tempfile
 from pathlib import Path
 
-from scgsim.palace.input_package.publish import publish
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.unfinished_run import (
     UnfinishedRunData,
     read_returned_run,
 )
+from scgsim.publish import final_path, is_taken, publish
 from scgsim.refusal import Declared
 
 from .records import ResultSummary
@@ -66,7 +66,7 @@ def write_run_summary(
             )
         )
     with tempfile.TemporaryDirectory(
-        prefix=f".{target.name}.", dir=target.parent
+        prefix=f".{target.name}.", dir=target.parent, ignore_cleanup_errors=True
     ) as temporary:
         staged = Path(temporary) / target.name
         staged.write_bytes(content)
@@ -96,8 +96,8 @@ def _checked_target(path: str | Path, max_bytes: int | None) -> Path:
                 f"must be a whole number of bytes above 0, or None for no limit; got {max_bytes!r}"
             )
         )
-    target = Path(path).expanduser().resolve()
-    if target.exists():
+    target = final_path(path)
+    if is_taken(target):
         raise FileExistsError(_in_the_way(target))
     return target
 

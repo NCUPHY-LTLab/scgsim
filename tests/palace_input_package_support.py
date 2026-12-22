@@ -26,6 +26,7 @@ from scgsim.palace import (
     InputPackageError,
     check_input_package,
 )
+from scgsim.palace.input_package.archive import GZIP_HEADER
 from scgsim.palace.input_package.mesh_file import mesh_contents
 from scgsim.palace.input_package.summary import (
     convergence_summary,
@@ -35,6 +36,12 @@ from scgsim.palace.input_package.summary import (
 
 RECORD = "input_package.json"
 PROBLEMS = ("Electrostatic", "Eigenmode", "Driven")
+SETTINGS: dict[str, Any] = {
+    "profile": "direct-local",
+    "executable": "palace",
+    "resources": {"processes": 2},
+}
+"""The settings of a handoff on this computer."""
 Files = dict[str, bytes]
 
 
@@ -157,7 +164,12 @@ def tarred(
     with tarfile.open(fileobj=text, mode="w", format=tarfile.GNU_FORMAT) as target:
         for entry, data in entries:
             target.addfile(entry, io.BytesIO(data))
-    archive.write_bytes(gzip.compress(text.getvalue(), mtime=0))
+    archive.write_bytes(gzipped(text.getvalue()))
+
+
+def gzipped(content: bytes) -> bytes:
+    """``content`` as a gzip file with the header SCGSim writes, so that only the content can be refused."""
+    return GZIP_HEADER + gzip.compress(content, mtime=0)[len(GZIP_HEADER) :]
 
 
 def change_json(path: str, change: Callable[[Any], object]) -> Callable[[Files], None]:

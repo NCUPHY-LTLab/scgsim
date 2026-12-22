@@ -50,7 +50,7 @@ def simulations(problem: str, directory) -> Iterator:
     elif problem == "Eigenmode":
         sim, plain = eigenmode(directory / "all"), eigenmode(directory / "plain")
         sim._resolved_ports = [PORT]  # noqa: SLF001 -- stands for mesh()
-        plain.set_eigenmode(num_modes=1)
+        plain.set_eigenmode(num_modes=1, target=5e9)
     else:
         sim = meshed(DrivenSim(), directory / "all")
         sim._resolved_ports = [EXCITED_PORT]  # noqa: SLF001 -- stands for mesh()

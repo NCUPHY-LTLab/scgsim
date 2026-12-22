@@ -15,10 +15,12 @@ import pytest
 from palace_input_package_support import (
     PROBLEMS,
     RECORD,
+    SETTINGS,
     Packed,
     change_json,
     drop,
     files_of,
+    gzipped,
     input_id_of,
     packed,
     put,
@@ -39,13 +41,9 @@ from scgsim.contracts.palace_run_folder import (
 )
 from scgsim.palace import InputPackageError, check_input_package
 from scgsim.palace.input_package import archive as archive_module
+from scgsim.palace.input_package.archive import GZIP_HEADER
 
 SIDECAR = "geometry/semantic_geometry_route_b.sidecar.json"
-SETTINGS = {
-    "profile": "direct-local",
-    "executable": "palace",
-    "resources": {"processes": 2},
-}
 
 
 @pytest.fixture(scope="module")
@@ -96,6 +94,58 @@ def test_a_file_that_does_not_belong_is_refused_by_name(
     assert (path, code) in package.problems()
 
 
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (b"\n2 1 0 0\n", b"\n2 1 0 x\n"),
+        (b"\n2 1 0 0\n", b"\n2 1 0\n"),
+        (b"\n2 1 0 0\n", b"\n2 1 0 1e999\n"),
+        (b" 1 2 3 4\n", b" 1 2 3 41\n"),
+        # A line Palace passes over, and an element of another order than the rest.
+        (b"\n2.2 0 8\n", b"\n2.2 0 8\nby someone, in a folder\n"),
+        (b"\n49 4 2 1 2 1 2 3 4\n", b"\n49 11 2 1 2 1 2 3 4 5 6 7 8 9 10\n"),
+    ],
+)
+def test_a_mesh_as_mesh_does_not_write_it_is_refused(packages, tmp_path, old, new):
+    """Every record still counts as many nodes and elements; the job would fail, solve on another mesh or carry text."""
+
+    def change(files: dict) -> None:
+        assert old in files["palace.msh"]
+        files["palace.msh"] = files["palace.msh"].replace(old, new, 1)
+
+    package = repacked(packages["Driven"], tmp_path, change)
+    assert package.problems() == [("palace.msh", "not_a_mesh")]
+
+
+@pytest.mark.parametrize(
+    "renamed",
+    [
+        {b" 1 2 3 4\n": b" 1 2 3 3\n"},
+        {b" 17 1 3 4\n": b" 17 1 3 3\n"},
+        # The second element has no face in common with the first any more.
+        {
+            b" 5 4 3 2\n": b" 5 39 3 2\n",
+            b" 5 4 2\n": b" 5 39 2\n",
+            b" 5 4 3\n": b" 5 39 3\n",
+        },
+    ],
+    ids=["a tetrahedron without volume", "a triangle without area", "a cut"],
+)
+def test_elements_that_make_no_mesh_are_refused(packages, tmp_path, renamed):
+    """Each row is one Gmsh could write and every record counts as many; only the elements together are no mesh.
+
+    The first two name a node twice.  Palace would solve the third as two bodies, and only warn.
+    """
+
+    def change(files: dict) -> None:
+        for old, new in renamed.items():
+            assert files["palace.msh"].count(old) == 1
+            files["palace.msh"] = files["palace.msh"].replace(old, new)
+
+    package = repacked(packages["Driven"], tmp_path, change)
+    assert package.problems() == [("palace.msh", "not_a_mesh")]
+
+
 def test_a_file_that_is_not_as_listed_is_refused_by_name(packages, tmp_path):
     """A changed, a missing and an added file, with the record as it was, are found in one pass."""
     original = packages["Driven"]
@@ -122,6 +172,17 @@ def test_another_package_than_the_expected_one_is_refused(packages):
         assert not isinstance(refusal.value, InputPackageError)
     with pytest.raises(ValueError, match="must be a positive integer"):
         packages["Driven"].check(max_problems=0)
+
+
+def test_nothing_more_is_read_of_another_package(packages, tmp_path):
+    """It is not the package that was approved, so what else is wrong with it is no answer to whoever sent it."""
+    original = packages["Driven"]
+    broken = tmp_path / "broken.tar.gz"
+    broken.write_bytes(original.archive.read_bytes()[:-100])
+    assert Packed(broken, original.input_id).problems() != []
+    another = Packed(broken, packages["Eigenmode"].input_id)
+    assert another.problems() == [("", "input_id_mismatch")]
+    assert another.refusal().problem_count == 1
 
 
 def member(name: str, **fields) -> tarfile.TarInfo:
@@ -180,14 +241,19 @@ def test_bytes_that_are_no_complete_archive_are_refused(packages, tmp_path):
     cases = {
         "unreadable_archive": [
             whole[:4000],
+            whole[:-1],
+            whole[:-8] + bytes(8),
             whole + b"more",
-            gzip.compress(text[:-1024]),
-            gzip.compress(text + b"more"),
-            gzip.compress(text[:padding] + b"x" + text[padding + 1 :]),
+            # Another gzip member, which a reader takes for more of the archive: with files, or with nothing.
+            whole + gzipped(text),
+            whole + gzipped(b""),
+            gzipped(text[:-1024]),
+            gzipped(text + b"more"),
+            gzipped(text[:padding] + b"x" + text[padding + 1 :]),
             b"text",
             b"",
         ],
-        "not_an_input_package": [gzip.compress(bytes(1024))],
+        "not_an_input_package": [gzipped(bytes(1024))],
     }
     archive = tmp_path / "package.tar.gz"
     for code, contents in cases.items():
@@ -195,6 +261,28 @@ def test_bytes_that_are_no_complete_archive_are_refused(packages, tmp_path):
             archive.write_bytes(content)
             found = Packed(archive, packages["Eigenmode"].input_id).problems()
             assert found[-1] == ("", code), content[:20]
+
+
+def test_a_gzip_header_that_says_more_is_refused(packages, tmp_path):
+    """A name, a comment, another field or a time would reach the reader with an id that does not cover it."""
+    whole = packages["Driven"].archive.read_bytes()
+    head, rest = whole[:10], whole[10:]
+    assert head == GZIP_HEADER
+    archive = tmp_path / "package.tar.gz"
+    for flag, field in {
+        0x04: b"\x04\0more",
+        0x08: b"/home/someone/study.tar\0",
+        0x10: b"a comment\0",
+    }.items():
+        archive.write_bytes(head[:3] + bytes([flag]) + head[4:] + field + rest)
+        assert gzip.decompress(archive.read_bytes()) == gzip.decompress(whole)
+        package = Packed(archive, packages["Driven"].input_id)
+        assert package.problems() == [("", "unreadable_archive")]
+    for place in (4, 8, 9):  # The time, the extra flags and the operating system.
+        archive.write_bytes(head[:place] + b"\x01" + head[place + 1 :] + rest)
+        assert package.problems() == [("", "unreadable_archive")]
+    archive.write_bytes(whole)
+    package.check()
 
 
 def test_the_archive_of_a_handoff_is_not_taken_and_says_what_to_write(tmp_path):
@@ -269,7 +357,7 @@ def test_a_field_no_program_reads_changes_the_input_id_and_nothing_else(
     package = repacked(
         packages["Driven"],
         tmp_path,
-        change_json(NUMERICAL_CONTROLS, lambda record: record.update(note=1)),
+        change_json(PORT_INFORMATION, lambda record: record.update(note=1)),
     )
     assert package.check().size == packages["Driven"].check().size
     assert package.input_id != packages["Driven"].input_id
@@ -306,6 +394,7 @@ def test_a_field_no_program_reads_changes_the_input_id_and_nothing_else(
         # Records that do not describe one model.
         (SIDECAR, lambda r: r.update(more=1), (SIDECAR, "inconsistent_records")),
         (MESH_MANIFEST, lambda r: r.update(mesh_file="other.msh"), (MESH_MANIFEST, "inconsistent_records")),
+        (MESH_MANIFEST, lambda r: r["meshing"]["mesher"].update(geometry_order=2), (MESH_MANIFEST, "inconsistent_records")),
         (MESH_MANIFEST, lambda r: r.update(groups=7), (MESH_MANIFEST, None)),
         (CONFIG, lambda r: r["Problem"].update(Type="Driven"), (CONFIG, "inconsistent_records")),
         (INDEX_MAP, lambda r: r["entries"].pop(), (INDEX_MAP, "inconsistent_records")),
@@ -344,8 +433,8 @@ def test_the_record_has_one_form(packages, tmp_path):
         (json.dumps(record, sort_keys=True).encode(), "invalid_record"),
         (reordered, "invalid_record"),
         (text + b"\n", "invalid_record"),
-        (text.replace(b'"mesh_nodes":4', b'"mesh_nodes":4e0'), "invalid_record"),
-        (text.replace(b'"mesh_nodes":4', b'"mesh_nodes":NaN'), "invalid_json"),
+        (text.replace(b'"mesh_nodes":40', b'"mesh_nodes":4e1'), "invalid_record"),
+        (text.replace(b'"mesh_nodes":40', b'"mesh_nodes":NaN'), "invalid_json"),
         (text.replace(b"{", b'{"problem":"Eigenmode",', 1), "invalid_json"),
     ):
         assert other != text
@@ -406,7 +495,7 @@ def test_a_number_too_large_to_compute_with_is_a_problem_as_any_other(
 
 def test_the_name_of_a_criterion_can_be_shown(packages, tmp_path):
     """It is the sender's text, shown to the person who approves."""
-    for name in ("C\x1b[31m", "C" * 201, "C\u202e"):
+    for name in ("C\x1b[31m", "C\u202e"):
         package = repacked(
             packages["Electrostatic"],
             tmp_path,

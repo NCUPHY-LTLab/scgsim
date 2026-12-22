@@ -16,7 +16,7 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
-## 4.5.0
+## 4.4.0
 
 ### Added
 
@@ -29,11 +29,11 @@ heading decides which number of the version rises:
   `write_result_summary(run_dir, path, expected_handoff_id=...)` does the same
   from a run folder, also for a run that failed. The package carries the JSON
   Schema of the format, `scgsim.palace.result-summary.v1`.
-  [Every field and its unit](https://ncuphy-ltlab.github.io/scgsim/v4.5.0/docs/reference/specs/result-summary.html)
+  [Every field and its unit](https://ncuphy-ltlab.github.io/scgsim/v4.4.0/docs/reference/specs/result-summary.html)
   ([#387](https://github.com/NCUPHY-LTLab/scgsim/issues/387))
 - The guide lists the files to bring back from another computer when you do
   not need the saved fields.
-  [What to bring back](https://ncuphy-ltlab.github.io/scgsim/v4.5.0/docs/guides/run-elsewhere.html#bring-back)
+  [What to bring back](https://ncuphy-ltlab.github.io/scgsim/v4.4.0/docs/guides/run-elsewhere.html#bring-back)
   ([#387](https://github.com/NCUPHY-LTLab/scgsim/issues/387))
 
 ### Fixed
@@ -50,6 +50,16 @@ heading decides which number of the version rises:
   Palace had ended with an error; when the program that writes the log was
   killed, it said that Palace had been killed.
   ([#387](https://github.com/NCUPHY-LTLab/scgsim/issues/387))
+
+## 4.3.1
+
+### Fixed
+
+- Palace Eigenmode: `write_config()` refuses a simulation without a target
+  frequency and names the call that sets it, `set_eigenmode(target=...)` in
+  hertz. Palace requires the target, so such a model was refused only on the
+  computer that was to solve it. `check_input_package()` refuses an input
+  package without one.
 
 ## 4.3.0
 
@@ -71,6 +81,26 @@ heading decides which number of the version rises:
   exits 4, without solving, when it finds another Palace.
   [What it compares](https://ncuphy-ltlab.github.io/scgsim/v4.3.0/docs/reference/specs/execution-profiles.html#expected-palace)
   ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
+
+## 4.2.2
+
+### Fixed
+
+- Palace on Slurm: the check of the nodes finds a slow node in a job of two
+  nodes with the same number of ranks. It compared every rank with the median
+  of all ranks, so when half the ranks or more were slow, the median was slow
+  too and the check passed, however slow the node was: Palace then ran on the
+  slow node, up to the job's time limit. A rank is now compared with the
+  fastest quarter of the ranks, and the copies also by how many ranks share
+  the node. The check can still miss slow nodes when fewer than a quarter of
+  the ranks are healthy, misses them when all are equally slow, and with
+  different numbers of ranks per node finds slow copies later. A measurement
+  with a time that no rank can take now fails the check. The limit is
+  still 3 times, and `node_check_slowdown_limit` still changes it.
+  Results of jobs that ran are not affected, only how long they took. Prepare a
+  run again to get the new check; a run folder carries the check of the version
+  that prepared it.
+  ([#398](https://github.com/NCUPHY-LTLab/scgsim/issues/398))
 
 ## 4.2.1
 

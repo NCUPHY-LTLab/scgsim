@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from palace_mesh_file_support import built_mesh, mesh_statistics
+from palace_mesh_file_support import MESHER, built_mesh, mesh_statistics
 from palace_sgb_support import (
     MATERIALS,
     effective_input,
@@ -89,6 +89,7 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
         },
         meshing={
             "recipe": {"name": "feature", "version": "1"},
+            "mesher": MESHER,
             "statistics": mesh_statistics(groups),
         },
     )

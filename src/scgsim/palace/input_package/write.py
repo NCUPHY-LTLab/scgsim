@@ -13,11 +13,13 @@ from scgsim.contracts.palace_run_folder import (
     CONVERGENCE_PLAN,
     MESH_MANIFEST,
     REUSED_MESH_RECORD,
+    ProblemName,
     canonical_json,
     mesh_input,
     read_json,
     sha256,
 )
+from scgsim.publish import final_path, is_taken, publish
 from scgsim.refusal import Declared
 
 from .archive import write_archive
@@ -33,29 +35,28 @@ from .contents import (
 from .mesh_file import mesh_contents
 from .package import InputPackage
 from .problems import InputPackageError, Problems
-from .publish import publish
 from .summary import convergence_summary, declared_convergence, package_size
 
 
 def write_input_package(
-    run_dir: Path, archive: str | Path, *, problem: str
+    run_dir: Path, archive: str | Path, *, problem: ProblemName
 ) -> InputPackage:
     """Write the input package of the run folder ``run_dir`` of ``problem`` to the new file ``archive``.
 
     The finished package passes the check its reader makes before it gets its name, so a file that is there is
-    one ``check_input_package`` takes.
+    one ``check_input_package`` takes.  Getting its name is the last step that can fail.
 
     Raises:
         FileExistsError: ``archive`` is there already.
         InputPackageError: the simulation has something a package cannot carry; nothing is written.
         FileNotFoundError: a file of the run folder is gone, or the folder ``archive`` goes in is not there.
     """
-    target = Path(archive).expanduser().resolve()
-    if target.exists():
+    target = final_path(archive)
+    if is_taken(target):
         raise FileExistsError(_in_the_way(target))
     try:
         with tempfile.TemporaryDirectory(
-            prefix=f".{target.name}.", dir=target.parent
+            prefix=f".{target.name}.", dir=target.parent, ignore_cleanup_errors=True
         ) as temporary:
             staged = Path(temporary) / target.name
             record, files = _package_files(run_dir, problem)
@@ -80,7 +81,7 @@ def _in_the_way(target: Path) -> str:
 
 
 def _package_files(
-    run_dir: Path, problem: str
+    run_dir: Path, problem: ProblemName
 ) -> tuple[PackageRecord, dict[str, Path]]:
     """The record of the package, and where each file it lists is in the run folder.
 

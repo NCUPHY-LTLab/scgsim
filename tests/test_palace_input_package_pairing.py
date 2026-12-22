@@ -11,7 +11,7 @@ they are then, so only a comparison of the records with each other and with the 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
@@ -52,6 +52,7 @@ from scgsim.palace import (
     SMatrix,
     SurfaceEpr,
 )
+from scgsim.palace.config.numerical import NumericalControls
 from scgsim.semantics.surface_correction import (
     EdgeFactor,
     SectionConductor,
@@ -126,6 +127,12 @@ def drop_convergence(sim) -> None:
     set_numerical(amr_tolerance=0.02)(sim)
 
 
+def change_conformity(sim) -> None:
+    """Refine the other way than the problem's default."""
+    default = sim.numerical.amr_nonconformal
+    set_numerical(amr_nonconformal=not default)(sim)
+
+
 def set_sweep(*frequencies_ghz: float) -> Callable:
     """The setting of a sweep over these frequencies."""
     return lambda sim: sim.set_driven([Points([f * 1e9 for f in frequencies_ghz])])
@@ -140,8 +147,8 @@ SETTINGS: dict[str, dict[str, Callable]] = {
         "saved fields": lambda sim: sim.set_electrostatic(save_fields="all"),
     },
     "Eigenmode": {
-        "number of modes": lambda sim: sim.set_eigenmode(num_modes=3),
-        "target": lambda sim: sim.set_eigenmode(num_modes=2, target=5e9),
+        "number of modes": lambda sim: sim.set_eigenmode(num_modes=3, target=5e9),
+        "target": lambda sim: sim.set_eigenmode(num_modes=2, target=6e9),
         "EPR request": lambda sim: sim.set_epr_request(port_names=["chip/P1"]),
     },
     "Driven": {
@@ -149,11 +156,28 @@ SETTINGS: dict[str, dict[str, Callable]] = {
         "frequencies": set_sweep(2.0, 4.0, 7.0),
     },
 }
+NUMERICAL: dict[str, object] = {
+    "order": 3,
+    "tolerance": 1e-8,
+    "max_iterations": 200,
+    "solver_type": "SuperLU",
+    "preconditioner": "AMS",
+    "device": "GPU",
+    "ksp_type": "FGMRES",
+    "amr_max_passes": 5,
+    "amr_nc_levels": 2,
+    "amr_update_fraction": 0.5,
+    "save_adapt_iterations": True,
+    "save_adapt_mesh": True,
+    "estimator_mg": True,
+    "output_paraview": True,
+    "output_grid_function": True,
+}
+"""Another value of each numerical control; two are set in another way (``SETTINGS``)."""
 for _settings in SETTINGS.values():
     _settings |= {
-        "element degree": set_numerical(order=3),
-        "tolerance": set_numerical(tolerance=1e-8),
-        "refinement passes": set_numerical(amr_max_passes=5),
+        **{name: set_numerical(**{name: value}) for name, value in NUMERICAL.items()},
+        "amr_nonconformal": change_conformity,
         "no convergence": drop_convergence,
         "convergence limit": set_convergence(scale=0.5),
         "converged passes": set_convergence(passes=1),
@@ -177,7 +201,7 @@ ACCEPTED: dict[str, dict[str, str]] = {
         "no other file says it, and the model summary shows it",
     ),
     NUMERICAL_CONTROLS: {
-        "no convergence": "the declared convergence takes the place of the tolerance the record states"
+        "save_adapt_iterations": "a declared convergence saves every pass, also when the record does not ask for it"
     },
     SURFACE_EPR_CORRECTION: {
         "size": "the only source of the widths and gaps that flag a unit; no number depends on them",
@@ -255,6 +279,12 @@ def test_a_file_of_another_package_is_refused_or_accepted_for_a_reason(
         else:
             accepted.add(path)
     assert accepted == {path for path in different if change in ACCEPTED.get(path, {})}
+
+
+def test_every_numerical_control_is_changed_in_a_case():
+    """A control that is added needs a case here; without a convergence the tolerance ends the refinement."""
+    changed = {*NUMERICAL, "amr_nonconformal", "amr_tolerance"}
+    assert changed == {control.name for control in fields(NumericalControls)}
 
 
 @pytest.mark.parametrize(
@@ -400,7 +430,7 @@ def apply_usual_settings(problem: str, sim) -> None:
         set_terminals(("pad", "pad"), ("plane", "plane"))(sim)
         sim.set_electrostatic(save_fields=0)
     elif problem == "Eigenmode":
-        sim.set_eigenmode(num_modes=2)
+        sim.set_eigenmode(num_modes=2, target=5e9)
         sim.epr_request = None
     else:
         set_sweep(2.0, 4.0, 6.0)(sim)

@@ -1,0 +1,37 @@
+name: Documentation site
+description: >-
+  Build the site Pages publishes, the latest release beside the preview, into
+  `$RUNNER_TEMP/scgsim-pages`. The code cells of the pages are not executed; the
+  project's own render hook is, which renders the other language. Pages, the Nightly render
+  and the check of a pull request all call this, so a pull request is built the
+  way Pages builds it after the merge: the merge commit GitHub made of the two
+  stands for the head of its base, of `main` in a promotion and otherwise of
+  `develop`. Run it after checking out SCGSim.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      with:
+        python-version: "3.12"
+    - name: Read the Quarto version the publisher requires
+      id: publisher
+      shell: bash
+      run: |
+        version="$(python -c 'import runpy; print(runpy.run_path("scripts/build_docs_site.py")["QUARTO_VERSION"])')"
+        echo "quarto=$version" >> "$GITHUB_OUTPUT"
+    - uses: quarto-dev/quarto-actions/setup@8a96df13519ee81fd526f2dfca5962811136661b # v2.2.0
+      with:
+        version: ${{ steps.publisher.outputs.quarto }}
+    - name: Render the latest release and the preview without execution
+      shell: bash
+      run: |
+        merge=()
+        if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          # A pull request into another branch gets develop as its base once that branch is merged.
+          base=develop
+          if [[ "$GITHUB_BASE_REF" == main ]]; then base=main; fi
+          merge=(--merge "$base" "$GITHUB_SHA")
+        fi
+        python scripts/build_docs_site.py "${merge[@]}" --output "$RUNNER_TEMP/scgsim-pages"
+        ls "$RUNNER_TEMP/scgsim-pages"

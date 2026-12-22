@@ -119,7 +119,7 @@ given its place in the order before CI passes.
 
 | Where | The order, earliest first |
 | --- | --- |
-| The package | `contracts`, `refusal`, `documentation` → `preparation`, `diagnostics` → `semantics` → `presentation` → `geometry` → `meshing` → `palace` and `aedt` → `visualization` |
+| The package | `contracts`, `refusal`, `publish`, `documentation` → `preparation`, `diagnostics` → `semantics` → `presentation` → `geometry` → `meshing` → `palace` and `aedt` → `visualization` |
 | `geometry` | `models` → `exact` → `grid` → `source` → `junctions` → `interpretation` |
 | `geometry/sgb` | `errors`, `stopwatch` → `records` → `prisms` → `arrangement` → `bands` → `topology` → `checks` → `model` → `output` → `section` → `build` |
 | `palace` | `source` → `mesh` → `config` → `run` → `results` → `result_summary` → `reports` → `input_package`; the `simulation` classes are the entry |
@@ -176,6 +176,7 @@ are not stages; a stage calls them.
 | `diagnostics.py` | Opt-in timing, progress, memory and profile records of a preparation, written beside the result. | `geometry` and `palace/mesh` |
 | `documentation.py` | Links from a message to the published documentation of the version that raised it. | `geometry` |
 | `refusal.py` | The wording of a refusal: the two sentence shapes, the declared object a refusal names, and the text of a value found. | every folder except `contracts` |
+| `publish.py` | The last step of a new file or folder: it gets its name, and never the place of something that has it. | `palace/result_summary` and `palace/input_package` |
 
 A refusal takes one of two shapes: "{object}: {problem}. Change it in
 {where}." for input the caller can change, and "internal: {invariant}.

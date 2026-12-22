@@ -128,8 +128,18 @@ job (a rank) runs a short measurement on its node at the same moment: it
 checks that it has at least its `cpus_per_task` CPUs, shared with no other
 rank, and times a short calculation and a memory copy. The check fails when a
 rank did not start, got fewer CPUs than `cpus_per_task`, shares a CPU with
-another rank, or was more than 3 times slower than the middle value of all
-ranks.
+another rank, or took more than 3 times its reference: the time that the
+fastest quarter of the ranks stay within. The ranks on a node share its memory,
+so for the copy, the times on nodes with fewer ranks first count as longer, by
+the ratio of the numbers of ranks.
+
+The ranks are compared with one another, so a pass does not prove that every
+node is fast. The check can miss slow nodes when fewer than a quarter of the
+ranks are healthy, and it passes when all nodes are equally slow. Put the same
+number of ranks on every node: otherwise slow copies are found later, or not
+at all when most of the ranks are on the slow node. The
+[reference](../reference/specs/execution-profiles.qmd#node-check) has the
+details and an example.
 
 If it fails, Palace does not start and the script ends with exit code 3. The
 job's log in `logs/` names each failing rank, its node and why, and
@@ -291,8 +301,10 @@ this name is not replaced.
 
 Send the file, and send `package.input_id` apart from it. The *input ID* is a
 fingerprint of everything in the package: with it, the other person can tell
-that the file is yours and has not changed. The same model, written again with
-the same version of SCGSim, has the same input ID.
+that the file is yours and has not changed. A package written again from the
+same meshed simulation, with the same settings and version of SCGSim, has the
+same input ID. If you call `sim.mesh()` again, the ID is a new one, even when
+nothing in the model changed.
 
 ### Run a package you were given {#run-a-package}
 
@@ -396,7 +408,7 @@ except InputPackageError as error:
 ```
 
 The [reference](../reference/specs/execution-profiles.qmd#package-problems)
-explains every code. The second step also refuses a folder that is not empty,
+explains every code. The second step also refuses a folder that exists already,
 or one whose archive would replace a file: choose another name.
 
 ### Name the Palace that may solve {#pin-palace}

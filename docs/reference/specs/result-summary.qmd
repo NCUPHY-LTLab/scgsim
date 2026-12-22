@@ -42,12 +42,12 @@ file without spaces and line breaks.
 ```json
 {
   "schema": "scgsim.palace.result-summary.v1",
-  "scgsim_version": "4.5.0",
+  "scgsim_version": "4.4.0",
   "source": {
     "problem": "Driven",
     "route": "B",
     "handoff_id": "7e8ec975313b…",
-    "handoff_scgsim_version": "4.5.0",
+    "handoff_scgsim_version": "4.4.0",
     "input_id": null,
     "input_scgsim_version": null,
     "null_reasons": {
