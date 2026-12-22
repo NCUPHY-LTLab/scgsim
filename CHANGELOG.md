@@ -16,6 +16,26 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.2.2
+
+### Fixed
+
+- Palace on Slurm: the check of the nodes finds a slow node in a job of two
+  nodes with the same number of ranks. It compared every rank with the median
+  of all ranks, so when half the ranks or more were slow, the median was slow
+  too and the check passed, however slow the node was: Palace then ran on the
+  slow node, up to the job's time limit. A rank is now compared with the
+  fastest quarter of the ranks, and the copies also by how many ranks share
+  the node. The check can still miss slow nodes when fewer than a quarter of
+  the ranks are healthy, misses them when all are equally slow, and with
+  different numbers of ranks per node finds slow copies later. A measurement
+  with a time that no rank can take now fails the check. The limit is
+  still 3 times, and `node_check_slowdown_limit` still changes it.
+  Results of jobs that ran are not affected, only how long they took. Prepare a
+  run again to get the new check; a run folder carries the check of the version
+  that prepared it.
+  ([#398](https://github.com/NCUPHY-LTLab/scgsim/issues/398))
+
 ## 4.2.1
 
 ### Fixed
@@ -24,7 +44,8 @@ heading decides which number of the version rises:
   changed a call SCGSim uses, so with a new installation `mesh()` stopped with
   `private gmsh_mesh_worker exited with status 1`. SCGSim now requires
   `gmsh<5`. If your project already has Gmsh 5, run `uv add` again with the tag
-  `v4.2.1` and the same extras, as [Upgrade SCGSim](docs/guides/upgrade.qmd)
+  `v4.2.1` and the same extras, as
+  [Upgrade SCGSim](https://ncuphy-ltlab.github.io/scgsim/v4.2.1/docs/guides/upgrade.html)
   shows; `uv sync` alone keeps the old tag and Gmsh 5. Meshes made with Gmsh 4
   are not affected.
 

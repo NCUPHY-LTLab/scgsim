@@ -146,7 +146,36 @@ check fails when
 2. a rank may run on fewer logical CPUs than `cpus_per_task`;
 3. two ranks on one node may run on the same logical CPU;
 4. a rank's loop or its copies take more than `node_check_slowdown_limit`
-   times the median of all ranks, 3 unless you set it.
+   times its reference, 3 unless you set it. The reference is the time that the
+   fastest quarter of the ranks stay within.
+
+It also fails when a measurement cannot be read, or holds a time that no rank
+can take: 0 s or less, or more than the 120 s the launcher has. The log then
+names the measurement's file, which begins with the name of its node.
+
+The ranks on one node share its memory, so on a node with more ranks each
+healthy rank copies more slowly. For the copies, the time of a rank on a node
+with fewer ranks therefore counts as longer, by the ratio of the two numbers
+of ranks: for a rank on a node with 48 ranks, 1 s on a node with 16 counts as
+3 s.
+
+With different numbers of ranks, the check therefore finds slow copies later.
+Take a node with 48 ranks where healthy copies take 4 s, and one with 16 ranks
+where they take 1 s. If the node with 16 becomes slow, its ranks are held
+against the 4 s of the full node: they fail above 12 s, and at 10 s, 10 times
+their usual time, they pass. If the node with 48 becomes slow, its ranks are
+held against 3 s and fail above 9 s. A limit below 4/3 fails this job when it
+is healthy, since its full node takes 4 s against a reference of 3 s. Put the
+same number of ranks on every node to avoid all this. The short calculation shares nothing and is compared as it is.
+
+The check compares the ranks of one job with one another, so it needs healthy
+ones among them. With the same number of ranks on every node, it finds slow
+nodes as long as at least a quarter of the ranks are healthy, such as one slow
+node of two. When fewer are healthy, the reference can be the time of a slow
+rank, and other slow ranks can pass. When all ranks are equally slow, as in a
+job on one slow node, the check passes. To see either, compare `median_cpu_s` and
+`median_memory_s` in `metadata/node_check.json` with those of an earlier job
+with as many ranks per node on the same kind of node.
 
 The counts are the job's allocation, `ntasks` and `cpus_per_task`, also when
 you set `threads` or `processes`. A rank with more logical CPUs than
@@ -157,16 +186,18 @@ node, as an unbound one does, shares them with the other ranks there and fails
 condition 3.
 
 The limit is a limit on the machine's health, not a scientific threshold: the
-slow node above took 26 times the median, and in the run on one node below the
-slowest rank took 1.02 times it. It must be more than 1, because at 1 or less
-about half the ranks of any job are slower than the limit.
+slow node above took 26 times the median of its job, and in the run on one node
+below the slowest rank took 1.02 times the median. It must be more than 1,
+because at 1 or less healthy ranks would fail for the small differences between
+them.
 
 When the check fails, the script exits 3 and Palace does not start. The job's
 log names each failing rank, its node and why, and ends with the verdict. The
 receipt records `execution_stage="node_check"`, `status="failed"` and
 `solver_invoked=false`, so result reading refuses the folder and
 `inspect_run_trustworthiness` names the failure `node check`. Every rank's
-measurements, its verdict and reasons, the medians, the limit and the check's
+measurements, its references (`reference_cpu_s`, `reference_memory_s`), its
+verdict and reasons, the medians of all ranks, the limit and the check's
 verdict and failing nodes are in `metadata/node_check.json`; the ranks'
 temporary files in `metadata/node_check_probes/` are removed.
 

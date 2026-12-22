@@ -48,12 +48,22 @@ and its Askr adoption reference own site implementation and theme consumption.
 ## Native presentation
 
 The site uses the complete upstream Askr extension without local CSS or JS.
-The Askr revision and the Quarto version of the Pages build are the constants
-`ASKR_COMMIT` and `QUARTO_VERSION` of `scripts/build_docs_site.py`; the
-authoring copy in `_extensions/` is the same Askr release and states the
-Quarto range it supports. Use native Quarto structures for tables, callouts
-and navigation; keep source identity separate from generated presentation
-identity.
+The copy in `_extensions/` is an Askr release, unchanged; its `_extension.yml`
+states its version and the Quarto range it supports. The Quarto version of the
+Pages build is `QUARTO_VERSION` of `scripts/build_docs_site.py`. To move to
+another release:
+
+1. Run `quarto add arfiligol/askr@v<version> --no-prompt` at the repository root.
+2. Stage it with `git add --force _extensions`, so that no ignore rule leaves a
+   file out, and compare the staged files with the release's `_extensions/`. A
+   missing file can go unnoticed, because the site does not use every format.
+3. Look at the built site in both languages: navigation, the language menu and
+   the version menu.
+4. Write in the pull request which release it is, that the files are the same,
+   and the `docs-smoke` run that built the site.
+
+Use native Quarto structures for tables, callouts and navigation; keep source
+identity separate from generated presentation identity.
 
 ## Documentation builds
 
@@ -73,8 +83,26 @@ versions: the publisher writes it (`askr-versions.json`) for each language
 project, before rendering and beside the rendered pages, and each root in it is
 relative to that project's folder, as Askr reads it. The committed
 `askr-versions.json` files serve a local preview only. Package version, content
-revision, presentation revision, Askr revision and branch are separate fields
+revision, presentation revision, Askr version and branch are separate fields
 in the generated build records.
+
+`docs-smoke` builds a pull request before the merge, with the action Pages uses
+(`.github/actions/documentation-site`) and as Pages will build it afterwards:
+the merge commit GitHub made stands for the head of `develop`, so it becomes
+the `preview/`, and in a promotion for the head of `main`, so it becomes the new
+`v<version>/`. It does so for every pull request that is not a Draft, a change
+of prose only included; one into another branch counts as one into `develop`.
+The code cells of the pages are not executed; the render hook of `_quarto.yml`,
+`scripts/build_bilingual_docs.py`, is.
+
+The publisher downloads its sources from GitHub, so it builds only commits that
+are pushed: `python scripts/build_docs_site.py --merge develop <commit>
+--output <folder>` builds one of them as the preview. For local changes, render
+the project itself with `quarto preview`.
+
+A run checks a pull request together with its base as it was at that moment.
+When the base moves on, or the pull request gets another base, no check starts:
+push to it when the two may not fit together.
 
 The Documentation Pages workflow builds on pushes to `develop` and `main` and
 on manual dispatch; pull requests do not publish. Each deployment replaces the
@@ -175,7 +203,8 @@ to three headings, `### Breaking`, `### Added` and `### Fixed`, each a list.
 The most severe heading decides which number rises from the section below:
 Breaking the first, Added the middle, Fixed the last, and the numbers after it
 go to 0. The section, from its first line to its last item, is the notes of its
-GitHub Release, so write its links as full URLs.
+GitHub Release, so write its links as full URLs; for a documentation page, this
+version's: `https://ncuphy-ltlab.github.io/scgsim/v<version>/docs/...`.
 
 **A changed contract is Breaking.** A result or run contract states its version
 in `src/` in one of three forms: a string `<name>.v<N>` (or
@@ -209,7 +238,8 @@ Without `--base` it checks only the copies and `CHANGELOG.md`.
    finds a version without its tag. It builds the wheel from the commit,
    installs it in a clean environment, imports it and checks that the packaged
    documentation is this version's; then it makes the tag `v<version>` and the
-   GitHub Release, whose notes come from `CHANGELOG.md`. A push whose version
+   GitHub Release, whose notes come from `CHANGELOG.md` and which carries the
+   [files that were checked](#install-from-the-release-files). A push whose version
    already has its tag does nothing. The Documentation Pages workflow publishes
    the release's pages from the same push.
 4. Downstream projects pin the tag.
@@ -217,7 +247,65 @@ Without `--base` it checks only the copies and `CHANGELOG.md`.
 When two releases merge into `develop` before one promotion, only the higher
 one gets a tag, and its Release notes carry the lower one's section as well. A
 manual run of the Release workflow, and a pull request that changes the
-workflow or the check, runs every step except the tag and the Release.
+workflow, the check, `pyproject.toml` or `uv.lock`, runs every step except the
+tag and the Release.
+
+### Install from the Release files
+
+From 4.3.0, each GitHub Release carries three files, for a host that installs
+only versions it has registered:
+
+| File | What it is |
+|---|---|
+| `scgsim-<version>-py3-none-any.whl` | the wheel the Release workflow built and checked |
+| `scgsim-<version>-requirements.txt` | the base dependencies, each locked to the version and the SHA-256 in `uv.lock` |
+| `SHA256SUMS` | the SHA-256 of the two files above |
+
+When the host registers a version, it checks the download with `SHA256SUMS` and
+writes the two SHA-256 values into its own records. It installs with those
+recorded values, never with a `SHA256SUMS` downloaded later: that file comes
+from the same Release as the files, so it finds a damaged download, not a
+replaced one.
+
+The steps need Bash, GNU `sha256sum`, and a `python3` that is 3.12 or 3.13 and
+whose `venv` makes an environment with pip; on Debian and Ubuntu that takes the
+`python3-venv` package. Run them where the two files are, in a folder that only
+the installing user can write to:
+
+```bash
+mkdir -m 700 scgsim-<version> &&
+cp scgsim-<version>-py3-none-any.whl scgsim-<version>-requirements.txt scgsim-<version>/ &&
+sha256sum --check --strict <<'RECORDED' &&
+<recorded SHA-256 of the wheel>  scgsim-<version>/scgsim-<version>-py3-none-any.whl
+<recorded SHA-256 of the list>  scgsim-<version>/scgsim-<version>-requirements.txt
+RECORDED
+python3 -I -m venv scgsim-<version> &&
+PIP_CONFIG_FILE=/dev/null scgsim-<version>/bin/python -I -m pip --isolated install --require-hashes --only-binary :all: -r scgsim-<version>/scgsim-<version>-requirements.txt &&
+PIP_CONFIG_FILE=/dev/null scgsim-<version>/bin/python -I -m pip --isolated install --no-deps scgsim-<version>/scgsim-<version>-py3-none-any.whl &&
+scgsim-<version>/bin/python -I -c "import scgsim"
+```
+
+Each step runs only when the one before it succeeded. Every install gets a
+folder of its own, and `mkdir` stops when the folder exists: earlier installs
+stay as they are, and pip never meets a dependency that is already installed,
+which it would keep without checking its hash. The files are copied there first,
+and the copies are both compared and installed, so a download that is replaced
+meanwhile changes nothing. `-m 700` keeps other users out of the folder; if they
+need this SCGSim, open it to them after the last step. `--only-binary :all:`
+keeps pip from building a dependency from its source, which would download build
+tools that the list does not lock. `-I`, `--isolated` and
+`PIP_CONFIG_FILE=/dev/null` keep the host's `PYTHONPATH`, `PIP_*` variables and
+pip configuration files from sending the install elsewhere; a host that reaches
+PyPI through a mirror adds `--index-url` to the first `pip` line. The last line
+fails unless SCGSim is in the new folder. If a step after `mkdir` fails, remove
+that folder before you try again. The list covers the base package only, without
+the extras that build a mesh or start a solver's application.
+
+The `publish` job uses the files the `build` job checked, which GitHub keeps for
+7 days. If `publish` fails, rerun it within that time; later, rerun all jobs of
+the run, which builds and checks the files again from the same commit. A job
+that was cut off while it uploaded can leave a draft of the Release, which has
+no tag yet: delete that draft on the Releases page before you rerun.
 
 <a id="engineering-convergence"></a>
 
@@ -229,7 +317,7 @@ and no bypass. Each CI job is its own check, so a failure names the job:
 `build-and-import (3.13)`, `fast-tests`, `quality`, `docs-smoke` and
 `pdk-tests` (`.github/workflows/ci.yml`). A job skipped by its condition (a Draft pull
 request, or the prose-only lane) reports success. A failed classification also
-skips the other jobs, so `change-scope` is itself a required check. Failed or
+skips the product jobs, so `change-scope` is itself a required check. Failed or
 cancelled jobs are failures.
 
 `change-scope` classifies the exact event comparison first. A Draft pull
@@ -244,9 +332,10 @@ product jobs, and so does a comparison that cannot be read.
 request, against its base, and on pushes to `develop` and `main` and manual
 dispatch, where it checks the version copies and `CHANGELOG.md` only. It does
 not wait for `change-scope`: a prose change to a README ships, so it is a
-release too.
+release too. `docs-smoke` does not wait for it either: the site is built from
+the prose files too.
 
-The product jobs run on a non-Draft pull request, on pushes to `develop` and
+The product jobs and `docs-smoke` run on a non-Draft pull request, on pushes to `develop` and
 `main` and on manual dispatch:
 
 | Job | What it checks |
@@ -254,7 +343,7 @@ The product jobs run on a non-Draft pull request, on pushes to `develop` and
 | `build-and-import (3.12)`, `(3.13)` | The distribution build, the editable import and an isolated wheel import, on Python 3.12 and 3.13. |
 | `fast-tests` | The public offline suite except the `slow`, `pdk` and `private_golden` tests. |
 | `quality` | `scripts/check_quality.py`: Ruff formatting and lint, the readable-style check, Pyright (standard mode, with the strict files listed in `pyproject.toml`) and the import-layer contracts of `.importlinter`. |
-| `docs-smoke` | The current source examples, through file-only preparation, with the pinned public PDK (`scripts/check_docs_examples.py`); it installs OCP at the version of the `aedt` extra, because the AEDT examples export a STEP. |
+| `docs-smoke` | The current source examples, through file-only preparation, with the pinned public PDK (`scripts/check_docs_examples.py`); it installs OCP at the version of the `aedt` extra, because the AEDT examples export a STEP. For a pull request it also builds the site [as Pages would](#documentation-builds) after the merge. |
 | `pdk-tests` | The `pdk`-marked tests against the public OrcaPen SC PDK at the commit `README.md` installs, from that PDK's frozen lock with the current SCGSim wheel; it installs OCP at the version of the `aedt` extra, because its HFSS and Q3D preparation tests export a STEP. |
 
 `fast-tests` and `quality` install the `dev` group, which includes `occt`, so
