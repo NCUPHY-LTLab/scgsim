@@ -49,7 +49,7 @@ jobs:
         with:
           persist-credentials: false
       # The same build docs.yml deploys: content from the current develop and
-      # main heads, presentation from this checkout. Nothing is uploaded.
+      # main heads. Nothing is uploaded.
       - name: Build the latest release and the preview without deployment
         uses: ./.github/actions/documentation-site
 

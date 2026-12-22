@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-DEVELOP, STABLE, PRESENTATION = (letter * 40 for letter in "abc")
+DEVELOP, STABLE = (letter * 40 for letter in "ab")
 
 
 def _source_files(version, label, askr="0.14.0"):
@@ -142,13 +142,6 @@ class _BuildHarness:
             stdout = ""
         return subprocess.CompletedProcess(args, 0, stdout=stdout, stderr="")
 
-    def current_commit(self, args, **kwargs):
-        """Double the one local Git identity lookup without changing the checkout."""
-        assert args == ["git", "rev-parse", "HEAD"]
-        assert kwargs == {"cwd": self.script.resolve().parents[1], "text": True}
-        self.calls.append(["presentation-head"])
-        return PRESENTATION + "\n"
-
     def invoke(self, *extra):
         """Run the actual CLI and serialize observations outside its operation catch."""
         output = self.root / "publication"
@@ -204,11 +197,9 @@ def publisher(tmp_path, monkeypatch):
     harness.sources = {
         DEVELOP: _source_files("2.1.0", "development"),
         STABLE: _source_files("2.0.0", "stable"),
-        PRESENTATION: _source_files("2.1.0", "presentation"),
     }
     monkeypatch.setattr(urllib.request, "urlopen", harness.open_archive)
     monkeypatch.setattr(subprocess, "run", harness.run_command)
-    monkeypatch.setattr(subprocess, "check_output", harness.current_commit)
     monkeypatch.setattr(sys, "argv", [])
     rename = os.rename
 
@@ -238,7 +229,6 @@ def test_both_versions_render_from_their_own_sources_and_publish_after_all_rende
     assert (output / verification.name).read_bytes() == verification.read_bytes()
     assert [call[1] for call in publisher.calls if call[0] == "archive"] == [
         DEVELOP,
-        PRESENTATION,
         STABLE,
     ]
     assert publisher.calls[-1] == ["rename", "site", "publication"]
@@ -377,13 +367,12 @@ def test_a_moved_folder_routes_its_old_files_to_the_new_folder(publisher):
     moved = "---\ntitle: Moved\naliases:\n  - ../../old/moved.html\n---\n"
     merged = "---\ntitle: Merged\naliases:\n  - ../../old/merged-away.html\n---\n"
     renamed = "---\ntitle: Renamed\naliases:\n  - ../../kept/before.html\n---\n"
-    for commit in (DEVELOP, PRESENTATION):
-        publisher.sources[commit] |= {
-            "docs/area/new/moved.qmd": moved,
-            "docs/area/new/receiver.qmd": merged,
-            "docs/area/new/chart.html": "<p>chart</p>\n",
-            "docs/area/other/after.qmd": renamed,
-        }
+    publisher.sources[DEVELOP] |= {
+        "docs/area/new/moved.qmd": moved,
+        "docs/area/new/receiver.qmd": merged,
+        "docs/area/new/chart.html": "<p>chart</p>\n",
+        "docs/area/other/after.qmd": renamed,
+    }
 
     output = publisher.invoke()
     missing = (output / "404.html").read_text()
@@ -423,6 +412,22 @@ def test_a_merge_is_built_before_it_is_made_as_pages_builds_it_after(
         assert website["site-url"].endswith(f"/scgsim/{root}/{project}")
         menu = json.loads(built[f"{root}/{project}askr-versions.json"])
         assert len(menu["versions"]) == 2
+
+
+def test_a_promotion_takes_the_routes_of_moved_folders_from_develop(publisher):
+    """As Pages does, which has no other checkout to take them from: the release holds the page without its alias."""
+    merge = "d" * 40
+    page = "docs/new/moved.qmd"
+    publisher.sources[merge] = _source_files("2.1.0", "merge") | {page: "Moved.\n"}
+    alias = "---\ntitle: Moved\naliases:\n  - ../old/moved.html\n---\n"
+    publisher.sources[DEVELOP][page] = alias
+    output = publisher.invoke("--merge", "main", merge)
+    missing = (output / "404.html").read_text()
+    for root in ("/scgsim/v2.1.0/", "/scgsim/preview/"):
+        old, new = root + "docs/old/chart.html", root + "docs/new/chart.html"
+        assert _missing_page_route(missing, old) == new
+    build = json.loads((output / "build.json").read_text())
+    assert build["presentation_commit"] == DEVELOP
 
 
 def test_a_merge_into_a_branch_the_site_does_not_have_is_refused(publisher, capsys):
@@ -523,7 +528,6 @@ def test_build_metadata_records_the_askr_of_each_version(publisher):
     publisher.sources = {
         DEVELOP: _source_files("2.1.0", "development", askr="0.23.1"),
         STABLE: _source_files("2.0.0", "stable", askr="0.14.0"),
-        PRESENTATION: _source_files("2.1.0", "presentation", askr="0.18.0"),
     }
     output = publisher.invoke()
     versions = json.loads((output / "build.json").read_text())["versions"]

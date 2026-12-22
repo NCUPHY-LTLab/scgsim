@@ -81,7 +81,8 @@ def build(
 
     ``branches`` has the commit of ``develop``, the preview, and of ``main``, the latest release.  Each is a full
     SHA: the build record names it, so a branch, or the empty value of a variable that is not set, is refused.
-    The commit checked out states which folders of the pages moved.
+    ``develop`` also states which folders of the pages moved; the checkout gives only this script and the
+    verification file.
     """
     _check_quarto_version(quarto)
     if output.exists():
@@ -90,16 +91,11 @@ def build(
         if re.fullmatch(r"[0-9a-f]{40}", commit) is None:
             raise ValueError(f"{name}: not a full commit SHA: {commit!r}")
     output.parent.mkdir(parents=True, exist_ok=True)
-    presentation_commit = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"],
-        cwd=Path(__file__).resolve().parents[1],
-        text=True,
-    ).strip()
     with tempfile.TemporaryDirectory(
         prefix="scgsim-pages-", dir=output.parent
     ) as temporary:
         work = Path(temporary)
-        sources = _SourceCatalog(branches, work, presentation_commit)
+        sources = _SourceCatalog(branches, work)
         sources.collect()
         site = _stage_publication(sources, work, quarto)
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -183,7 +179,7 @@ def _aliases(page: Path) -> list[str]:
     return re.findall(r"(?m)^  - (\S+)", block[1]) if block else []
 
 
-def moved_folders(presentation: Path) -> dict[str, str]:
+def moved_folders(source: Path) -> dict[str, str]:
     """Old folder -> new folder, for each folder whose aliased pages all moved to one folder.
 
     At least one of those pages must keep its name: then the folder moved as a whole, and the files beside the
@@ -194,10 +190,10 @@ def moved_folders(presentation: Path) -> dict[str, str]:
     """
     targets: dict[str, set[str]] = {}
     named: set[str] = set()
-    for page in sorted(presentation.glob("docs/**/*.qmd")) + sorted(
-        presentation.glob("zh-TW/docs/**/*.qmd")
+    for page in sorted(source.glob("docs/**/*.qmd")) + sorted(
+        source.glob("zh-TW/docs/**/*.qmd")
     ):
-        folder = page.parent.relative_to(presentation).as_posix()
+        folder = page.parent.relative_to(source).as_posix()
         for alias in _aliases(page):
             old = posixpath.normpath(posixpath.join(folder, alias))
             old_folder = posixpath.dirname(old) + "/"
@@ -219,9 +215,10 @@ def _moved_folder_routes(sources: _SourceCatalog) -> dict[str, str]:
     it under the same names and have none, so a request for one reaches the missing page.
     """
     routes = {}
+    moved = moved_folders(sources.sources[PREVIEW_SLUG])
     for entry in sources.entries:
         source = sources.sources[entry["slug"]]
-        for old, new in moved_folders(sources.presentation).items():
+        for old, new in moved.items():
             if (source / new).is_dir() and not (source / old).exists():
                 routes[entry["root"] + old] = entry["root"] + new
     return routes
@@ -319,17 +316,12 @@ class _SourceCatalog:
 
     branches: dict[str, str]
     work: Path
-    presentation_commit: str
     entries: list[_VersionEntry] = field(default_factory=list, init=False)
     sources: dict[str, Path] = field(default_factory=dict, init=False)
-    presentation: Path = field(init=False)
 
     def collect(self) -> None:
         """Acquire the preview, then the latest release, which ``main`` must hold."""
         preview = snapshot(self.branches[DEVELOPMENT_REF], self.work / "development")
-        self.presentation = snapshot(
-            self.presentation_commit, self.work / "presentation"
-        )
         self.add(
             preview, PREVIEW_SLUG, PREVIEW_LABELS[""], self.branches[DEVELOPMENT_REF]
         )
@@ -484,7 +476,7 @@ def _write_build_manifest(
             {
                 "repository": REPOSITORY,
                 "quarto_version": QUARTO_VERSION,
-                "presentation_commit": sources.presentation_commit,
+                "presentation_commit": sources.branches[DEVELOPMENT_REF],
                 "branches": sources.branches,
                 "versions": sources.entries,
                 "latest_stable": latest["root"],
