@@ -1,15 +1,23 @@
 """What the check reads in a mesh file, and which files it does not take as a mesh.
 
 ``palace.msh`` is the text Gmsh writes for ``mesh()``; ``palace.meshgz`` and ``palace.mesh`` are meshes Palace saved
-(``palace_mesh_file_support``).
+(``palace_saved_mesh_support``).
 """
 
 from __future__ import annotations
 
-import gzip
+from pathlib import Path
 
 import pytest
-from palace_mesh_file_support import SAVED_END, compressed, refined_mesh
+from palace_saved_mesh_support import (
+    MEMBER_HEAD,
+    OTHER_HEADS,
+    SAVED_END,
+    SPOILED,
+    compressed,
+    member,
+    refined_mesh,
+)
 
 from scgsim.palace.input_package.mesh_file import (
     MeshContents,
@@ -58,6 +66,7 @@ BUILT_CONTENTS = MeshContents(4, 1, {(2, 1): FACE, (3, 2): VOLUME})
     ("old", "new"),
     [
         ("2.2 0 8", "4.1 0 8"),
+        ("2.2 0 8\n", "2.2 0 8\nby someone, in a folder\n"),
         ("2.2 0 8", "2.2 1 8"),
         ("$Nodes\n4\n", "$Nodes\n3\n"),
         ("$Nodes\n4\n", "$Nodes\n4 \n"),
@@ -69,6 +78,8 @@ BUILT_CONTENTS = MeshContents(4, 1, {(2, 1): FACE, (3, 2): VOLUME})
         ("1 2 3\n2 4 2", "1 2 3 2 4 2"),
         ("2 4 2 2 9 1 2 3 4", "2 4 2 2 9 1 2 3 4 5"),
         ("2 4 2 2 9 1 2 3 4", "2 5 2 2 9 1 2 3 4 1 2 3 4"),
+        # Elements of two orders, of which Palace would take the higher for all.
+        ("2 4 2 2 9 1 2 3 4", "2 11 2 2 9 1 2 3 4 1 2 3 4 1 2"),
         # A node without its number and three finite coordinates, or with the number of another.
         ("2 1 0 0\n", "2 1 0\n"),
         ("2 1 0 0\n", "2 1 0 0 0\n"),
@@ -108,7 +119,7 @@ def test_a_mesh_of_second_order_is_counted():
     second = BUILT.replace("1 2 2 1 7 1 2 3", "1 9 2 1 7 1 2 3 1 2 3")
     second = second.replace("2 4 2 2 9 1 2 3 4", "2 11 2 2 9 1 2 3 4 1 2 3 4 1 2")
     found = mesh_contents("palace.msh", blocks(second.encode(), 1 << 20))
-    assert found == BUILT_CONTENTS
+    assert found == BUILT_CONTENTS._replace(order=2)
 
 
 def test_a_group_has_the_elements_and_entities_of_its_dimension_and_attribute():
@@ -158,21 +169,23 @@ def test_an_element_names_nodes_up_to_the_last_one(nodes):
 @pytest.mark.parametrize("tetrahedra", [1, 8, 1002])
 @pytest.mark.parametrize("size", [100, 1 << 20])
 def test_a_saved_mesh_counts_the_elements_that_are_solved(tetrahedra, size):
-    """Of a refined mesh the elements that were refined are not solved; before that there was one, in one volume."""
+    """Of a refined mesh the elements that were refined are not solved; before that there was one, with one surface."""
     text = refined_mesh(tetrahedra)
     expected = MeshContents(
-        None, tetrahedra, {(3, 1): MeshGroup(1), (2, 2): MeshGroup(None)}
+        None, tetrahedra, {(3, 1): MeshGroup(1), (2, 2): MeshGroup(1)}
     )
     assert mesh_contents("palace.mesh", blocks(text, size)) == expected
-    for packed in (gzip.compress(text), compressed(text)):
+    for packed in (member(text), compressed(text)):
         assert mesh_contents("palace.meshgz", blocks(packed, size)) == expected
 
 
 REFINED = refined_mesh(15)
 """One element, refined into eight, of which the first is refined into eight again."""
-NODES = REFINED.index(b"# mesh curvature")
-PARENTS = REFINED.index(b"# vert_id")
-BOUNDARY = REFINED.index(b"# attr geom nodes")
+NODES = REFINED.index(b"\n# mesh curvature")
+PARENTS = REFINED.index(b"\n# vert_id")
+BOUNDARY = REFINED.index(b"\n# attr geom nodes")
+SOLVED = b"\n0 1 4 0 4 1 7 8\n"
+"""The first element that is solved: the second of the eight."""
 
 
 @pytest.mark.parametrize(
@@ -182,6 +195,7 @@ BOUNDARY = REFINED.index(b"# attr geom nodes")
         (b"elements\n17\n", b"elements\n16\n"),
         (b"elements\n17\n", b"elements\n18\n"),
         (b"elements\n17\n", b"elements\n0\n"),
+        (b"elements\n17\n", b"elements\n999999999\n"),
         (b"elements\n17\n", b"elements\n99999999999\n"),
         # Another format, version, dimension or order of the head.
         (b"MFEM NC mesh v1.0", b"MFEM NC mesh v1.1"),
@@ -191,36 +205,38 @@ BOUNDARY = REFINED.index(b"# attr geom nodes")
         (b"rank\n0", b"rank\n1"),
         (b"\nelements", b"\nboundary\n0\nelements"),
         # A row of another geometry or refinement, or two rows on one line.
-        (b"\n0 1 4 0 0 1 2 3\n", b"\n0 1 5 0 0 1 2 3 4 5 6 7\n"),
-        (b"\n0 1 4 0 0 1 2 3\n", b"\n0 1 4 0 0 1 2 3 4\n"),
-        (b"\n0 1 4 0 0 1 2 3\n", b"\n1 1 4 0 0 1 2 3\n"),
-        (b"\n0 1 4 0 0 1 2 3\n0 1", b"\n0 1 4 0 0 1 2 3 0 1"),
+        (SOLVED, b"\n0 1 5 0 4 1 7 8 0 1 2 3\n"),
+        (SOLVED, SOLVED[:-1] + b" 5\n"),
+        (SOLVED, b"\n1" + SOLVED[2:]),
+        (SOLVED, SOLVED[:-1] + b" "),
         (b"-1 1 4 7 1 2", b"-1 1 4 3 1 2"),
-        # A child that is not there, or that two elements name, which would be solved twice.
+        # A child that is not there, or that two elements name, which would be solved twice, or itself.
         (b"-1 1 4 7 9 10", b"-1 1 4 7 17 10"),
         (b"-1 1 4 7 9 10", b"-1 1 4 7 8 10"),
         (b"-1 1 4 7 9 10", b"-1 1 4 7 10 10"),
+        (b"-1 1 4 7 9 10", b"-1 1 4 7 1 10"),
         # The other sections hold what they state, in their order.
-        (b"boundary\n1\n", b"boundary\n2\n"),
-        (b"boundary\n1\n2 2 0 1 2\n", b"boundary\n0\n"),
-        (b"\n2 2 0 1 2\n", b"\n2 3 0 1 2 3\n"),
-        (b"vertex_parents\n1\n", b"vertex_parents\n2\n"),
-        (b"\n3 0 1\n", b"\n3 0\n"),
+        (b"boundary\n4\n", b"boundary\n5\n"),
+        (b"boundary\n4\n", b"boundary\n3\n"),
+        (b"boundary\n4\n", b"boundary\n61\n"),
+        (b"\n2 2 1 7 8\n", b"\n2 3 1 7 8 2\n"),
+        (b"vertex_parents\n12\n", b"vertex_parents\n13\n"),
+        (b"\n4 0 1\n", b"\n4 0\n"),
         (b"VDim: 3", b"VDim: 2"),
         (b"Ordering: 1", b"Ordering: 0"),
         # A node without three finite coordinates.
-        (b"\n0 0 1\n", b"\n0 0 one\n"),
-        (b"\n0 0 1\n", b"\n0 0\n"),
-        (b"\n0 0 1\n", b"\n0 0 1 0\n"),
-        (b"\n0 0 1\n", b"\n0 0 e\n"),
-        (b"\n0 0 1\n", b"\n0 0 1e999\n"),
-        # Fewer or more nodes than the elements have corners, and a surface or a node between two of another one.
-        (b"\n0 0 1\n", b"\n"),
-        (b"\n0 0 1\n", b"\n0 0 1\n1 1 1\n"),
-        (b"\n0 1 4 0 0 1 2 3\n", b"\n0 1 4 0 0 1 2 4\n"),
-        (b"\n0 1 4 0 0 1 2 3\n", b"\n0 1 4 0 0 1 2 9999999999\n"),
-        (b"\n2 2 0 1 2\n", b"\n2 2 0 1 4\n"),
-        (b"\n3 0 1\n", b"\n3 0 4\n"),
+        (b"\n3 0 0.5\n", b"\n3 0 one\n"),
+        (b"\n3 0 0.5\n", b"\n3 0\n"),
+        (b"\n3 0 0.5\n", b"\n3 0 0.5 0\n"),
+        (b"\n3 0 0.5\n", b"\n3 0 e\n"),
+        (b"\n3 0 0.5\n", b"\n3 0 1e999\n"),
+        # Fewer or more nodes than the elements have, or the number of one that is not there.
+        (b"\n3 0 0.5\n", b"\n"),
+        (b"\n3 0 0.5\n", b"\n3 0 0.5\n1 1 1\n"),
+        (SOLVED, b"\n0 1 4 0 4 16 7 8\n"),
+        (SOLVED, b"\n0 1 4 0 4 9999999999 7 8\n"),
+        (b"\n2 2 1 7 8\n", b"\n2 2 1 7 16\n"),
+        (b"\n4 0 1\n", b"\n4 0 16\n"),
         (b"nodes\nFinite", b"coordinates\nFinite"),
         # The file is cut short, or does not end where the mesh does.
         (REFINED[BOUNDARY:], b""),
@@ -228,6 +244,7 @@ BOUNDARY = REFINED.index(b"# attr geom nodes")
         (REFINED[NODES:], b""),
         (REFINED[NODES:], SAVED_END.encode()),
         (REFINED[BOUNDARY:NODES], b""),
+        (REFINED[PARENTS:NODES], b""),
         (SAVED_END.encode(), b""),
         (SAVED_END.encode(), b"\n"),
         (SAVED_END.encode(), SAVED_END.encode() + b"more\n"),
@@ -236,66 +253,102 @@ BOUNDARY = REFINED.index(b"# attr geom nodes")
 def test_a_saved_mesh_that_could_be_read_otherwise_is_refused(old, new):
     """What Palace would solve on is counted, or the file is not taken, whatever blocks it comes in."""
     assert old in REFINED
-    changed = REFINED.replace(old, new, 1)
+    require_refused(REFINED.replace(old, new, 1))
+
+
+def require_refused(changed: bytes) -> None:
+    """The mesh ``changed`` is refused with a reason, whatever blocks it comes in."""
     for size in (50, 1 << 20):
         with pytest.raises(
-            ValueError, match=r"^(does not|has|ends|states|refines|names)"
+            ValueError, match=r"^(does not|has|ends|states|refines|names|gives)"
         ):
             mesh_contents("palace.mesh", blocks(changed, size))
 
 
-def test_a_saved_mesh_of_second_order_has_more_nodes_than_corners():
-    """Its elements have nodes on their edges too, which only the list of nodes has."""
-    text = REFINED.replace(b"H1_3D_P1", b"H1_3D_P2")
-    more = text.replace(b"\n0 0 1\n", b"\n0 0 1\n0.5 0 0\n")
-    assert mesh_contents("palace.mesh", blocks(more, 100)).tetrahedra == 15
-    with pytest.raises(ValueError, match="has the coordinates of 3 nodes"):
-        fewer = text.replace(b"\n0 0 1\n", b"\n")
-        mesh_contents("palace.mesh", blocks(fewer, 100))
+@pytest.mark.parametrize("spoil", SPOILED.values(), ids=SPOILED)
+def test_nothing_in_a_saved_mesh_is_passed_over(spoil):
+    """Text MFEM does not write, and numbers that do not fit the elements, which it reads without a word."""
+    require_refused(spoil(REFINED))
 
 
-def test_a_mesh_without_nodes_between_others_is_whole():
-    """MFEM writes that section only when refinement made such a node."""
-    text = REFINED[:PARENTS] + REFINED[NODES:]
-    assert mesh_contents("palace.mesh", blocks(text, 100)).tetrahedra == 15
+@pytest.mark.parametrize("order", [1, 2])
+def test_a_saved_mesh_has_the_nodes_of_its_order(order):
+    """Second-order elements have one on each edge too, and an edge beside smaller elements is one of its own."""
+    text = refined_mesh(15, order=order)
+    assert mesh_contents("palace.mesh", blocks(text, 100)).order == order
+    for wrong in (
+        text.replace(b"\n1 0 0.5\n", b"\n"),
+        text.replace(b"P%d" % order, b"P3"),
+    ):
+        with pytest.raises(ValueError, match="has the coordinates of [0-9]+ nodes"):
+            mesh_contents("palace.mesh", blocks(wrong, 100))
 
 
-def test_an_unused_place_in_a_refined_mesh_is_not_counted():
-    """MFEM keeps the place of an element it removed, as a row without a geometry."""
-    text = REFINED.replace(b"elements\n17\n", b"elements\n18\n")
-    text = text.replace(b"\n\n# attr", b"\n0 1 -1\n\n# attr")
-    assert mesh_contents("palace.mesh", blocks(text, 100)).tetrahedra == 15
+def test_a_mesh_mfem_wrote_is_read():
+    """Two second-order elements, of which MFEM 4.10 refined the first, so the face between them has smaller ones.
+
+    MFEM wrote the file without MPI and so without the ``rank`` that Palace writes.
+    """
+    path = Path(__file__).parent / "fixtures" / "mfem_second_order.mesh"
+    text = path.read_text(encoding="ascii").encode()
+    text = text.replace(b"dimension\n3\n", b"dimension\n3\n\nrank\n0\n")
+    assert mesh_contents("palace.mesh", blocks(text, 1 << 20)) == MeshContents(
+        nodes=None,
+        tetrahedra=9,
+        groups={
+            (3, 1): MeshGroup(1),
+            (3, 2): MeshGroup(1),
+            (2, 3): MeshGroup(6),
+            (2, 4): MeshGroup(1),
+        },
+        order=2,
+    )
+    for spoil in (
+        "a part of a surface missing",
+        "a node between two others not stated",
+    ):
+        require_refused(SPOILED[spoil](text))
+    # MFEM takes the four smaller triangles and passes over the large one, whatever it says.
+    large = b"\n4 2 1 3 2\n"
+    assert text.count(large) == 1
+    require_refused(text.replace(large, b"\n5 2 1 3 2\n"))
+
+
+def test_elements_refined_without_an_end_are_refused():
+    """Two elements that are each a part of the other are never solved, however well the rest fits."""
+    loop = b"-1 1 4 7 18 19 20 21 22 23 24 25\n-1 1 4 7 17 26 27 28 29 30 31 32\n"
+    rows = loop + b"0 1 4 0 4 1 7 8\n" * 14
+    text = REFINED[:BOUNDARY].replace(b"elements\n17\n", b"elements\n33\n") + rows
+    with pytest.raises(ValueError, match="refines an element into itself"):
+        mesh_contents("palace.mesh", blocks(text + REFINED[BOUNDARY:], 1 << 20))
 
 
 def test_a_mesh_without_a_tetrahedron_is_refused():
     """There would be nothing to solve on."""
     surface = BUILT.replace("$Elements\n2\n", "$Elements\n1\n")
     surface = surface.replace("2 4 2 2 9 1 2 3 4\n", "").encode()
-    elements = REFINED.index(b"17\n")
-    unused = REFINED[:elements] + b"1\n0 1 -1\n\n" + REFINED[BOUNDARY:]
     with pytest.raises(ValueError, match="holds no tetrahedron"):
         mesh_contents("palace.msh", blocks(surface, 1 << 20))
-    with pytest.raises(ValueError, match="names a node that no element has"):
-        mesh_contents("palace.mesh", blocks(unused, 1 << 20))
 
 
 def test_a_compressed_mesh_is_read_to_the_end_of_its_compression():
     """Each member ends with a checksum and the length of its text; nor is a file taken by its name alone."""
-    whole = compressed(REFINED)
+    whole, one = compressed(REFINED), member(REFINED)
     for data in (
         # The trailer of the last member is cut short or missing, and so is a member or two.
         whole[:-1],
         whole[:-8],
-        whole[: -len(gzip.compress(b""))][:-1],
-        gzip.compress(REFINED)[:-8],
-        gzip.compress(REFINED.removesuffix(SAVED_END.encode())),
+        whole[: -len(member(b""))][:-1],
+        whole[: -len(member(b"")) + 5],
+        one[:-8],
+        member(REFINED.removesuffix(SAVED_END.encode())),
         whole[:60],
         # The text does not have the checksum the trailer states.
-        gzip.compress(REFINED)[:-8] + bytes(8),
+        one[:-8] + bytes(8),
         # Something follows the mesh.
         whole + b"x",
-        whole + gzip.compress(REFINED),
-        whole + gzip.compress(b"") * 16,
+        whole + one,
+        whole + member(b"") * 16,
         b"",
         REFINED,
     ):
@@ -304,3 +357,26 @@ def test_a_compressed_mesh_is_read_to_the_end_of_its_compression():
                 mesh_contents("palace.meshgz", blocks(data, size))
     with pytest.raises(ValueError, match="does not start as a mesh Palace refined"):
         mesh_contents("palace.mesh", blocks(whole + b"\n", 1 << 20))
+
+
+@pytest.mark.parametrize("head", OTHER_HEADS.values(), ids=OTHER_HEADS)
+def test_a_part_of_a_compressed_mesh_holds_only_its_text(head):
+    """Any of the three parts could carry more than its text in its header, which no reader of the text sees."""
+    end = SAVED_END.encode()
+    parts = [REFINED.removesuffix(end), end, b""]
+    for place in range(3):
+        data = b"".join(
+            member(text, head) if number == place else member(text)
+            for number, text in enumerate(parts)
+        )
+        for size in (3, 1 << 20):
+            with pytest.raises(ValueError, match="no file name, time or comment"):
+                mesh_contents("palace.meshgz", blocks(data, size))
+
+
+@pytest.mark.parametrize("size", [1, 9, 10, 11, 1 << 20])
+def test_a_compressed_mesh_comes_in_any_blocks(size):
+    """The head of a part can be cut in two; zlib marks it with the system, 3 on Linux and 19 on macOS."""
+    for system in (b"\x03", b"\x13"):
+        data = compressed(REFINED).replace(MEMBER_HEAD, MEMBER_HEAD[:-1] + system)
+        assert mesh_contents("palace.meshgz", blocks(data, size)).tetrahedra == 15

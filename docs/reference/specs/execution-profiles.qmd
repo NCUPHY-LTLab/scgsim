@@ -441,8 +441,8 @@ also decide how long it takes; they are not in the summary but in
 
 Nodes and tetrahedra are counted in the mesh file itself, also in a mesh Palace
 refined (`palace.meshgz`, `palace.mesh`). That file still lists the elements
-that were replaced by smaller ones; they are not solved and not counted. Its
-nodes are not counted. On Route A, Palace may split some tetrahedra at the
+that were replaced by smaller ones; they are not solved and not counted. The
+summary does not give its nodes. On Route A, Palace may split some tetrahedra at the
 conductor sheets when it reads `palace.msh`, so it can solve on slightly more
 than the file holds: in one run on 182,611 where the file has 182,593.
 
@@ -468,7 +468,14 @@ took.
   this SCGSim reads. A mesh is a whole mesh file, to its end, that holds as many
   nodes and elements as it states: each node has three finite coordinates, and
   each element is a tetrahedron or a surface triangle between nodes of the file.
-  A script under one of these names is refused.
+  It has no comment or other text that Gmsh or Palace does not write, and a
+  compressed one has no file name or time in it. A script under one of these
+  names is refused.
+- **A mesh Palace refined fits together.** Its elements state which ones they
+  replaced, and from these follow the nodes, the triangles a surface can have,
+  and which nodes lie between which others. Palace would leave out a triangle
+  that is no face of an element, and separate elements that belong together,
+  without a message; the check refuses such a file.
 - **`config.json` has only what SCGSim writes.** Every key is one SCGSim writes
   for this problem, in the place where it writes it; each other key is named and
   refused, because Palace has keys that open a file, refine the mesh further or
@@ -479,11 +486,14 @@ took.
 - **Its records describe one model,** as [reading a result](#handoff-lifecycle)
   requires of a returned run: the mesh manifest and the geometry sidecar name
   the same model and groups, the surfaces the result is read with are in both,
-  and the summary is that of the files. The groups in the mesh file are those of
-  its manifest, the records of the materials and the ports are those of
-  `config.json`, and a declared convergence reads the numbers this `config.json`
-  gives for each name it shows. The record of a mesh Palace refined must state
-  the tetrahedra the file holds, when it states them.
+  and the summary is that of the files. The mesh file has the groups its manifest
+  states, with as many elements in each, and elements of the order it states. Of
+  a mesh Palace refined, the elements it had before are compared; on Route A
+  there may be more of them, because Palace splits the mesh at the conductor
+  sheets. The records of the materials and the ports are those of `config.json`,
+  and a declared convergence reads the numbers this `config.json` gives for each
+  name it shows. The record of a mesh Palace refined must state the tetrahedra
+  the file holds, when it states them.
 - **`write_config()` would write this `config.json`.** The numerical settings in
   their record give exactly what `Problem`, `Model` and `Solver` hold, apart from
   the problem's own block, such as `Solver.Eigenmode`. What a simulation refuses
@@ -507,8 +517,11 @@ job needs.
 
 `check_input_package` reads the JSON files into memory, at most 64 MiB of them
 together, with `input_package.json`; the largest set SCGSim has written for a design so far has 7 MB. Files
-made to take much memory made the check use 1.7 GB. The mesh is read in blocks
-and has no limit, and a small archive can unpack to a very large one, so limit
+made to take much memory made the check use 1.7 GB. `palace.msh` is read in
+blocks and has no limit. The elements of a mesh Palace refined are held in
+memory: a mesh of 7 million tetrahedra took 1.3 GB. A file that states more than
+33 million elements is refused, and one made to take much memory below that
+limit took 6 GB. A small archive can unpack to a very large mesh, so limit
 the size of what you accept and the time of the check, and compare
 `package.size.mesh_bytes` with the free disk space before the next call.
 

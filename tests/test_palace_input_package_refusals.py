@@ -105,10 +105,13 @@ def test_a_file_that_does_not_belong_is_refused_by_name(
         (b"\n2 1 0 0\n", b"\n2 1 0\n"),
         (b"\n2 1 0 0\n", b"\n2 1 0 1e999\n"),
         (b" 1 2 3 4\n", b" 1 2 3 9\n"),
+        # A line Palace passes over, and an element of another order than the rest.
+        (b"\n2.2 0 8\n", b"\n2.2 0 8\nby someone, in a folder\n"),
+        (b"\n1 4 2 1 2 1 2 3 4\n", b"\n1 11 2 1 2 1 2 3 4 1 2 3 4 1 2\n"),
     ],
 )
-def test_a_mesh_palace_could_not_read_is_refused(packages, tmp_path, old, new):
-    """Every record still counts as many nodes and elements; the job would fail, or solve on another mesh."""
+def test_a_mesh_as_mesh_does_not_write_it_is_refused(packages, tmp_path, old, new):
+    """Every record still counts as many nodes and elements; the job would fail, solve on another mesh or carry text."""
 
     def change(files: dict) -> None:
         assert old in files["palace.msh"]
@@ -355,6 +358,7 @@ def test_a_field_no_program_reads_changes_the_input_id_and_nothing_else(
         # Records that do not describe one model.
         (SIDECAR, lambda r: r.update(more=1), (SIDECAR, "inconsistent_records")),
         (MESH_MANIFEST, lambda r: r.update(mesh_file="other.msh"), (MESH_MANIFEST, "inconsistent_records")),
+        (MESH_MANIFEST, lambda r: r["meshing"]["mesher"].update(geometry_order=2), (MESH_MANIFEST, "inconsistent_records")),
         (MESH_MANIFEST, lambda r: r.update(groups=7), (MESH_MANIFEST, None)),
         (CONFIG, lambda r: r["Problem"].update(Type="Driven"), (CONFIG, "inconsistent_records")),
         (INDEX_MAP, lambda r: r["entries"].pop(), (INDEX_MAP, "inconsistent_records")),

@@ -265,7 +265,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 
 摘要由 `write_input_package` 從它打包的檔案算出，不由任何人填寫。`check_input_package` 會重新計算，摘要與檔案不符時拒絕。`package.size` 有同一組數字。Eigenmode 要找幾個模式、Driven 要解幾個頻率，也會決定執行多久；這兩項不在摘要裡，而在 `config.json` 的 `Solver.Eigenmode.N` 與 `Solver.Driven.Samples`。
 
-節點數與四面體數都是在網格檔本身裡數出來的，Palace 細化過的網格（`palace.meshgz`、`palace.mesh`）也一樣。那種檔案仍然列著已經被較小元素取代的元素；它們不會被求解，也不計入。它的節點數則不計算。在 Route A，Palace 讀取 `palace.msh` 時，可能會在導體 sheet 處分割一些四面體，所以實際求解的數目可能比檔案裡的略多：有一次執行求解 182,611 個，而檔案裡有 182,593 個。
+節點數與四面體數都是在網格檔本身裡數出來的，Palace 細化過的網格（`palace.meshgz`、`palace.mesh`）也一樣。那種檔案仍然列著已經被較小元素取代的元素；它們不會被求解，也不計入。摘要不列出它的節點數。在 Route A，Palace 讀取 `palace.msh` 時，可能會在導體 sheet 處分割一些四面體，所以實際求解的數目可能比檔案裡的略多：有一次執行求解 182,611 個，而檔案裡有 182,593 個。
 
 **輸入 ID 就是這個檔案的 SHA-256**，所以 `sha256sum input_package.json` 會印出它。它透過清單涵蓋其他每個檔案，不受 Palace、行程數或任何電腦的設定影響。這個檔案只有一種寫法：鍵經過排序的精簡 JSON，只用 ASCII，結尾沒有換行；其他寫法都會被拒絕，重複的鍵也是。
 
@@ -275,9 +275,10 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 
 - **它就是你預期的套件：** 它的輸入 ID 就是 `expected_input_id`。
 - **它只含上面列出的檔案，** 每個都是一般檔案、只出現一次，大小與 SHA-256 與清單相同。連結、資料夾、裝置、絕對路徑，以及含 `..` 的路徑都會被拒絕。
-- **每個檔案都符合它的名稱。** 紀錄必須是 JSON 物件，而且是這個 SCGSim 能讀取的版本。網格必須是一直到結尾都完整的網格檔，含有它自己寫明的節點與元素數目：每個節點都有三個有限的座標，每個元素都是四面體或表面的三角形，而且它的節點都在檔案裡。用這些名稱包裝的腳本會被拒絕。
+- **每個檔案都符合它的名稱。** 紀錄必須是 JSON 物件，而且是這個 SCGSim 能讀取的版本。網格必須是一直到結尾都完整的網格檔，含有它自己寫明的節點與元素數目：每個節點都有三個有限的座標，每個元素都是四面體或表面的三角形，而且它的節點都在檔案裡。它不含 Gmsh 或 Palace 不會寫的註解或其他文字；壓縮過的網格裡也沒有檔名或時間。用這些名稱包裝的腳本會被拒絕。
+- **Palace 細化過的網格前後一致。** 它的元素寫明自己取代了哪些元素，由此就能決定有哪些節點、表面可以有哪些三角形，以及哪些節點位於哪兩個節點之間。若有三角形不是任何元素的面，Palace 會略過它；若節點的關係寫錯，Palace 會把原本相連的元素分開，而且兩者都不會顯示訊息。檢查會拒絕這樣的檔案。
 - **`config.json` 只有 SCGSim 會寫的內容。** 每個鍵都是 SCGSim 為這種問題寫出的鍵，也在它寫出的位置；其他的鍵都會被指名並拒絕，因為 Palace 有些鍵會開啟檔案、進一步細化網格，或增加摘要沒有顯示的工作。`Model.Mesh` 是套件的網格，`Problem.Output` 是 `results/palace`，`Model.Refinement.UniformLevels` 是 0。其他文字只能由字母、數字、空格、`_`、`+` 與 `-` 組成，所以都不可能是路徑或命令。
-- **它的紀錄描述同一個模型，** 和[讀取結果](#handoff-lifecycle)對回傳執行的要求相同：網格 manifest 與幾何 sidecar 指名同一個模型和同一組 group，讀取結果時用到的表面在兩者裡都有，而且摘要符合這些檔案。網格檔裡的 group 就是它的 manifest 所列的 group；材料與 port 的紀錄符合 `config.json`；宣告的收斂條件所顯示的每個名稱，讀取的都是這份 `config.json` 為它給出的數值。Palace 細化過的網格，它的紀錄若寫有四面體數，就必須和檔案裡的相同。
+- **它的紀錄描述同一個模型，** 和[讀取結果](#handoff-lifecycle)對回傳執行的要求相同：網格 manifest 與幾何 sidecar 指名同一個模型和同一組 group，讀取結果時用到的表面在兩者裡都有，而且摘要符合這些檔案。網格檔裡的 group 就是它的 manifest 所列的 group，每個 group 的元素數目與元素的階數也都相同。Palace 細化過的網格，比較的是細化之前的元素；在 Route A，這些元素可能比 manifest 所寫的多，因為 Palace 會在導體 sheet 處把網格分開。材料與 port 的紀錄符合 `config.json`；宣告的收斂條件所顯示的每個名稱，讀取的都是這份 `config.json` 為它給出的數值。Palace 細化過的網格，它的紀錄若寫有四面體數，就必須和檔案裡的相同。
 - **`write_config()` 會寫出這份 `config.json`。** 用數值設定的紀錄重新產生的 `Problem`、`Model` 與 `Solver`，必須和它裡面的完全相同；只有問題自己的區塊除外，例如 `Solver.Eigenmode`。模擬會拒絕的設定，這裡也會拒絕，例如細化重用的網格、細化次數不足以達成的收斂條件、既不是 terminal 也沒有接地的導體，或 Palace 無法求解的掃頻。
 
 只有一個檔案寫明的內容無法比較：材料常數、元件值、模態、頻率與儲存的場都只在 `config.json` 裡。沒有任何模擬會接受的值，例如負的介電係數，會被檢查拒絕；至於其他的值，只有輸入 ID 能告訴你，它們就是你預期的那些。
@@ -286,7 +287,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 
 檢查不判斷網格的好壞或物理是否正確，網格也是由 Palace 自己讀取。平台替套件執行 Palace 時，請只給它工作所需的權限。
 
-`check_input_package` 會把 JSON 檔讀進記憶體，連同 `input_package.json` 合計最多 64 MiB；到目前為止，SCGSim 為設計寫出的紀錄最多是 7 MB。刻意做成耗用大量記憶體的檔案，使檢查用到 1.7 GB。網格分段讀取，沒有大小限制，而且很小的封存檔可能解開成很大的檔案；所以請限制收下的檔案大小與檢查的時間，並在下一個呼叫之前，把 `package.size.mesh_bytes` 和剩餘的磁碟空間比較。
+`check_input_package` 會把 JSON 檔讀進記憶體，連同 `input_package.json` 合計最多 64 MiB；到目前為止，SCGSim 為設計寫出的紀錄最多是 7 MB。刻意做成耗用大量記憶體的檔案，使檢查用到 1.7 GB。`palace.msh` 分段讀取，沒有大小限制。Palace 細化過的網格，元素會放在記憶體裡：700 萬個四面體的網格用了 1.3 GB。寫明超過 3,300 萬個元素的檔案會被拒絕；在這個上限之內刻意做成耗用大量記憶體的檔案，用了 6 GB。很小的封存檔可能解開成很大的網格，所以請限制收下的檔案大小與檢查的時間，並在下一個呼叫之前，把 `package.size.mesh_bytes` 和剩餘的磁碟空間比較。
 
 回傳的 `InputPackage` 有 `input_id`、`scgsim_version`、`problem`、`route`、`size`、宣告的 `convergence`（沒有時為 `None`），以及它所讀的檔案 `archive`。
 

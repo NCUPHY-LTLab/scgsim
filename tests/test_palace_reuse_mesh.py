@@ -6,8 +6,8 @@ manifest and its ``build_input`` are the ones ``mesh()`` writes.  The run script
 starts is a stand-in that copies pass folders in Palace 0.18.1's layout into ``results/palace``: three passes,
 ``iteration1`` without a mesh, ``iteration2`` and the top level each with its ``palace.meshgz`` and the
 ``SavedAdaptedMesh`` that describes it, and the copied recorder writes the receipt.  The mesh files hold as many
-elements as their pass, all with the same corners: these tests check what ``reuse_mesh`` finds, copies, seals and refuses.  That
-Palace reads a saved mesh and solves it again is checked by a native run, not here.
+elements as their pass: these tests check what ``reuse_mesh`` finds, copies, seals and refuses.  That Palace reads a
+saved mesh and solves it again is checked by a native run, not here.
 """
 
 from __future__ import annotations
@@ -35,10 +35,12 @@ from palace_input_package_support import (
     repacked,
     state_contents,
 )
-from palace_mesh_file_support import (
-    built_mesh,
+from palace_mesh_file_support import MESHER, built_mesh, mesh_statistics
+from palace_saved_mesh_support import (
+    MEMBER_HEAD,
+    OTHER_HEADS,
+    SPOILED,
     compressed,
-    mesh_statistics,
     refined_mesh,
 )
 from palace_sgb_support import FILM, MATERIALS
@@ -68,9 +70,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 PORT = "chip/P1"
+PER_VOLUME = 8
+"""The tetrahedra of the stand-in mesh in each of its three volumes, so that they have a face for every surface."""
 CELLS = {1: 500, 2: 703, 3: 1403}
-"""The cells of each pass.  The stand-in mesh has one tetrahedron in each of its three volumes, and refining one adds
-seven, so the passes with a mesh have 3 and a multiple of 7."""
+"""The cells of each pass.  Refining a tetrahedron adds seven, so the passes with a mesh have 24 and a multiple of 7."""
 _COMPONENTS: dict[float, object] = {}
 _FAKE_PALACE = """#!/usr/bin/env bash
 # A stand-in for Palace: it reports the supported release, accepts the dry run, and copies the pass folders
@@ -117,11 +120,10 @@ def _without_gmsh(monkeypatch) -> None:
     """Replace Gmsh's mesh and its lowering to ``palace.msh`` with stand-in files; everything else of mesh() runs."""
 
     def mesh_geometry(_artifacts, paths, _controls):
-        report = dict.fromkeys(
+        report = {"mesher": MESHER} | dict.fromkeys(
             (
                 "recipe",
                 "repair",
-                "mesher",
                 "budgets",
                 "threshold",
                 "quality_measure",
@@ -137,9 +139,12 @@ def _without_gmsh(monkeypatch) -> None:
         return SimpleNamespace(mesh=source, report=report, report_path=report_path)
 
     def lower(*, source_mesh, mesh_path, groups, run_dir):  # noqa: ARG001 -- the worker's keywords
-        mesh_path.write_text(built_mesh(groups), encoding="utf-8")
+        mesh_path.write_text(built_mesh(groups, PER_VOLUME), encoding="utf-8")
         # The physical groups the lowered mesh has, which write_config() checks the config against.
-        return {"gmsh_version": None, "statistics": mesh_statistics(groups)}
+        return {
+            "gmsh_version": None,
+            "statistics": mesh_statistics(groups, PER_VOLUME),
+        }
 
     monkeypatch.setattr(build_module, "_mesh_geometry", mesh_geometry)
     monkeypatch.setattr(build_module, "lower_mesh_in_worker", lower)
@@ -372,7 +377,7 @@ def test_pass_1_reuses_the_returned_runs_own_mesh_input(parent, monkeypatch, tmp
     assert record["source"]["mesh_elements"] == CELLS[1]
     sim.write_config()
     package = packed(sim, tmp_path / "child.tar.gz")
-    assert package.check().size.mesh_tetrahedra == 3
+    assert package.check().size.mesh_tetrahedra == 3 * PER_VOLUME
 
 
 def test_the_last_pass_reuses_the_top_level_mesh(parent, monkeypatch, tmp_path):
@@ -508,70 +513,80 @@ def test_a_package_that_would_refine_its_reused_mesh_is_refused(
 
 
 @pytest.mark.parametrize("name", ["palace.meshgz", "palace.mesh"])
-def test_a_reused_mesh_that_was_cut_short_is_refused(
+def test_a_reused_mesh_with_anything_palace_did_not_write_is_refused(
     parent, monkeypatch, tmp_path, name
 ):
-    """Its elements are all there to count, and every record states the file as it is; Palace could not read it."""
-    sim = _child(monkeypatch, tmp_path / "child")
-    sim.reuse_mesh(parent.result, pass_number=2)
-    sim.write_config()
-    package = packed(sim, tmp_path / "child.tar.gz")
+    """Every record states the file as it is.  Palace could not read it, would solve another model, or it carries text."""
+    package = _reused(parent, monkeypatch, tmp_path)
 
-    def with_mesh(change) -> Packed:
-        """The package with its mesh, compressed as its name says, changed by ``change``."""
+    def with_mesh(change=lambda mesh: mesh, pack=lambda mesh: mesh) -> Packed:
+        """The package with its mesh, in the form its name says, changed by ``change`` and then by ``pack``."""
 
         def put_mesh(files: dict) -> None:
-            mesh = files.pop("palace.meshgz")
-            mesh = change(mesh if name == "palace.meshgz" else gzip.decompress(mesh))
-            files[name] = mesh
-            stated = {
-                "path": name,
-                "bytes": len(mesh),
-                "sha256": hashlib.sha256(mesh).hexdigest(),
-            }
-            change_json(REUSED_MESH_RECORD, lambda r: r["mesh"].update(stated))(files)
+            mesh = change(gzip.decompress(files.pop("palace.meshgz")))
+            files[name] = pack(compressed(mesh) if name == "palace.meshgz" else mesh)
             change_json(CONFIG, lambda config: config["Model"].update(Mesh=name))(files)
+            _state_mesh(files, name)
             record = json.loads(files[RECORD])
-            record["size"]["mesh_bytes"] = len(mesh)
+            record["size"]["mesh_bytes"] = len(files[name])
             record["files"] = listed(files)
             files[RECORD] = canonical_json(record)
 
         return repacked(package, tmp_path, put_mesh)
 
-    assert with_mesh(lambda mesh: mesh).check().size.mesh_tetrahedra == CELLS[2]
-    cuts = (
-        [lambda mesh: mesh[:-8], lambda mesh: mesh[:-1]]
-        if name == "palace.meshgz"
-        else [
-            lambda mesh: mesh[: mesh.index(b"\n# attr geom nodes")],
-            lambda mesh: mesh[: mesh.index(b"\n# mesh curvature")],
-            lambda mesh: mesh.removesuffix(b"\nmfem_mesh_end\n"),
-        ]
-    )
-    for cut in cuts:
-        assert with_mesh(cut).problems() == [(name, "not_a_mesh")]
+    assert with_mesh().check().size.mesh_tetrahedra == CELLS[2]
+    changes = {
+        "no surfaces": lambda mesh: mesh[: mesh.index(b"\n# attr geom nodes")],
+        "no nodes": lambda mesh: mesh[: mesh.index(b"\n# mesh curvature")],
+        "no last line": lambda mesh: mesh.removesuffix(b"\nmfem_mesh_end\n"),
+        **SPOILED,
+    }
+    refused = {what: with_mesh(change).problems() for what, change in changes.items()}
+    assert refused == dict.fromkeys(changes, [(name, "not_a_mesh")])
+    if name == "palace.meshgz":
+        packs = [lambda mesh: mesh[:-8], lambda mesh: mesh[:-1]]
+        for head in OTHER_HEADS.values():
+            packs += [
+                lambda mesh, head=head: mesh.replace(MEMBER_HEAD, head, 1),
+                lambda mesh, head=head: head.join(mesh.rsplit(MEMBER_HEAD, 1)),
+            ]
+        for pack in packs:
+            assert with_mesh(pack=pack).problems() == [(name, "not_a_mesh")]
 
 
-def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path):
-    """Its own record names the mesh, so only the groups and the volumes of the mesh manifest can refuse it."""
+def _reused(parent, monkeypatch, tmp_path: Path) -> Packed:
+    """The package of a simulation on the mesh of the returned run's second pass."""
     sim = _child(monkeypatch, tmp_path / "child")
     sim.reuse_mesh(parent.result, pass_number=2)
     sim.write_config()
     package = packed(sim, tmp_path / "child.tar.gz")
     package.check()
-    manifest = read_json(sim.output_dir / MESH_MANIFEST)
+    return package
+
+
+def _state_mesh(files: dict, name: str) -> None:
+    """Write the reused-mesh record that is correct for the mesh ``name`` of ``files``."""
+    data = files[name]
+    digest = hashlib.sha256(data).hexdigest()
+    stated = {"path": name, "bytes": len(data), "sha256": digest}
+    change_json(REUSED_MESH_RECORD, lambda r: r["mesh"].update(stated))(files)
+
+
+def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path):
+    """Its own record names the mesh, so only what the mesh manifest states of the mesh before can refuse it."""
+    package = _reused(parent, monkeypatch, tmp_path)
+    manifest = read_json(tmp_path / "child" / MESH_MANIFEST)
     *others, surface = manifest["meshing"]["statistics"]["physical_regions"]
     volume = others[0]
     assert (surface["dimension"], volume["dimension"]) == (2, 3)
 
-    def refusal(regions: list[dict]) -> str:
+    def refusal(regions: list[dict], **options) -> str:
         """The message for the mesh of ``regions``, with as many elements as the package's."""
-        mesh = compressed(refined_mesh(CELLS[2], regions))
-        stated = {"bytes": len(mesh), "sha256": hashlib.sha256(mesh).hexdigest()}
 
         def put_mesh(files: dict) -> None:
-            files["palace.meshgz"] = mesh
-            change_json(REUSED_MESH_RECORD, lambda r: r["mesh"].update(stated))(files)
+            mesh = refined_mesh(CELLS[2], regions, **options)
+            files["palace.meshgz"] = compressed(mesh)
+            _state_mesh(files, "palace.meshgz")
             state_contents(files)
 
         (problem,) = repacked(package, tmp_path, put_mesh).refusal().problems
@@ -581,10 +596,16 @@ def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path
         )
         return problem["message"]
 
+    def with_more(region: dict, elements: int) -> list[dict]:
+        larger = {**region, "element_count": region["element_count"] + elements}
+        return [larger if each is region else each for each in [*others, surface]]
+
     assert "of the mesh Palace refined" in refusal(others)
     # A volume that had seven elements more, of which one fewer was refined, so the mesh has as many.
-    larger = {**volume, "element_count": volume["element_count"] + 7}
-    assert "the mesh was refined from 9" in refusal([larger, *others[1:], surface])
+    assert "the mesh was refined from 23" in refusal(with_more(volume, 7))
+    # The solved elements do not show that a surface was larger.
+    assert "of dimension 2 had" in refusal(with_more(surface, 1))
+    assert "geometry_order" in refusal([*others, surface], order=2)
 
 
 # ---- Refusals ------------------------------------------------------------------------------------------------
