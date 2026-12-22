@@ -85,7 +85,7 @@ def test_a_package_that_changed_after_the_check_is_refused(packages, tmp_path):
     tarred(archive, files)
     with pytest.raises(InputPackageError, match=r"palace\.msh"):
         package.prepare_handoff(tmp_path / "new" / "job", **SETTINGS)
-    assert not (tmp_path / "new").exists()
+    assert list((tmp_path / "new").iterdir()) == []
 
 
 def test_a_refused_setting_leaves_nothing_behind(packages, tmp_path):
@@ -119,7 +119,10 @@ FAILURES = {
 def test_a_handoff_that_fails_leaves_nothing_behind(
     packages, tmp_path, monkeypatch, step, message
 ):
-    """No folder, archive or temporary file, whichever step fails, and a new try works."""
+    """No run folder, archive or temporary file, whichever step fails, and a new try works.
+
+    The folder above it stays: another call may have found it there and be about to write into it.
+    """
     package = packages["Driven"].check()
     target = tmp_path / "jobs" / "job"
     with monkeypatch.context() as patch:
@@ -135,7 +138,7 @@ def test_a_handoff_that_fails_leaves_nothing_behind(
             fail_to_publish(patch, step, tmp_path / "jobs" / "job.tar.gz")
         with pytest.raises(OSError, match=message):
             package.prepare_handoff(target, **SETTINGS)
-    assert list(tmp_path.iterdir()) == []
+    assert list(target.parent.iterdir()) == []
     assert package.prepare_handoff(target, **SETTINGS).archive_path.is_file()
 
 

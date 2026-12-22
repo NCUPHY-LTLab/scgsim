@@ -55,16 +55,19 @@ def _copy_to_new_file(source: Path, target: Path) -> os.stat_result:
     except BaseException:
         if created is not None:
             remove_published(target, created)
-        elif (
-            copy is not None
-        ):  # Made this moment, and the file system cannot tell which file it is.
+        elif copy is not None:
+            # Made this moment, and the file system cannot tell which file it is.
             target.unlink(missing_ok=True)
         raise
     return created
 
 
 def remove_published(target: Path, published: os.stat_result) -> None:
-    """Remove the file ``published`` at ``target``, unless it is gone or another file has its name by now."""
+    """Remove the file ``published`` at ``target``, unless it is gone or another file has its name by now.
+
+    A process that put its own file there between the comparison and the removal, two calls in a row, would lose it.
+    It would first have to remove a file it did not make; the system has no removal by identity.
+    """
     try:
         if os.path.samestat(published, target.lstat()):
             target.unlink()

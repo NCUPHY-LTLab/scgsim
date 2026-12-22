@@ -426,7 +426,7 @@ These files, under the names they have in the run folder, and no other:
 | `metadata/mesh_manifest.json`, `metadata/palace_index_map.json`, `metadata/route_a_provenance.json` or `metadata/route_b_provenance.json` | every problem | the run folder and the result |
 | `metadata/palace_material_resolution.json`, `metadata/palace_numerical_controls.json` | every problem | the record of the materials and numerical settings the config was made from |
 | `metadata/port_information.json` | Eigenmode, Driven | the record of the ports |
-| `geometry/semantic_geometry_route_a.sidecar.json` or `geometry/semantic_geometry_route_b.sidecar.json` | Electrostatic, Eigenmode | the names of conductors and surfaces, for a Surface-EPR correction and for `reuse_mesh` from the result |
+| `geometry/semantic_geometry_route_a.sidecar.json` or `geometry/semantic_geometry_route_b.sidecar.json` | every problem | the model the other records were made from: the check compares them with it. Also the names of conductors and surfaces, for a Surface-EPR correction and for `reuse_mesh` from the result |
 | `metadata/palace_convergence_plan.json` | every problem, when a convergence is declared | stopping the solve, and the result |
 | `metadata/surface_epr_correction.json` | Electrostatic, when a correction is set | the result |
 | `metadata/reused_mesh.json` | Eigenmode after `reuse_mesh` | naming the mesh to solve, and the result |
@@ -435,10 +435,11 @@ The layout (GDS), the CAD files of the geometry (BREP, XAO, STEP), the mesh
 quality report and all logs stay with the preparer. The results, fields and
 reports of a run prepared from a package are those of one prepared directly.
 
-The archive holds plain files only, without an owner, a group or a time, and its
-gzip header has no file name and no time either, so the same files give the
-same bytes. SCGSim takes an archive only in this form, with nothing after it: one
-that was unpacked and packed again with another program is refused. An entry for
+The archive holds plain files only, without an owner, a group or a time, it ends
+with two empty blocks, and its gzip header has no file name and no time either,
+so the same files give the same bytes. SCGSim takes an archive only in this form,
+with nothing after it: one that was unpacked and packed again with another
+program is refused. An entry for
 a folder is refused too, because the list names files only, so the input ID
 would not cover it.
 
@@ -520,11 +521,15 @@ took.
 - **Its records describe one model,** as [reading a result](#handoff-lifecycle)
   requires of a returned run: the mesh manifest and the geometry sidecar name
   the same model and groups, the surfaces the result is read with are in both,
-  and the summary is that of the files. The mesh file has the groups its manifest
-  states, with as many elements in each, and elements of the order it states. Of
-  a mesh Palace refined, the elements it had before are compared; on Route A
-  there may be more of them, because Palace splits the mesh at the conductor
-  sheets. The records of the materials and the ports are those of `config.json`,
+  and the summary is that of the files. What the manifest and the index map say
+  of the groups and ports is what the sidecar gives, and a port points along its
+  sheet, from either conductor to the other. The mesh file has the groups its
+  manifest states and elements of the order it states, and every number the
+  manifest states of the mesh, such as the edges of its tetrahedra and their
+  lengths, is counted again in the file. Of a mesh Palace refined, the elements
+  it had before are compared; on Route A there may be more of them, because
+  Palace splits the mesh at the conductor sheets. The records of the materials
+  and the ports are those of `config.json`,
   and a declared convergence reads the numbers this `config.json` gives for each
   name it shows. The record of a mesh Palace refined must state the tetrahedra
   the file holds, when it states them.
@@ -542,7 +547,9 @@ negative permittivity; only the input ID tells you that the others are the ones
 you expect. The constants of the material named `vacuum` are not a choice: it
 has relative permittivity 1 and no loss, as
 [`plan.set_vacuum_region()`](geometry-plan.qmd#vacuum-region) requires, and a
-package with others is refused.
+package with others is refused. How the mesh was made is in its manifest alone:
+the mesh settings, the number of rounds, the worst element quality and the
+version of Gmsh. A result shows them as stated.
 
 `write_input_package` makes the same check, so it can refuse a simulation that
 `write_config()` accepts. It does in these two cases:
@@ -563,11 +570,11 @@ job needs.
 
 `check_input_package` reads the JSON files into memory, at most 64 MiB of them
 together, with `input_package.json`; the largest set SCGSim has written for a design so far has 7 MB. Files
-made to take much memory made the check use 1.7 GB. `palace.msh` is read in
-blocks and has no limit. The elements of a mesh Palace refined are held in
-memory: a mesh of 7 million tetrahedra took 1.3 GB. A file that states more than
-33 million elements is refused, and one made to take much memory below that
-limit took 6 GB. A small archive can unpack to a very large mesh, so limit
+made to take much memory made the check use 1.7 GB. A mesh is read in blocks, but
+its nodes and edges, or the elements of a mesh Palace refined, are held in
+memory: a `palace.msh` of 2.2 million tetrahedra took 0.42 GB, and a refined mesh
+of 7 million 1.3 GB. A file with more than 33 million tetrahedra is refused; one
+made to take much memory below that limit took 12 GB. A small archive can unpack to a very large mesh, so limit
 the size of what you accept and the time of the check, and compare
 `package.size.mesh_bytes` with the free disk space before the next call.
 
@@ -640,7 +647,8 @@ of its own. The script of `sim.prepare_handoff()` does none of this.
 
 `output_dir` and the `.tar.gz` beside it must not exist yet, and `output_dir`
 must be outside any other run folder. The folder is moved into place only when
-it is finished, so a refused or failed call leaves nothing behind. If the
+it is finished, so a refused or failed call leaves neither the folder nor the
+archive. Folders above `output_dir` that did not exist are made, and stay. If the
 package changed since it was checked, the call refuses it.
 
 Your umask decides who may read the folder and the `.tar.gz`, as for any file

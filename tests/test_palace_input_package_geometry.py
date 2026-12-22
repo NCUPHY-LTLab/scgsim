@@ -1,4 +1,4 @@
-"""The mesh, its manifest, the geometry sidecar and the index map of a package must come from one model.
+"""The mesh, its manifest, the geometry sidecar and the records made from it must come from one model.
 
 Each package here is written by a simulation and passes the check.  Then one takes records of another, each of
 which is valid on its own, and the mesh manifest names the sidecar it is given with, so only a comparison of their
@@ -27,10 +27,13 @@ from scgsim.contracts.palace_run_folder import (
     MATERIAL_RESOLUTION,
     MESH,
     MESH_MANIFEST,
+    PORT_INFORMATION,
     canonical_json,
+    route_provenance,
 )
 
 SIDECAR = "geometry/semantic_geometry_route_b.sidecar.json"
+PROVENANCE = route_provenance("B")
 OTHER_MARGINS = {
     # The same bands, so the same group names, at another distance from the edge.
     "same names": {"MA": [0.25, 1.0], "MS": [0.25, 1.0], "SA": None},
@@ -156,6 +159,181 @@ def test_a_manifest_that_states_another_group_than_the_mesh_has_is_refused(
     changed = change_json(MESH_MANIFEST, change_a_group)
     problems = repacked(models["usual"], tmp_path, changed).problems()
     assert (MESH_MANIFEST, "inconsistent_records") in problems
+
+
+def state(*steps, value):
+    """The change that puts ``value`` at the place ``steps`` leads to in a record, or drops what is there (None)."""
+
+    def change(record: dict) -> None:
+        *way, last = steps
+        for step in way:
+            record = record[step]
+        if value is None:
+            del record[last]
+        else:
+            assert record[last] != value
+            record[last] = value
+
+    return change
+
+
+STATISTICS = ("meshing", "statistics")
+CHORDS = "corner_chord_edge_lengths"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        state(*STATISTICS, "node_count", value=7),
+        state(*STATISTICS, "element_count", value=7),
+        *(
+            state(*STATISTICS, "tetrahedral_topology", field, value=7)
+            for field in ("vertices", "edges", "faces", "tetrahedra")
+        ),
+        state(*STATISTICS, "element_types", 1, "count", value=7),
+        state(*STATISTICS, "element_types", 1, "name", value="Hexahedron 8"),
+        state(*STATISTICS, CHORDS, "maximum", value=0.5),
+        state(*STATISTICS, "physical_regions", 0, "element_types", "2", value=7),
+        state(*STATISTICS, "physical_regions", 0, CHORDS, "mean", value=0.5),
+        state(*STATISTICS, "physical_regions", 0, CHORDS, value=None),
+        # A report would show the group twice.
+        lambda manifest: manifest["meshing"]["statistics"]["physical_regions"].append(
+            manifest["meshing"]["statistics"]["physical_regions"][0]
+        ),
+        state("meshing", "linear_mesh", "tetrahedra", value=7),
+        # A report needs these, and the result would be read after the solve only.
+        *(
+            state("meshing", field, value=None)
+            for field in (
+                "recipe",
+                "mesher",
+                "budgets",
+                "threshold",
+                "quality_measure",
+                "stop",
+                "rounds",
+                "linear_mesh",
+                "gmsh_version",
+            )
+        ),
+        state("meshing", "linear_mesh", "min_quality", value=None),
+    ],
+)
+def test_a_manifest_a_report_would_show_another_mesh_from_is_refused(
+    models, tmp_path, change
+):
+    """A result shows these numbers and estimates its unknowns from them, and no longer has Gmsh to count again."""
+    package = repacked(models["usual"], tmp_path, change_json(MESH_MANIFEST, change))
+    assert package.problems() == [(MESH_MANIFEST, "inconsistent_records")]
+
+
+@pytest.mark.parametrize(
+    ("path", "change"),
+    [
+        # What reuse_mesh() makes the paths of the new run from: without them it fails, with others it points away.
+        *(
+            (PROVENANCE, state(field, value=value))
+            for field in ("stack_path", "xao_path")
+            for value in (None, "/etc/passwd")
+        ),
+        *(
+            (MESH_MANIFEST, state("meshing", "quality_report", "path", value=value))
+            for value in (None, "../../notes.json")
+        ),
+        # What the sidecar gives of the manifest.
+        (MESH_MANIFEST, state("mesh_file", value="another.msh")),
+        (MESH_MANIFEST, state("curved_wall_faces", value=7)),
+        (MESH_MANIFEST, state("arrangement", value={})),
+        (MESH_MANIFEST, state("insets", 0, "margins_um", value=[0.5, 2.0])),
+        (MESH_MANIFEST, state("groups", 0, "adjacent_volumes", value=None)),
+        (MESH_MANIFEST, state("route_policy", "conductor_sheets", value=True)),
+    ],
+)
+def test_a_record_the_sidecar_does_not_give_is_refused(models, tmp_path, path, change):
+    """These are written again from the sidecar and compared, whether or not a check reads the field."""
+    package = repacked(models["usual"], tmp_path, change_json(path, change))
+    assert (path, "inconsistent_records") in package.problems()
+
+
+# ---- Ports ------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def with_a_port(tmp_path_factory):
+    """A package of each problem with a port, from a sheet along x."""
+    root = tmp_path_factory.mktemp("ports")
+    return {
+        problem: packed(simulation(problem, root / problem), root / f"{problem}.tar.gz")
+        for problem in ("Eigenmode", "Driven")
+    }
+
+
+def pointed(direction: list[float]):
+    """The change that gives the port ``direction`` in the config and in the record of the ports."""
+
+    def change(files: dict) -> None:
+        for path, change_record in (
+            (
+                CONFIG,
+                state("Boundaries", "LumpedPort", 0, "Direction", value=direction),
+            ),
+            (PORT_INFORMATION, state("ports", 0, "direction", value=direction)),
+        ):
+            change_json(path, change_record)(files)
+
+    return change
+
+
+@pytest.mark.parametrize("problem", ["Eigenmode", "Driven"])
+@pytest.mark.parametrize(
+    "direction", [[0.0, 1.0, 0.0], [0.6, 0.8, 0.0], [2.0, 0.0, 0.0], [0, 0, 1]]
+)
+def test_a_port_that_points_away_from_its_sheet_is_refused(
+    with_a_port, tmp_path, problem, direction
+):
+    """Palace takes a port across the sheet and solves another circuit, so two records that agree are not enough."""
+    package = repacked(with_a_port[problem], tmp_path, pointed(direction))
+    refusal = package.refusal()
+    assert [(item["path"], item["code"]) for item in refusal.problems] == [
+        (CONFIG, "inconsistent_records")
+    ]
+    assert "Direction of the port 'P1'" in refusal.problems[0]["message"]
+
+
+@pytest.mark.parametrize("problem", ["Eigenmode", "Driven"])
+def test_a_port_may_point_either_way_along_its_sheet(with_a_port, tmp_path, problem):
+    """A Driven port points from its reference to its signal conductor, which only the config says."""
+    package = repacked(with_a_port[problem], tmp_path, pointed([-1.0, 0.0, 0.0]))
+    assert package.check().problem == problem
+
+
+@pytest.mark.parametrize("problem", ["Eigenmode", "Driven"])
+@pytest.mark.parametrize(
+    ("path", "change"),
+    [
+        (PORT_INFORMATION, state("ports", 0, "name", value="P2")),
+        (PORT_INFORMATION, state("ports", 0, "source_layer", value="1/0")),
+        (PORT_INFORMATION, state("ports", 0, "direction", value=[0.0, 1.0, 0.0])),
+        (PORT_INFORMATION, state("ports", value=[])),
+        *(
+            (
+                INDEX_MAP,
+                lambda index_map, field=field: next(
+                    entry
+                    for entry in index_map["entries"]
+                    if entry["section"] == "Boundaries.LumpedPort"
+                )["metadata"].update({field: "another"}),
+            )
+            for field in ("port_sheet_id", "host_entity_ids", "host_volumes")
+        ),
+    ],
+)
+def test_a_record_of_another_port_is_refused(
+    with_a_port, tmp_path, problem, path, change
+):
+    """The result names the port and its conductors from these records."""
+    package = repacked(with_a_port[problem], tmp_path, change_json(path, change))
+    assert (path, "inconsistent_records") in package.problems()
 
 
 @pytest.mark.parametrize("problem", ["Electrostatic", "Eigenmode", "Driven"])

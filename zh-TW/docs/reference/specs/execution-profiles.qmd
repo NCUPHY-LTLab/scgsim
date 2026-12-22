@@ -241,14 +241,14 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 | `metadata/mesh_manifest.json`、`metadata/palace_index_map.json`、`metadata/route_a_provenance.json` 或 `metadata/route_b_provenance.json` | 每種問題 | 執行資料夾與結果 |
 | `metadata/palace_material_resolution.json`、`metadata/palace_numerical_controls.json` | 每種問題 | config 所依據的材料與數值設定的紀錄 |
 | `metadata/port_information.json` | Eigenmode、Driven | 埠的紀錄 |
-| `geometry/semantic_geometry_route_a.sidecar.json` 或 `geometry/semantic_geometry_route_b.sidecar.json` | Electrostatic、Eigenmode | 導體與表面的名稱，供 Surface-EPR 修正，以及從結果使用 `reuse_mesh` |
+| `geometry/semantic_geometry_route_a.sidecar.json` 或 `geometry/semantic_geometry_route_b.sidecar.json` | 每種問題 | 其他紀錄所依據的模型，檢查會拿它們和這個檔案比較。也含有導體與表面的名稱，供 Surface-EPR 修正，以及從結果使用 `reuse_mesh` |
 | `metadata/palace_convergence_plan.json` | 每種問題，有宣告收斂時 | 停止求解，以及結果 |
 | `metadata/surface_epr_correction.json` | Electrostatic，有設定修正時 | 結果 |
 | `metadata/reused_mesh.json` | 使用 `reuse_mesh` 後的 Eigenmode | 指明要求解的網格，以及結果 |
 
 版圖（GDS）、幾何的 CAD 檔（BREP、XAO、STEP）、網格品質報告與所有記錄檔都留在準備的一方。從套件準備的執行，它的結果、場與報告，和直接準備的執行相同。
 
-封存檔只含一般檔案，不記錄擁有者、群組或時間，gzip 標頭裡也沒有檔名或時間，所以相同的檔案會得到相同的位元組。SCGSim 只接受這種形式、而且後面沒有其他內容的封存檔：解開後再用其他程式重新打包的檔案會被拒絕。資料夾項目也會被拒絕，因為清單只列檔案，輸入 ID 不會涵蓋它。
+封存檔只含一般檔案，不記錄擁有者、群組或時間，以兩個空的區塊結尾，gzip 標頭裡也沒有檔名或時間，所以相同的檔案會得到相同的位元組。SCGSim 只接受這種形式、而且後面沒有其他內容的封存檔：解開後再用其他程式重新打包的檔案會被拒絕。資料夾項目也會被拒絕，因為清單只列檔案，輸入 ID 不會涵蓋它。
 
 ### `input_package.json` {#package-record}
 
@@ -286,10 +286,10 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 - **每個檔案都符合它的名稱。** 紀錄必須是 JSON 物件，而且是這個 SCGSim 能讀取的版本。網格必須是一直到結尾都完整的網格檔，含有它自己寫明的節點與元素數目：每個節點都有三個有限的座標，每個元素都是四面體或表面的三角形，而且它的節點都在檔案裡、彼此不同。四面體的每個面都在某個表面上，或同時屬於另一個四面體，所以網格沒有裂開的地方。它不含 Gmsh 或 Palace 不會寫的註解或其他文字；壓縮過的網格裡也沒有檔名或時間。用這些名稱包裝的腳本會被拒絕。
 - **Palace 細化過的網格前後一致。** 它的元素寫明自己取代了哪些元素，由此就能決定有哪些節點、表面可以有哪些三角形，以及哪些節點位於哪兩個節點之間。若有三角形不是任何元素的面，Palace 會略過它；若節點的關係寫錯，Palace 會把原本相連的元素分開；若有元素內外翻轉，Palace 會扣掉它的能量，而不是加上。這三種情況都不會顯示訊息。檢查會拒絕這樣的檔案。
 - **`config.json` 只有 SCGSim 會寫的內容。** 每個鍵都是 SCGSim 為這種問題寫出的鍵，也在它寫出的位置；其他的鍵都會被指名並拒絕，因為 Palace 有些鍵會開啟檔案、進一步細化網格，或增加摘要沒有顯示的工作。`Model.Mesh` 是套件的網格，`Problem.Output` 是 `results/palace`，`Model.Refinement.UniformLevels` 是 0。其他文字只能由字母、數字、空格、`_`、`+` 與 `-` 組成，所以都不可能是路徑或命令。
-- **它的紀錄描述同一個模型，** 和[讀取結果](#handoff-lifecycle)對回傳執行的要求相同：網格 manifest 與幾何 sidecar 指名同一個模型和同一組 group，讀取結果時用到的表面在兩者裡都有，而且摘要符合這些檔案。網格檔裡的 group 就是它的 manifest 所列的 group，每個 group 的元素數目與元素的階數也都相同。Palace 細化過的網格，比較的是細化之前的元素；在 Route A，這些元素可能比 manifest 所寫的多，因為 Palace 會在導體 sheet 處把網格分開。材料與 port 的紀錄符合 `config.json`；宣告的收斂條件所顯示的每個名稱，讀取的都是這份 `config.json` 為它給出的數值。Palace 細化過的網格，它的紀錄若寫有四面體數，就必須和檔案裡的相同。
+- **它的紀錄描述同一個模型，** 和[讀取結果](#handoff-lifecycle)對回傳執行的要求相同：網格 manifest 與幾何 sidecar 指名同一個模型和同一組 group，讀取結果時用到的表面在兩者裡都有，而且摘要符合這些檔案。網格 manifest 與 index map 對 group 和 port 的記載，就是由 sidecar 得出的內容；每個 port 的方向都沿著它的 sheet，從其中一個導體指向另一個，兩種方向都可以。網格檔裡的 group 就是它的 manifest 所列的 group，元素的階數也相同；manifest 對網格寫明的每個數字，例如四面體有幾條邊、邊長是多少，檢查都會從檔案重新計算。Palace 細化過的網格，比較的是細化之前的元素；在 Route A，這些元素可能比 manifest 所寫的多，因為 Palace 會在導體 sheet 處把網格分開。材料與 port 的紀錄符合 `config.json`；宣告的收斂條件所顯示的每個名稱，讀取的都是這份 `config.json` 為它給出的數值。Palace 細化過的網格，它的紀錄若寫有四面體數，就必須和檔案裡的相同。
 - **`write_config()` 會寫出這份 `config.json`。** 用數值設定的紀錄重新產生的 `Problem`、`Model` 與 `Solver`，必須和它裡面的完全相同；只有問題自己的區塊除外，例如 `Solver.Eigenmode`。模擬會拒絕的設定，這裡也會拒絕，例如細化重用的網格、細化次數不足以達成的收斂條件、既不是 terminal 也沒有接地的導體，或 Palace 無法求解的掃頻。
 
-只有一個檔案寫明的內容無法比較：材料常數、元件值、模態、頻率與儲存的場都只在 `config.json` 裡。沒有任何模擬會接受的值，例如負的介電係數，會被檢查拒絕；至於其他的值，只有輸入 ID 能告訴你，它們就是你預期的那些。名為 `vacuum` 的材料，它的常數不能自選：相對介電係數是 1，沒有損耗，和 [`plan.set_vacuum_region()`](geometry-plan.qmd#vacuum-region) 的要求相同；常數不同的套件會被拒絕。
+只有一個檔案寫明的內容無法比較：材料常數、元件值、模態、頻率與儲存的場都只在 `config.json` 裡。沒有任何模擬會接受的值，例如負的介電係數，會被檢查拒絕；至於其他的值，只有輸入 ID 能告訴你，它們就是你預期的那些。名為 `vacuum` 的材料，它的常數不能自選：相對介電係數是 1，沒有損耗，和 [`plan.set_vacuum_region()`](geometry-plan.qmd#vacuum-region) 的要求相同；常數不同的套件會被拒絕。網格是怎麼做出來的，只寫在它的 manifest 裡：網格設定、做了幾輪、最差的元素品質，以及 Gmsh 的版本。結果會照它所寫的顯示。
 
 `write_input_package` 會做同樣的檢查，所以可能拒絕 `write_config()` 接受的模擬。以下兩種情形就會被拒絕：
 
@@ -300,7 +300,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 
 檢查不判斷網格的好壞或物理是否正確，網格也是由 Palace 自己讀取。平台替套件執行 Palace 時，請只給它工作所需的權限。
 
-`check_input_package` 會把 JSON 檔讀進記憶體，連同 `input_package.json` 合計最多 64 MiB；到目前為止，SCGSim 為設計寫出的紀錄最多是 7 MB。刻意做成耗用大量記憶體的檔案，使檢查用到 1.7 GB。`palace.msh` 分段讀取，沒有大小限制。Palace 細化過的網格，元素會放在記憶體裡：700 萬個四面體的網格用了 1.3 GB。寫明超過 3,300 萬個元素的檔案會被拒絕；在這個上限之內刻意做成耗用大量記憶體的檔案，用了 6 GB。很小的封存檔可能解開成很大的網格，所以請限制收下的檔案大小與檢查的時間，並在下一個呼叫之前，把 `package.size.mesh_bytes` 和剩餘的磁碟空間比較。
+`check_input_package` 會把 JSON 檔讀進記憶體，連同 `input_package.json` 合計最多 64 MiB；到目前為止，SCGSim 為設計寫出的紀錄最多是 7 MB。刻意做成耗用大量記憶體的檔案，使檢查用到 1.7 GB。網格檔分段讀取，但 `palace.msh` 的節點與邊，以及 Palace 細化過的網格的元素，會放在記憶體裡：220 萬個四面體的 `palace.msh` 用了 0.42 GB，700 萬個四面體的細化網格用了 1.3 GB。超過 3,300 萬個四面體的檔案會被拒絕；在這個上限之內刻意做成耗用大量記憶體的檔案，用了 12 GB。很小的封存檔可能解開成很大的網格，所以請限制收下的檔案大小與檢查的時間，並在下一個呼叫之前，把 `package.size.mesh_bytes` 和剩餘的磁碟空間比較。
 
 回傳的 `InputPackage` 有 `input_id`、`scgsim_version`、`problem`、`route`、`size`、宣告的 `convergence`（沒有時為 `None`），以及它所讀的檔案 `archive`。
 
@@ -348,7 +348,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 | 執行腳本、收據記錄器、收斂執行器、節點檢查 | 這裡安裝的 SCGSim |
 | 設定檔、執行檔、資源、設定命令、節點檢查、指定的 Palace | 這次呼叫 |
 
-`output_dir` 和它旁邊的 `.tar.gz` 都必須還不存在，`output_dir` 也不能位於其他執行資料夾內。資料夾完成後才移到定位，所以被拒絕或失敗的呼叫不會留下任何東西。套件若在檢查之後改變，這個呼叫會拒絕它。
+`output_dir` 和它旁邊的 `.tar.gz` 都必須還不存在，`output_dir` 也不能位於其他執行資料夾內。資料夾完成後才移到定位，所以被拒絕或失敗的呼叫不會留下這個資料夾，也不會留下封存檔。`output_dir` 上層原本不存在的資料夾會先建立，並且保留。套件若在檢查之後改變，這個呼叫會拒絕它。
 
 誰能讀取這個資料夾和 `.tar.gz`，由你的 umask 決定，和你建立的其他檔案一樣。在共用的電腦上，請把 `output_dir` 指定在只有適當的人能開啟的資料夾裡。
 

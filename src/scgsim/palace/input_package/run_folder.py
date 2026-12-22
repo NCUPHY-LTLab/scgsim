@@ -1,4 +1,4 @@
-"""Write the run folder a checked input package is solved in, or leave nothing behind.
+"""Write the run folder a checked input package is solved in, or neither a folder nor an archive.
 
 The folder is built beside its final place under a temporary name: the package's files, read again and compared
 with the id the check read, the record of the package, and then the handoff itself, written by the code every
@@ -104,24 +104,17 @@ _RUN_FOLDER_RECORDS = (HANDOFF_METADATA, MESH_MANIFEST)
 def _staging(target: Path) -> Iterator[Path]:
     """A folder named like ``target`` in a temporary folder beside it, on the same file system.
 
-    The name matters: a run folder's archive holds it.  The temporary folder is removed, and when the work fails
-    so are the parent folders of ``target`` that were created for it.  A temporary folder the file system does not
-    let go of hides neither the error of the work nor its success.
+    The name matters: a run folder's archive holds it.  The temporary folder is removed.  One the file system does
+    not let go of hides neither the error of the work nor its success.  The folders above ``target`` stay, also
+    when the work fails: another call may be preparing a folder in them by then.
     """
-    created = [parent for parent in target.parents if not parent.exists()]
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(
-            prefix=f".{target.name}.", dir=target.parent, ignore_cleanup_errors=True
-        ) as temporary:
-            staged = Path(temporary) / target.name
-            staged.mkdir()
-            yield staged
-    except BaseException:
-        for parent in created:
-            if parent.is_dir() and not any(parent.iterdir()):
-                parent.rmdir()
-        raise
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix=f".{target.name}.", dir=target.parent, ignore_cleanup_errors=True
+    ) as temporary:
+        staged = Path(temporary) / target.name
+        staged.mkdir()
+        yield staged
 
 
 def _extract(archive: Path, input_id: str, folder: Path) -> None:

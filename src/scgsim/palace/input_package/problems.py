@@ -7,7 +7,8 @@ platform can store it as it is.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+import math
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Literal, NoReturn, TypedDict
 
@@ -148,6 +149,51 @@ def require_equal(what: str, found: object, expected: object) -> None:
         raise ValueError(f"{what}: {found_text(found, expected)}")
 
 
+_ABSENT = "no such field"
+
+
+def differences(
+    found: object,
+    expected: object,
+    *,
+    place: str = "",
+    others: bool = False,
+    rounding: float = 0.0,
+) -> Iterator[tuple[str, object, object]]:
+    """Each place where ``found`` is not the ``expected`` JSON value, and what each has there.
+
+    A field that only ``found`` has counts when ``others`` is true.  Two numbers with a fraction may differ by
+    ``rounding`` of their size.
+    """
+    if isinstance(found, Mapping) and isinstance(expected, Mapping):
+        for key in sorted({*expected, *(found if others else ())}):
+            yield from differences(
+                found.get(key, _ABSENT),
+                expected.get(key, _ABSENT),
+                place=f"{place}.{key}" if place else key,
+                others=others,
+                rounding=rounding,
+            )
+    elif (
+        isinstance(found, list)
+        and isinstance(expected, list)
+        and len(found) == len(expected)
+    ):
+        for number, (here, there) in enumerate(zip(found, expected, strict=True)):
+            yield from differences(
+                here,
+                there,
+                place=f"{place}[{number}]",
+                others=others,
+                rounding=rounding,
+            )
+    elif isinstance(found, float) and isinstance(expected, float):
+        if not math.isclose(found, expected, rel_tol=rounding):
+            yield place, found, expected
+    elif canonical_json(found) != canonical_json(expected):
+        yield place, found, expected
+
+
 def _printable(text: str, limit: int) -> str:
     """``text`` in printable ASCII, every other character escaped, and shortened to ``limit`` characters."""
     escaped = "".join(
@@ -165,5 +211,6 @@ __all__ = [
     "PackageProblem",
     "ProblemCode",
     "Problems",
+    "differences",
     "require_equal",
 ]

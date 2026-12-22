@@ -67,11 +67,12 @@ COMMON = {
     MESH_MANIFEST,
     NUMERICAL_CONTROLS,
     ROUTE,
+    SIDECAR,
     "palace.msh",
 }
 FILES = {
-    "Electrostatic": {*COMMON, SIDECAR, CONVERGENCE_PLAN},
-    "Eigenmode": {*COMMON, SIDECAR, PORT_INFORMATION},
+    "Electrostatic": {*COMMON, CONVERGENCE_PLAN},
+    "Eigenmode": {*COMMON, PORT_INFORMATION},
     "Driven": {*COMMON, PORT_INFORMATION},
 }
 

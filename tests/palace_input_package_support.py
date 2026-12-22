@@ -164,7 +164,9 @@ def tarred(
     with tarfile.open(fileobj=text, mode="w", format=tarfile.GNU_FORMAT) as target:
         for entry, data in entries:
             target.addfile(entry, io.BytesIO(data))
-    archive.write_bytes(gzipped(text.getvalue()))
+        end = target.offset
+    # Two empty blocks end the archive; tarfile writes more of them.
+    archive.write_bytes(gzipped(text.getvalue()[:end] + bytes(1024)))
 
 
 def gzipped(content: bytes) -> bytes:

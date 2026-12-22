@@ -1,6 +1,6 @@
 """``palace.msh`` files that stand for the ones ``mesh()`` writes, small and true to their records.
 
-A test that replaces Gmsh writes ``built_mesh(groups)`` as ``palace.msh`` and ``mesh_statistics(groups)`` in the
+A test that replaces Gmsh writes ``built_mesh(groups)`` as ``palace.msh`` and ``meshing_record(groups)`` in the
 mesh manifest, so the two describe each other as after ``mesh()``.  The mesh is one that MFEM reads: tetrahedra in
 pairs with a face in common, and every other face is a triangle of a surface.  It has the groups and the geometry
 entities of the model and not its shape, so nothing could solve the model on it; no test here starts Palace.
@@ -9,11 +9,17 @@ entities of the model and not its shape, so nothing could solve the model on it;
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import asdict
 from typing import Any, NamedTuple
 
-from palace_sgb_support import physical_groups_of, regions_of
+from palace_sgb_support import physical_groups_of
 
-MESHER = {"geometry_order": 1}
+from scgsim.contracts.palace_run_folder import MESH
+from scgsim.meshing import Budgets, FeatureRecipe, MesherOptions
+from scgsim.meshing.report import recipe_record
+from scgsim.palace.input_package.mesh_file import mesh_contents
+
+MESHER = asdict(MesherOptions())
 """What the mesh manifest states of the mesher: ``built_mesh`` has straight elements."""
 PER_VOLUME = 8
 """The tetrahedra of each geometry volume, so that together they have a face for every geometry face."""
@@ -106,23 +112,36 @@ def _section(name: str, rows: list[str]) -> str:
 def mesh_statistics(groups: Groups) -> dict[str, Any]:
     """What the mesh manifest states of ``built_mesh(groups)``.
 
-    The corner topology is of a larger mesh: a report estimates the unknowns of an ND problem from it.
+    The package check counts them, for want of Gmsh; ``test_palace_input_package_pairing.py`` and
+    ``test_palace_input_package_variants.py`` have it count meshes of which Gmsh did.
     """
-    volumes, surfaces = _elements(groups)
-    attributes = {3: [a for a, _ in volumes], 2: [a for a, _ in surfaces]}
-    regions = regions_of(groups)
-    for region in regions:
-        found = attributes[region["dimension"]].count(region["attribute"])
-        region["element_count"] = found
+    text = built_mesh(groups).encode("utf-8")
+    return dict(mesh_contents(MESH, iter([text])).statistics)
+
+
+def meshing_record(groups: Groups) -> dict[str, Any]:
+    """The whole ``meshing`` section of the manifest for ``built_mesh(groups)``, as after a first round without a
+    bad element."""
+    statistics = mesh_statistics(groups)
     return {
-        "node_count": len(pairs(len(volumes)).places),
-        "physical_regions": regions,
-        "tetrahedral_topology": {
-            "vertices": 100,
-            "edges": 600,
-            "faces": 900,
-            "tetrahedra": 400,
+        "recipe": recipe_record(FeatureRecipe()),
+        "mesher": MESHER,
+        "budgets": asdict(Budgets()),
+        "threshold": 0.01,
+        "quality_measure": "minSICN",
+        "stop": "clean",
+        "rounds": 1,
+        "linear_mesh": {
+            "tetrahedra": statistics["tetrahedral_topology"]["tetrahedra"],
+            "min_quality": 0.5,
+            "bad_count": 0,
         },
+        "quality_report": {
+            "path": "mesh/semantic_geometry_route_b.quality.json",
+            "sha256": "0" * 64,
+        },
+        "gmsh_version": "4.15.0",
+        "statistics": statistics,
     }
 
 
@@ -132,5 +151,6 @@ __all__ = [
     "built_mesh",
     "mesh_statistics",
     "mesh_text",
+    "meshing_record",
     "pairs",
 ]

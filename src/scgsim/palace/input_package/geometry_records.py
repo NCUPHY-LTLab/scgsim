@@ -1,9 +1,10 @@
 """Whether the geometry records of an input package describe one model.
 
 The mesh manifest lists the physical groups of the mesh, and the config and the index map bind terminals, ports and
-materials to them by number: what the two say of a group must be what the manifest says.  The manifest names the
-geometry sidecar it was made from, and its groups are the sidecar's.  Reading a result looks the surface rows of the
-index map up in the sidecar: the conductors a Surface-EPR correction applies to are found there.
+materials to them by number: what the two say of a group must be what the manifest says.  The manifest itself, but
+for how the mesh was made, follows from the geometry sidecar, and so do the records of the ports: the functions that
+wrote them write them again here, so no field of theirs can be left out.  Reading a result looks the surface rows of
+the index map up in the sidecar: the conductors a Surface-EPR correction applies to are found there.
 ``results.index_contract`` compares the names of the groups in the index map with the manifest; here the rest is
 compared, so a pair of records that are each valid but come from two models is refused before a solve and not when
 its result is read.
@@ -12,27 +13,42 @@ its result is read.
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
+from pathlib import Path
 from typing import Any
 
 from scgsim.contracts.palace_index_map import (
     DIELECTRIC_SECTION,
     ENERGY_SECTION,
+    LUMPED_PORT_SECTION,
     TERMINAL_SECTION,
 )
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     ELECTROSTATIC,
     INDEX_MAP,
+    MESH,
+    MESH_DIR,
     MESH_MANIFEST,
+    PORT_INFORMATION,
+    SOURCE_STACK,
+    canonical_json,
+    geometry_sidecar,
+    route_provenance,
 )
 from scgsim.contracts.sgb_sidecar import Sidecar, check_sidecar, views
 from scgsim.geometry.source.surface_epr_specs import margins_of
+from scgsim.palace.config.config import port_directions, port_entry, port_information
 from scgsim.palace.config.mesh_attributes import require_attributes_in_mesh
-from scgsim.palace.mesh.physical_groups import CONDUCTOR_INTERFACE_TYPES
+from scgsim.palace.mesh.manifest import SGB_RUNTIME_AUTHORITY, build_mesh_manifest
+from scgsim.palace.mesh.physical_groups import (
+    CONDUCTOR_INTERFACE_TYPES,
+    Groups,
+    groups_from_sidecar,
+)
 from scgsim.palace.results.surface_contract import entry_rows, surface_epr_entries
 from scgsim.refusal import found_text
 
-from .problems import Problems, require_equal
+from .problems import Problems, differences, require_equal
 
 _ROW_FIELDS = (
     "group",
@@ -107,14 +123,15 @@ class _ManifestGroups:
         )
 
     def require_entry(self, entry: Mapping[str, Any]) -> None:
-        """Refuse an ``entry`` of the index map that says something else of its groups."""
+        """Refuse an ``entry`` of the index map that says something else of its groups; ``_note_ports`` has the
+        ports."""
         if entry["section"] == TERMINAL_SECTION:
             self._require_terminal(entry)
         elif entry["section"] == DIELECTRIC_SECTION:
             for row in entry_rows(entry):
                 self._require_surface(row, entry["epr_spec"])
-        else:
-            self._require_domain_or_port(entry)
+        elif entry["section"] == ENERGY_SECTION:
+            self._require_domain(entry)
 
     def require_ground(self, index_map: Mapping[str, Any]) -> None:
         """The ground is every conductor that is no terminal, and all outer faces of the model or none of them."""
@@ -156,29 +173,18 @@ class _ManifestGroups:
             (_attributes(surfaces), sorted(conductors)),
         )
 
-    def _require_domain_or_port(self, entry: Mapping[str, Any]) -> None:
-        """A domain has the material of its group, and a port the number and the place of its sheet."""
-        stated = entry["metadata"]
+    def _require_domain(self, entry: Mapping[str, Any]) -> None:
+        """A domain has the material and the entities of its group."""
         (name,) = entry["physical_names"]
-        group = self._by_name[name]
-        if entry["section"] == ENERGY_SECTION:
-            found = stated["material"], stated["entities"]
-            expected = (
+        group, stated = self._by_name[name], entry["metadata"]
+        require_equal(
+            f"the entry {entry['entry_name']!r}",
+            (stated["material"], stated["entities"]),
+            (
                 {"material_id": group["material"], "kind": group["kind"]},
                 group["entities"],
-            )
-        else:
-            found = (
-                entry["index"],
-                stated["host_entity_ids"],
-                stated["adjacent_volumes"],
-            )
-            expected = (
-                group["port_index"],
-                group["host_entity_ids"],
-                group["adjacent_volumes"],
-            )
-        require_equal(f"the entry {entry['entry_name']!r}", found, expected)
+            ),
+        )
 
     def _require_surface(self, row: Mapping[str, Any], spec: Mapping[str, Any]) -> None:
         """A surface row lies on the faces of its group, which were cut at the margins its film ``spec`` gives.
@@ -212,46 +218,122 @@ def _lengths(margins_um: list[float]) -> list[float]:
 
 def note_geometry_records(
     records: Mapping[str, dict[str, Any]],
-    sidecar_path: str,
+    problem: str,
+    route: str,
     sidecar_sha256: str,
     problems: Problems,
 ) -> None:
-    """Note where the sidecar at ``sidecar_path``, the mesh manifest and the index map are not of one model."""
-    manifest = records[MESH_MANIFEST]
-    with problems.noted(sidecar_path):
-        sidecar = check_sidecar(records[sidecar_path])
+    """Note where the geometry sidecar and the records that were made from it are not of one model."""
+    path, manifest = geometry_sidecar(route), records[MESH_MANIFEST]
+    with problems.noted(route_provenance(route)):
+        _require_source_files(records[route_provenance(route)], route)
+    with problems.noted(path):
+        sidecar = check_sidecar(records[path])
+        groups = groups_from_sidecar(sidecar)
         with problems.noted(MESH_MANIFEST):
-            _require_source(manifest["source"], sidecar, sidecar_path, sidecar_sha256)
-            _require_groups(manifest["groups"], sidecar)
+            sidecar_file = {"path": path, "sha256": sidecar_sha256}
+            _require_manifest(manifest, sidecar, sidecar_file, groups)
         with problems.noted(INDEX_MAP):
             faces = views.group_members(sidecar)
             for entry in surface_epr_entries(records[INDEX_MAP]):
                 for row in entry_rows(entry):
                     _require_surface_row(row, sidecar, faces)
+        if problem != ELECTROSTATIC.name:
+            _note_ports(records, groups["port_surfaces"], problems)
 
 
-def _require_source(
-    source: Mapping[str, Any], sidecar: Sidecar, path: str, sha256: str
+def _require_source_files(provenance: Mapping[str, Any], route: str) -> None:
+    """The provenance names the files of the geometry as ``mesh()`` does; ``reuse_mesh`` makes paths of the names."""
+    sidecar = geometry_sidecar(route)
+    for field, name in (
+        ("geometry_authority", SGB_RUNTIME_AUTHORITY),
+        ("run_dir", "."),
+        ("stack_path", SOURCE_STACK),
+        ("xao_path", sidecar.replace(".sidecar.json", ".xao")),
+        ("sidecar_path", sidecar),
+    ):
+        require_equal(field, provenance[field], name)
+
+
+def _require_manifest(
+    manifest: Mapping[str, Any],
+    sidecar: Sidecar,
+    sidecar_file: Mapping[str, str],
+    groups: Groups,
 ) -> None:
-    """The manifest names this sidecar: its file, its schema and the model it describes."""
-    require_equal("source.sidecar", source["sidecar"], {"path": path, "sha256": sha256})
-    require_equal("source.sidecar_schema", source["sidecar_schema"], sidecar["schema"])
+    """The manifest is the one ``mesh()`` writes with this sidecar.
+
+    The sidecar does not tell three things.  The thin film is in the provenance too, which ``mesh_route`` compares.
+    How the mesh was made is compared with the mesh as far as that tells it (``mesh_records``).  The input of the
+    build, which manifests from before 4.1.0 do not have, only ``reuse_mesh`` reads: it compares it with a new plan.
+    """
+    report = Path(sidecar_file["path"]).name.replace(".sidecar.json", ".quality.json")
     require_equal(
-        "source.model_identity_digest",
-        source["model_identity_digest"],
-        sidecar["model"]["identity_digest"],
+        "meshing.quality_report.path",
+        manifest["meshing"]["quality_report"]["path"],
+        f"{MESH_DIR}/{report}",
     )
-
-
-def _require_groups(groups: list[dict[str, Any]], sidecar: Sidecar) -> None:
-    """The manifest's groups are the sidecar's, so the groups the index map names are in the sidecar too."""
-    in_manifest = {(group["group"], group["dimension"]) for group in groups}
-    in_sidecar = {(name, group["dim"]) for name, group in sidecar["group"].items()}
-    if in_manifest != in_sidecar:
-        only = sorted(map(str, in_manifest ^ in_sidecar))
+    expected = build_mesh_manifest(
+        groups=groups,
+        sidecar=sidecar,
+        sidecar_file=sidecar_file,
+        mesh_name=MESH,
+        route=manifest["route"],
+        route_a_thin_film=manifest.get("route_a_thin_film"),
+        build_input={},
+        meshing={},
+    )
+    del expected["build_input"], expected["meshing"]
+    for name, here, there in differences(manifest, expected):
         raise ValueError(
-            f"its groups are not those of the geometry sidecar: {len(only)} are in one of them only, "
-            f"such as {only[0]}"
+            f"the geometry sidecar does not give its {name}: {found_text(here, there)}"
+        )
+
+
+def _note_ports(
+    records: Mapping[str, dict[str, Any]],
+    sheets: Mapping[str, Mapping[str, Any]],
+    problems: Problems,
+) -> None:
+    """Note where the config, the index map or the port record says something else of a port than its sheet.
+
+    ``sheets`` are the port groups of the sidecar by name, ``P<index>``.  A model may have none.
+    """
+    config, index_map = records[CONFIG], records[INDEX_MAP]
+    rows = config["Boundaries"].get("LumpedPort", [])
+    with problems.noted(CONFIG):
+        require_equal(
+            "the ports", sorted(f"P{row['Index']}" for row in rows), sorted(sheets)
+        )
+        for row in rows:
+            _require_port_direction(row, sheets[f"P{row['Index']}"])
+    with problems.noted(INDEX_MAP):
+        require_equal(
+            "the ports",
+            [
+                entry
+                for entry in index_map["entries"]
+                if entry["section"] == LUMPED_PORT_SECTION
+            ],
+            [port_entry(sheets[f"P{row['Index']}"]).to_payload() for row in rows],
+        )
+    with problems.noted(PORT_INFORMATION):
+        require_equal(
+            "the ports",
+            records[PORT_INFORMATION]["ports"],
+            [
+                port_information(sheets[f"P{row['Index']}"], row["Direction"])
+                for row in rows
+            ],
+        )
+
+
+def _require_port_direction(row: Mapping[str, Any], sheet: Mapping[str, Any]) -> None:
+    """The row of a port points along its sheet, from either of the two conductors to the other."""
+    allowed = port_directions(sheet)
+    if canonical_json(row["Direction"]) not in map(canonical_json, allowed):
+        raise ValueError(
+            f"the Direction of the port {sheet['source_name']!r}: {found_text(row['Direction'], allowed)}"
         )
 
 

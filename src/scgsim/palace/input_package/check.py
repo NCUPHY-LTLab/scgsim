@@ -173,9 +173,9 @@ def checked_package(
     note_config_records(records, record["problem"], plan, problems)
     note_model_groups(records, record["problem"], problems)
     note_mesh_records(records, files[mesh], contents, problems)
-    sidecar = geometry_sidecar(record["route"])
-    if sidecar in records:
-        note_geometry_records(records, sidecar, files[sidecar]["sha256"], problems)
+    route = record["route"]
+    sidecar_sha256 = files[geometry_sidecar(route)]["sha256"]
+    note_geometry_records(records, record["problem"], route, sidecar_sha256, problems)
     problems.refuse_any()
     size = package_size(records[CONFIG], files[mesh]["bytes"], contents)
     convergence = convergence_summary(plan)

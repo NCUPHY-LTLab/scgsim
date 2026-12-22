@@ -36,10 +36,10 @@ from palace_input_package_support import (
     state_contents,
 )
 from palace_mesh_file_support import (
-    MESHER,
     PER_VOLUME,
     built_mesh,
     mesh_statistics,
+    meshing_record,
 )
 from palace_saved_mesh_support import (
     MEMBER_HEAD,
@@ -65,9 +65,11 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
     sha256,
 )
+from scgsim.contracts.sgb_sidecar import read_sidecar
 from scgsim.geometry import GeometryPlan, LumpedElement
 from scgsim.palace import EigenmodeSim, resolve_palace_result
 from scgsim.palace.input_package.summary import InputPackageSize
+from scgsim.palace.mesh.physical_groups import groups_from_sidecar
 from scgsim.palace.results.tables import count_index_entries
 
 pytestmark = pytest.mark.skipif(
@@ -122,20 +124,10 @@ def _plan(monkeypatch, *, inductance_h=1e-9, gap_um=10.0, specs=None):
 def _without_gmsh(monkeypatch) -> None:
     """Replace Gmsh's mesh and its lowering to ``palace.msh`` with stand-in files; everything else of mesh() runs."""
 
-    def mesh_geometry(_artifacts, paths, _controls):
-        report = {"mesher": MESHER} | dict.fromkeys(
-            (
-                "recipe",
-                "repair",
-                "budgets",
-                "threshold",
-                "quality_measure",
-                "stop",
-                "rounds",
-                "mesh",
-            )
-        )
-        report_path = paths.mesh_dir / "stand_in.quality.json"
+    def mesh_geometry(artifacts, paths, _controls):
+        record = meshing_record(groups_from_sidecar(read_sidecar(artifacts.sidecar)))
+        report = {**record, "mesh": record["linear_mesh"], "repair": None}
+        report_path = paths.run_dir / record["quality_report"]["path"]
         report_path.write_text(json.dumps(report), encoding="utf-8")
         source = paths.mesh_dir / "stand_in.msh"
         source.write_text("stand-in: Gmsh did not run\n", encoding="utf-8")
@@ -577,7 +569,7 @@ def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path
     package = _reused(parent, monkeypatch, tmp_path)
     manifest = read_json(tmp_path / "child" / MESH_MANIFEST)
     regions = manifest["meshing"]["statistics"]["physical_regions"]
-    assert [regions[k]["dimension"] for k in (0, 1, -2, -1)] == [3, 3, 2, 2]
+    assert [regions[k]["dimension"] for k in (0, 1, -2, -1)] == [2, 2, 3, 3]
 
     def refusal(regions: list[dict], **options) -> str:
         """The message for the mesh of ``regions``, with as many elements as the package's."""
@@ -601,10 +593,10 @@ def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path
         moved[target]["element_count"] += elements
         return moved
 
-    assert "of the mesh Palace refined" in refusal(regions[:-1])
+    assert "of the mesh Palace refined" in refusal(regions[1:])
     # The mesh has as many elements in all, so its size does not show the change.
-    assert "the mesh was refined from 23" in refusal(with_moved(7, 1, 0))
-    assert "of dimension 2 had" in refusal(with_moved(1, -1, -2))
+    assert "the mesh was refined from 23" in refusal(with_moved(7, -1, -2))
+    assert "of dimension 2 had" in refusal(with_moved(1, 1, 0))
     assert "geometry_order" in refusal(regions, order=2)
 
 

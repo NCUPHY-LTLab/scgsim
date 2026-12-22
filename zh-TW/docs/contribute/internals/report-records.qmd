@@ -66,13 +66,25 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 
 封存檔由 SCGSim 自己的讀取器讀取（`archive.py`），因為 `tarfile` 會把延伸標頭整個載入記憶體，不論標頭宣稱自己有多長，而 `gzip` 會接受任何標頭，也會接受第一個 gzip 成員之後的任何資料。模型摘要由寫出端與檢查端共用同一個函式（`summary.py`）；網格只讀一次，一直讀到檔案結尾，同時計算雜湊並讀出元素與 physical group（`mesh_file.py`）。Palace 儲存的網格是 MFEM 文字檔；讀取器只認得 Palace 為非協調（nonconforming）細化寫出的那一種格式，也就是 `reuse_mesh` 要求的網格，並拒絕其他格式，所以 MFEM 若改寫出新的格式，或其中的註解有所不同，就要修改這裡。
 
-網格檔裡沒有任何內容會被略過：每一行都只有一種寫法，不符合就拒絕；它寫的內容會和某份紀錄或檔案的其餘部分比較。對 Palace 儲存的網格，後者由 `refined_mesh.py` 負責：表面三角形或「位於兩個節點之間的節點」若寫錯，MFEM 讀取時不會顯示訊息，Palace 就會求解另一個模型。這兩者以及各階數的節點數，都能由元素依 MFEM 的 `NCMesh` 與 `H1_FECollection` 的規則決定。只有 Gmsh 在 `palace.msh` 裡給元素的編號，以及座標，沒有可以比較的對象。Palace 儲存的網格是例外：細化前的每個元素都必須有正的體積，因為 MFEM 讀取這種格式時，不會把內外翻轉的元素翻回來；細化直邊元素時產生的節點，也必須在它所連接的兩個節點的正中間。
+網格檔裡沒有任何內容會被略過：每一行都只有一種寫法，不符合就拒絕；它寫的內容會和某份紀錄或檔案的其餘部分比較。對 Palace 儲存的網格，後者由 `refined_mesh.py` 負責：表面三角形或「位於兩個節點之間的節點」若寫錯，MFEM 讀取時不會顯示訊息，Palace 就會求解另一個模型。這兩者以及各階數的節點數，都能由元素依 MFEM 的 `NCMesh` 與 `H1_FECollection` 的規則決定。只有 Gmsh 在 `palace.msh` 裡給元素的編號沒有可以比較的對象；座標則只有每個 group 的最短、最長與平均邊長可以比較。Palace 儲存的網格是例外：細化前的每個元素都必須有正的體積，因為 MFEM 讀取這種格式時，不會把內外翻轉的元素翻回來；細化直邊元素時產生的節點，也必須在它所連接的兩個節點的正中間。
 
 每一列各自正確，合起來仍可能不是網格。若 MFEM 或 Palace 遇到這種檔案會停止，檢查就不另外設規則。`closed_mesh.py` 只針對它們會當成另一個模型求解的情況：元素重複寫了同一個節點，以及某個面不在任何表面上，又只屬於一個四面體。後者能成立，是因為幾何會把模型的每個外表面都放進某個 group；若有幾何漏掉其中一個面，就要修改這裡。
 
 `config.json` 可以有哪些鍵，都在同一張表：`palace/config/config_keys.py`。config 的產生函式若寫出表裡沒有的鍵，`write_config()` 會拒絕；表裡若有任何產生函式都不寫的位置，`tests/test_palace_config_keys.py` 會失敗，所以新的鍵要同時加到兩邊。加入之前，請先在 Palace 的 schema 裡查明它的作用：它不可以開啟檔案，也不可以增加模型摘要沒有顯示的工作。`input_package/config_values.py` 再規定套件在這些位置可以有哪些值。
 
-兩個檔案各自有效，仍可能屬於兩個不同的模型，所以每份紀錄都要和它描述的檔案比較。`mesh_records.py` 把網格的 group 與元素的階數和網格 manifest 比較；`config_records.py` 把 `config.json` 和它的材料與 port 的紀錄比較。一個檔案若是由另一個檔案算出來的，檢查就用寫出它的同一組函式重新計算，再和它比較：收斂計畫裡的值由 `palace/config/convergence_plan.py` 的 `require_plan_of_config` 計算，`config.json` 裡由數值設定決定的區塊由 `palace/config/config.py` 的 `solve_sections` 計算。因此，新增設定時不必修改檢查，它就會被比較。但是，以後的 SCGSim 若為相同的設定寫出不同的值，就會拒絕較早版本寫出的套件，所以這種變更需要新的套件版本。
+兩個檔案各自有效，仍可能屬於兩個不同的模型，所以每份紀錄都要和它描述的檔案比較。`config_records.py` 把 `config.json` 和它的材料紀錄比較。一個檔案若是由另一個檔案算出來的，檢查就重新計算，並且比較全部內容，而不是只比較有人想到的欄位：
+
+| 重新寫出的內容 | 根據 | 使用的函式 |
+|---|---|---|
+| 網格 manifest，`meshing` 與 `build_input` 除外 | 幾何 sidecar | `palace/mesh/manifest.py` 的 `build_mesh_manifest` |
+| index map 與 `port_information.json` 裡的 port | 幾何 sidecar，以及 `config.json` 裡的 `Direction` | `palace/config/config.py` 的 `port_entry` 與 `port_information`；`port_directions` 給出一個 port 可以有的兩個方向 |
+| `config.json` 裡由數值設定決定的區塊 | 數值設定的紀錄 | `palace/config/config.py` 的 `solve_sections` |
+| 收斂計畫裡的值 | `config.json` | `palace/config/convergence_plan.py` 的 `require_plan_of_config` |
+| 網格 manifest 的 `meshing.statistics` | `palace.msh` | `mesh_statistics.py` |
+
+因此，新增欄位或設定時不必修改檢查，它就會被比較。但是，以後的 SCGSim 若為相同的輸入寫出不同的值，就會拒絕較早版本寫出的套件，所以這種變更需要新的套件版本。
+
+最後一列的做法是例外。這些數字原本由 Gmsh 得出（`palace/mesh/summary.py`），但檢查套件的人沒有 Gmsh，所以 `mesh_statistics.py` 不用 Gmsh 重新計算。統計若新增欄位，兩邊都要加；在那之前，檢查會拒絕所有套件。網格是怎麼做出來的，無法從網格得知，所以對 `meshing` 的其餘部分，檢查只要求報告會讀取的欄位都在，做法是實際寫出報告的那一部分。
 
 `write_config()` 和檢查共用「哪些內容可以寫出」的規則。`palace/config/controls_fit.py` 的 `check_controls_fit` 含有數值設定、宣告的收斂條件與重用的網格之間的規則。`config_settings.py` 把沒有其他檔案寫明的設定所受的規則套用到設定檔，`geometry_records.py` 則套用導體的規則。`write_config()` 若有新的前提，請寫成兩邊都呼叫的函式。`tests/test_palace_input_package_settings.py` 會更改設定檔的每一個值，並列出只有設定檔才有的那些值。
 

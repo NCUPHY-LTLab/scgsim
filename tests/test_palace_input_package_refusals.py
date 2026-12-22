@@ -247,7 +247,11 @@ def test_bytes_that_are_no_complete_archive_are_refused(packages, tmp_path):
             # Another gzip member, which a reader takes for more of the archive: with files, or with nothing.
             whole + gzipped(text),
             whole + gzipped(b""),
+            # Two empty blocks end it, no fewer and nothing more.
             gzipped(text[:-1024]),
+            gzipped(text[:-512]),
+            gzipped(text + b"\0"),
+            gzipped(text + bytes(512)),
             gzipped(text + b"more"),
             gzipped(text[:padding] + b"x" + text[padding + 1 :]),
             b"text",
@@ -462,20 +466,6 @@ def test_a_summary_the_files_do_not_give_is_refused(packages, tmp_path, change, 
     """An approver who reads only the record is shown what will be solved, or the package does not pass."""
     package = repacked(packages["Electrostatic"], tmp_path, change_json(RECORD, change))
     assert package.problems() == [(f"{RECORD}#/{field}", "summary_mismatch")]
-
-
-def test_the_summary_counts_the_mesh_and_not_what_a_record_says_of_it(
-    packages, tmp_path
-):
-    """Other numbers in the mesh manifest change nothing in the summary, so they cannot hide a large mesh."""
-
-    def forge(manifest: dict) -> None:
-        manifest["meshing"]["statistics"]["tetrahedral_topology"]["tetrahedra"] = 7
-
-    package = repacked(
-        packages["Eigenmode"], tmp_path, change_json(MESH_MANIFEST, forge)
-    )
-    assert package.check().size == packages["Eigenmode"].check().size
 
 
 def test_a_number_too_large_to_compute_with_is_a_problem_as_any_other(

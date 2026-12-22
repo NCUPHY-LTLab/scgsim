@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from math import sqrt
 from pathlib import Path
 
 import pytest
@@ -65,7 +66,112 @@ FACE, VOLUME = (
     MeshGroup(4, "face", frozenset({7})),
     MeshGroup(1, "volume", frozenset({9})),
 )
-BUILT_CONTENTS = MeshContents(4, 1, {(2, 1): FACE, (3, 2): VOLUME})
+LENGTHS = {
+    "unit": "um",
+    "count": 6,
+    "minimum": 1.0,
+    "maximum": pytest.approx(sqrt(2), rel=1e-15),
+    "mean": pytest.approx((1 + sqrt(2)) / 2, rel=1e-15),
+}
+"""The edges of the tetrahedron: three along the axes, and three across."""
+
+
+def region(dimension: int, attribute: int, code: str, group: MeshGroup, lengths: dict):
+    """What the statistics say of one physical group."""
+    return {
+        "dimension": dimension,
+        "attribute": attribute,
+        "name": group.name,
+        "element_count": group.elements,
+        "element_types": {code: group.elements},
+        "corner_chord_edge_lengths": lengths,
+    }
+
+
+def element_types(*types: tuple[int, str, int, int, int, int]) -> list[dict]:
+    """The statistics' list of element types, each with these six values and as many corners as its shape has."""
+    fields = ("code", "name", "dimension", "order", "nodes_per_element", "count")
+    return [
+        {**dict(zip(fields, values, strict=True)), "primary_nodes": values[2] + 1}
+        for values in types
+    ]
+
+
+BUILT_STATISTICS = {
+    "node_count": 4,
+    "element_count": 5,
+    "element_types": element_types(
+        (2, "Triangle 3", 2, 1, 3, 4), (4, "Tetrahedron 4", 3, 1, 4, 1)
+    ),
+    "physical_regions": [
+        region(2, 1, "2", FACE, LENGTHS),
+        region(3, 2, "4", VOLUME, LENGTHS),
+    ],
+    "tetrahedral_topology": {"vertices": 4, "edges": 6, "faces": 4, "tetrahedra": 1},
+    "corner_chord_edge_lengths": LENGTHS,
+}
+BUILT_CONTENTS = MeshContents(4, 1, {(2, 1): FACE, (3, 2): VOLUME}, 1, BUILT_STATISTICS)
+
+
+def test_the_statistics_count_a_shared_corner_edge_and_face_once():
+    """Two tetrahedra with one face in common, each in a group of its own, of the second order.
+
+    A node between two corners is a node and no corner, and lengths go from corner to corner.
+    """
+    places = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1)]
+    corners = [(0, 1, 2, 3), (4, 3, 2, 1)]
+    middles: dict[tuple[int, ...], int] = {}
+
+    def nodes(element: tuple[int, ...], edges: list[tuple[int, int]]) -> str:
+        found = [middle(element[a], element[b]) for a, b in edges]
+        return " ".join(str(node + 1) for node in (*element, *found))
+
+    def middle(first: int, second: int) -> int:
+        edge = min(first, second), max(first, second)
+        if edge not in middles:
+            middles[edge] = len(places)
+            ends = zip(places[first], places[second], strict=True)
+            places.append(tuple((a + b) / 2 for a, b in ends))
+        return middles[edge]
+
+    faces = [(0, 1, 2), (0, 1, 3), (0, 2, 3), (4, 3, 2), (4, 3, 1), (4, 2, 1)]
+    rows = [f"9 2 1 7 {nodes(face, [(0, 1), (1, 2), (0, 2)])}" for face in faces]
+    edges = [(0, 1), (1, 2), (0, 2), (0, 3), (2, 3), (1, 3)]
+    rows += [
+        f"11 2 {group} 9 {nodes(element, edges)}"
+        for group, element in enumerate(corners, 1)
+    ]
+    text = "\n".join(
+        [
+            "$MeshFormat\n2.2 0 8\n$EndMeshFormat",
+            '$PhysicalNames\n3\n2 1 "face"\n3 1 "one"\n3 2 "two"\n$EndPhysicalNames',
+            f"$Nodes\n{len(places)}",
+            *(f"{n} {x} {y} {z}" for n, (x, y, z) in enumerate(places, 1)),
+            f"$EndNodes\n$Elements\n{len(rows)}",
+            *(f"{n} {row}" for n, row in enumerate(rows, 1)),
+            "$EndElements\n",
+        ]
+    )
+    statistics = mesh_contents("palace.msh", blocks(text.encode(), 100)).statistics
+    assert statistics["tetrahedral_topology"] == {
+        "vertices": 5,
+        "edges": 9,
+        "faces": 7,
+        "tetrahedra": 2,
+    }
+    assert statistics["node_count"] == 14
+    assert statistics["element_types"] == element_types(
+        (9, "Triangle 6", 2, 2, 6, 6), (11, "Tetrahedron 10", 3, 2, 10, 2)
+    )
+    # The edges from the fifth node are as long as the ones across: 3 of 1 and 6 of the root of 2.
+    chords = [
+        found["corner_chord_edge_lengths"] for found in statistics["physical_regions"]
+    ]
+    assert [found["count"] for found in chords] == [9, 6, 6]
+    assert [found["minimum"] for found in chords] == pytest.approx([1, 1, sqrt(2)])
+    whole = statistics["corner_chord_edge_lengths"]
+    assert whole["count"] == 9
+    assert whole["mean"] == pytest.approx((3 + 6 * sqrt(2)) / 9)
 
 
 @pytest.mark.parametrize(
@@ -148,7 +254,18 @@ def test_a_mesh_of_second_order_is_counted():
     With the nodes of two edges exchanged, MFEM would read a tetrahedron of another shape than its faces have.
     """
     found = mesh_contents("palace.msh", blocks(second_order(), 1 << 20))
-    assert found == BUILT_CONTENTS._replace(nodes=10, order=2)
+    types = element_types(
+        (9, "Triangle 6", 2, 2, 6, 4), (11, "Tetrahedron 10", 3, 2, 10, 1)
+    )
+    regions = [region(2, 1, "9", FACE, LENGTHS), region(3, 2, "11", VOLUME, LENGTHS)]
+    # Its corners, and what is counted of them, are those of the straight one.
+    statistics = {
+        **BUILT_STATISTICS,
+        "node_count": 10,
+        "element_types": types,
+        "physical_regions": regions,
+    }
+    assert found == BUILT_CONTENTS._replace(nodes=10, order=2, statistics=statistics)
     for twice in (
         "1 2 3 4 5 6 7 8 9 9",
         "1 2 3 3 5 6 7 8 9 10",
@@ -220,7 +337,9 @@ def test_a_group_has_the_elements_and_entities_of_its_dimension_and_attribute():
 def test_a_coordinate_is_any_finite_number():
     """Gmsh writes the shortest text of each: whole numbers, fractions and powers of ten, of either sign."""
     text = BUILT.replace("2 1 0 0\n", "2 -1.5e-3 +2. .5E2\n")
-    assert mesh_contents("palace.msh", blocks(text.encode(), 100)) == BUILT_CONTENTS
+    statistics = mesh_contents("palace.msh", blocks(text.encode(), 100)).statistics
+    longest = sqrt(1.5e-3**2 + 2**2 + 50**2)
+    assert statistics["corner_chord_edge_lengths"]["maximum"] == pytest.approx(longest)
 
 
 @pytest.mark.parametrize("elements", [2, 4, 40, 400])
