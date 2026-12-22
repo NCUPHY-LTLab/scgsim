@@ -294,6 +294,16 @@ Out.zh = "``ResolvedPalaceResult``（``resolve_palace_result`` 的回傳值）�
 Next.en = "nothing; a notebook displays them."
 Next.zh = "沒有；由筆記本顯示它們。"
 
+["palace/handoff_package"]
+summary.en = "A handoff package another computer prepared, checked and prepared again for the computer that solves it."
+summary.zh = "另一台電腦準備的交接套件，經過檢查，再為負責求解的電腦重新準備。"
+In.en = "the archive and the resource record of a handoff nobody has run, and the handoff id they must have."
+In.zh = "尚未執行過的交接的封存檔與資源紀錄，以及它們必須具有的交接 ID。"
+Out.en = "a ``HandoffPackage``, what the package asks for; then, from this computer's settings, a new run folder with the package's inputs, the installed SCGSim's scripts and the record of the package it came from (``HandoffPlan``)."
+Out.zh = "``HandoffPackage``，也就是套件的內容與要求；接著依這台電腦的設定產生新的執行資料夾，含套件的輸入、已安裝的 SCGSim 的腳本，以及來源套件的紀錄（``HandoffPlan``）。"
+Next.en = "the user runs Palace; ``results`` reads the folder it returns."
+Next.zh = "使用者執行 Palace；``results`` 讀取它回傳的資料夾。"
+
 ["aedt"]
 summary.en = "Prepare, run and read back AEDT (HFSS, Q3D, Q2D) calculations."
 summary.zh = "準備、執行並讀回 AEDT（HFSS、Q3D、Q2D）計算。"

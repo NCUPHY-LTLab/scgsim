@@ -255,6 +255,17 @@
           ]
         },
         {
+          "title": "Run a package from another computer",
+          "title_zh": "執行另一台電腦的套件",
+          "gloss": "Check a handoff package someone else prepared, and write a run folder from it with this computer's settings.",
+          "gloss_zh": "檢查別人準備的交接套件，再用這台電腦的設定從它寫出執行資料夾。",
+          "page": "specs/execution-profiles.qmd#handoff-package",
+          "names": [
+            "HandoffPackage",
+            "check_handoff_package"
+          ]
+        },
+        {
           "title": "Read a run",
           "title_zh": "讀取計算結果",
           "gloss": "Read a returned run folder and its records.",

@@ -168,7 +168,8 @@ making them public.
 
 ## Palace names {#palace-package-symbols}
 
-`scgsim.palace` exports 42 names, grouped here by defining module:
+These are the modules that define the names `scgsim.palace` exports; the
+[API index](../../reference/api-index.qmd#scgsim.palace) lists every name.
 
 | Defining module | Responsibility | Names |
 |---|---|---|
@@ -179,6 +180,7 @@ making them public.
 | `scgsim.palace.results.convergence` | How the solver ended | `SolverEnd` |
 | `scgsim.palace.results.resolved_records` | The checked records of a returned run | `PalaceCost`, `PalacePerformance`, `PalaceProvenance`, `PalaceReturnedReceipt`, `ParsedTable` |
 | `scgsim.palace.reports.resolved_result` | The resolved result a user holds, with its views | `ResolvedPalaceResult`, `resolve_palace_result` |
+| `scgsim.palace.handoff_package` | A handoff package of another computer, checked and prepared again | `HandoffPackage`, `check_handoff_package` |
 | `scgsim.palace.results.epr`, `scgsim.palace.results.epr_records` | Detached EPR values and offline reanalysis | `PalaceEprResult`, `epr_result`, `reanalyze_epr`, `resolve_epr_result` |
 | `scgsim.palace.reports.epr` | The plot of a detached EPR result | `show_epr` |
 | `scgsim.palace.results.driven`, `scgsim.palace.results.driven_records` | The detached result of a Driven run: its S-parameters, Surface EPR and adaptive sampling | `PalaceDrivenResult`, `DrivenSurfaceEpr`, `AdaptiveSampling` |
@@ -202,7 +204,7 @@ import, and the table says what replaces them:
 |---|---|---|
 | `scgsim.palace.electrostatic` (`ElectrostaticSim`) | `scgsim.palace` | `scgsim.palace.simulation.electrostatic` |
 | `scgsim.palace.eigenmode` (`EigenmodeSim`) | `scgsim.palace` | `scgsim.palace.simulation.eigenmode` |
-| `scgsim.palace.handoff` (`HandoffPlan`, `HandoffProfile`, `prepare_handoff`) | None of the three is exported. A handoff is prepared with the simulation's method `sim.prepare_handoff(profile=..., executable=..., resources=...)`, which returns the `HandoffPlan`; `HandoffProfile` is the literal type of its `profile` values (`"direct-local"`, `"slurm-single-node"`, `"slurm-multi-node"`). | `scgsim.palace.run.handoff` (internal) |
+| `scgsim.palace.handoff` (`HandoffPlan`, `HandoffProfile`, `prepare_handoff`) | None of the three is exported. A handoff is prepared with the simulation's method `sim.prepare_handoff(profile=..., executable=..., resources=...)`, which returns the `HandoffPlan`; `HandoffProfile` is the literal type of its `profile` values (`"direct-local"`, `"slurm-single-node"`, `"slurm-multi-node"`). A package of another computer is prepared with `package.prepare_handoff(output_dir, ...)`, which returns a `HandoffPlan` too. | `scgsim.palace.run.handoff` and, for `HandoffProfile`, `scgsim.palace.run.settings` (internal) |
 | `scgsim.palace.resolve` (`PalaceCost`, `PalacePerformance`, `PalaceProvenance`, `PalaceReturnedReceipt`, `ParsedTable`, `ResolvedPalaceResult`, `resolve_palace_result`) | `scgsim.palace`, all seven | The records in `scgsim.palace.results.resolved_records`; `ResolvedPalaceResult` and `resolve_palace_result` in `scgsim.palace.reports.resolved_result` |
 | `scgsim.palace.report` (`PalaceFailureDiagnosis`, `PalaceResultSelection`, `PalaceTrustReport`, `PassCostRecord`, `PhysicsQuantitiesReport`, `inspect_run_trustworthiness`) | `scgsim.palace` | `inspect_run_trustworthiness` in `scgsim.palace.reports.reports`, `PalaceTrustReport` in `scgsim.palace.reports.trust`, `PhysicsQuantitiesReport` in `scgsim.palace.reports.views`, the records in `scgsim.palace.results.inspection_records` |
 | `scgsim.palace.report` (`AmrPassSnapshot`) | Not exported: an internal record of the trust report's passes | `scgsim.palace.results.inspection_records` (internal) |

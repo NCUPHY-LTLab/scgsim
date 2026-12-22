@@ -16,6 +16,32 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.3.0
+
+### Added
+
+- Palace: a model prepared on one computer can be solved on another with that
+  computer's own settings. `check_handoff_package(archive, resource_record,
+  expected_handoff_id=...)` checks the two files without writing anything, and
+  `package.prepare_handoff(output_dir, ...)` writes a run folder from them with
+  the profile, executable, resources and setup commands you give, the scripts
+  of the SCGSim installed there, and a handoff ID of its own. Both work without
+  Gmsh, a layout library or Palace installed. `result.source_handoff` names the
+  package a run came from.
+  ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
+- Palace: `prepare_handoff(expected_palace=...)` limits a handoff to one Palace
+  by the SHA-256 of its files. The run script compares them before the solve and
+  exits 4, without solving, when it finds another Palace.
+  ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
+
+### Fixed
+
+- Palace: with an executable given as a path in the run folder, such as
+  `./palace`, the run records the SHA-256 of that file. It recorded that of a
+  `palace` found on `PATH`.
+- Palace: `resolve_palace_result` refuses an archive that holds a link or a
+  path outside its run folder, and one whose own list leaves a file out.
+
 ## 4.2.0
 
 ### Added

@@ -1,6 +1,6 @@
 ---
 title: "Run a prepared model"
-description: "The script a prepared model carries, the command line it runs for each Palace profile, and how to run it on another computer and bring the results back."
+description: "The script a prepared model carries, the command line it runs for each Palace profile, how to run it on another computer and bring the results back, and how to run a model someone else prepared with your own settings."
 scgsim-kind: "course"
 scgsim-status: "CONVERGING"
 scgsim-id: "docs/course/execute"
@@ -21,8 +21,9 @@ solver:
 The script first checks that the solver accepts the input, then solves and
 records how the run ended. On several Slurm nodes it also checks the nodes
 first. This page shows the command line the Palace script runs for each launch
-profile, what the solver computer needs, and how to move a run folder there
-and back.
+profile, what the solver computer needs, how to move a run folder there
+and back, and how to run a model [someone else prepared](#run-a-package) with
+your own settings.
 
 ## One example {#example}
 
@@ -165,7 +166,8 @@ lists everything the check records.
   under Slurm, `sbatch` also passes on the `PATH` of the shell that submits
   the job. See the
   [Palace installation guide](https://awslabs.github.io/palace/stable/install/).
-  SCGSim itself is not needed there.
+  SCGSim itself is not needed there, unless you
+  [run a package someone else prepared](#run-a-package).
 - **AEDT:** the AEDT release the run was prepared for (2023.2 or 2024.2), its
   licence, and a Python environment with SCGSim and its `aedt` extra, which
   brings PyAEDT 1.3.0 ([Install SCGSim](../start/install.qmd#extras)).
@@ -218,6 +220,112 @@ elsewhere:
 If the solver rejects the input in its first check (Palace's `--dry-run` on
 `config.json`), Palace never starts solving and the receipt says the run
 stopped at that check, so a rejected input is not mistaken for a failed solve.
+
+## Run a package someone else prepared {#run-a-package}
+
+Someone prepared a Palace model on their computer and gives it to you to solve
+on yours. The script in their run folder holds their Palace command and their
+number of processes. Instead of editing it, let SCGSim check what you were
+given and write a run folder with your settings.
+
+You need SCGSim on your computer, and three things from the person who
+prepared the model:
+
+- the archive of the run folder, a `.tar.gz` file;
+- its resource record, `metadata/palace_resource_record.json` in the run
+  folder;
+- the handoff ID, sent to you apart from the two files.
+
+The two files together are the *handoff package*. They may have been renamed.
+SCGSim without any [extra](../start/install.qmd#extras) is enough, and the two
+steps below run without Palace.
+
+**1. Check the package.**
+
+```python
+from scgsim.palace import check_handoff_package
+
+package = check_handoff_package(
+    "4de138d3f97d.tar.gz",
+    "palace_resource_record.json",
+    expected_handoff_id="the handoff ID you were given",
+)
+print(package)
+```
+
+The check reads the two files and writes nothing. `print(package)` shows what
+you are about to solve: the problem, the size of the mesh, how many times it
+may be solved while the mesh is refined, the convergence the run stops at, and
+the settings it was prepared with. SCGSim does not estimate how much memory or
+time it takes.
+
+If someone approves runs on your computer, this is what they decide on. Write
+three values from it into the approval: the handoff ID, the SHA-256 of the
+archive and the SHA-256 of the resource record. Together they name exactly
+this package.
+
+**2. Write a run folder with your settings.**
+
+```python
+handoff = package.prepare_handoff(
+    "runs/job-17",
+    profile="slurm-single-node",
+    executable="palace-x86_64.bin",
+    resources={"nodes": 1, "ntasks": 16, "cpus_per_task": 1, "time": "01:00:00"},
+    setup_commands=("module load palace/0.18.1",),
+)
+```
+
+The settings are those of [Palace launch profiles](#palace-select-the-hosts-launch-shape),
+and all of them come from you; nothing is taken over from the package. The
+model itself, with its mesh, its solver settings and its convergence, stays as
+it was prepared. One setting belongs to the model: PETSc options change what
+is solved, so if `print(package)` shows any, pass exactly those as
+`petsc_options`.
+
+Now run the script in `runs/job-17` as you run any other. It was written by
+your SCGSim, and no program from the package is run. The new run folder has a
+handoff ID of its own: keep `handoff.handoff_id`, which you need to read the
+result. The result says which package it came from:
+
+```python
+from scgsim.palace import resolve_palace_result
+
+result = resolve_palace_result("runs/job-17", expected_handoff_id=handoff.handoff_id)
+result.source_handoff["handoff_id"]  # the ID you were given
+```
+
+Keep the two files of the package as well. The run folder names them by their
+SHA-256 but does not hold a copy.
+
+### When SCGSim refuses {#package-refused}
+
+A refusal says what does not fit, and nothing is written. What to do about it:
+
+| The message says | What to do |
+|---|---|
+| the handoff ID, a file or its SHA-256 is not the expected one | The files are not the package you were told about, or changed on the way. Ask for both files and the ID again. |
+| the package has already been run | Ask for the archive and the record as they were before the run. |
+| prepare it again with SCGSim, and a version | The other computer has an SCGSim whose files yours does not read. Have the model prepared again with the version named. |
+| `petsc_options` must be exactly those of the package | Pass the ones `print(package)` shows, or none if it shows none. |
+| `output_dir` is not empty, lies inside a run folder, or would write over an archive | Choose another folder name. |
+
+### Name the Palace that may solve {#pin-palace}
+
+If only one installation of Palace may be used, give its fingerprints. The
+script then compares them before the solve and, if Palace was replaced or
+another one is found, ends with exit code 4 without solving:
+
+```python
+expected_palace={
+    "executable_sha256": "the SHA-256 of the palace script",
+    "binary_sha256": "the SHA-256 of palace-x86_64.bin",
+}
+```
+
+`sha256sum <file>` prints each value. `sim.prepare_handoff` takes
+`expected_palace` too. [Execution profiles](../reference/specs/execution-profiles.qmd#expected-palace)
+says when one value is enough and what the comparison does not cover.
 
 ## AEDT runs {#aedt-execute-the-prepared-package-locally}
 

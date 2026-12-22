@@ -47,6 +47,9 @@ flowchart TB
     prun -. "執行資料夾" .-> palace_solver(["Palace"])
     palace_solver -. "回傳的執行資料夾<br/>contracts/palace_run_folder" .-> presults["palace/results"]
     presults --> preports["palace/reports"]
+    other(["另一台電腦的交接"]) -. "封存檔與資源紀錄" .-> ppackage["palace/handoff_package"]
+    presults -- "它的檢查" --> ppackage
+    ppackage -- "呼叫" --> prun
   end
   subgraph aedt_route["AEDT 路線"]
     request(["請求值"]) -. "AEDT 請求規格<br/>Q2D 與 Q3D；Q2D 只能從這裡進入" .-> aspecs

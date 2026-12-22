@@ -164,6 +164,13 @@ records (`ResolvedRunData`), and `palace/reports` builds what a person reads
 physics and benchmark views). Every public name is imported from
 `scgsim.palace`.
 
+A handoff can also start from another computer's archive.
+`palace/handoff_package` checks it with the checks of `palace/results`
+(`check_handoff_package`) and writes a new run folder through `palace/run`
+(`HandoffPackage.prepare_handoff`), so a carried model skips the simulation
+classes but not the handoff's rules
+([how](internals/report-records.qmd#palace-handoff-package)).
+
 ## AEDT execution lifecycle {#aedt-execution-lifecycle}
 
 `python -m scgsim.aedt.run` calls `scgsim.aedt.runtime.transaction.main`.
