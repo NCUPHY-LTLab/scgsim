@@ -5,8 +5,8 @@ description: >-
   project's own render hook is, which renders the other language. Pages, the Nightly render
   and the check of a pull request all call this, so a pull request is built the
   way Pages builds it after the merge. The preview is the head of `develop`; for
-  a pull request it is the merge commit GitHub made of the two, the state
-  `develop` would get. Run it after checking out SCGSim.
+  a pull request it is the merge commit GitHub made of the two, the state its
+  base would get. Run it after checking out SCGSim.
 
 runs:
   using: composite

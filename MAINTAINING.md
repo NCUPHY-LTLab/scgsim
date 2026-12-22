@@ -86,18 +86,19 @@ relative to that project's folder, as Askr reads it. The committed
 revision, presentation revision, Askr version and branch are separate fields
 in the generated build records.
 
-`docs-smoke` builds a pull request into `develop` before the merge, with the
-action Pages uses (`.github/actions/documentation-site`): the latest release
-beside a `preview/` built from the merge commit GitHub made, where Pages takes
-the head of `develop`. It does so for every pull request that is
-not a Draft, a change of prose only included. The code cells of the pages are
-not executed; the render hook of `_quarto.yml`,
-`scripts/build_bilingual_docs.py`, is.
-Changing the base of a pull request starts no check, neither this one nor any
-other: push to it afterwards. A
-promotion into `main` is not built again. Pages builds the new release at its
-own `v<version>/` for the first time after the promotion, so open that version
-when the workflow ends.
+`docs-smoke` builds a pull request before the merge, with the action Pages uses
+(`.github/actions/documentation-site`): the latest release beside a `preview/`
+built from the merge commit GitHub made, where Pages takes the head of
+`develop`. It does so for every pull request that is not a Draft, whatever its
+base, a change of prose only included. The code cells of the pages are not
+executed; the render hook of `_quarto.yml`, `scripts/build_bilingual_docs.py`,
+is. A promotion into `main` is built as a `preview/` too: Pages builds the new
+release at its own `v<version>/` for the first time after the promotion, so
+open that version when the workflow ends.
+
+A run checks a pull request together with its base as it was at that moment.
+When the base moves on, or the pull request gets another base, no check starts:
+push to it when the two may not fit together.
 
 The Documentation Pages workflow builds on pushes to `develop` and `main` and
 on manual dispatch; pull requests do not publish. Each deployment replaces the
@@ -338,7 +339,7 @@ The product jobs and `docs-smoke` run on a non-Draft pull request, on pushes to 
 | `build-and-import (3.12)`, `(3.13)` | The distribution build, the editable import and an isolated wheel import, on Python 3.12 and 3.13. |
 | `fast-tests` | The public offline suite except the `slow`, `pdk` and `private_golden` tests. |
 | `quality` | `scripts/check_quality.py`: Ruff formatting and lint, the readable-style check, Pyright (standard mode, with the strict files listed in `pyproject.toml`) and the import-layer contracts of `.importlinter`. |
-| `docs-smoke` | The current source examples, through file-only preparation, with the pinned public PDK (`scripts/check_docs_examples.py`); it installs OCP at the version of the `aedt` extra, because the AEDT examples export a STEP. For a pull request into `develop` it also builds the site [as Pages would](#documentation-builds) after the merge. |
+| `docs-smoke` | The current source examples, through file-only preparation, with the pinned public PDK (`scripts/check_docs_examples.py`); it installs OCP at the version of the `aedt` extra, because the AEDT examples export a STEP. For a pull request it also builds the site [as Pages would](#documentation-builds) after the merge. |
 | `pdk-tests` | The `pdk`-marked tests against the public OrcaPen SC PDK at the commit `README.md` installs, from that PDK's frozen lock with the current SCGSim wheel; it installs OCP at the version of the `aedt` extra, because its HFSS and Q3D preparation tests export a STEP. |
 
 `fast-tests` and `quality` install the `dev` group, which includes `occt`, so

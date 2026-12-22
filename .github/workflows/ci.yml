@@ -336,10 +336,11 @@ jobs:
       - name: Run installed SCGSim documentation through file-only preparation
         run: .venv-docs/bin/python -I -B scripts/check_docs_examples.py
       # Pages and the Nightly render see a change only after its merge, so each
-      # pull request into develop is built here first, as Pages will build it. A
-      # promotion into main brings only what was built on its way into develop.
+      # pull request is built here first, as Pages will build it. Whatever its
+      # base: GitHub moves a pull request to develop when its base branch is
+      # merged, and starts no check for that.
       - name: Build the site as Pages would after the merge
-        if: github.event_name == 'pull_request' && github.base_ref == 'develop'
+        if: github.event_name == 'pull_request'
         uses: ./.github/actions/documentation-site
 
   # Tests marked `pdk` import the public OrcaPen SC PDK (`orcapen_sc_pdk`). They

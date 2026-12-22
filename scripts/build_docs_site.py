@@ -83,7 +83,8 @@ def build(
     """Stage both versions before exposing the combined publication.
 
     The preview is ``preview_commit``, by default the head of ``develop``. ``presentation_commit``, by default the
-    commit checked out, states which folders of the pages moved.
+    commit checked out, states which folders of the pages moved.  Each is a full SHA: the build record names it,
+    so a branch, or the empty value of a variable that is not set, is refused.
     """
     _check_quarto_version(quarto)
     if output.exists():
@@ -97,6 +98,9 @@ def build(
             cwd=Path(__file__).resolve().parents[1],
             text=True,
         ).strip()
+    for commit in (preview_commit, presentation_commit):
+        if re.fullmatch(r"[0-9a-f]{40}", commit) is None:
+            raise ValueError(f"not a full commit SHA: {commit!r}")
     with tempfile.TemporaryDirectory(
         prefix="scgsim-pages-", dir=output.parent
     ) as temporary:
@@ -605,13 +609,6 @@ def _bind_project(config_path: Path, root: str, content: str) -> None:
     config_path.write_text(config)
 
 
-def _commit(value: str) -> str:
-    """``value``, a full commit SHA; an empty one, as of a variable that was not set, or a branch is refused."""
-    if re.fullmatch(r"[0-9a-f]{40}", value) is None:
-        raise argparse.ArgumentTypeError(f"not a full commit SHA: {value!r}")
-    return value
-
-
 def main() -> None:
     """Resolve remote heads and run the requested immutable publication build."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -619,10 +616,9 @@ def main() -> None:
     parser.add_argument("--quarto", default="quarto")
     parser.add_argument(
         "--preview-commit",
-        type=_commit,
         help="the commit of this repository to build as the preview; by default the head of develop",
     )
-    parser.add_argument("--presentation-commit", type=_commit)
+    parser.add_argument("--presentation-commit")
     arguments = parser.parse_args()
     build(
         resolve_branches(),
