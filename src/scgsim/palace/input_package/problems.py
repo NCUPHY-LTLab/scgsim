@@ -11,6 +11,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import Literal, NoReturn, TypedDict
 
+from scgsim.contracts.palace_run_folder import canonical_json
 from scgsim.refusal import found_text
 
 MOST_PROBLEMS = 20
@@ -139,8 +140,11 @@ class Problems:
 
 
 def require_equal(what: str, found: object, expected: object) -> None:
-    """Refuse ``what`` of a record unless it is the ``expected`` value; ``Problems.noted`` notes the refusal."""
-    if found != expected:
+    """Refuse ``what`` of a record unless it is the ``expected`` value; ``Problems.noted`` notes the refusal.
+
+    They are compared as JSON, which tells 1 from 1.0 and from true.
+    """
+    if canonical_json(found) != canonical_json(expected):
         raise ValueError(f"{what}: {found_text(found, expected)}")
 
 

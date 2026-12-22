@@ -240,7 +240,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 
 版圖（GDS）、幾何的 CAD 檔（BREP、XAO、STEP）、網格品質報告與所有記錄檔都留在準備的一方。從套件準備的執行，它的結果、場與報告，和直接準備的執行相同。
 
-封存檔只含一般檔案，不記錄擁有者、群組或時間，所以相同的輸入會得到相同的位元組。SCGSim 只接受這種形式的封存檔：解開後再用其他程式重新打包的檔案會被拒絕。資料夾項目也會被拒絕，因為清單只列檔案，輸入 ID 不會涵蓋它。
+封存檔只含一般檔案，不記錄擁有者、群組或時間，gzip 標頭裡也沒有檔名或時間，所以相同的檔案會得到相同的位元組。SCGSim 只接受這種形式、而且後面沒有其他內容的封存檔：解開後再用其他程式重新打包的檔案會被拒絕。資料夾項目也會被拒絕，因為清單只列檔案，輸入 ID 不會涵蓋它。
 
 ### `input_package.json` {#package-record}
 
@@ -269,17 +269,20 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 
 **輸入 ID 就是這個檔案的 SHA-256**，所以 `sha256sum input_package.json` 會印出它。它透過清單涵蓋其他每個檔案，不受 Palace、行程數或任何電腦的設定影響。這個檔案只有一種寫法：鍵經過排序的精簡 JSON，只用 ASCII，結尾沒有換行；其他寫法都會被拒絕，重複的鍵也是。
 
+從同一個已建立網格的模擬，以相同的設定與 SCGSim 版本再寫一次套件，輸入 ID 會相同。為同一個模型重新建立網格，則會得到新的 ID，即使網格相同也一樣：`metadata/mesh_manifest.json` 記有網格品質報告的 SHA-256，而那份報告記錄了建立網格花費的時間。
+
 ### 檢查的要求 {#package-check}
 
 - **它就是你預期的套件：** 它的輸入 ID 就是 `expected_input_id`。
 - **它只含上面列出的檔案，** 每個都是一般檔案、只出現一次，大小與 SHA-256 與清單相同。連結、資料夾、裝置、絕對路徑，以及含 `..` 的路徑都會被拒絕。
-- **每個檔案都符合它的名稱。** 紀錄必須是 JSON 物件，而且是這個 SCGSim 能讀取的版本。網格必須是一直到結尾都完整的網格檔，含有它自己寫明的元素數目，而且全部是四面體與表面的三角形。用這些名稱包裝的腳本會被拒絕。
+- **每個檔案都符合它的名稱。** 紀錄必須是 JSON 物件，而且是這個 SCGSim 能讀取的版本。網格必須是一直到結尾都完整的網格檔，含有它自己寫明的節點與元素數目：每個節點都有三個有限的座標，每個元素都是四面體或表面的三角形，而且它的節點都在檔案裡。用這些名稱包裝的腳本會被拒絕。
 - **`config.json` 只有 SCGSim 會寫的內容。** 每個鍵都是 SCGSim 為這種問題寫出的鍵，也在它寫出的位置；其他的鍵都會被指名並拒絕，因為 Palace 有些鍵會開啟檔案、進一步細化網格，或增加摘要沒有顯示的工作。`Model.Mesh` 是套件的網格，`Problem.Output` 是 `results/palace`，`Model.Refinement.UniformLevels` 是 0。其他文字只能由字母、數字、空格、`_`、`+` 與 `-` 組成，所以都不可能是路徑或命令。
-- **它的紀錄描述同一個模型，** 和[讀取結果](#handoff-lifecycle)對回傳執行的要求相同：網格 manifest 與幾何 sidecar 指名同一個模型和同一組 group，讀取結果時用到的表面在兩者裡都有，而且摘要符合這些檔案。網格檔裡的 group 就是它的 manifest 所列的 group；材料、port 與數值設定的紀錄符合 `config.json`；宣告的收斂條件所顯示的每個名稱，讀取的都是這份 `config.json` 為它給出的數值。Palace 細化過的網格，它的紀錄若寫有四面體數，就必須和檔案裡的相同。
+- **它的紀錄描述同一個模型，** 和[讀取結果](#handoff-lifecycle)對回傳執行的要求相同：網格 manifest 與幾何 sidecar 指名同一個模型和同一組 group，讀取結果時用到的表面在兩者裡都有，而且摘要符合這些檔案。網格檔裡的 group 就是它的 manifest 所列的 group；材料與 port 的紀錄符合 `config.json`；宣告的收斂條件所顯示的每個名稱，讀取的都是這份 `config.json` 為它給出的數值。Palace 細化過的網格，它的紀錄若寫有四面體數，就必須和檔案裡的相同。
+- **`write_config()` 會寫出這份 `config.json`。** 用數值設定的紀錄重新產生的 `Problem`、`Model` 與 `Solver`，必須和它裡面的完全相同；只有問題自己的區塊除外，例如 `Solver.Eigenmode`。模擬會拒絕的設定，這裡也會拒絕，例如細化重用的網格、細化次數不足以達成的收斂條件、既不是 terminal 也沒有接地的導體，或 Palace 無法求解的掃頻。
 
-只有一個檔案寫明的內容無法比較：材料常數、元件值、頻率與大部分的求解器設定都只在 `config.json` 裡。只有輸入 ID 能告訴你，它們就是你預期的那些。
+只有一個檔案寫明的內容無法比較：材料常數、元件值、模態、頻率與儲存的場都只在 `config.json` 裡。沒有任何模擬會接受的值，例如負的介電係數，會被檢查拒絕；至於其他的值，只有輸入 ID 能告訴你，它們就是你預期的那些。
 
-`metadata/` 的紀錄可以含有沒有程式會讀取的欄位。這種欄位不會被拒絕：它不改變求解或結果，而且輸入 ID 涵蓋它。
+除了數值設定的紀錄之外，`metadata/` 的紀錄可以含有沒有程式會讀取的欄位。這種欄位不會被拒絕：它不改變求解或結果，而且輸入 ID 涵蓋它。
 
 檢查不判斷網格的好壞或物理是否正確，網格也是由 Palace 自己讀取。平台替套件執行 Palace 時，請只給它工作所需的權限。
 
@@ -301,7 +304,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 | `code` | 意義 |
 |---|---|
 | `not_an_input_package` | 封存檔的開頭不是 `input_package.json`。任何版本的 `prepare_handoff()` 寫出的封存檔都含有腳本，會以這個代碼拒絕 |
-| `unreadable_archive` | 檔案不是完整的 `.tar.gz`，或含有不屬於任何檔案的位元組 |
+| `unreadable_archive` | 檔案不是完整的 `.tar.gz`、含有不屬於任何檔案的位元組，或 gzip 標頭裡有檔名、時間或其他欄位 |
 | `invalid_record` | `input_package.json` 缺少欄位、有未知的欄位、值的形式不對，或不是唯一的那種寫法 |
 | `unsupported_version` | 某份紀錄的版本是這個 SCGSim 無法讀取的 |
 | `input_id_mismatch` | 輸入 ID 不是預期的那一個 |
@@ -313,9 +316,9 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 | `changed_file` | 檔案的大小或 SHA-256 與清單不同 |
 | `too_large` | JSON 檔連同 `input_package.json` 合計超過上限 |
 | `invalid_json` | 紀錄不是 JSON 物件，或有重複的鍵 |
-| `not_a_mesh` | 網格不是 SCGSim 或 Palace 寫出的網格檔，或沒有它自己寫明的那些元素 |
+| `not_a_mesh` | 網格不是 SCGSim 或 Palace 寫出的網格檔，或沒有它自己寫明的那些節點與元素 |
 | `not_allowed_value` | `config.json` 有 SCGSim 不會寫在那裡的鍵，或某個值違反上面的規則 |
-| `inconsistent_records` | 兩個檔案描述的不是同一個模型 |
+| `inconsistent_records` | 兩個檔案描述的不是同一個模型，或 `write_config()` 不會寫出這樣的設定檔 |
 
 呼叫時給了錯誤的引數，例如 `expected_input_id` 不是 SHA-256，則是一般的 `ValueError`。
 
@@ -331,7 +334,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 | 執行腳本、收據記錄器、收斂執行器、節點檢查 | 這裡安裝的 SCGSim |
 | 設定檔、執行檔、資源、設定命令、節點檢查、指定的 Palace | 這次呼叫 |
 
-`output_dir` 是新的或空的資料夾，不能位於其他執行資料夾內，它旁邊的 `.tar.gz` 也必須還不存在。資料夾完成後才移到定位，所以被拒絕或失敗的呼叫不會留下任何東西。套件若在檢查之後改變，這個呼叫會拒絕它。
+`output_dir` 是新的或空的資料夾，不能位於其他執行資料夾內，它旁邊的 `.tar.gz` 也必須還不存在。資料夾完成後才移到定位，所以被拒絕或失敗的呼叫不會留下任何東西。原本就在那裡的空資料夾會保留它的權限。套件若在檢查之後改變，這個呼叫會拒絕它。
 
 新的資料夾是獨立的交接，有自己的交接 ID、封存檔與資源紀錄。這個 ID 由輸入、你的設定與 SCGSim 版本算出，所以相同的套件、設定與版本永遠得到相同的 ID：它不是第幾次嘗試的編號。`metadata/source_input.json` 指明套件：
 

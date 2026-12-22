@@ -19,9 +19,15 @@ from scgsim.contracts.palace_index_map import (
     ENERGY_SECTION,
     TERMINAL_SECTION,
 )
-from scgsim.contracts.palace_run_folder import CONFIG, INDEX_MAP, MESH_MANIFEST
+from scgsim.contracts.palace_run_folder import (
+    CONFIG,
+    ELECTROSTATIC,
+    INDEX_MAP,
+    MESH_MANIFEST,
+)
 from scgsim.contracts.sgb_sidecar import Sidecar, check_sidecar, views
 from scgsim.geometry.source.surface_epr_specs import margins_of
+from scgsim.palace.config.mesh_attributes import require_attributes_in_mesh
 from scgsim.palace.mesh.physical_groups import CONDUCTOR_INTERFACE_TYPES
 from scgsim.palace.results.surface_contract import entry_rows, surface_epr_entries
 from scgsim.refusal import found_text
@@ -40,29 +46,29 @@ _GROUP_FIELDS = ("face_kind", "entities", "net")
 
 
 def note_model_groups(
-    records: Mapping[str, dict[str, Any]], problems: Problems
+    records: Mapping[str, dict[str, Any]], problem: str, problems: Problems
 ) -> None:
     """Note where the config and the index map say something else of a physical group than the mesh manifest."""
+    config, index_map = records[CONFIG], records[INDEX_MAP]
     with problems.noted(MESH_MANIFEST):
         groups = _ManifestGroups(records[MESH_MANIFEST])
         with problems.noted(CONFIG):
-            boundaries = records[CONFIG]["Boundaries"]
-            if "PEC" in boundaries:
-                conductors = [
-                    group for net in groups.conductors.values() for group in net
-                ]
-                require_equal(
-                    "the attributes of Boundaries.PEC",
-                    boundaries["PEC"]["Attributes"],
-                    _attributes(conductors),
-                )
+            require_attributes_in_mesh(config, records[MESH_MANIFEST])
+            if problem != ELECTROSTATIC.name:
+                groups.require_conductors(config["Boundaries"]["PEC"])
         with problems.noted(INDEX_MAP):
-            for entry in records[INDEX_MAP]["entries"]:
+            for entry in index_map["entries"]:
                 groups.require_entry(entry)
+            if problem == ELECTROSTATIC.name:
+                groups.require_ground(index_map)
 
 
 def _attributes(groups: list[dict[str, Any]]) -> list[int]:
     return sorted(attribute for group in groups for attribute in group["attributes"])
+
+
+def _names(groups: list[dict[str, Any]]) -> list[str]:
+    return sorted({group["group"] for group in groups})
 
 
 class _ManifestGroups:
@@ -73,6 +79,11 @@ class _ManifestGroups:
 
     def __init__(self, manifest: Mapping[str, Any]) -> None:
         self._by_name = {group["group"]: group for group in manifest["groups"]}
+        self._outer = [
+            group
+            for group in manifest["groups"]
+            if group.get("interface_type") == "EXT"
+        ]
         self.conductors: dict[str, list[dict[str, Any]]] = {}
         for group in manifest["groups"]:
             if (
@@ -86,6 +97,15 @@ class _ManifestGroups:
             cut_for = support.get("entity", support.get("interface_type"))
             self._margins.setdefault(cut_for, []).append(_lengths(inset["margins_um"]))
 
+    def require_conductors(self, pec: Mapping[str, Any]) -> None:
+        """Every conductor surface is a perfect conductor, and there is at least one."""
+        surfaces = [group for net in self.conductors.values() for group in net]
+        if not surfaces:
+            raise ValueError("the mesh has no conductor surface")
+        require_equal(
+            "the attributes of Boundaries.PEC", pec["Attributes"], _attributes(surfaces)
+        )
+
     def require_entry(self, entry: Mapping[str, Any]) -> None:
         """Refuse an ``entry`` of the index map that says something else of its groups."""
         if entry["section"] == TERMINAL_SECTION:
@@ -95,6 +115,36 @@ class _ManifestGroups:
                 self._require_surface(row, entry["epr_spec"])
         else:
             self._require_domain_or_port(entry)
+
+    def require_ground(self, index_map: Mapping[str, Any]) -> None:
+        """The ground is every conductor that is no terminal, and all outer faces of the model or none of them."""
+        ground = index_map["ground_boundary"]
+        terminals = [
+            entry["net_id"]
+            for entry in index_map["entries"]
+            if entry["section"] == TERMINAL_SECTION
+        ]
+        require_equal(
+            "the Nets of the terminals", sorted(terminals), sorted(set(terminals))
+        )
+        nets = sorted(self.conductors.keys() - set(terminals))
+        surfaces = [group for net in nets for group in self.conductors[net]]
+        outer = self._outer if ground["exterior_attributes"] else []
+        expected = {
+            "requested_net_ids": [
+                net for net in ground["requested_net_ids"] if net in nets
+            ],
+            "physical_net_ids": nets,
+            "conductor_component_ids": sorted(
+                {entity for group in surfaces for entity in group["entities"]}
+            ),
+            "physical_names": _names(surfaces),
+            "physical_attributes": _attributes(surfaces),
+            "exterior_physical_names": _names(outer),
+            "exterior_attributes": _attributes(outer),
+        }
+        for field, value in expected.items():
+            require_equal(f"ground_boundary.{field}", ground[field], value)
 
     def _require_terminal(self, entry: Mapping[str, Any]) -> None:
         """A terminal is every surface of its Net, and names the conductors these belong to."""

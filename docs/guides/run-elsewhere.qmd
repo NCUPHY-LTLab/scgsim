@@ -252,8 +252,10 @@ this name is not replaced.
 
 Send the file, and send `package.input_id` apart from it. The *input ID* is a
 fingerprint of everything in the package: with it, the other person can tell
-that the file is yours and has not changed. The same model, written again with
-the same version of SCGSim, has the same input ID.
+that the file is yours and has not changed. A package written again from the
+same meshed simulation, with the same settings and version of SCGSim, has the
+same input ID. If you call `sim.mesh()` again, the ID is a new one, even when
+nothing in the model changed.
 
 ### Run a package you were given {#run-a-package}
 

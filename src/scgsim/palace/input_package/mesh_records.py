@@ -106,7 +106,8 @@ def _require_changed_values(
     changed: Sequence[Mapping[str, Any]], config: Mapping[str, Any]
 ) -> None:
     """The values the record says the elements were changed to, which the result shows, are the config's."""
-    ports = {row["Index"]: row for row in config["Boundaries"]["LumpedPort"]}
+    rows = config["Boundaries"].get("LumpedPort", [])  # A model may have none.
+    ports = {row["Index"]: row for row in rows}
     for value in changed:
         key = value["key"]
         require_equal(

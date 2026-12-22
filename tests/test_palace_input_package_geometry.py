@@ -155,7 +155,7 @@ def test_a_manifest_that_states_another_group_than_the_mesh_has_is_refused(
 
     changed = change_json(MESH_MANIFEST, change_a_group)
     problems = repacked(models["usual"], tmp_path, changed).problems()
-    assert problems == [(MESH_MANIFEST, "inconsistent_records")]
+    assert (MESH_MANIFEST, "inconsistent_records") in problems
 
 
 @pytest.mark.parametrize("problem", ["Electrostatic", "Eigenmode", "Driven"])

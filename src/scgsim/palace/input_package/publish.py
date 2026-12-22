@@ -7,8 +7,10 @@ import shutil
 from pathlib import Path
 
 
-def publish(staged: Path, target: Path) -> None:
+def publish(staged: Path, target: Path) -> os.stat_result:
     """Give the finished file ``staged`` the new name ``target`` in the same file system.
+
+    What it returns tells the file at ``target`` from any other (``remove_published``).
 
     ``staged`` lies in a temporary folder of the caller and is removed with it.  A hard link is one step that fails
     when anything has the name, however late it came.  Where the file system has no hard links (exFAT, some network
@@ -24,10 +26,11 @@ def publish(staged: Path, target: Path) -> None:
     except FileExistsError:
         raise
     except OSError:
-        _copy_to_new_file(staged, target)
+        return _copy_to_new_file(staged, target)
+    return staged.stat()
 
 
-def _copy_to_new_file(source: Path, target: Path) -> None:
+def _copy_to_new_file(source: Path, target: Path) -> os.stat_result:
     # The source first: when it cannot be opened, nothing was created.
     with source.open("rb") as content:
         copy = target.open("xb")
@@ -36,17 +39,18 @@ def _copy_to_new_file(source: Path, target: Path) -> None:
             with copy:
                 shutil.copyfileobj(content, copy)
         except BaseException:
-            _remove_created(target, created)
+            remove_published(target, created)
             raise
+    return created
 
 
-def _remove_created(target: Path, created: os.stat_result) -> None:
-    """Remove the file ``created`` at ``target``, unless it is gone or another file has its name by now."""
+def remove_published(target: Path, published: os.stat_result) -> None:
+    """Remove the file ``published`` at ``target``, unless it is gone or another file has its name by now."""
     try:
-        if os.path.samestat(created, target.lstat()):
+        if os.path.samestat(published, target.lstat()):
             target.unlink()
     except FileNotFoundError:
         pass
 
 
-__all__ = ["publish"]
+__all__ = ["publish", "remove_published"]

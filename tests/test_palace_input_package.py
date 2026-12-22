@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tarfile
@@ -152,7 +153,7 @@ def test_a_package_holds_exactly_the_files_of_its_problem(
 
 
 def test_a_package_says_nothing_of_the_computer_it_was_written_on(tmp_path):
-    """Two folders give the same bytes, and none of them is a path, a user, a host or a time."""
+    """Two folders with the same files give the same bytes, and none of them is a path, a user, a host or a time."""
     archives = []
     for name in ("first", "second"):
         sim = simulation("Electrostatic", tmp_path / name)
@@ -518,9 +519,15 @@ def no_hard_links(_source, _target) -> None:
 def test_a_file_that_appears_at_the_last_moment_is_kept(
     packages, simulations, tmp_path, monkeypatch, hard_links
 ):
-    """Another process takes the name right before the finished file gets it: its file stays, ours goes."""
+    """Another process takes the name right before the finished file gets it: its file stays, ours goes.
+
+    The empty folder of the caller is not touched: it is the same one, with the mode it had.
+    """
     package = packages["Driven"].check()
-    taken = tmp_path / "job.tar.gz"
+    folder, taken = tmp_path / "job", tmp_path / "job.tar.gz"
+    folder.mkdir()
+    folder.chmod(0o700)
+    before = folder.stat()
     link = os.link if hard_links else no_hard_links
 
     def someone_writes_first(source, target) -> None:
@@ -529,15 +536,53 @@ def test_a_file_that_appears_at_the_last_moment_is_kept(
 
     monkeypatch.setattr(os, "link", someone_writes_first)
     with pytest.raises(FileExistsError, match="would write its archive over"):
-        package.prepare_handoff(tmp_path / "job", **SETTINGS)
+        package.prepare_handoff(folder, **SETTINGS)
     assert taken.read_text() == "someone's"
-    assert list(tmp_path.iterdir()) == [taken]
+    assert (folder.stat().st_ino, folder.stat().st_mode) == (
+        before.st_ino,
+        before.st_mode,
+    )
+    assert sorted(tmp_path.rglob("*")) == [folder, taken]
     taken.unlink()
+    folder.rmdir()
 
     with pytest.raises(FileExistsError, match="is not replaced"):
         simulations["Driven"].write_input_package(taken)
     assert taken.read_text() == "someone's"
     assert list(tmp_path.iterdir()) == [taken]
+
+
+@pytest.mark.parametrize("hard_links", [True, False])
+def test_a_folder_that_fills_at_the_last_moment_is_kept(
+    packages, tmp_path, monkeypatch, hard_links
+):
+    """Another process writes into the empty folder once the archive has its name: its file stays, ours go."""
+    folder = tmp_path / "job"
+    folder.mkdir()
+    replace = Path.replace
+
+    def someone_writes_first(path, target):
+        (folder / "notes.txt").write_text("someone's")
+        assert (tmp_path / "job.tar.gz").is_file()
+        return replace(path, target)
+
+    if not hard_links:
+        monkeypatch.setattr(os, "link", no_hard_links)
+    monkeypatch.setattr(Path, "replace", someone_writes_first)
+    with pytest.raises(OSError, match="not empty"):
+        packages["Driven"].check().prepare_handoff(folder, **SETTINGS)
+    assert sorted(tmp_path.rglob("*")) == [folder, folder / "notes.txt"]
+
+
+@pytest.mark.parametrize("mode", [0o700, 0o750])
+def test_an_empty_folder_keeps_its_mode(packages, tmp_path, mode):
+    """Whoever could not look into the folder of the caller cannot read the run either."""
+    folder = tmp_path / "job"
+    folder.mkdir()
+    folder.chmod(mode)
+    packages["Driven"].check().prepare_handoff(folder, **SETTINGS)
+    assert stat.S_IMODE(folder.stat().st_mode) == mode
+    assert (folder / CONFIG).is_file()
 
 
 def test_a_file_system_without_hard_links_gets_the_same_files(

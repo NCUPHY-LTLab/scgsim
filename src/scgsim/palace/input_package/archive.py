@@ -3,10 +3,11 @@
 The archive holds ``input_package.json`` first, then each file it lists, in its order, each named by its path in
 the run folder.  An entry's header is a function of its name and size alone (``_header``): a plain file with fixed
 permissions and no owner, group or time.  The reader compares each header with that one, so a link, a device, a
-folder or an extended header is refused without being interpreted.
+folder or an extended header is refused without being interpreted.  The gzip file around it is one member, whose
+header has no name and no time either, and nothing follows it: whatever the archive holds, the input id covers.
 
 ``tarfile`` is not used to read: it loads an extended header whole into memory, however long the header says it is.
-Only its codec of one 512-byte header is.
+Only its codec of one 512-byte header is.  ``gzip`` is not either: it takes any header, and any member after the first.
 """
 
 from __future__ import annotations
@@ -32,8 +33,13 @@ RECORDS_LIMIT = 64 << 20
 check's memory has a bound too: 1.7 GB was the most for records made to take much of it.  The largest set
 SCGSim wrote for a design so far has 7 MB."""
 
+GZIP_HEADER = b"\x1f\x8b\x08\0\0\0\0\0\0\xff"
+"""The start of the gzip file ``write_archive`` writes: no file name, no comment, no time and no operating system."""
+
 _BLOCK = tarfile.BLOCKSIZE
 _CHUNK = 1 << 20
+_PACKED_CHUNK = 1 << 16
+"""Small, because each read of a header copies what is left of it."""
 
 
 @dataclass(frozen=True)
@@ -93,9 +99,9 @@ def _header(name: str, size: int) -> bytes:
 @contextmanager
 def open_archive(archive: Path, problems: Problems) -> Iterator[Iterator[ArchiveEntry]]:
     """The entries of ``archive`` in order; one that is not a complete ``.tar.gz`` stops the check."""
-    with archive.open("rb") as raw, gzip.GzipFile(fileobj=raw, mode="rb") as stream:
+    with archive.open("rb") as raw:
         try:
-            yield _entries(stream)
+            yield _entries(_GzipContent(raw))
         except _UnreadableArchiveError as error:
             problems.stop(
                 "",
@@ -108,7 +114,41 @@ class _UnreadableArchiveError(Exception):
     """The archive's bytes are not those of a ``.tar.gz`` with nothing but its entries; the message says why."""
 
 
-def _entries(stream: gzip.GzipFile) -> Iterator[ArchiveEntry]:
+class _GzipContent:
+    """What the gzip file ``raw`` holds, read in order and compared with its checksum at its end.
+
+    ``is_plain`` is whether it has the header SCGSim writes.
+    """
+
+    def __init__(self, raw: IO[bytes]) -> None:
+        self._raw = raw
+        self._packed = raw.read(len(GZIP_HEADER))
+        self._member = zlib.decompressobj(zlib.MAX_WBITS | 16)
+        self.is_plain = self._packed == GZIP_HEADER
+
+    def read(self, size: int) -> bytes:
+        """The next ``size`` bytes, fewer only at the end.
+
+        Raises:
+            _UnreadableArchiveError: it is no whole gzip file, or something follows its first member.
+        """
+        parts = []
+        while size and not self._member.eof:
+            packed = self._packed or self._raw.read(_PACKED_CHUNK)
+            if not packed:
+                raise _UnreadableArchiveError("it ends too early")
+            try:
+                parts.append(self._member.decompress(packed, size))
+            except zlib.error as error:
+                raise _UnreadableArchiveError(str(error)) from error
+            size -= len(parts[-1])
+            self._packed = self._member.unconsumed_tail
+        if self._member.eof and (self._member.unused_data or self._raw.read(1)):
+            raise _UnreadableArchiveError("it holds bytes after its end")
+        return b"".join(parts)
+
+
+def _entries(stream: _GzipContent) -> Iterator[ArchiveEntry]:
     while any(header := _exactly(stream, _BLOCK)):
         try:
             info = tarfile.TarInfo.frombuf(header, "utf-8", "surrogateescape")
@@ -121,12 +161,16 @@ def _entries(stream: gzip.GzipFile) -> Iterator[ArchiveEntry]:
         yield ArchiveEntry(info.name, info.size, is_plain, blocks)
         for _ in blocks:
             pass  # What the reader of this entry left.
-    while block := _read(stream, _CHUNK):
+    while block := stream.read(_CHUNK):
         if any(block):
             raise _UnreadableArchiveError("it holds bytes after its last entry")
+    if not stream.is_plain:
+        raise _UnreadableArchiveError(
+            "its gzip header has a name, a time or another field SCGSim does not write"
+        )
 
 
-def _content(stream: gzip.GzipFile, size: int) -> Iterator[bytes]:
+def _content(stream: _GzipContent, size: int) -> Iterator[bytes]:
     """The ``size`` bytes of one entry, then its padding, which must be empty."""
     left = size
     while left:
@@ -137,18 +181,11 @@ def _content(stream: gzip.GzipFile, size: int) -> Iterator[bytes]:
         raise _UnreadableArchiveError("it holds bytes between its entries")
 
 
-def _exactly(stream: gzip.GzipFile, size: int) -> bytes:
-    data = _read(stream, size)
+def _exactly(stream: _GzipContent, size: int) -> bytes:
+    data = stream.read(size)
     if len(data) != size:
         raise _UnreadableArchiveError("it ends too early")
     return data
-
-
-def _read(stream: gzip.GzipFile, size: int) -> bytes:
-    try:
-        return stream.read(size)
-    except (OSError, EOFError, zlib.error) as error:
-        raise _UnreadableArchiveError(str(error)) from error
 
 
 def read_record(entries: Iterator[ArchiveEntry], problems: Problems) -> PackageRecord:
@@ -267,6 +304,7 @@ def _hashed(blocks: Iterator[bytes], digest: hashlib._Hash) -> Iterator[bytes]:
 
 
 __all__ = [
+    "GZIP_HEADER",
     "RECORDS_LIMIT",
     "ArchiveEntry",
     "json_object",

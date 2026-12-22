@@ -7,8 +7,9 @@ expected id.  Then the content: every record is JSON of a version this SCGSim re
 must describe one model of one problem, by the checks a returned run folder passes (``results``), so that a package
 which passes is not refused when its result is read, and the model summary must be the one of these files
 (``summary``).  ``mesh_records`` compares the mesh with the records of it, ``geometry_records`` the records of the
-model with each other and ``config_records`` the config with the records of its settings; a declared convergence
-must be one of this config.
+model with each other and ``config_records`` the config with the records of its settings; ``config_settings``
+applies the checks of ``write_config()`` to the settings only the config has.  A declared convergence must be one of
+this config.
 
 Every problem found is noted, and all are raised together as one ``InputPackageError``.
 """
@@ -23,11 +24,11 @@ from typing import Any
 from scgsim.contracts.palace_convergence import (
     PLAN_SCHEMA,
     PLAN_SCHEMA_VERSION,
+    ConvergencePlan,
 )
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONVERGENCE_PLAN,
-    DRIVEN,
     INDEX_MAP,
     INDEX_MAP_SCHEMA_VERSION,
     MANIFEST_SCHEMA_VERSION,
@@ -72,6 +73,7 @@ from .archive import (
     too_large,
 )
 from .config_records import note_config_records
+from .config_settings import note_config_settings, require_countable_sweep
 from .config_values import note_config_values
 from .contents import (
     PACKAGE_RECORD,
@@ -88,6 +90,7 @@ from .mesh_records import note_mesh_records
 from .package import InputPackage
 from .problems import MOST_PROBLEMS, Problems, require_equal
 from .summary import (
+    ConvergenceSummary,
     InputPackageSize,
     convergence_summary,
     declared_convergence,
@@ -159,15 +162,22 @@ def checked_package(
         )
     # The checks across the records say nothing useful of a package that is not whole.
     problems.refuse_any()
-    _note_model(record, records, mesh, problems)
-    note_config_records(records, problems)
-    note_model_groups(records, problems)
+    plan = None
+    with problems.noted(CONVERGENCE_PLAN):
+        plan = declared_convergence(records)
+    problems.refuse_any()
+    _note_model(record, records, mesh, plan, problems)
+    note_config_settings(records, record["problem"], problems)
+    note_config_records(records, record["problem"], plan, problems)
+    note_model_groups(records, record["problem"], problems)
     note_mesh_records(records, files[mesh], contents, problems)
     sidecar = geometry_sidecar(record["route"])
     if sidecar in records:
         note_geometry_records(records, sidecar, files[sidecar]["sha256"], problems)
     problems.refuse_any()
-    size = _summarized_size(record, records, files[mesh]["bytes"], contents, problems)
+    size = package_size(records[CONFIG], files[mesh]["bytes"], contents)
+    convergence = convergence_summary(plan)
+    _note_summary(record, size, convergence, problems)
     problems.refuse_any()
     return InputPackage(
         archive=archive,
@@ -176,7 +186,7 @@ def checked_package(
         problem=record["problem"],
         route=record["route"],
         size=size,
-        convergence=declared_convergence(records),
+        convergence=plan,
     )
 
 
@@ -246,6 +256,7 @@ def _note_model(
     package: PackageRecord,
     records: Mapping[str, dict[str, Any]],
     mesh: str,
+    plan: ConvergencePlan | None,
     problems: Problems,
 ) -> None:
     """Note where the index map, the config and the declared records do not describe one model."""
@@ -270,10 +281,9 @@ def _note_model(
         ).validate()
         validate_config_index_correspondence(config, index_map, counts, problem)
     with problems.noted(CONVERGENCE_PLAN):
-        plan = declared_convergence(records)
         if plan is not None:
             require_equal("problem", plan.problem, problem)
-            _require_countable_sweep(config)
+            require_countable_sweep(config)
             require_plan_of_config(plan, PlanContext.of(config, index_map))
             convergence_summary(plan)  # Refuses a name that cannot be shown.
     if (payload := records.get(SURFACE_EPR_CORRECTION)) is not None:
@@ -282,32 +292,13 @@ def _note_model(
             require_record_fits_index_map(index_map, correction.record, PACKAGE_RECORD)
 
 
-_MOST_FREQUENCIES = 1 << 20
-"""More frequencies than a run solves; the plan states how many there are, and the check lists them to count."""
-
-
-def _require_countable_sweep(config: Mapping[str, Any]) -> None:
-    """A made-up range can state more frequencies than fit in memory."""
-    stated = sum(
-        len(sample["Freq"]) if "Freq" in sample else max(sample["NSample"], 0)
-        for sample in config["Solver"].get(DRIVEN.name, {}).get("Samples", ())
-    )
-    if stated > _MOST_FREQUENCIES:
-        raise ValueError(
-            f"cannot be compared with the sweep of config.json, which has {stated} frequencies"
-        )
-
-
-def _summarized_size(
+def _note_summary(
     package: PackageRecord,
-    records: Mapping[str, dict[str, Any]],
-    mesh_bytes: int,
-    contents: MeshContents,
+    size: InputPackageSize,
+    convergence: ConvergenceSummary | None,
     problems: Problems,
-) -> InputPackageSize:
-    """The size of the calculation; where the model summary says something else than these files is noted."""
-    size = package_size(records[CONFIG], mesh_bytes, contents)
-    convergence = convergence_summary(declared_convergence(records))
+) -> None:
+    """Note where the model summary says something else than the package's files give."""
     for field, stated, derived in (
         ("size", package["size"], asdict(size)),
         ("convergence", package["convergence"], convergence),
@@ -319,7 +310,6 @@ def _summarized_size(
                 "summary_mismatch",
                 f"is not what the package's files give: {found_text(stated, derived)}",
             )
-    return size
 
 
 __all__ = ["check_input_package", "checked_package"]
