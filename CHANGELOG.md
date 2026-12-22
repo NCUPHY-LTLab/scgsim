@@ -28,7 +28,8 @@ heading decides which number of the version rises:
   fastest quarter of the ranks, and the copies also by how many ranks share
   the node. The check can still miss slow nodes when fewer than a quarter of
   the ranks are healthy, misses them when all are equally slow, and with
-  different numbers of ranks per node finds slow copies later. The limit is
+  different numbers of ranks per node finds slow copies later. A measurement
+  with a time that no rank can take now fails the check. The limit is
   still 3 times, and `node_check_slowdown_limit` still changes it.
   Results of jobs that ran are not affected, only how long they took. Prepare a
   run again to get the new check; a run folder carries the check of the version

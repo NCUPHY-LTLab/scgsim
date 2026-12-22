@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -39,6 +40,7 @@ from scgsim.palace.run import node_check
 from scgsim.palace.run.handoff import prepare_handoff
 from scgsim.palace.run.node_check import (
     FAILED_EXIT_CODE,
+    LAUNCH_TIMEOUT_S,
     START_DELAY_S,
     node_check_record,
     verdict_lines,
@@ -260,23 +262,36 @@ def full_and_empty_node(full: float, empty: float) -> list[dict]:
 
 
 @pytest.mark.parametrize(
-    ("full", "empty", "failing"),
+    ("full", "empty", "references", "failing"),
     [
-        (4.0, 1.0, []),  # healthy: 48 ranks share the memory that 16 share elsewhere
-        (1.0, 1.0, []),  # healthy: the memory is fast enough for all
-        (8.9, 1.0, []),  # 1 s elsewhere counts as 3 s here, so the limit is 9 s
-        (9.1, 1.0, ["node0"]),
-        (4.0, 10.0, []),  # held against the 4 s of the full node, so the limit is 12 s
-        (4.0, 12.1, ["node1"]),
-        (1.0, 3.1, ["node1"]),  # and 3 s where the full node copies as fast
+        # healthy: 48 ranks share the memory that 16 share elsewhere, or it is fast enough for all
+        (4.0, 1.0, (3.0, 1.0), []),
+        (1.0, 1.0, (1.0, 1.0), []),
+        # the full node is slow: 1 s elsewhere counts as 3 s here
+        (8.9, 1.0, (3.0, 1.0), []),
+        (9.1, 1.0, (3.0, 1.0), ["node0"]),
+        # the emptier node is slow: it is held against the full one
+        (4.0, 10.0, (4.0, 4.0), []),
+        (4.0, 12.1, (4.0, 4.0), ["node1"]),
+        (1.0, 3.1, (1.0, 1.0), ["node1"]),
     ],
 )
 def test_ranks_that_share_a_node_with_more_ranks_may_copy_more_slowly(
-    full, empty, failing
+    full, empty, references, failing
 ):
-    """At the default limit a full node passes for being full, and either node fails for being slow."""
-    record = judged(full_and_empty_node(full, empty), ranks=64, cores=1)
+    """At the default limit a full node passes for being full, and either node fails for being slow.
+
+    The record has what each rank was held against: for the copies by its node, for the loop the same for all.
+    """
+    probes = full_and_empty_node(full, empty)
+    for probe in probes:
+        probe["cpu_s"] = 0.5
+    record = judged(probes, ranks=64, cores=1)
     assert record["failing_hosts"] == failing
+    assert {
+        (entry["host"], entry["reference_memory_s"], entry["reference_cpu_s"])
+        for entry in record["ranks"]
+    } == {("node0", references[0], 0.5), ("node1", references[1], 0.5)}
 
 
 def test_with_few_healthy_ranks_a_slow_one_can_be_the_reference_and_hide_others():
@@ -310,6 +325,36 @@ def test_a_slow_single_core_loop_fails_like_a_slow_copy():
     assert reasons_of(record, 0)[0].startswith("its single-core loop took 10.000 s")
 
 
+def judge(run_dir, **changed):
+    """The exit code of the judge the run script calls, for 2 ranks of 2 cores at the default limit."""
+    options = {
+        "ranks": 2,
+        "cores_per_rank": 2,
+        "slowdown_limit": 3.0,
+        "launch_exit_code": 0,
+        **changed,
+    }
+    arguments = [
+        f"--{name.replace('_', '-')}={value}" for name, value in options.items()
+    ]
+    return node_check._judge([str(run_dir), *arguments])  # noqa: SLF001 -- the judge the run script calls
+
+
+@pytest.mark.parametrize(
+    ("option", "value"),
+    [("slowdown_limit", value) for value in ("nan", "inf", "1", "0", "-3")]
+    + [("ranks", "0"), ("cores_per_rank", "0")],
+)
+def test_the_judge_refuses_a_setting_that_would_switch_a_condition_off(
+    tmp_path, capsys, option, value
+):
+    """Nothing is more than NaN times slower: with such a limit, given by hand, any rank would pass."""
+    with pytest.raises(SystemExit, match="2"):
+        judge(tmp_path, **{option: value})
+    assert f"--{option.replace('_', '-')}" in capsys.readouterr().err
+    assert not (tmp_path / NODE_CHECK_RECORD).exists()
+
+
 def test_the_judge_writes_the_record_removes_the_measurements_and_exits_3(tmp_path):
     """A measurement that is not one fails the check; the record stays and the measurements go."""
     folder = tmp_path / NODE_CHECK_PROBES
@@ -317,20 +362,7 @@ def test_the_judge_writes_the_record_removes_the_measurements_and_exits_3(tmp_pa
     for probe in healthy(2, 2):
         (folder / f"{probe['host']}-{probe['pid']}.json").write_text(json.dumps(probe))
     (folder / "node0-9.json").write_text('{"rank": 1')
-    exit_code = node_check._judge(  # noqa: SLF001 -- the judge the run script calls
-        [
-            str(tmp_path),
-            "--ranks",
-            "2",
-            "--cores-per-rank",
-            "2",
-            "--slowdown-limit",
-            "3.0",
-            "--launch-exit-code",
-            "0",
-        ]
-    )
-    assert exit_code == FAILED_EXIT_CODE == 3
+    assert judge(tmp_path) == FAILED_EXIT_CODE == 3
     assert not folder.exists()
     record = read_json(tmp_path / NODE_CHECK_RECORD)
     assert record["schema"] == "scgsim.palace.node-check.v1"
@@ -341,7 +373,10 @@ def test_the_judge_writes_the_record_removes_the_measurements_and_exits_3(tmp_pa
 @pytest.mark.parametrize("field", ["cpu_s", "memory_s"])
 @pytest.mark.parametrize(
     "time",
-    [0, -1.0, math.nan, math.inf, pytest.param(10**309, id="huge"), True, "1", None],
+    [
+        *(0, -1.0, math.nan, math.inf, True, "1", None),
+        *(LAUNCH_TIMEOUT_S + 1, 1e308, pytest.param(10**309, id="huge")),
+    ],
 )
 def test_a_time_no_rank_can_take_is_no_measurement(tmp_path, field, time):
     """A zero would be the reference and a NaN compares with nothing: either would pass the slow rank 3."""
@@ -353,6 +388,22 @@ def test_a_time_no_rank_can_take_is_no_measurement(tmp_path, field, time):
     found, unreadable = node_check._read_probes(tmp_path)  # noqa: SLF001 -- the reader the judge calls
     assert unreadable == ["1000.json"]
     assert [probe["rank"] for probe in found] == [1, 2, 3]
+
+
+def test_impossible_times_of_most_ranks_do_not_hide_a_slow_node(tmp_path):
+    """Seven ranks at 1e308 s, doubled for a node with two ranks, made its reference infinite and passed it."""
+    folder = tmp_path / NODE_CHECK_PROBES
+    folder.mkdir(parents=True)
+    probes = job_of_nodes((2, 100), *[(1, 1e308)] * 7)
+    for probe in probes:
+        (folder / f"{probe['host']}-{probe['pid']}.json").write_text(json.dumps(probe))
+    assert judge(tmp_path, ranks=9, cores_per_rank=1) == FAILED_EXIT_CODE
+    text = (tmp_path / NODE_CHECK_RECORD).read_text()
+    assert not re.search("Infinity|NaN", text)
+    unread = [
+        line for line in json.loads(text)["problems"] if "could not be read" in line
+    ]
+    assert len(unread) == 7
 
 
 # ---- The setting ---------------------------------------------------------------------------------------

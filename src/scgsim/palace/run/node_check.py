@@ -33,6 +33,8 @@ writes what it found into ``NODE_CHECK_PROBES``.
    So a slow node with fewer ranks is held against the times of a full one: where healthy copies take 4 s on a
    node with 48 ranks and 1 s on one with 16, the ranks of the latter fail above ``L`` times 4 s, not 1 s.
 
+A measurement that cannot be read, or holds a time that no rank can take, fails the check too (``_is_probe``).
+
 It writes ``NODE_CHECK_RECORD``, removes the measurements, prints one line per failing rank and a last line with
 the verdict, and exits 0 when the check passed and ``FAILED_EXIT_CODE`` when it failed.  ``L`` is a limit on the
 machine's health, not a scientific threshold: it tells a node an order of magnitude slow from the few per cent by
@@ -80,7 +82,8 @@ START_DELAY_S = 25
 """How far ahead of the launch the script sets the common start time: time for the launcher to start every rank.
 A check of 70 ranks on 10 nodes took about 35 s in all."""
 LAUNCH_TIMEOUT_S = 120
-"""How long the script lets the launcher run the probes before ending it; a rank that hangs is then missing."""
+"""How long the script lets the launcher run the probes before ending it; a rank that hangs is then missing, and
+no time that a rank reports is longer."""
 SLOT_S = 10.0
 """The length of each timed slot: the loop's from the start time, the copy's from one slot later."""
 CPU_ITERATIONS = 15_000_000
@@ -205,6 +208,10 @@ def _judge(argv: list[str]) -> int:
     parser.add_argument("--slowdown-limit", type=float, required=True)
     parser.add_argument("--launch-exit-code", type=int, required=True)
     args = parser.parse_args(argv)
+    if min(args.ranks, args.cores_per_rank) < 1:
+        parser.error("--ranks and --cores-per-rank must be at least 1")
+    if not is_slowdown_limit(args.slowdown_limit):
+        parser.error("--slowdown-limit must be a finite number more than 1")
     root = args.run_dir.expanduser().resolve()
     probes, unreadable = _read_probes(root / NODE_CHECK_PROBES)
     record = node_check_record(
@@ -220,6 +227,11 @@ def _judge(argv: list[str]) -> int:
     for line in verdict_lines(record):
         print(line, file=sys.stderr if record["verdict"] == "failed" else sys.stdout)
     return 0 if record["verdict"] == "passed" else FAILED_EXIT_CODE
+
+
+def is_slowdown_limit(value: object) -> bool:
+    """Whether ``value`` can be the limit: a finite number more than 1, as healthy ranks differ a little."""
+    return _is_finite(value) and value > 1
 
 
 def _read_probes(folder: Path) -> tuple[list[RankProbe], list[str]]:
@@ -240,7 +252,10 @@ def _read_probes(folder: Path) -> tuple[list[RankProbe], list[str]]:
 
 
 def _is_probe(payload: object) -> TypeGuard[RankProbe]:
-    """Whether ``payload`` has every field of a ``RankProbe``, each of its type and each time a possible one."""
+    """Whether ``payload`` has every field of a ``RankProbe``, each of its type and each time a possible one.
+
+    A timed phase takes more than 0 s, and less than the launcher has for the whole check.
+    """
     if not isinstance(payload, dict):
         return False
     rank, cores = payload.get("rank"), payload.get("cores")
@@ -253,13 +268,13 @@ def _is_probe(payload: object) -> TypeGuard[RankProbe]:
         and all(_is_count(core) for core in cores)
         and _is_finite(late)
         and all(
-            _is_finite(payload.get(field)) and payload[field] > 0
+            _is_finite(payload.get(field)) and 0 < payload[field] <= LAUNCH_TIMEOUT_S
             for field, _ in _PHASES
         )
     )
 
 
-def _is_finite(value: object) -> bool:
+def _is_finite(value: object) -> TypeGuard[float]:
     """Whether ``value`` is a number that is finite as a float, and not a boolean."""
     return (
         isinstance(value, (int, float))

@@ -149,6 +149,10 @@ check fails when
    times its reference, 3 unless you set it. The reference is the time that the
    fastest quarter of the ranks stay within.
 
+It also fails when a measurement cannot be read, or holds a time that no rank
+can take: 0 s or less, or more than the 120 s the launcher has. The log then
+names the measurement's file, which begins with the name of its node.
+
 The ranks on one node share its memory, so on a node with more ranks each
 healthy rank copies more slowly. For the copies, the time of a rank on a node
 with fewer ranks therefore counts as longer, by the ratio of the two numbers
@@ -160,8 +164,9 @@ Take a node with 48 ranks where healthy copies take 4 s, and one with 16 ranks
 where they take 1 s. If the node with 16 becomes slow, its ranks are held
 against the 4 s of the full node: they fail above 12 s, and at 10 s, 10 times
 their usual time, they pass. If the node with 48 becomes slow, its ranks are
-held against 3 s and fail above 9 s. Put the same number of ranks on every node
-to avoid this. The short calculation shares nothing and is compared as it is.
+held against 3 s and fail above 9 s. A limit below 4/3 fails this job when it
+is healthy, since its full node takes 4 s against a reference of 3 s. Put the
+same number of ranks on every node to avoid all this. The short calculation shares nothing and is compared as it is.
 
 The check compares the ranks of one job with one another, so it needs healthy
 ones among them. With the same number of ranks on every node, it finds slow
