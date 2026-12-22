@@ -1,3 +1,4 @@
+# long-file: the layout, the record schemas and the problems of a run folder travel to the solver host as one text in each standalone script.
 """The Palace run folder: where each file lives, the schema of each record, and what each problem writes.
 
 Every Palace stage that writes or reads a run folder takes a file's path, a record's schema and a problem's
@@ -11,6 +12,8 @@ outputs from here.  A path is relative to the run folder, in POSIX form::
     metadata/mesh_manifest.json         MESH_MANIFEST    (mesh)
     metadata/route_<a|b>_provenance.json  route_provenance(route) (mesh)
     metadata/reused_mesh.json           REUSED_MESH_RECORD (reuse_mesh), only for a run that reuses a returned mesh
+    metadata/source_handoff.json        SOURCE_HANDOFF_RECORD (handoff_package), only for a run prepared from a
+                                        handoff package of another computer
     metadata/palace_index_map.json      INDEX_MAP        (config), with the problem's other metadata files
     metadata/palace_convergence_plan.json  CONVERGENCE_PLAN (config), only when convergence is declared
     metadata/surface_epr_correction.json  SURFACE_EPR_CORRECTION (config), only for an Electrostatic plan with one
@@ -64,6 +67,9 @@ REUSED_MESH_RECORD = "metadata/reused_mesh.json"
 """Where the mesh input of a run that reuses a returned run's mesh comes from (schema ``REUSED_MESH_SCHEMA``):
 the returned run, its pass, the mesh's SHA-256 and the lumped values that changed.  ``EigenmodeSim.reuse_mesh``
 writes it in place of a mesh; a run folder without it meshed its own ``palace.msh``."""
+SOURCE_HANDOFF_RECORD = "metadata/source_handoff.json"
+"""The handoff package a run folder was prepared from (schema ``SOURCE_HANDOFF_SCHEMA``, ``SourceHandoff``).
+``HandoffPackage.prepare_handoff`` writes it; a run folder without it was meshed and configured where it is."""
 INDEX_MAP = "metadata/palace_index_map.json"
 MATERIAL_RESOLUTION = "metadata/palace_material_resolution.json"
 PORT_INFORMATION = "metadata/port_information.json"
@@ -113,7 +119,12 @@ ADAPTED_MESH_SUFFIXES = (".meshgz", ".mesh")
 """The suffixes of the adapted mesh Palace 0.18.1 saves: the ``Model.Mesh`` stem plus ``.meshgz`` when it was built
 with zlib, ``.mesh`` otherwise."""
 
-SEALED_WHEN_PRESENT = (CONVERGENCE_PLAN, SURFACE_EPR_CORRECTION, REUSED_MESH_RECORD)
+SEALED_WHEN_PRESENT = (
+    CONVERGENCE_PLAN,
+    SURFACE_EPR_CORRECTION,
+    REUSED_MESH_RECORD,
+    SOURCE_HANDOFF_RECORD,
+)
 """The inputs the handoff hashes after ``sealed_inputs`` when the run folder has them; a reader refuses one
 that is present but not hashed."""
 
@@ -126,21 +137,28 @@ def sealed_inputs(mesh: str) -> tuple[str, ...]:
     return (mesh, CONFIG, MESH_MANIFEST, INDEX_MAP)
 
 
+MESH_INPUTS = (
+    MESH,
+    *(f"{Path(MESH).stem}{suffix}" for suffix in ADAPTED_MESH_SUFFIXES),
+)
+"""The names a mesh input can have: the mesh this run folder built, or an adapted mesh Palace saved."""
+
+
 def mesh_input(reused_mesh: Mapping[str, Any] | None) -> str:
     """The mesh input of a run folder: ``MESH``, or the file its reused-mesh record names.
 
-    ``reused_mesh`` is the folder's ``REUSED_MESH_RECORD``, None when it has none.  A record whose mesh is not a
-    file of the run folder's top level is refused.
+    ``reused_mesh`` is the folder's ``REUSED_MESH_RECORD``, None when it has none.  The run script names the mesh,
+    so a record that names anything but one of ``MESH_INPUTS`` is refused.
     """
     if reused_mesh is None:
         return MESH
     mesh = reused_mesh.get("mesh")
     name = mesh.get("path") if isinstance(mesh, Mapping) else None
-    if not isinstance(name, str) or not name or Path(name).name != name:
+    if not isinstance(name, str) or name not in MESH_INPUTS:
         raise ValueError(
             refused(
                 f"{REUSED_MESH_RECORD} mesh.path {name!r}",
-                "must name a file at the top of the run folder",
+                f"must name a mesh at the top of the run folder, one of {MESH_INPUTS}",
                 WHERE_RUN_FOLDER,
             )
         )
@@ -228,6 +246,24 @@ REUSED_MESH_SCHEMA = "scgsim.palace.reused-mesh.v1"
 """The schema of ``REUSED_MESH_RECORD``."""
 NODE_CHECK_SCHEMA = "scgsim.palace.node-check.v1"
 """The schema of ``NODE_CHECK_RECORD``."""
+SOURCE_HANDOFF_SCHEMA = "scgsim.palace.source-handoff.v1"
+"""The schema of ``SOURCE_HANDOFF_RECORD``."""
+
+
+class SourceHandoff(TypedDict):
+    """The handoff package a run folder was prepared from, as ``SOURCE_HANDOFF_RECORD`` holds it.
+
+    ``handoff_id`` is the package's own id, ``scgsim_version`` the SCGSim that prepared it, and the two SHA-256
+    values are of the archive and of the resource record as they were checked.  It names no time, computer or
+    folder: the record is hashed into the new handoff id, and the same package prepared again with the same
+    settings has the same id.
+    """
+
+    schema: str
+    handoff_id: str
+    scgsim_version: str
+    archive_sha256: str
+    resource_record_sha256: str
 
 
 def collects_adapted_meshes(palace_identity: Any) -> bool:
@@ -353,6 +389,34 @@ class NodeCheckSetting(TypedDict):
     enabled: bool
     decided_by: NodeCheckDecider
     slowdown_limit: float | None
+
+
+EXPECTED_PALACE = "expected_palace"
+"""The field that holds a ``PalacePin`` in the handoff metadata and its execution identity, and a
+``PalacePinCheck`` in the runtime-compatibility record; absent when the handoff pins no Palace."""
+
+
+class PalacePin(TypedDict):
+    """The Palace a handoff may run, by content: the SHA-256 of the executable it names and of Palace's binary.
+
+    The two are the same file, and the same value, for ``command_style`` ``binary``.
+    """
+
+    executable_sha256: str
+    binary_sha256: str
+
+
+class PalacePinCheck(TypedDict):
+    """What the dry-run step found when the handoff pins its Palace, in ``RUNTIME_COMPATIBILITY``.
+
+    An observed value is None when it could not be found, or was not looked for because the executable already
+    differed.  ``problem`` says why the check refused the Palace, None when it matched.
+    """
+
+    expected: PalacePin
+    observed: dict[str, str | None]
+    matched: bool
+    problem: str | None
 
 
 class NodeCheckSummary(NodeCheckSetting):

@@ -1,0 +1,298 @@
+"""How the run script starts Palace: the caller's settings of a handoff, each checked before a file is written.
+
+``execution_settings`` checks what ``prepare_handoff`` was called with and returns the ``ExecutionSettings`` the
+script, the records and the handoff id are made from.  A simulation and a handoff package take the same settings
+through it.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal, get_args
+
+from scgsim.contracts.palace_run_folder import NodeCheckSetting, PalacePin
+from scgsim.refusal import Declared, found_text
+
+from .node_check import SLOWDOWN_LIMIT
+
+WHERE_HANDOFF_CALL = "the call to prepare_handoff"
+"""Where a refused setting is set right."""
+
+HandoffProfile = Literal["direct-local", "slurm-single-node", "slurm-multi-node"]
+_NODE_CHECKED_PROFILES = {"slurm-multi-node"}
+"""The profiles whose script checks the nodes unless the caller says otherwise: a job of several nodes, where
+one bad node holds the whole job to its time limit."""
+
+
+@dataclass(frozen=True)
+class ExecutionSettings:
+    """How the run script starts Palace: the caller's profile, executable, resources and commands, checked.
+
+    The script and the handoff's execution identity are rendered from it.  ``node_check`` says whether the
+    script checks the nodes before the solve, and ``expected_palace`` which Palace it may start, None for any.
+    """
+
+    profile: HandoffProfile
+    executable: str
+    resources: Mapping[str, Any]
+    setup_commands: tuple[str, ...]
+    petsc_options: tuple[str, ...]
+    node_check: NodeCheckSetting
+    expected_palace: PalacePin | None = None
+
+    @property
+    def command_style(self) -> str:
+        """``binary`` (Palace's own executable) or ``wrapper`` (the ``palace`` launcher script)."""
+        return _command_style(self.resources)
+
+    def threads(self) -> int:
+        """The OpenMP threads per process: ``threads``, else Slurm's ``cpus_per_task``, else 1."""
+        resources = self.resources
+        return positive_int(
+            resources.get("threads", resources.get("cpus_per_task", 1)), "threads"
+        )
+
+    def processes(self) -> int:
+        """The MPI processes: ``processes``, else Slurm's ``ntasks``, else 1."""
+        resources = self.resources
+        return positive_int(
+            resources.get("processes", resources.get("ntasks", 1)), "processes"
+        )
+
+
+def execution_settings(  # noqa: PLR0913 -- the settings of the established public handoff API
+    *,
+    profile: str,
+    executable: str,
+    resources: Mapping[str, Any] | None = None,
+    setup_commands: Sequence[str] = (),
+    petsc_options: Sequence[str] = (),
+    node_check: bool | None = None,
+    node_check_slowdown_limit: float = SLOWDOWN_LIMIT,
+    expected_palace: Mapping[str, str] | None = None,
+) -> ExecutionSettings:
+    """Check the settings ``prepare_handoff`` was called with.
+
+    Raises:
+        ValueError: a setting is missing, unknown or out of range, or does not fit the profile.
+        TypeError: a setting is not of the kind it must be.
+    """
+    checked_profile = _profile(profile)
+    checked_executable = single_line(executable, "executable")
+    checked_resources = _resources(checked_profile, resources)
+    return ExecutionSettings(
+        profile=checked_profile,
+        executable=checked_executable,
+        resources=checked_resources,
+        setup_commands=tuple(
+            single_line(command, "setup command") for command in setup_commands
+        ),
+        petsc_options=tuple(
+            single_line(option, "PETSc option") for option in petsc_options
+        ),
+        node_check=_node_check_setting(
+            checked_profile, node_check, node_check_slowdown_limit
+        ),
+        expected_palace=_palace_pin(_command_style(checked_resources), expected_palace),
+    )
+
+
+def _profile(profile: str) -> HandoffProfile:
+    """``profile`` as one of the profiles SCGSim writes a script for."""
+    for name in get_args(HandoffProfile):
+        if name == profile:
+            return name
+    raise ValueError(
+        Declared(f"handoff profile {profile!r}", WHERE_HANDOFF_CALL).refusal(
+            f"is not supported: use one of {list(get_args(HandoffProfile))}"
+        )
+    )
+
+
+def _command_style(resources: Mapping[str, Any]) -> str:
+    """The checked resources' ``command_style``, ``binary`` when they give none."""
+    return str(resources.get("command_style", "binary"))
+
+
+def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The resources of ``profile``, with every count the profile needs."""
+    if not isinstance(resources, Mapping) or not resources:
+        raise ValueError(
+            Declared(
+                "handoff requires caller-supplied resources", WHERE_HANDOFF_CALL
+            ).refusal(found_text(resources))
+        )
+    result = dict(resources)
+    if profile == "direct-local":
+        positive_int(result.get("threads", 1), "resources.threads")
+        positive_int(result.get("processes", 1), "resources.processes")
+    else:
+        positive_int(result.get("ntasks"), "resources.ntasks")
+        positive_int(result.get("cpus_per_task"), "resources.cpus_per_task")
+        nodes = positive_int(result.get("nodes"), "resources.nodes")
+        if profile == "slurm-single-node" and nodes != 1:
+            raise ValueError(
+                Declared(
+                    "slurm-single-node is a single-node profile and requires resources.nodes=1",
+                    WHERE_HANDOFF_CALL,
+                ).refusal(found_text(nodes))
+            )
+        if profile == "slurm-multi-node":
+            if nodes < 2:
+                raise ValueError(
+                    Declared(
+                        "slurm-multi-node is a multi-node profile and requires resources.nodes >= 2",
+                        WHERE_HANDOFF_CALL,
+                    ).refusal(found_text(nodes))
+                )
+            if not any(key in result for key in ("mem", "mem_per_cpu")):
+                raise ValueError(
+                    Declared(
+                        "slurm-multi-node requires caller-supplied high-memory resource (mem or mem_per_cpu)",
+                        WHERE_HANDOFF_CALL,
+                    ).refusal(found_text(sorted(result)))
+                )
+    style = result.get("command_style", "binary")
+    if style not in {"binary", "wrapper"}:
+        raise ValueError(
+            Declared(
+                "resources.command_style must be 'binary' or 'wrapper'",
+                WHERE_HANDOFF_CALL,
+            ).refusal(found_text(style))
+        )
+    if profile != "direct-local" and style == "wrapper":
+        raise ValueError(
+            Declared("resources.command_style='wrapper'", WHERE_HANDOFF_CALL).refusal(
+                f"is supported only for direct-local; profile {profile!r} requires 'binary'"
+            )
+        )
+    return result
+
+
+def _node_check_setting(
+    profile: str, requested: Any, slowdown_limit: Any
+) -> NodeCheckSetting:
+    """Whether the script checks the nodes, who decided it, and the limit; a check that cannot run is refused.
+
+    The limit is a ratio to the median of all ranks, so a limit of 1 or less fails about half the ranks of any
+    job, however healthy: it must be more than 1.
+    """
+    if requested is not None and not isinstance(requested, bool):
+        raise TypeError(
+            Declared("node_check", WHERE_HANDOFF_CALL).refusal(
+                f"must be True, False or None (the profile's default), {found_text(requested)}"
+            )
+        )
+    if (
+        isinstance(slowdown_limit, bool)
+        or not isinstance(slowdown_limit, (int, float))
+        or not math.isfinite(slowdown_limit)
+        or slowdown_limit <= 1
+    ):
+        raise ValueError(
+            Declared("node_check_slowdown_limit", WHERE_HANDOFF_CALL).refusal(
+                "must be a number more than 1: a rank fails when it is that many times slower than the median "
+                f"of all ranks, so at 1 or less half the ranks fail, {found_text(slowdown_limit)}"
+            )
+        )
+    if requested and profile == "direct-local":
+        raise ValueError(
+            Declared("node_check=True", WHERE_HANDOFF_CALL).refusal(
+                "needs a Slurm profile: direct-local starts Palace with no launcher to start one check per "
+                "rank; pass profile='slurm-single-node' or 'slurm-multi-node', or leave node_check out"
+            )
+        )
+    enabled = profile in _NODE_CHECKED_PROFILES if requested is None else requested
+    return {
+        "enabled": enabled,
+        "decided_by": "profile" if requested is None else "caller",
+        "slowdown_limit": float(slowdown_limit) if enabled else None,
+    }
+
+
+_PIN_KEYS = ("executable_sha256", "binary_sha256")
+"""The keys of ``expected_palace``, as ``PalacePin`` records them."""
+
+
+def _palace_pin(
+    command_style: str, expected_palace: Mapping[str, str] | None
+) -> PalacePin | None:
+    """The Palace the script may start, by SHA-256; None when the caller pins none.
+
+    ``binary_sha256`` is always needed.  A wrapper is a file of its own, so it needs ``executable_sha256`` too;
+    without one the executable is the binary, and both fields record its one value, so that giving it once or
+    twice makes the same handoff id.
+    """
+    if expected_palace is None:
+        return None
+    declared = Declared("expected_palace", WHERE_HANDOFF_CALL)
+    if not isinstance(expected_palace, Mapping):
+        raise TypeError(
+            declared.refusal(
+                f"must be a mapping of {_PIN_KEYS}, {found_text(expected_palace)}"
+            )
+        )
+    if unknown := sorted(set(map(str, expected_palace)) - set(_PIN_KEYS)):
+        raise ValueError(
+            declared.refusal(f"has unknown keys {unknown}; it takes {_PIN_KEYS}")
+        )
+    for key, value in expected_palace.items():
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise ValueError(
+                declared.refusal(
+                    f"{key} must be a SHA-256 as sha256sum prints it, 64 lowercase hex digits; {found_text(value)}"
+                )
+            )
+    binary = expected_palace.get("binary_sha256")
+    if binary is None:
+        raise ValueError(
+            declared.refusal(
+                "must give binary_sha256, the SHA-256 of the Palace binary that solves"
+            )
+        )
+    executable = expected_palace.get("executable_sha256")
+    if command_style == "wrapper" and executable is None:
+        raise ValueError(
+            declared.refusal(
+                "must give executable_sha256 too: with command_style='wrapper' the executable is the palace "
+                "script, not the binary it starts"
+            )
+        )
+    if command_style == "binary" and executable not in {None, binary}:
+        raise ValueError(
+            declared.refusal(
+                "executable_sha256 must equal binary_sha256 or be left out: with command_style='binary' the "
+                f"executable is the binary; {found_text(executable, binary)}"
+            )
+        )
+    return {"executable_sha256": executable or binary, "binary_sha256": binary}
+
+
+def positive_int(value: Any, field: str) -> int:
+    """Require a positive integer value for a named resource field."""
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise ValueError(
+            Declared(f"{field}", WHERE_HANDOFF_CALL).refusal(
+                "must be a positive integer"
+            )
+        )
+    return value
+
+
+def single_line(value: str, field: str) -> str:
+    """Require non-empty single-line text for a shell or resource field."""
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or "\n" in value
+        or "\r" in value
+    ):
+        raise ValueError(
+            Declared(f"{field}", WHERE_HANDOFF_CALL).refusal(
+                "must be non-empty single-line text"
+            )
+        )
+    return value

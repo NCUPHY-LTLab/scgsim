@@ -1,7 +1,7 @@
 """The node check before a Slurm job's solve: its verdict, its setting, and the run script that runs it.
 
 The verdict tests give the judge (``scgsim.palace.run.node_check``) the ranks' measurements directly.  The
-handoff tests prepare real run-folder files with ``prepare_handoff`` on opaque mesh and config bytes, as
+handoff tests prepare real run-folder files with ``write_handoff`` on opaque mesh and config bytes, as
 ``test_palace_current_release`` does: no mesh, solver or native result is claimed.  The script tests run the
 generated script for real with a ``python3`` that sees only the standard library, an ``srun`` stand-in that
 records its arguments and reports the ranks' measurements (``palace_node_check_support``), and a ``palace``
@@ -33,16 +33,16 @@ from scgsim.contracts.palace_run_folder import (
     sha256,
     solver_log,
 )
-from scgsim.palace.mesh.build import MeshBuildResult
 from scgsim.palace.results.inspection import failure_diagnosis
 from scgsim.palace.run import node_check
-from scgsim.palace.run.handoff import prepare_handoff
+from scgsim.palace.run.handoff import write_handoff
 from scgsim.palace.run.node_check import (
     FAILED_EXIT_CODE,
     START_DELAY_S,
     node_check_record,
     verdict_lines,
 )
+from scgsim.palace.run.settings import execution_settings
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
@@ -223,7 +223,7 @@ def test_the_judge_writes_the_record_removes_the_measurements_and_exits_3(tmp_pa
 # ---- The setting ---------------------------------------------------------------------------------------
 
 
-def opaque_run(tmp_path: Path) -> MeshBuildResult:
+def opaque_run(tmp_path: Path) -> Path:
     """A run folder of opaque bytes with every file the handoff reads; nothing in it was meshed or solved."""
     run_dir = tmp_path / "prepared"
     metadata = run_dir / "metadata"
@@ -233,40 +233,24 @@ def opaque_run(tmp_path: Path) -> MeshBuildResult:
         '{"Problem":{"Type":"Eigenmode"},"Boundaries":{}}\n'
     )
     (metadata / "mesh_manifest.json").write_text('{"route":"B"}\n')
-    (metadata / "provenance.json").write_text('{"route":"B"}\n')
+    (metadata / "route_b_provenance.json").write_text('{"route":"B"}\n')
     (metadata / "palace_index_map.json").write_text(
         '{"schema_version":1,"entries":[]}\n'
     )
-    return opaque_run_of(run_dir)
-
-
-def opaque_run_of(run_dir: Path) -> MeshBuildResult:
-    """The mesh result of a run folder ``opaque_run`` wrote."""
-    metadata = run_dir / "metadata"
-    return MeshBuildResult(
-        output_dir=run_dir,
-        mesh_path=run_dir / "palace.msh",
-        groups={},
-        mesh_manifest_path=metadata / "mesh_manifest.json",
-        provenance_path=metadata / "provenance.json",
-        stack_path=metadata / "stack.json",
-        xao_path=run_dir / "geometry.xao",
-        sidecar_path=metadata / "sidecar.json",
-        quality_report_path=run_dir / "mesh" / "quality.json",
-    )
+    return run_dir
 
 
 def handoff(tmp_path, profile="slurm-multi-node", resources=None, **options):
-    """``prepare_handoff`` of the opaque run folder for ``profile``, with a ``palace`` stand-in as executable."""
-    mesh_result = opaque_run(tmp_path)
-    return prepare_handoff(
-        profile=profile,
-        mesh_result=mesh_result,
-        config_path=mesh_result.output_dir / "config.json",
-        executable=str(write_palace(tmp_path / "bin")),
-        resources=resources or MULTI_NODE,
+    """``write_handoff`` of the opaque run folder for ``profile``, with a ``palace`` stand-in as executable."""
+    return write_handoff(
+        opaque_run(tmp_path),
         problem="Eigenmode",
-        **options,
+        execution=execution_settings(
+            profile=profile,
+            executable=str(write_palace(tmp_path / "bin")),
+            resources=resources or MULTI_NODE,
+            **options,
+        ),
     )
 
 
@@ -533,14 +517,15 @@ def test_a_handoff_prepared_again_without_the_check_keeps_nothing_of_it(tmp_path
     run_script(tmp_path, plan, ranks)
     (plan.run_dir / NODE_CHECK_PROBES).mkdir()
     assert (plan.run_dir / NODE_CHECK_RECORD).is_file()
-    again = prepare_handoff(
-        profile="slurm-multi-node",
-        mesh_result=opaque_run_of(plan.run_dir),
-        config_path=plan.run_dir / "config.json",
-        executable=str(tmp_path / "bin" / "palace-x86_64.bin"),
-        resources=MULTI_NODE,
+    again = write_handoff(
+        plan.run_dir,
         problem="Eigenmode",
-        node_check=False,
+        execution=execution_settings(
+            profile="slurm-multi-node",
+            executable=str(tmp_path / "bin" / "palace-x86_64.bin"),
+            resources=MULTI_NODE,
+            node_check=False,
+        ),
     )
     for name in (NODE_CHECK_SCRIPT, NODE_CHECK_RECORD, NODE_CHECK_PROBES):
         assert not (again.run_dir / name).exists(), name

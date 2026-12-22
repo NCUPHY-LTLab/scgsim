@@ -9,6 +9,7 @@ from typing import Any, Literal, NamedTuple, get_args
 from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA_NAME,
     NODE_CHECK_RECORD,
+    RUNTIME_COMPATIBILITY,
     ExecutionStage,
     confined_path,
     palace_problem,
@@ -28,6 +29,7 @@ from scgsim.palace.results.inspection_records import (
 )
 from scgsim.palace.results.receipt_contract import require_current_receipt
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
+from scgsim.palace.run.returned_receipt import OTHER_PALACE_EXIT_CODE
 from scgsim.refusal import Declared, found_text
 
 
@@ -392,6 +394,15 @@ def _failure_cause(
             "The node check before the solve failed: a rank was missing, had fewer CPUs than allocated, shared "
             f"one with another rank or was far slower than the others ({NODE_CHECK_RECORD} names it); the solver "
             "was not invoked.",
+        )
+    if (
+        state.stage == "config_compatibility"
+        and state.preflight_exit_code == OTHER_PALACE_EXIT_CODE
+    ):
+        return _FailureCause(
+            "config_compatibility",
+            "The Palace found is not the one the handoff pins with expected_palace "
+            f"({RUNTIME_COMPATIBILITY} holds both SHA-256 values); the solver was not invoked.",
         )
     if state.stage == "config_compatibility" and state.preflight_exit_code != 0:
         return _FailureCause(

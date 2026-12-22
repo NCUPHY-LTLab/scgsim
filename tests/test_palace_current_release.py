@@ -6,13 +6,13 @@ import subprocess
 
 import pytest
 
-from scgsim.palace.mesh.build import MeshBuildResult
 from scgsim.palace.results.runtime_contract import (
     validate_palace_identity,
     validate_runtime_compatibility,
 )
 from scgsim.palace.run import returned_receipt
-from scgsim.palace.run.handoff import prepare_handoff
+from scgsim.palace.run.handoff import write_handoff
+from scgsim.palace.run.settings import execution_settings
 
 OFFICIAL_COMMIT = "0dc74cdf8c36c58b69b21c4a06e816048ec0b83f"
 
@@ -150,29 +150,19 @@ def test_new_handoff_uses_explicit_native_compatibility_and_records_identity(tmp
     config.write_text('{"Problem":{"Type":"Eigenmode"}}\n')
     manifest = metadata / "mesh_manifest.json"
     manifest.write_text('{"route":"B"}\n')
-    provenance = metadata / "provenance.json"
+    provenance = metadata / "route_b_provenance.json"
     provenance.write_text('{"route":"B"}\n')
     (metadata / "palace_index_map.json").write_text(
         '{"schema_version":1,"entries":[]}\n'
     )
-    mesh_result = MeshBuildResult(
-        output_dir=run_dir,
-        mesh_path=mesh,
-        groups={},
-        mesh_manifest_path=manifest,
-        provenance_path=provenance,
-        stack_path=metadata / "stack.json",
-        xao_path=run_dir / "geometry.xao",
-        sidecar_path=metadata / "sidecar.json",
-        quality_report_path=run_dir / "mesh" / "quality.json",
-    )
-    plan = prepare_handoff(
-        profile="direct-local",
-        mesh_result=mesh_result,
-        config_path=config,
-        executable="palace",
-        resources={"processes": 1, "threads": 1},
+    plan = write_handoff(
+        run_dir,
         problem="Eigenmode",
+        execution=execution_settings(
+            profile="direct-local",
+            executable="palace",
+            resources={"processes": 1, "threads": 1},
+        ),
     )
     handoff = json.loads(plan.metadata_path.read_text())
     run = json.loads(plan.run_metadata_path.read_text())

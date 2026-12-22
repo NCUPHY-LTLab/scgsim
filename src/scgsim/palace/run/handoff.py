@@ -5,14 +5,13 @@ Portions adapted from gsim portable fixes, revision 8cf5fa79fa3abb176940dbfc520f
 
 from __future__ import annotations
 
-import math
 import shutil
 import tarfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any, Literal, cast, get_args
+from typing import Any, Literal, NamedTuple
 
 from scgsim.contracts.palace_run_folder import (
     ARCHIVE_MANIFEST,
@@ -22,9 +21,11 @@ from scgsim.contracts.palace_run_folder import (
     CONVERGENCE_PLAN,
     CONVERGENCE_RUNNER,
     DIRECT_LOCAL_SCRIPT,
+    EXPECTED_PALACE,
     HANDOFF_METADATA,
     INDEX_MAP,
     LOGS_DIR,
+    MESH_MANIFEST,
     METADATA_DIR,
     NODE_CHECK_PROBES,
     NODE_CHECK_RECORD,
@@ -33,15 +34,16 @@ from scgsim.contracts.palace_run_folder import (
     RECORDER,
     RESOURCE_RECORD,
     RETURNED_RECEIPT,
+    REUSED_MESH_RECORD,
     RUN_METADATA,
     RUN_RECORD_SCHEMA_VERSION,
     RUNTIME_COMPATIBILITY,
     SEALED_WHEN_PRESENT,
     SLURM_SCRIPT,
     HandoffIdentity,
-    NodeCheckSetting,
-    ProblemName,
+    mesh_input,
     read_json,
+    route_provenance,
     script_name,
     sha256,
     solver_log,
@@ -49,7 +51,6 @@ from scgsim.contracts.palace_run_folder import (
 )
 from scgsim.refusal import ENVIRONMENT, Declared, found_text
 
-from ..mesh.build import MeshBuildResult
 from ..mesh.manifest import SGB_RUNTIME_AUTHORITY
 from . import convergence_runner, node_check, returned_receipt
 from .archive import (
@@ -58,21 +59,14 @@ from .archive import (
     sibling_run_archive_path,
     sibling_run_archive_relative,
 )
-from .node_check import SLOWDOWN_LIMIT
-from .script import ExecutionSettings, positive_int, render_script, single_line
+from .script import render_script
+from .settings import ExecutionSettings, HandoffProfile
 from .standalone_copy import write_standalone
 
 _WHERE_MESH_THEN_CONFIG = (
     "the run folder: call mesh() and write_config() before prepare_handoff()"
 )
 
-_WHERE_HANDOFF_CALL = "the call to prepare_handoff"
-
-HandoffProfile = Literal["direct-local", "slurm-single-node", "slurm-multi-node"]
-_PROFILES = {"direct-local", "slurm-single-node", "slurm-multi-node"}
-_NODE_CHECKED_PROFILES = {"slurm-multi-node"}
-"""The profiles whose script checks the nodes unless the caller says otherwise: a job of several nodes, where
-one bad node holds the whole job to its time limit."""
 PORTABLE_HANDOFF_SHA = "8cf5fa79fa3abb176940dbfc520ff34a44f4770e"
 
 
@@ -102,6 +96,7 @@ class _HandoffPaths:
     run_dir: Path
     config: Path
     mesh: Path
+    mesh_manifest: Path
     index_map: Path
     script: Path
     metadata: Path
@@ -115,15 +110,15 @@ class _HandoffPaths:
     node_check: Path
 
     @classmethod
-    def of(
-        cls, mesh_result: MeshBuildResult, config_path: Path, profile: str
-    ) -> _HandoffPaths:
-        """The paths of a handoff of ``mesh_result`` and ``config_path`` for ``profile``."""
-        run_dir = mesh_result.output_dir
+    def of(cls, run_dir: Path, profile: str) -> _HandoffPaths:
+        """The paths of a handoff of the run folder ``run_dir`` for ``profile``; only a reused-mesh record is read."""
+        reused_mesh = run_dir / REUSED_MESH_RECORD
+        mesh = mesh_input(read_json(reused_mesh) if reused_mesh.is_file() else None)
         return cls(
             run_dir=run_dir,
-            config=config_path,
-            mesh=mesh_result.mesh_path,
+            config=run_dir / CONFIG,
+            mesh=run_dir / mesh,
+            mesh_manifest=run_dir / MESH_MANIFEST,
             index_map=run_dir / INDEX_MAP,
             script=run_dir / script_name(profile),
             metadata=run_dir / HANDOFF_METADATA,
@@ -164,70 +159,48 @@ class _PreparedArtifacts:
         return {} if self.thin_film is None else {"route_a_thin_film": self.thin_film}
 
 
-def prepare_handoff(  # noqa: PLR0913 -- established public handoff API
-    *,
-    profile: str,
-    mesh_result: MeshBuildResult,
-    config_path: Path,
-    executable: str,
-    resources: Mapping[str, Any] | None = None,
-    setup_commands: Sequence[str] = (),
-    petsc_options: Sequence[str] = (),
-    problem: ProblemName,
-    node_check: bool | None = None,
-    node_check_slowdown_limit: float = SLOWDOWN_LIMIT,
+def write_handoff(
+    run_dir: Path, *, problem: str, execution: ExecutionSettings
 ) -> HandoffPlan:
-    """Write the run script, metadata, receipt recorder and archive; the caller names the executable and the resources.
+    """Write the run script, metadata, receipt recorder and archive of the meshed and configured ``run_dir``.
 
-    ``node_check`` turns on the check of the job's nodes before the solve (``scgsim.palace.run.node_check``);
-    None leaves it to the profile, on for ``slurm-multi-node`` and off otherwise.  A rank fails it when its
-    loop or memory copy takes more than ``node_check_slowdown_limit`` times the median of all ranks.  Nothing
-    here starts Palace.
+    ``execution`` is what ``execution_settings`` made of the caller's settings.  Nothing here starts Palace.
     """
-    if profile not in _PROFILES:
-        raise ValueError(
-            Declared(f"handoff profile {profile!r}", _WHERE_HANDOFF_CALL).refusal(
-                f"is not supported: use one of {list(get_args(HandoffProfile))}"
-            )
-        )
-    if not config_path.is_file() or not mesh_result.mesh_path.is_file():
+    paths = _HandoffPaths.of(run_dir, execution.profile)
+    if not paths.config.is_file() or not paths.mesh.is_file():
         raise FileNotFoundError(
             Declared("handoff", _WHERE_MESH_THEN_CONFIG).refusal(
-                f"requires existing {CONFIG} and {mesh_result.mesh_path.name}"
+                f"requires existing {CONFIG} and {paths.mesh.name}"
             )
         )
-    executable = single_line(executable, "executable")
-    setup = tuple(single_line(command, "setup command") for command in setup_commands)
-    petsc = tuple(single_line(option, "PETSc option") for option in petsc_options)
-    execution = ExecutionSettings(
-        profile=profile,
-        executable=executable,
-        resources=_validate_resources(profile, resources),
-        setup_commands=setup,
-        petsc_options=petsc,
-        node_check=_node_check_setting(profile, node_check, node_check_slowdown_limit),
-    )
-    paths = _HandoffPaths.of(mesh_result, config_path, profile)
     _prepare_run_folder(paths)
-    artifacts = _prepare_artifacts(execution, problem, mesh_result, paths)
+    artifacts = _prepare_artifacts(execution, problem, paths)
     _write_handoff_metadata(artifacts, execution, problem, paths)
     paths.resource_record.unlink(missing_ok=True)
     paths.archive.unlink(missing_ok=True)
     _create_archive(artifacts, execution, problem, paths)
+    return handoff_plan(run_dir, execution.profile, artifacts.handoff_id)
+
+
+def handoff_plan(
+    run_dir: Path, profile: HandoffProfile, handoff_id: str
+) -> HandoffPlan:
+    """The plan of the handoff ``handoff_id`` that ``write_handoff`` wrote in ``run_dir`` for ``profile``."""
+    paths = _HandoffPaths.of(run_dir, profile)
     return HandoffPlan(
-        cast(HandoffProfile, profile),
-        "prepared",
-        "manual_handoff",
-        artifacts.handoff_id,
-        paths.run_dir,
-        paths.script,
-        paths.metadata,
-        paths.run_metadata,
-        paths.resource_record,
-        paths.archive_manifest,
-        paths.archive,
-        paths.returned_receipt,
-        paths.recorder,
+        profile=profile,
+        status="prepared",
+        kind="manual_handoff",
+        handoff_id=handoff_id,
+        run_dir=paths.run_dir,
+        script_path=paths.script,
+        metadata_path=paths.metadata,
+        run_metadata_path=paths.run_metadata,
+        resource_record_path=paths.resource_record,
+        manifest_path=paths.archive_manifest,
+        archive_path=paths.archive,
+        returned_receipt_path=paths.returned_receipt,
+        returned_receipt_recorder_path=paths.recorder,
     )
 
 
@@ -257,7 +230,6 @@ def _prepare_run_folder(paths: _HandoffPaths) -> None:
 def _prepare_artifacts(
     execution: ExecutionSettings,
     problem: str,
-    mesh_result: MeshBuildResult,
     paths: _HandoffPaths,
 ) -> _PreparedArtifacts:
     """Bind inputs and prepare the standalone script and recorder before metadata."""
@@ -268,8 +240,7 @@ def _prepare_artifacts(
             )
         )
 
-    route = _route(mesh_result)
-    thin_film = _route_a_thin_film(mesh_result, route)
+    route, thin_film = _recorded_route(paths)
     sealed_when_present = [
         paths.run_dir / relative
         for relative in SEALED_WHEN_PRESENT
@@ -280,7 +251,7 @@ def _prepare_artifacts(
         (
             paths.mesh,
             paths.config,
-            mesh_result.mesh_manifest_path,
+            paths.mesh_manifest,
             paths.index_map,
             *sealed_when_present,
         ),
@@ -372,6 +343,7 @@ def _write_handoff_metadata(
             "palace_identity": artifacts.palace_identity,
             "source_revisions": artifacts.source_revisions,
             "execution_identity": artifacts.execution_identity,
+            **_pin_field(execution),
             "command": _redacted_command(execution),
             "setup_commands": list(execution.setup_commands),
             "petsc_options": list(execution.petsc_options),
@@ -493,103 +465,6 @@ def _read_back(
     }
 
 
-def _validate_resources(
-    profile: str, resources: Mapping[str, Any] | None
-) -> dict[str, Any]:
-    if not isinstance(resources, Mapping) or not resources:
-        raise ValueError(
-            Declared(
-                "handoff requires caller-supplied resources", _WHERE_HANDOFF_CALL
-            ).refusal(found_text(resources))
-        )
-    result = dict(resources)
-    if profile == "direct-local":
-        positive_int(result.get("threads", 1), "resources.threads")
-        positive_int(result.get("processes", 1), "resources.processes")
-    else:
-        positive_int(result.get("ntasks"), "resources.ntasks")
-        positive_int(result.get("cpus_per_task"), "resources.cpus_per_task")
-        nodes = positive_int(result.get("nodes"), "resources.nodes")
-        if profile == "slurm-single-node" and nodes != 1:
-            raise ValueError(
-                Declared(
-                    "slurm-single-node is a single-node profile and requires resources.nodes=1",
-                    _WHERE_HANDOFF_CALL,
-                ).refusal(found_text(nodes))
-            )
-        if profile == "slurm-multi-node":
-            if nodes < 2:
-                raise ValueError(
-                    Declared(
-                        "slurm-multi-node is a multi-node profile and requires resources.nodes >= 2",
-                        _WHERE_HANDOFF_CALL,
-                    ).refusal(found_text(nodes))
-                )
-            if not any(key in result for key in ("mem", "mem_per_cpu")):
-                raise ValueError(
-                    Declared(
-                        "slurm-multi-node requires caller-supplied high-memory resource (mem or mem_per_cpu)",
-                        _WHERE_HANDOFF_CALL,
-                    ).refusal(found_text(sorted(result)))
-                )
-    style = result.get("command_style", "binary")
-    if style not in {"binary", "wrapper"}:
-        raise ValueError(
-            Declared(
-                "resources.command_style must be 'binary' or 'wrapper'",
-                _WHERE_HANDOFF_CALL,
-            ).refusal(found_text(style))
-        )
-    if profile != "direct-local" and style == "wrapper":
-        raise ValueError(
-            Declared("resources.command_style='wrapper'", _WHERE_HANDOFF_CALL).refusal(
-                f"is supported only for direct-local; profile {profile!r} requires 'binary'"
-            )
-        )
-    return result
-
-
-def _node_check_setting(
-    profile: str, requested: Any, slowdown_limit: Any
-) -> NodeCheckSetting:
-    """Whether the script checks the nodes, who decided it, and the limit; a check that cannot run is refused.
-
-    The limit is a ratio to the median of all ranks, so a limit of 1 or less fails about half the ranks of any
-    job, however healthy: it must be more than 1.
-    """
-    if requested is not None and not isinstance(requested, bool):
-        raise TypeError(
-            Declared("node_check", _WHERE_HANDOFF_CALL).refusal(
-                f"must be True, False or None (the profile's default), {found_text(requested)}"
-            )
-        )
-    if (
-        isinstance(slowdown_limit, bool)
-        or not isinstance(slowdown_limit, (int, float))
-        or not math.isfinite(slowdown_limit)
-        or slowdown_limit <= 1
-    ):
-        raise ValueError(
-            Declared("node_check_slowdown_limit", _WHERE_HANDOFF_CALL).refusal(
-                "must be a number more than 1: a rank fails when it is that many times slower than the median "
-                f"of all ranks, so at 1 or less half the ranks fail, {found_text(slowdown_limit)}"
-            )
-        )
-    if requested and profile == "direct-local":
-        raise ValueError(
-            Declared("node_check=True", _WHERE_HANDOFF_CALL).refusal(
-                "needs a Slurm profile: direct-local starts Palace with no launcher to start one check per "
-                "rank; pass profile='slurm-single-node' or 'slurm-multi-node', or leave node_check out"
-            )
-        )
-    enabled = profile in _NODE_CHECKED_PROFILES if requested is None else requested
-    return {
-        "enabled": enabled,
-        "decided_by": "profile" if requested is None else "caller",
-        "slowdown_limit": float(slowdown_limit) if enabled else None,
-    }
-
-
 def _redacted_command(execution: ExecutionSettings) -> dict[str, Any]:
     """The solver command as the records show it: the script, the executable's name, the launcher."""
     profile = execution.profile
@@ -657,7 +532,14 @@ def _execution_identity(
             if execution.node_check["enabled"]
             else {}
         ),
+        **_pin_field(execution),
     }
+
+
+def _pin_field(execution: ExecutionSettings) -> dict[str, Any]:
+    """The ``expected_palace`` field of a record, empty when the handoff pins no Palace."""
+    pin = execution.expected_palace
+    return {} if pin is None else {EXPECTED_PALACE: pin}
 
 
 def _members(root: Path, *, exclude: set[Path]) -> list[dict[str, str | int]]:
@@ -692,45 +574,53 @@ def _hashes(paths: _HandoffPaths, files: Sequence[Path]) -> list[dict[str, str |
     ]
 
 
-def _route(mesh_result: MeshBuildResult) -> str:
-    route = read_json(mesh_result.provenance_path).get("route")
-    if route not in {"A", "B"}:
+class MeshRoute(NamedTuple):
+    """The route a mesh was built on, and the identity of its thin film, None on Route B."""
+
+    route: str
+    thin_film: dict[str, Any] | None
+
+
+def _recorded_route(paths: _HandoffPaths) -> MeshRoute:
+    """The route of the run folder's mesh, read from its manifest and the provenance of that route."""
+    manifest = read_json(paths.mesh_manifest)
+    provenance = paths.run_dir / route_provenance(str(manifest.get("route")))
+    return mesh_route(read_json(provenance) if provenance.is_file() else {}, manifest)
+
+
+def mesh_route(provenance: Mapping[str, Any], manifest: Mapping[str, Any]) -> MeshRoute:
+    """The route and thin film a mesh's provenance and manifest both record; records that disagree are refused."""
+    route = provenance.get("route")
+    if route not in {"A", "B"} or manifest.get("route") != route:
         raise ValueError(
             Declared(
-                "mesh provenance must carry Route A or B", _WHERE_HANDOFF_CALL
-            ).refusal(found_text(route))
+                "mesh provenance and manifest must carry the same Route, A or B",
+                _WHERE_MESH_THEN_CONFIG,
+            ).refusal(found_text(route, manifest.get("route")))
         )
-    return route
-
-
-def _route_a_thin_film(
-    mesh_result: MeshBuildResult, route: str
-) -> dict[str, Any] | None:
-    provenance = read_json(mesh_result.provenance_path)
-    manifest = read_json(mesh_result.mesh_manifest_path)
-    provenance_value = provenance.get("route_a_thin_film")
-    manifest_value = manifest.get("route_a_thin_film")
+    provenance_film = provenance.get("route_a_thin_film")
+    manifest_film = manifest.get("route_a_thin_film")
     if route == "B":
-        if provenance_value is not None or manifest_value is not None:
+        if provenance_film is not None or manifest_film is not None:
             raise ValueError(
                 Declared(
                     "Route B mesh metadata must not define route_a_thin_film",
-                    _WHERE_HANDOFF_CALL,
+                    _WHERE_MESH_THEN_CONFIG,
                 ).refusal(
                     found_text(
-                        {"provenance": provenance_value, "manifest": manifest_value}
+                        {"provenance": provenance_film, "manifest": manifest_film}
                     )
                 )
             )
-        return None
-    if not isinstance(provenance_value, Mapping) or provenance_value != manifest_value:
+        return MeshRoute(route, None)
+    if not isinstance(provenance_film, Mapping) or provenance_film != manifest_film:
         raise ValueError(
             Declared(
                 "Route A mesh provenance and manifest require identical thin-film identity",
-                _WHERE_HANDOFF_CALL,
-            ).refusal(found_text(provenance_value, manifest_value))
+                _WHERE_MESH_THEN_CONFIG,
+            ).refusal(found_text(provenance_film, manifest_film))
         )
-    return dict(provenance_value)
+    return MeshRoute(route, dict(provenance_film))
 
 
-__all__ = ["HandoffPlan", "HandoffProfile", "prepare_handoff"]
+__all__ = ["HandoffPlan", "MeshRoute", "handoff_plan", "mesh_route", "write_handoff"]

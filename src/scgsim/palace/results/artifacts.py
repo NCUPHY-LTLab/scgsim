@@ -7,7 +7,8 @@ receipt recorder uses too; this module adds the typed field readers ``results`` 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, overload
 
@@ -80,6 +81,16 @@ def compute_input_hash_entry(root: Path, rel: str) -> FileHash:
     """Resolve one confined input path before measuring its recorded identity."""
     path = confined_path(root, rel)
     return compute_hash_entry(path)
+
+
+FileLookup = Callable[[str], FileHash]
+"""The size and SHA-256 of a run folder's file by its path in the folder, so that one check serves a folder on
+disk (``files_in``) and a run folder that is still in its archive."""
+
+
+def files_in(root: Path) -> FileLookup:
+    """The files of the run folder ``root``, each measured when it is asked for."""
+    return partial(compute_input_hash_entry, root)
 
 
 def validate_timestamp(value: str, label: str) -> None:
@@ -242,6 +253,7 @@ def as_int(value: Any) -> int | None:
 __all__ = [
     "RETURNED_RUN_FOLDER",
     "FileHash",
+    "FileLookup",
     "as_float_map",
     "as_int",
     "checked_number",
@@ -252,6 +264,7 @@ __all__ = [
     "expect_mapping",
     "expect_scalar",
     "extract_hash_map",
+    "files_in",
     "mapping_max",
     "optional_dict",
     "read_optional_json",

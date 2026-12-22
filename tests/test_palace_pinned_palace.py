@@ -1,0 +1,300 @@
+"""``expected_palace``: a handoff that pins its Palace by SHA-256 runs no other.
+
+The run script, the copied recorder and the runner run for real, with a stand-in Palace and a wrapper in front
+of it that announces its binary as Palace's own ``palace`` script does.  Both write each call to a file, so a
+Palace that was not to be started is seen not to have been.  No native Palace runs.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from palace_convergence_support import electrostatic
+from palace_handoff_package_support import packed
+from palace_stop_support import prepared_run, rewrite_json, run_script
+
+from scgsim.contracts.palace_run_folder import (
+    HANDOFF_METADATA,
+    RETURNED_RECEIPT,
+    RUNTIME_COMPATIBILITY,
+    read_json,
+    sha256,
+)
+from scgsim.palace import resolve_palace_result
+from scgsim.palace.results.inspection import failure_diagnosis
+from scgsim.palace.run import returned_receipt
+
+OTHER = "0" * 64
+ANNOUNCES = 'echo ">> {binary} --version"'
+ANNOUNCES_NOTHING = ":"
+
+
+@pytest.fixture
+def host(tmp_path):
+    """A computer with a stand-in Palace: its binary, the ``palace`` wrapper in front of it, and their calls."""
+    return palace_on(tmp_path)
+
+
+def palace_on(tmp_path: Path, announcement: str = ANNOUNCES) -> SimpleNamespace:
+    """A one-pass Electrostatic run and a Palace to run it with, whose wrapper prints ``announcement``."""
+    original = prepared_run(tmp_path, declare=False, values=[(100.0, 300.0)])
+    calls = tmp_path / "calls"
+    binary = tmp_path / "bin" / "palace-x86_64.bin"
+    # The stand-in finds its schedule beside itself, so the binary only passes its arguments on.
+    binary.write_text(
+        f'#!/bin/sh\necho "binary $*" >> "{calls}"\nexec "{tmp_path}/bin/palace" "$@"\n'
+    )
+    wrapper = tmp_path / "bin" / "palace-wrapper"
+    wrapper.write_text(
+        f'#!/bin/sh\necho "wrapper $*" >> "{calls}"\n'
+        f'case " $* " in *" --version "*) {announcement.format(binary=binary)};; esac\n'
+        f'exec "{binary}" "$@"\n'
+    )
+    for file in (binary, wrapper):
+        file.chmod(0o755)
+    return SimpleNamespace(
+        run=original, binary=binary, wrapper=wrapper, calls=calls, folder=tmp_path
+    )
+
+
+def pin_of(host: SimpleNamespace, style: str, **changed: str) -> dict[str, str]:
+    """The SHA-256 values of the host's Palace, as ``sha256sum`` gives them, with ``changed`` ones."""
+    executable = host.wrapper if style == "wrapper" else host.binary
+    return {
+        "executable_sha256": sha256(executable),
+        "binary_sha256": sha256(host.binary),
+        **changed,
+    }
+
+
+def prepared(host: SimpleNamespace, name: str, style: str, pin) -> SimpleNamespace:
+    """The host's run prepared again from its package in the folder ``name``, with ``pin``."""
+    plan = (
+        packed(host.run.plan)
+        .check()
+        .prepare_handoff(
+            host.folder / name,
+            profile="direct-local",
+            executable=str(host.wrapper if style == "wrapper" else host.binary),
+            resources={"processes": 1, "command_style": style},
+            expected_palace=pin,
+        )
+    )
+    return SimpleNamespace(**{**vars(host.run), "root": plan.run_dir, "plan": plan})
+
+
+@pytest.mark.parametrize("style", ["binary", "wrapper"])
+def test_the_pinned_palace_runs_as_without_a_pin(host, style):
+    """Same exit code and receipt; the pin adds only what was expected and found to the dry-run record."""
+    pin = pin_of(host, style)
+    free, pinned = (
+        prepared(host, "free", style, None),
+        prepared(host, "p", style, pin),
+    )
+    assert run_script(free) == 0, free.log
+    calls = host.calls.read_text()
+    host.calls.unlink()
+    assert run_script(pinned) == 0, pinned.log
+    assert host.calls.read_text() == calls
+
+    receipts = [read_json(run.root / RETURNED_RECEIPT) for run in (free, pinned)]
+    assert receipts[0].keys() == receipts[1].keys()
+    for field in ("status", "ending", "execution_stage", "solver_invoked"):
+        assert receipts[0][field] == receipts[1][field], field
+    record = read_json(pinned.root / RUNTIME_COMPATIBILITY)
+    assert record.pop("expected_palace") == {
+        "expected": pin,
+        "observed": pin,
+        "matched": True,
+        "problem": None,
+    }
+    assert record == read_json(free.root / RUNTIME_COMPATIBILITY)
+    resolve_palace_result(pinned.root, expected_handoff_id=pinned.plan.handoff_id)
+
+
+def refused_run(run: SimpleNamespace) -> dict:
+    """Run the script to its refusal; return the dry-run record after checking the receipt and diagnosis."""
+    assert run_script(run) == returned_receipt.OTHER_PALACE_EXIT_CODE == 4, run.log
+    receipt = read_json(run.root / RETURNED_RECEIPT)
+    assert (receipt["status"], receipt["exit_code"]) == ("failed", 4)
+    assert receipt["execution_stage"] == "config_compatibility"
+    assert receipt["solver_invoked"] is False
+    assert not list((run.root / "results/palace").iterdir())
+    diagnosis = failure_diagnosis(run.root, receipt, frozenset())
+    assert diagnosis is not None
+    assert diagnosis.category == "config_compatibility"
+    assert "not the one the handoff pins" in diagnosis.summary
+    assert "not the Palace the handoff expects" in run.log
+    record = read_json(run.root / RUNTIME_COMPATIBILITY)
+    assert record["compatibility"]["probe_exit_code"] is None
+    assert record["compatibility"]["verified"] is False
+    assert record["expected_palace"]["matched"] is False
+    return record["expected_palace"]
+
+
+@pytest.mark.parametrize("style", ["binary", "wrapper"])
+def test_another_executable_is_never_started(host, style):
+    """The executable is compared before it is asked for its version, so it leaves no trace of a call."""
+    pin = pin_of(host, style, executable_sha256=OTHER)
+    if style == "binary":
+        pin = {"binary_sha256": OTHER}
+    run = prepared(host, "job", style, pin)
+    found = refused_run(run)
+    assert not host.calls.exists()
+    executable = host.wrapper if style == "wrapper" else host.binary
+    assert found["expected"]["executable_sha256"] == OTHER
+    assert found["observed"]["executable_sha256"] == sha256(executable)
+    assert sha256(executable) in found["problem"]
+
+
+def test_a_missing_executable_is_refused(host):
+    """A pin cannot be met by a file that is not there."""
+    run = prepared(host, "job", "binary", {"binary_sha256": sha256(host.binary)})
+    host.binary.unlink()
+    assert refused_run(run)["problem"] == "the executable was not found"
+
+
+def test_a_wrapper_that_runs_another_binary_solves_nothing(host):
+    """The wrapper is the pinned file, so it is asked for its version; the binary it announces is another one."""
+    run = prepared(host, "job", "wrapper", pin_of(host, "wrapper", binary_sha256=OTHER))
+    found = refused_run(run)
+    assert found["observed"] == pin_of(host, "wrapper")
+    assert host.calls.read_text().splitlines() == [
+        "wrapper -serial --version",
+        "binary -serial --version",
+    ]
+
+
+def test_a_wrapper_that_names_no_binary_solves_nothing(tmp_path):
+    """Without an announcement nothing says which binary would solve, so the pin is not met."""
+    host = palace_on(tmp_path, ANNOUNCES_NOTHING)
+    run = prepared(host, "job", "wrapper", pin_of(host, "wrapper"))
+    found = refused_run(run)
+    assert found["observed"]["binary_sha256"] is None
+    assert "did not name the one Palace binary" in found["problem"]
+    assert "--dry-run" not in host.calls.read_text()
+
+
+def test_a_completed_run_of_another_palace_does_not_resolve(host):
+    """The identity the run recorded is compared with the pin again, whatever the recorded verdict says."""
+    pin = pin_of(host, "wrapper")
+    run = prepared(host, "job", "wrapper", pin)
+    assert run_script(run) == 0, run.log
+
+    def another(record: dict) -> None:
+        record["observed_identity"]["announced_binary_sha256"] = OTHER
+
+    path = run.root / RUNTIME_COMPATIBILITY
+    rewrite_json(path, another)
+
+    def name_the_changed_record(receipt: dict) -> None:
+        another(receipt["runtime_compatibility"])
+        for row in receipt["output_files"]:
+            if row["path"] == RUNTIME_COMPATIBILITY:
+                row.update(bytes=path.stat().st_size, sha256=sha256(path))
+
+    rewrite_json(run.root / RETURNED_RECEIPT, name_the_changed_record)
+    with pytest.raises(ValueError, match="not the one the handoff pins"):
+        resolve_palace_result(run.root, expected_handoff_id=run.plan.handoff_id)
+
+
+def test_the_pin_is_part_of_the_handoff_id(tmp_path):
+    """Another pin is another handoff; a binary's one hash given once or twice is the same; no pin leaves no trace."""
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+
+    def handoff(pin, style="binary"):
+        plan = sim.prepare_handoff(
+            profile="direct-local",
+            executable="palace",
+            resources={"processes": 1, "command_style": style},
+            **({} if pin is ... else {"expected_palace": pin}),
+        )
+        return (
+            plan.handoff_id,
+            read_json(plan.run_dir / HANDOFF_METADATA),
+            plan.script_path.read_text(),
+        )
+
+    free, metadata, script = handoff(...)
+    assert handoff(None)[0] == free
+    assert "expected" not in script
+    assert "expected_palace" not in json.dumps(metadata)
+    first, second = "a" * 64, "b" * 64
+    once, metadata, script = handoff({"binary_sha256": first})
+    twice = handoff({"binary_sha256": first, "executable_sha256": first})[0]
+    other = handoff({"binary_sha256": second})[0]
+    assert once == twice
+    assert len({free, once, other}) == 3
+    recorded = {"executable_sha256": first, "binary_sha256": first}
+    assert metadata["expected_palace"] == recorded
+    assert metadata["execution_identity"]["expected_palace"] == recorded
+    assert f"--expected-binary-sha256 {first}" in script
+    wrapped = [
+        handoff({"binary_sha256": first, "executable_sha256": value}, "wrapper")[0]
+        for value in (first, second)
+    ]
+    assert len(set(wrapped)) == 2
+
+
+@pytest.mark.parametrize(
+    ("style", "pin", "message"),
+    [
+        ("binary", {}, "must give binary_sha256"),
+        ("binary", {"executable_sha256": "a" * 64}, "must give binary_sha256"),
+        ("wrapper", {"binary_sha256": "a" * 64}, "must give executable_sha256 too"),
+        (
+            "binary",
+            {"binary_sha256": "a" * 64, "executable_sha256": "b" * 64},
+            "must equal binary_sha256",
+        ),
+        ("binary", {"binary_sha256": "A" * 64}, "64 lowercase hex digits"),
+        ("binary", {"binary_sha256": "a" * 63}, "64 lowercase hex digits"),
+        ("binary", {"binary_sha256": "a" * 64 + "\n"}, "64 lowercase hex digits"),
+        ("binary", {"binary_sha256": None}, "64 lowercase hex digits"),
+        ("binary", {"binary_sha256": "a" * 64, "version": "0.18.1"}, "unknown keys"),
+        ("binary", "a" * 64, "must be a mapping"),
+    ],
+)
+def test_a_pin_that_says_too_little_or_too_much_is_refused(
+    tmp_path, style, pin, message
+):
+    """Each is refused when the handoff is prepared, not after the job started."""
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+    with pytest.raises((TypeError, ValueError), match=message):
+        sim.prepare_handoff(
+            profile="direct-local",
+            executable="palace",
+            resources={"processes": 1, "command_style": style},
+            expected_palace=pin,
+        )
+
+
+def test_a_path_with_a_folder_is_not_looked_up_on_path(tmp_path, monkeypatch):
+    """``./palace`` is the file the script starts, so its hash is recorded, not that of a ``palace`` on PATH."""
+    here, on_path = tmp_path / "run", tmp_path / "bin"
+    for folder, text in ((here, "here"), (on_path, "on PATH")):
+        folder.mkdir()
+        (folder / "palace").write_text(f"#!/bin/sh\necho '{text}'\n")
+        (folder / "palace").chmod(0o755)
+    (here / "config.json").write_text("{}")
+    (here / "metadata").mkdir()
+    monkeypatch.chdir(here)
+    monkeypatch.setenv("PATH", str(on_path), prepend=":")
+    for executable, file in (("./palace", here), ("palace", on_path)):
+        returned_receipt._verify_config(  # noqa: SLF001 -- the recorder's verify-config call
+            [
+                executable,
+                "binary",
+                "metadata/found.json",
+                "config.json",
+                "--config-schema",
+                "1-7-0",
+            ]
+        )
+        found = read_json(here / "metadata/found.json")["observed_identity"]
+        assert found["executable_sha256"] == sha256(file / "palace"), executable

@@ -4,7 +4,8 @@
 
 The run script calls it three times: ``check-resource-record`` first, which stops the script before anything
 runs unless the run folder holds its handoff's resource record; ``verify-config`` before the solve, which records
-Palace's dry run of ``config.json``; and then with the solver's exit codes, which writes the returned-run receipt
+Palace's dry run of ``config.json``, after comparing the Palace it finds with the one the handoff pins, if it pins
+one; and then with the solver's exit codes, which writes the returned-run receipt
 and the run's status into that resource record and the run metadata.  When a check before the solve fails (the
 node check or the dry run), the receipt is written after it instead, and the solver is not started.  The receipt
 summarizes the node check from the handoff's setting and the check's record.  For a run with
@@ -40,6 +41,7 @@ from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONVERGENCE_DECISION,
     CONVERGENCE_PLAN,
+    EXPECTED_PALACE,
     FIELD_MANIFEST,
     HANDOFF_METADATA,
     NATIVE_METADATA,
@@ -61,6 +63,8 @@ from scgsim.contracts.palace_run_folder import (
     NodeCheckSetting,
     NodeCheckSummary,
     ObservedIdentity,
+    PalacePin,
+    PalacePinCheck,
     ReceiptStatus,
     ReturnedReceipt,
     RunEnding,
@@ -894,17 +898,25 @@ _SUPPORTED_PALACE_TAGS = frozenset(
     }
 )
 """The ``Palace version`` lines of the supported upstream release; recognising one attests no build."""
+CONFIG_REFUSED_EXIT_CODE = 78
+"""The exit code of ``verify-config``, and of the run script, when Palace does not accept the config."""
+OTHER_PALACE_EXIT_CODE = 4
+"""The exit code of ``verify-config``, and of the run script, when the Palace found is not the one the handoff pins."""
 
 
 @dataclass(frozen=True)
 class _ProbeRequest:
-    """The ``verify-config`` call: the Palace command, the config to dry-run and where to record it."""
+    """The ``verify-config`` call: the Palace command, the config to dry-run and where to record it.
+
+    ``pin`` is the Palace the handoff expects, None when it expects none.
+    """
 
     executable: str
     command_style: Literal["binary", "wrapper"]
     output_path: str
     config_path: str
     config_schema: str
+    pin: PalacePin | None
 
     def command(self, *arguments: str) -> list[str]:
         """The Palace command with ``arguments``; the wrapper runs one process with ``-serial``."""
@@ -930,15 +942,41 @@ class _DryRun:
 
 
 def _verify_config(argv: list[str]) -> int:
-    """Dry-run Palace on the sealed config and record what it met; exit 78 when the config is not accepted."""
+    """Dry-run Palace on the sealed config and record what it met.
+
+    The exit code is 0 for an accepted config and ``CONFIG_REFUSED_EXIT_CODE`` for one Palace does not accept.
+    When the handoff pins its Palace, the files are compared with the pin before Palace is given the config: an
+    executable that differs is not run at all, a wrapper only for its version, and the exit code is
+    ``OTHER_PALACE_EXIT_CODE``.
+    """
     probe = _probe_request(argv)
-    observed = _observe_palace(probe)
     root = Path.cwd().resolve()
-    dry_run = _dry_run(probe, root)
+    executable = _resolved_executable(probe.executable)
+    executable_sha256 = sha256(executable) if executable is not None else None
+    if probe.pin is None:
+        observed = _observe_palace(probe, executable, executable_sha256)
+        pin_check = None
+    else:
+        # The executable is compared before it is run for anything, its version included.
+        starts = executable_sha256 == probe.pin["executable_sha256"]
+        observed = (
+            _observe_palace(probe, executable, executable_sha256)
+            if starts
+            else _unstarted_palace(executable_sha256)
+        )
+        pin_check = _pin_check(probe.pin, probe.command_style, observed)
+    allowed = pin_check is None or pin_check["matched"]
+    dry_run = _dry_run(probe, root) if allowed else _no_dry_run(probe, root)
     write_json_atomic(
         confined_path(root, probe.output_path),
-        _compatibility_record(probe, observed, dry_run),
+        _compatibility_record(probe, observed, dry_run, pin_check),
     )
+    if pin_check is not None and not pin_check["matched"]:
+        print(
+            "This is not the Palace the handoff expects, so nothing was solved: "
+            f"{pin_check['problem']}."
+        )
+        return OTHER_PALACE_EXIT_CODE
     tag = observed["native_git_tag"]
     observed_label = tag if tag is not None else "unavailable"
     print(
@@ -951,7 +989,7 @@ def _verify_config(argv: list[str]) -> int:
             or observed["announced_binary_sha256"] is not None
         ).lower()
     )
-    return 0 if dry_run.verified else 78
+    return 0 if dry_run.verified else CONFIG_REFUSED_EXIT_CODE
 
 
 def _probe_request(argv: list[str]) -> _ProbeRequest:
@@ -964,25 +1002,41 @@ def _probe_request(argv: list[str]) -> _ProbeRequest:
     parser.add_argument("output_path")
     parser.add_argument("config_path")
     parser.add_argument("--config-schema", required=True)
+    parser.add_argument("--expected-executable-sha256", default=None)
+    parser.add_argument("--expected-binary-sha256", default=None)
     args = parser.parse_args(argv)
+    given = (args.expected_executable_sha256, args.expected_binary_sha256)
+    if (given[0] is None) != (given[1] is None):
+        raise ValueError(
+            refused(
+                "recorder call verify-config",
+                "must give both expected SHA-256 values or neither",
+                _WHERE_RUN_SCRIPT,
+            )
+        )
     return _ProbeRequest(
         executable=args.executable,
         command_style=args.command_style,
         output_path=args.output_path,
         config_path=args.config_path,
         config_schema=args.config_schema,
+        pin=None
+        if given[0] is None
+        else {"executable_sha256": given[0], "binary_sha256": given[1]},
     )
 
 
-def _observe_palace(probe: _ProbeRequest) -> ObservedIdentity:
+def _observe_palace(
+    probe: _ProbeRequest, executable: Path | None, executable_sha256: str | None
+) -> ObservedIdentity:
     """The release and schema Palace prints for ``--version``, the executable it was given, and the binary it runs.
 
     For ``command_style`` ``binary`` the executable is the binary.  For a wrapper, the binary is the one the
     wrapper announces it runs for ``--version`` (``_announced_binary``), and none when it announces none.
+    ``executable`` is the file the executable's name resolves to, and ``executable_sha256`` its content.
     """
     version = _run_probe(probe.command("--version"))
     native_git_tag = _single_line_value("Palace version", version.text)
-    executable = _resolved_executable(probe.executable)
     binary = executable if probe.command_style == "binary" else None
     announced = (
         _announced_binary(version.text) if probe.command_style == "wrapper" else None
@@ -994,10 +1048,59 @@ def _observe_palace(probe: _ProbeRequest) -> ObservedIdentity:
         "native_schema_version": _single_line_value("Schema version", version.text),
         "version_probe_exit_code": version.exit_code,
         "runtime_binary_identity": binary.name if binary is not None else None,
-        "runtime_binary_sha256": sha256(binary) if binary is not None else None,
-        "executable_sha256": sha256(executable) if executable is not None else None,
+        "runtime_binary_sha256": executable_sha256 if binary is not None else None,
+        "executable_sha256": executable_sha256,
         "announced_binary_identity": announced.name if announced is not None else None,
         "announced_binary_sha256": sha256(announced) if announced is not None else None,
+    }
+
+
+def _unstarted_palace(executable_sha256: str | None) -> ObservedIdentity:
+    """What is known of a Palace that was not started: the content of the executable, when there is one."""
+    return {
+        "native_git_tag": None,
+        "supported_upstream_release": None,
+        "native_schema_version": None,
+        "version_probe_exit_code": None,
+        "runtime_binary_identity": None,
+        "runtime_binary_sha256": None,
+        "executable_sha256": executable_sha256,
+        "announced_binary_identity": None,
+        "announced_binary_sha256": None,
+    }
+
+
+def _pin_check(
+    pin: PalacePin, command_style: str, observed: ObservedIdentity
+) -> PalacePinCheck:
+    """Compare the Palace found with the pinned one: the executable first, then the binary behind it."""
+    executable = observed["executable_sha256"]
+    binary = observed[
+        "announced_binary_sha256"
+        if command_style == "wrapper"
+        else "runtime_binary_sha256"
+    ]
+    if executable is None:
+        problem = "the executable was not found"
+    elif executable != pin["executable_sha256"]:
+        problem = (
+            f"the executable has SHA-256 {executable}, and the handoff expects "
+            f"{pin['executable_sha256']}"
+        )
+    elif binary is None:
+        problem = "the wrapper did not name the one Palace binary it runs, so it cannot be compared"
+    elif binary != pin["binary_sha256"]:
+        problem = (
+            f"the Palace binary has SHA-256 {binary}, and the handoff expects "
+            f"{pin['binary_sha256']}"
+        )
+    else:
+        problem = None
+    return {
+        "expected": pin,
+        "observed": {"executable_sha256": executable, "binary_sha256": binary},
+        "matched": problem is None,
+        "problem": problem,
     }
 
 
@@ -1038,10 +1141,20 @@ def _dry_run(probe: _ProbeRequest, root: Path) -> _DryRun:
     return _DryRun(exit_code=exit_code, config=after, verified=verified)
 
 
+def _no_dry_run(probe: _ProbeRequest, root: Path) -> _DryRun:
+    """The dry run of a Palace that was not started: no exit code, and a config that is not verified."""
+    return _DryRun(
+        exit_code=None, config=record_for_path(root, probe.config_path), verified=False
+    )
+
+
 def _compatibility_record(
-    probe: _ProbeRequest, observed: ObservedIdentity, dry_run: _DryRun
+    probe: _ProbeRequest,
+    observed: ObservedIdentity,
+    dry_run: _DryRun,
+    pin_check: PalacePinCheck | None,
 ) -> dict[str, Any]:
-    """The runtime-compatibility record, in the order it is written."""
+    """The runtime-compatibility record, in the order it is written; the pin's check only when there is a pin."""
     return {
         "schema": RUNTIME_COMPATIBILITY_SCHEMA,
         "config": {
@@ -1060,6 +1173,7 @@ def _compatibility_record(
             "command_style": probe.command_style,
             "executable_identity": Path(probe.executable).name,
         },
+        **({} if pin_check is None else {EXPECTED_PALACE: pin_check}),
     }
 
 
@@ -1079,14 +1193,13 @@ def _run_probe(command: list[str]) -> _ProbeOutput:
 
 
 def _resolved_executable(executable: str) -> Path | None:
-    """The file ``executable`` runs from, found on PATH when it names no folder; None when there is none."""
-    candidate = (
-        Path(executable)
-        if Path(executable).parent != Path(".")
-        else Path(shutil.which(executable) or "")
+    """The file ``executable`` runs from, found on PATH when it names no folder; None when there is none.
+
+    Like the shell, any ``/`` makes it a path: ``./palace`` is the file in this folder, never one on PATH.
+    """
+    candidate = Path(
+        executable if "/" in executable else (shutil.which(executable) or "")
     )
-    if not candidate:
-        return None
     try:
         resolved = candidate.resolve(strict=True)
     except (OSError, RuntimeError):

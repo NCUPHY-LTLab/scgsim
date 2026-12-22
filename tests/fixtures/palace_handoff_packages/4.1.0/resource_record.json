@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "status": "not_submitted",
+  "kind": "manual_handoff",
+  "profile": "direct-local",
+  "route": "B",
+  "problem": "Electrostatic",
+  "handoff_id": "86695c233ecb237ff7c06ba575d3bc6baedd7b08496bb897520c151bfe09b987",
+  "source_revisions": {
+    "scgsim": "4.1.0",
+    "candidate_state": "converging",
+    "gsim_portable_handoff": "8cf5fa79fa3abb176940dbfc520ff34a44f4770e",
+    "scgsim_sgb": "scgsim.geometry.sgb"
+  },
+  "palace_identity": {
+    "config_schema": "1-7-0",
+    "config_compatibility_probe": "native_dry_run",
+    "config_compatibility_semantics": "required_before_solve",
+    "runtime_identity_semantics": "observed_provenance_only"
+  },
+  "execution_identity": {
+    "profile": "direct-local",
+    "resources": {
+      "command_style": "wrapper",
+      "processes": 4,
+      "threads": 1
+    },
+    "setup_commands": [],
+    "petsc_options": [],
+    "command": {
+      "manual_only": true,
+      "script": "run_palace.sh",
+      "executable_identity": "palace",
+      "launcher": "local",
+      "arguments": [
+        "[executable]",
+        "config.json"
+      ]
+    },
+    "script": {
+      "path": "run_palace.sh",
+      "sha256": "1ffd5b1e6e74500cd6ab50d49819c5e7de18e35407722d755430b945741f28eb"
+    },
+    "recorder": {
+      "path": "metadata/record_palace_return.py",
+      "sha256": "08a6798ebcd1ad71428d508fb1eca87ffcc0b01dcddc33a81bab71242251f89f"
+    }
+  },
+  "requested_resources": {
+    "command_style": "wrapper",
+    "processes": 4,
+    "threads": 1
+  },
+  "resolved_resources": {
+    "command_style": "wrapper",
+    "processes": 4,
+    "threads": 1
+  },
+  "archive": {
+    "path": "../a41000000001.tar.gz",
+    "sha256": "04cf7eaae0b4969cf6d0704f647b73c48fafac8ae3d1d507b9a7b2b8520de0fd",
+    "readback": {
+      "status": "matched",
+      "files_checked": 24,
+      "mesh": {
+        "path": "palace.msh",
+        "sha256": "4ef312a636c6d7b6dcee3414859460904bec646b1da97c2ca4b44f38aadd0ccf"
+      }
+    }
+  }
+}

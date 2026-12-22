@@ -21,9 +21,9 @@ from pathlib import Path
 import pytest
 
 from scgsim.contracts import palace_run_folder as layout
-from scgsim.palace.mesh.build import MeshBuildResult
 from scgsim.palace.run import convergence_runner, returned_receipt
-from scgsim.palace.run.handoff import prepare_handoff
+from scgsim.palace.run.handoff import write_handoff
+from scgsim.palace.run.settings import execution_settings
 from scgsim.palace.run.standalone_copy import standalone_text
 
 _FAKE_PALACE = """#!/usr/bin/env bash
@@ -100,25 +100,15 @@ def _prepared_run(tmp_path: Path, setup_commands: tuple[str, ...] = ()):
     executable = tmp_path / "palace"
     executable.write_text(_FAKE_PALACE)
     executable.chmod(0o755)
-    mesh_result = MeshBuildResult(
-        output_dir=run_dir,
-        mesh_path=mesh,
-        groups={},
-        mesh_manifest_path=manifest,
-        provenance_path=provenance,
-        stack_path=run_dir / layout.SOURCE_STACK,
-        xao_path=run_dir / "geometry.xao",
-        sidecar_path=run_dir / "sidecar.json",
-        quality_report_path=run_dir / layout.MESH_DIR / "quality.json",
-    )
-    return prepare_handoff(
-        profile="direct-local",
-        mesh_result=mesh_result,
-        config_path=config,
-        executable=str(executable),
-        resources={"processes": 1, "threads": 1},
-        setup_commands=setup_commands,
+    return write_handoff(
+        run_dir,
         problem="Eigenmode",
+        execution=execution_settings(
+            profile="direct-local",
+            executable=str(executable),
+            resources={"processes": 1, "threads": 1},
+            setup_commands=setup_commands,
+        ),
     )
 
 

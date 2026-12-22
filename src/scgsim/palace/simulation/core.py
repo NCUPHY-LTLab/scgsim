@@ -54,8 +54,9 @@ from ..mesh.build import (
 )
 from ..mesh.controls import MeshControls
 from ..mesh.summary import MeshSummary, summary_from_files
-from ..run.handoff import HandoffPlan, prepare_handoff
+from ..run.handoff import HandoffPlan, write_handoff
 from ..run.node_check import SLOWDOWN_LIMIT
+from ..run.settings import execution_settings
 from ..source.inputs import stack_materials
 from ..source.layout_ports import LayoutGeometryRequest, layout_geometry_request
 from ..source.ports import LayoutPortBinding, RequestedPort
@@ -616,6 +617,7 @@ class PalaceSimulation(ABC):
         petsc_options: tuple[str, ...] = (),
         node_check: bool | None = None,
         node_check_slowdown_limit: float = SLOWDOWN_LIMIT,
+        expected_palace: Mapping[str, str] | None = None,
     ) -> HandoffPlan:
         """Write the run script, metadata and ``.tar.gz`` archive that hand the run folder to a manual Palace run.
 
@@ -623,24 +625,29 @@ class PalaceSimulation(ABC):
         for ``slurm-multi-node`` only.  A rank fails it when it is more than ``node_check_slowdown_limit`` times
         slower than the median of all ranks.
 
+        ``expected_palace`` pins the Palace the script may start, by SHA-256: ``binary_sha256`` of the binary that
+        solves and, with ``command_style="wrapper"``, ``executable_sha256`` of the ``palace`` script.  The script
+        compares both before the solve and starts no Palace that differs (exit code 4); None pins none.
+
         Raises:
             ValueError: ``write_config()`` has not written the config of the current mesh, or a handoff
                 argument is invalid.
             FileNotFoundError: ``config.json`` or ``palace.msh`` is gone from the run folder.
         """
         mesh = self._require("prepare_handoff", self._mesh_result)
-        config_path = self._require("prepare_handoff", self.config_path)
-        self.handoff_plan = prepare_handoff(
+        self._require("prepare_handoff", self.config_path)
+        execution = execution_settings(
             profile=profile,
-            mesh_result=mesh,
-            config_path=config_path,
             executable=executable,
             resources=resources,
             setup_commands=setup_commands,
             petsc_options=petsc_options,
-            problem=self.problem,
             node_check=node_check,
             node_check_slowdown_limit=node_check_slowdown_limit,
+            expected_palace=expected_palace,
+        )
+        self.handoff_plan = write_handoff(
+            mesh.output_dir, problem=self.problem, execution=execution
         )
         self._stage = Stage.HANDED_OFF
         return self.handoff_plan

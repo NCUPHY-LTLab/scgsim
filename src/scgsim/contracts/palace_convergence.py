@@ -297,6 +297,13 @@ def _value(payload: Any, combine: _Combine) -> PlannedValue:
         )
     row = value.get("row")
     table = _text(value.get("table"), f"{label} table")
+    if Path(table).name != table:
+        raise ValueError(
+            _refused(
+                f"value {label!r} of the convergence plan",
+                f"reads the table {table!r}; it must be a file name inside a pass folder",
+            )
+        )
     expected_rows = None
     if combine == "polar_db_deg":
         _require_polar_columns(label, table, row, columns)

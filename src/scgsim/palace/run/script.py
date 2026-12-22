@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import shlex
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Sequence
 from typing import Any
 
 from scgsim.contracts.palace_run_folder import (
@@ -24,49 +23,18 @@ from scgsim.contracts.palace_run_folder import (
     RETURNED_RECEIPT,
     RUN_METADATA,
     RUNTIME_COMPATIBILITY,
-    NodeCheckSetting,
+    PalacePin,
     solver_log,
 )
 from scgsim.refusal import Declared, found_text
 
 from .node_check import FAILED_EXIT_CODE, LAUNCH_TIMEOUT_S, START_DELAY_S
-
-_WHERE_HANDOFF_CALL = "the call to prepare_handoff"
-
-
-@dataclass(frozen=True)
-class ExecutionSettings:
-    """How the run script starts Palace: the caller's profile, executable, resources and commands, checked.
-
-    ``prepare_handoff`` builds it after checking each value; the script and the handoff's execution identity
-    are rendered from it.  ``node_check`` says whether the script checks the nodes before the solve.
-    """
-
-    profile: str
-    executable: str
-    resources: Mapping[str, Any]
-    setup_commands: tuple[str, ...]
-    petsc_options: tuple[str, ...]
-    node_check: NodeCheckSetting
-
-    @property
-    def command_style(self) -> str:
-        """``binary`` (Palace's own executable) or ``wrapper`` (the ``palace`` launcher script)."""
-        return str(self.resources.get("command_style", "binary"))
-
-    def threads(self) -> int:
-        """The OpenMP threads per process: ``threads``, else Slurm's ``cpus_per_task``, else 1."""
-        resources = self.resources
-        return positive_int(
-            resources.get("threads", resources.get("cpus_per_task", 1)), "threads"
-        )
-
-    def processes(self) -> int:
-        """The MPI processes: ``processes``, else Slurm's ``ntasks``, else 1."""
-        resources = self.resources
-        return positive_int(
-            resources.get("processes", resources.get("ntasks", 1)), "processes"
-        )
+from .settings import (
+    WHERE_HANDOFF_CALL,
+    ExecutionSettings,
+    positive_int,
+    single_line,
+)
 
 
 def render_script(
@@ -126,7 +94,7 @@ def render_script(
     lines.extend(
         _compatibility_lines(
             profile=execution.profile,
-            probe=_compatibility_probe(config_schema),
+            probe=_compatibility_probe(config_schema, execution.expected_palace),
             receipt_command=_receipt_command(
                 "--execution-stage config_compatibility "
                 '--preflight-exit-code "$COMPATIBILITY_VERIFY_EXIT" '
@@ -198,7 +166,7 @@ def _launcher(execution: ExecutionSettings) -> list[str]:
     launcher = launcher_tokens(execution.resources.get("launcher", ("srun",)))
     if not launcher:
         raise ValueError(
-            Declared("Slurm profile launcher", _WHERE_HANDOFF_CALL).refusal(
+            Declared("Slurm profile launcher", WHERE_HANDOFF_CALL).refusal(
                 f"must be non-empty: profile {execution.profile!r} got resources.launcher={execution.resources.get('launcher')!r}; pass a launcher such as ('srun',) or leave it out"
             )
         )
@@ -242,13 +210,22 @@ def _petsc_lines(petsc_options: Sequence[str]) -> list[str]:
     ]
 
 
-def _compatibility_probe(config_schema: str) -> str:
-    """The recorder call that dry-runs Palace on the sealed config before the solve."""
+def _compatibility_probe(config_schema: str, pin: PalacePin | None) -> str:
+    """The recorder call that dry-runs Palace on the sealed config before the solve.
+
+    With ``pin`` it first compares the Palace it finds with the pinned one and starts none that differs.
+    """
+    pinned = (
+        ""
+        if pin is None
+        else f" --expected-executable-sha256 {pin['executable_sha256']}"
+        f" --expected-binary-sha256 {pin['binary_sha256']}"
+    )
     return (
         f"python3 {RECORDER} verify-config "
         '"$PALACE_EXECUTABLE" "$PALACE_COMMAND_STYLE" '
         '"$PALACE_RUNTIME_COMPATIBILITY" "$PALACE_CONFIG" '
-        f"--config-schema {shlex.quote(config_schema)}"
+        f"--config-schema {shlex.quote(config_schema)}{pinned}"
     )
 
 
@@ -478,41 +455,14 @@ def launcher_tokens(value: Any) -> list[str]:
         raise TypeError(
             Declared(
                 "resources.launcher must be a single string or a sequence of strings",
-                _WHERE_HANDOFF_CALL,
+                WHERE_HANDOFF_CALL,
             ).refusal(found_text(type(value).__name__))
         )
     tokens = [single_line(item, "launcher token") for item in value]
     if not tokens:
         raise ValueError(
             Declared(
-                "resources.launcher must be non-empty", _WHERE_HANDOFF_CALL
+                "resources.launcher must be non-empty", WHERE_HANDOFF_CALL
             ).refusal(found_text(list(value)))
         )
     return tokens
-
-
-def positive_int(value: Any, field: str) -> int:
-    """Require a positive integer value for a named resource field."""
-    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
-        raise ValueError(
-            Declared(f"{field}", _WHERE_HANDOFF_CALL).refusal(
-                "must be a positive integer"
-            )
-        )
-    return value
-
-
-def single_line(value: str, field: str) -> str:
-    """Require non-empty single-line text for a shell or resource field."""
-    if (
-        not isinstance(value, str)
-        or not value.strip()
-        or "\n" in value
-        or "\r" in value
-    ):
-        raise ValueError(
-            Declared(f"{field}", _WHERE_HANDOFF_CALL).refusal(
-                "must be non-empty single-line text"
-            )
-        )
-    return value
