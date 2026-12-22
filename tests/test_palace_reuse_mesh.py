@@ -12,6 +12,7 @@ and solves it again is checked by a native run, not here.
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import shutil
@@ -22,7 +23,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from palace_convergence_support import write_eigenmode_pass
+from palace_convergence_support import ONE_TETRAHEDRON, write_eigenmode_pass
+from palace_input_package_support import Packed, change_json, repacked
 from palace_sgb_support import FILM, MATERIALS, regions_of
 from test_simulation_drc import LAYER_STACK, two_pads
 
@@ -40,6 +42,7 @@ from scgsim.contracts.palace_run_folder import (
 )
 from scgsim.geometry import GeometryPlan, LumpedElement
 from scgsim.palace import EigenmodeSim, resolve_palace_result
+from scgsim.palace.input_package.summary import InputPackageSize
 from scgsim.palace.results.tables import count_index_entries
 
 pytestmark = pytest.mark.skipif(
@@ -112,9 +115,7 @@ def _without_gmsh(monkeypatch) -> None:
         return SimpleNamespace(mesh=source, report=report, report_path=report_path)
 
     def lower(*, source_mesh, mesh_path, groups, run_dir):  # noqa: ARG001 -- the worker's keywords
-        mesh_path.write_text(
-            "$MeshFormat stand-in: Gmsh did not run\n", encoding="utf-8"
-        )
+        mesh_path.write_text(ONE_TETRAHEDRON, encoding="utf-8")
         # The physical groups the lowered mesh has, which write_config() checks the config against.
         return {
             "gmsh_version": None,
@@ -161,7 +162,7 @@ def _write_pass(folder: Path, number: int, counts, attributes, *, cells=None) ->
     }
     metadata.write_text(json.dumps(payload), encoding="utf-8")
     (folder / "palace.meshgz").write_bytes(
-        f"MFEM NC mesh v1.0 stand-in, pass {number}\n".encode()
+        gzip.compress(f"MFEM NC mesh v1.0\nstand-in, pass {number}\n".encode())
     )
 
 
@@ -174,8 +175,13 @@ def _isolated_python(directory: Path) -> Path:
     return directory
 
 
-def _run(sim: EigenmodeSim, tmp_path: Path, write_solve) -> SimpleNamespace:
-    """Write the config and handoff, run the script with a Palace that returns ``write_solve``'s folders."""
+def _run(
+    sim: EigenmodeSim, tmp_path: Path, write_solve, *, package: Path | None = None
+) -> SimpleNamespace:
+    """Write the config and handoff, run the script with a Palace that returns ``write_solve``'s folders.
+
+    The handoff is the simulation's own, or with ``package`` one prepared from the input package written there.
+    """
     sim.write_config()
     counts = count_index_entries(read_json(sim.output_dir / INDEX_MAP))
     solve = tmp_path / f"solve-{sim.output_dir.name}"
@@ -183,10 +189,17 @@ def _run(sim: EigenmodeSim, tmp_path: Path, write_solve) -> SimpleNamespace:
     palace = tmp_path / f"palace-{sim.output_dir.name}"
     palace.write_text(_FAKE_PALACE.replace("{solve}", str(solve)), encoding="utf-8")
     palace.chmod(0o755)
-    handoff = sim.prepare_handoff(
-        profile="direct-local",
-        executable=str(palace),
-        resources={"processes": 1, "threads": 1},
+    settings = {
+        "profile": "direct-local",
+        "executable": str(palace),
+        "resources": {"processes": 1, "threads": 1},
+    }
+    handoff = (
+        sim.prepare_handoff(**settings)
+        if package is None
+        else sim.write_input_package(package).prepare_handoff(
+            tmp_path / f"job-{sim.output_dir.name}", **settings
+        )
     )
     python = _isolated_python(tmp_path / "bin")
     completed = subprocess.run(
@@ -221,7 +234,9 @@ def _one_pass(solve: Path, counts, attributes) -> None:
     _write_pass(solve, 1, counts, attributes)
 
 
-def _returned(monkeypatch, tmp_path: Path, **solve) -> SimpleNamespace:
+def _returned(
+    monkeypatch, tmp_path: Path, *, package: Path | None = None, **solve
+) -> SimpleNamespace:
     """A returned three-pass Eigenmode run on the two-pad plan, which saved every pass's mesh."""
     _without_gmsh(monkeypatch)
     sim = EigenmodeSim()
@@ -236,7 +251,7 @@ def _returned(monkeypatch, tmp_path: Path, **solve) -> SimpleNamespace:
         save_adapt_iterations=True,
     )
     sim.mesh()
-    return _run(sim, tmp_path, _three_passes(**solve))
+    return _run(sim, tmp_path, _three_passes(**solve), package=package)
 
 
 @pytest.fixture(scope="module")
@@ -347,6 +362,54 @@ def test_a_child_of_a_child_reuses_the_childs_mesh_input(parent, monkeypatch, tm
     record = read_json(tmp_path / "grandchild" / REUSED_MESH_RECORD)
     assert record["source"]["handoff_id"] == child.handoff.handoff_id
     assert record["changed_values"][0]["from"] == 2e-9
+
+
+def test_a_package_carries_a_reused_mesh_and_a_run_from_a_package_gives_one(
+    monkeypatch, tmp_path
+):
+    """Both runs are prepared from input packages; the second one's holds the mesh that Palace refined in the first."""
+    first = _returned(monkeypatch, tmp_path, package=tmp_path / "first.tar.gz")
+    sim = _child(monkeypatch, tmp_path / "child")
+    mesh = sim.reuse_mesh(first.result, pass_number=2)
+    second = _run(sim, tmp_path, _one_pass, package=tmp_path / "second.tar.gz")
+
+    # The package describes the mesh of 1000 cells it holds, not the one SCGSim built; no record has its nodes.
+    package = Packed(tmp_path / "second.tar.gz", second.result.source_input["input_id"])
+    assert package.check().size == InputPackageSize(
+        mesh_bytes=mesh.stat().st_size,
+        mesh_nodes=None,
+        mesh_tetrahedra=1000,
+        finite_element_order=1,
+        max_refinement_passes=0,
+    )
+    record = second.result.provenance.reused_mesh
+    assert record == read_json(tmp_path / "child" / REUSED_MESH_RECORD)
+    assert record["source"]["handoff_id"] == first.handoff.handoff_id
+    assert second.result.mesh_summary()["mesh_sha256"] == sha256(mesh)
+
+    def refusal(change) -> list[tuple[str, str]]:
+        return repacked(package, tmp_path, change).problems()
+
+    def other_mesh(record: dict) -> None:
+        record["mesh"]["sha256"] = "0" * 64
+
+    assert refusal(change_json(REUSED_MESH_RECORD, other_mesh)) == [
+        (REUSED_MESH_RECORD, "inconsistent_records")
+    ]
+    for change in (
+        lambda record: record["source"].update(mesh_elements="1000"),
+        lambda record: record["source"].pop("mesh_elements"),
+        lambda record: record.update(source=None),
+    ):
+        assert refusal(change_json(REUSED_MESH_RECORD, change)) == [
+            (REUSED_MESH_RECORD, "inconsistent_records")
+        ]
+    assert refusal(lambda files: files.pop(REUSED_MESH_RECORD)) == [
+        ("palace.meshgz", "inconsistent_records")
+    ]
+    assert refusal(lambda files: files.update({MESH: ONE_TETRAHEDRON.encode()})) == [
+        ("input_package.json#/files", "inconsistent_records")
+    ]
 
 
 # ---- Refusals ------------------------------------------------------------------------------------------------

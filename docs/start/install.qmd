@@ -46,7 +46,7 @@ Check: the command prints `{{< var version >}}` without an import error.
 
 The words in brackets after `scgsim` are its extras: optional parts that bring
 the libraries one kind of work needs. Without an extra, SCGSim reads returned
-results and [runs a Palace package someone else prepared](../guides/run-elsewhere.qmd#run-a-package).
+results and [runs a Palace input package you were given](../guides/run-elsewhere.qmd#run-a-package).
 
 | Extra | What it adds | Install it to |
 |---|---|---|

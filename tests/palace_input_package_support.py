@@ -1,0 +1,152 @@
+"""Input packages for the package tests: written by a simulation, and altered as someone who sends one could.
+
+``repacked`` writes changed files as a package whose record lists them as they are, so that only a check of the
+content can refuse it; ``tarred`` writes any archive entries at all.
+"""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import io
+import json
+import tarfile
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+from palace_convergence_support import driven, eigenmode, electrostatic
+
+from scgsim.contracts.palace_run_folder import canonical_json
+from scgsim.palace import (
+    Capacitance,
+    InputPackage,
+    InputPackageError,
+    check_input_package,
+)
+
+RECORD = "input_package.json"
+PROBLEMS = ("Electrostatic", "Eigenmode", "Driven")
+Files = dict[str, bytes]
+
+
+@dataclass(frozen=True)
+class Packed:
+    """A package's file and the input id it was given with."""
+
+    archive: Path
+    input_id: str
+
+    def check(self, **options: Any) -> InputPackage:
+        """The package, checked against its id."""
+        return check_input_package(
+            self.archive, expected_input_id=self.input_id, **options
+        )
+
+    def refusal(self, **options: Any) -> InputPackageError:
+        """The error the check refuses the package with."""
+        with pytest.raises(InputPackageError) as refusal:
+            self.check(**options)
+        return refusal.value
+
+    def problems(self) -> list[tuple[str, str]]:
+        """The path and code of each problem the check finds."""
+        return [(item["path"], item["code"]) for item in self.refusal().problems]
+
+
+def simulation(problem: str, directory: Path):
+    """A small simulation of ``problem`` with its config; the Electrostatic one declares a convergence."""
+    if problem == "Electrostatic":
+        sim = electrostatic(directory)
+        sim.set_numerical(amr_max_passes=3)
+        sim.set_convergence(
+            Capacitance.diagonal().within(percent=1), minimum_converged_passes=2
+        )
+    else:
+        sim = (eigenmode if problem == "Eigenmode" else driven)(directory)
+        sim.set_numerical(amr_max_passes=0)
+    sim.write_config()
+    return sim
+
+
+def packed(sim, archive: Path) -> Packed:
+    """The package ``sim`` writes to ``archive``."""
+    return Packed(archive, sim.write_input_package(archive).input_id)
+
+
+def files_of(package: Packed) -> Files:
+    """The files of the package, its record first."""
+    with tarfile.open(package.archive, "r:gz") as archive:
+        return {member.name: archive.extractfile(member).read() for member in archive}
+
+
+def repacked(
+    package: Packed, directory: Path, change: Callable[[Files], object]
+) -> Packed:
+    """``package`` with its files changed by ``change`` and a record that lists them as they are now.
+
+    When ``change`` changes the record itself, the record stays as ``change`` left it.
+    """
+    files = files_of(package)
+    before = files[RECORD]
+    change(files)
+    if files.get(RECORD) == before:
+        record = json.loads(before)
+        record["files"] = [
+            {
+                "path": path,
+                "bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+            for path, data in sorted(files.items())
+            if path != RECORD
+        ]
+        files[RECORD] = canonical_json(record)
+    archive = directory / "changed.tar.gz"
+    tarred(archive, files)
+    return Packed(archive, input_id_of(files))
+
+
+def input_id_of(files: Mapping[str, bytes]) -> str:
+    """The input id of ``files``: the SHA-256 of their record's bytes."""
+    return hashlib.sha256(files[RECORD]).hexdigest()
+
+
+def tarred(
+    archive: Path, files: Mapping[str, bytes], extra: Iterable[tarfile.TarInfo] = ()
+) -> None:
+    """Write ``files``, as SCGSim writes them, and then the ``extra`` entries."""
+    entries = []
+    for path, data in files.items():
+        entry = tarfile.TarInfo(path)
+        entry.size = len(data)
+        entries.append((entry, data))
+    entries += [(entry, bytes(entry.size)) for entry in extra]
+    text = io.BytesIO()
+    with tarfile.open(fileobj=text, mode="w", format=tarfile.GNU_FORMAT) as target:
+        for entry, data in entries:
+            target.addfile(entry, io.BytesIO(data))
+    archive.write_bytes(gzip.compress(text.getvalue(), mtime=0))
+
+
+def change_json(path: str, change: Callable[[Any], object]) -> Callable[[Files], None]:
+    """The ``change`` of ``repacked`` that applies ``change`` to the JSON record at ``path``."""
+
+    def changed(files: Files) -> None:
+        record = json.loads(files[path])
+        change(record)
+        files[path] = canonical_json(record)
+
+    return changed
+
+
+def drop(path: str):
+    """The change that removes ``path``."""
+    return lambda files: files.pop(path)
+
+
+def put(path: str, data: bytes = b"{}"):
+    """The change that adds or replaces ``path``."""
+    return lambda files: files.update({path: data})

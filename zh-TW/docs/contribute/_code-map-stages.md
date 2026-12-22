@@ -57,7 +57,7 @@
 | `palace/run` | 交給 Palace 的執行資料夾，以及回傳的內容。 | 包含網格與設定的資料夾。 | 執行腳本、收據記錄器、開啟時的節點檢查、宣告收斂時的收斂執行器與封存檔；Palace 執行後則是節點檢查的紀錄、執行器的決定紀錄與回傳的收據。 | `results`。 |
 | `palace/results` | 從回傳的執行資料夾到這次執行經過檢查的紀錄。 | 資料夾，以及它必須相符的交接紀錄；可信度報告也接受未完成的執行所回傳的資料夾。 | 含表格與收斂檢查的 `ResolvedRunData`、它產生的獨立結果（Eigenmode 執行的 EPR、Driven 執行的 S 參數），以及檢視所得的 AMR 快照、結果選擇、失敗診斷與收斂檢查。 | `reports`。 |
 | `palace/reports` | 使用者拿到的結果，以及它的筆記本視圖。 | 來自 `results` 經過檢查的紀錄。 | `ResolvedPalaceResult`（`resolve_palace_result` 的回傳值）、可信度報告，以及給人閱讀的表格與圖，適用於 Electrostatic、Eigenmode 與 Driven 執行（`driven`）。 | 沒有；由筆記本顯示它們。 |
-| `palace/handoff_package` | 另一台電腦準備的交接套件，經過檢查，再為負責求解的電腦重新準備。 | 尚未執行過的交接的封存檔與資源紀錄，以及它們必須具有的交接 ID。 | `HandoffPackage`，也就是套件的內容與要求；接著依這台電腦的設定產生新的執行資料夾，含套件的輸入、已安裝的 SCGSim 的腳本，以及來源套件的紀錄（`HandoffPlan`）。 | 使用者執行 Palace；`results` 讀取它回傳的資料夾。 |
+| `palace/input_package` | 把已建立網格與 config 的執行所需的輸入，寫成一個只含資料的檔案，讓另一台電腦檢查並求解。 | 含有網格與 config 的執行資料夾（`write_input_package`），或別人交來的套件與它必須具有的輸入 ID（`check_input_package`）。 | `InputPackage`，也就是套件的內容；接著依這台電腦的設定產生執行資料夾，含套件的輸入、已安裝的 SCGSim 的腳本，以及來源套件的紀錄（`HandoffPlan`）。 | 使用者執行 Palace；`results` 讀取它回傳的資料夾。 |
 
 ### `aedt`
 

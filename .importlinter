@@ -179,17 +179,17 @@ ignore_imports =
     scgsim.meshing.fine_structure -> scgsim.geometry.models.grid
 
 # The Palace stages in flow order: source, mesh, config, run, then results and the reports that show them, then
-# handoff_package, which makes the checks of results on a package another computer prepared and hands it off again.
+# input_package, which makes the checks of results on the inputs another computer sent and hands them off.
 # A stage reads the stages before it, never one after it; import-linter lists the last stage first. The
 # simulation classes are the entry: they call source, mesh, config and run, and no stage reads them.
 [importlinter:contract:palace-stage-layers]
-name = Palace stages import only the stages before them (source, mesh, config, run, results, reports, handoff_package; entry simulation)
+name = Palace stages import only the stages before them (source, mesh, config, run, results, reports, input_package; entry simulation)
 type = layers
 containers =
     scgsim.palace
 layers =
     simulation
-    handoff_package
+    input_package
     reports
     results
     run

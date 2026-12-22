@@ -255,14 +255,15 @@
           ]
         },
         {
-          "title": "Run a package from another computer",
-          "title_zh": "執行另一台電腦的套件",
-          "gloss": "Check a handoff package someone else prepared, and write a run folder from it with this computer's settings.",
-          "gloss_zh": "檢查別人準備的交接套件，再用這台電腦的設定從它寫出執行資料夾。",
-          "page": "specs/execution-profiles.qmd#handoff-package",
+          "title": "Run an input package",
+          "title_zh": "執行輸入套件",
+          "gloss": "Check the input package someone gave you, and write a run folder from it with this computer's settings.",
+          "gloss_zh": "檢查別人交給你的輸入套件，再用這台電腦的設定從它寫出執行資料夾。",
+          "page": "specs/execution-profiles.qmd#input-package",
           "names": [
-            "HandoffPackage",
-            "check_handoff_package"
+            "InputPackage",
+            "InputPackageError",
+            "check_input_package"
           ]
         },
         {

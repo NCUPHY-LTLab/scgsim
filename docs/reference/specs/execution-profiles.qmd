@@ -1,6 +1,6 @@
 ---
 title: "Execution profiles: where Palace runs"
-description: "The three Palace launch profiles with an example resources mapping and the command each generates, the Palace a handoff may be limited to, the node check before a Slurm job's solve, the convergence runner, how a handoff is carried, run and read back, and how a package prepared on another computer is checked and run."
+description: "The three Palace launch profiles with an example resources mapping and the command each generates, the Palace a handoff may be limited to, the node check before a Slurm job's solve, the convergence runner, how a handoff is carried, run and read back, and the input package that lets another computer run a model."
 scgsim-kind: "contract"
 scgsim-status: "STABILIZED"
 scgsim-id: "docs/execution-profiles"
@@ -67,9 +67,9 @@ Palace's `palace` script starts the MPI launcher itself (`mpirun` by default); s
 gives
 
 ```sh
+#SBATCH --cpus-per-task=1
 #SBATCH --nodes=1
 #SBATCH --ntasks=16
-#SBATCH --cpus-per-task=1
 #SBATCH --time=02:00:00
 #SBATCH --output=logs/palace-%j.log
 #SBATCH --error=logs/palace-%j.log
@@ -85,7 +85,9 @@ srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 gives the same script with `#SBATCH --nodes=2`, `--ntasks=64` and
 `--mem-per-cpu=4G`, and the [node check](#node-check) before the solve.
 
-Every other key of `resources` becomes an `#SBATCH` line, as `time` does here;
+Every other key of `resources` becomes an `#SBATCH` line, as `time` does here,
+sorted by name, so the order you give them in changes neither the script nor
+the handoff ID;
 `launcher`, `command_style`, `threads` and `processes` are the script's own,
 and `output`, `error` and `open_mode` stay bound to the run's log.
 Submit the script with `sbatch`. `srun` is the launcher (set another with
@@ -164,12 +166,20 @@ for a wrapper, the binary's as `announced_binary_sha256`.
 
 Before the dry run the script works in this order:
 
-1. It hashes the file `executable` leads to. If that is another file than the
-   pinned one, it is not run at all, not even for its version.
-2. It asks Palace for its version. A wrapper then names the binary it runs,
-   and the script hashes that binary. A wrapper that names no single existing
-   binary cannot be compared, and counts as another Palace.
-3. Only when both match does it make the dry run and then solve.
+1. After the setup commands it looks `executable` up once and from then on uses
+   the full path it found, for the comparison, the dry run and the solve, also
+   behind `srun` or your `launcher`.
+2. It hashes that file. If it is another file than the pinned one, it is not
+   run at all, not even for its version.
+3. It asks Palace for its version. A wrapper then names the binary it runs,
+   and the script hashes that binary. Palace's wrapper starts the one binary in
+   its own folder, whatever number of processes it is asked for. A wrapper that
+   names no single existing binary, or one outside its folder, may start
+   another one for the solve, so it counts as another Palace.
+4. Only when both match does it make the dry run and then solve.
+
+A file that is there and cannot be read cannot be compared, and counts as
+another Palace too.
 
 On a mismatch the script exits 4. The receipt has `status="failed"`,
 `execution_stage="config_compatibility"` and `solver_invoked=false`, and
@@ -181,9 +191,10 @@ handoff.
 
 The pin does not cover the shared libraries Palace loads, MPI, or the modules
 your setup commands load, and it does not notice a file that is exchanged
-between the comparison and the solve. Under Slurm the comparison is made on
-the node that runs the script, not on every node of the job. Keep the
-installation in a place that only its administrators can write to.
+between the comparison and the solve. The comparison is made where the script
+runs: on another node of a Slurm job, or inside a container your `launcher`
+enters, the same path may be another file. Keep the installation in a place
+that is the same on every node and that only its administrators can write to.
 
 SCGSim itself needs no pin of this kind: the handoff ID already covers the
 version of the SCGSim that prepared it and the SHA-256 of the scripts it
@@ -344,131 +355,224 @@ archive:
   record, under `archive.readback`: `status` (`matched`), `files_checked` and
   the `path` and `sha256` of `mesh`.
 
-## Prepare a package from another computer here {#handoff-package}
+## Input packages {#input-package}
 
-A handoff can be prepared on one computer and solved on another that chooses
-its own launcher, process count and Palace.
-[Run a package someone else prepared](../../guides/run-elsewhere.qmd#run-a-package)
-shows the two calls; this section states their rules.
+An input package lets another computer, with its own launcher, process count
+and Palace, solve a model that was meshed here. It is one `.tar.gz` file that
+holds data only.
+[Let someone else run your model](../../guides/run-elsewhere.qmd#input-package)
+shows its use; this section states its rules.
 
 ```python
-package = check_handoff_package(archive, resource_record, expected_handoff_id=...)
+package = sim.write_input_package(path)  # after mesh() and write_config()
+package = check_input_package(path, expected_input_id=..., max_problems=20)
 handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resources=...)
 ```
 
-`archive` is the `.tar.gz` and `resource_record` the
-`metadata/palace_resource_record.json` that `prepare_handoff()` wrote. Both may
-have any file name. Neither call needs Gmsh, a layout library or Palace: the
-base installation of SCGSim is enough.
+The first call is the preparer's, the other two are the runner's and need
+neither Gmsh, a layout library nor Palace: the base installation of SCGSim is
+enough. `write_input_package` makes the same check before the file gets its
+name, does not replace a file that is there, and leaves nothing behind when it
+fails. `check_input_package` writes nothing.
+
+### What a package holds {#package-files}
+
+These files, under the names they have in the run folder, and no other:
+
+| File | In a package of | Needed for |
+|---|---|---|
+| `input_package.json` | every problem | the [model summary and the list of files](#package-record) |
+| `palace.msh` | every problem | the solve |
+| `palace.meshgz` or `palace.mesh`, in place of `palace.msh` | Eigenmode after [`reuse_mesh`](palace-eigenmode.qmd#reuse-mesh) with a mesh Palace refined | the solve |
+| `config.json` | every problem | the solve |
+| `metadata/mesh_manifest.json`, `metadata/palace_index_map.json`, `metadata/route_a_provenance.json` or `metadata/route_b_provenance.json` | every problem | the run folder and the result |
+| `metadata/palace_material_resolution.json`, `metadata/palace_numerical_controls.json` | every problem | the record of the materials and numerical settings the config was made from |
+| `metadata/port_information.json` | Eigenmode, Driven | the record of the ports |
+| `geometry/semantic_geometry_route_a.sidecar.json` or `geometry/semantic_geometry_route_b.sidecar.json` | Electrostatic, Eigenmode | the names of conductors and surfaces, for a Surface-EPR correction and for `reuse_mesh` from the result |
+| `metadata/palace_convergence_plan.json` | every problem, when a convergence is declared | stopping the solve, and the result |
+| `metadata/surface_epr_correction.json` | Electrostatic, when a correction is set | the result |
+| `metadata/reused_mesh.json` | Eigenmode after `reuse_mesh` | naming the mesh to solve, and the result |
+
+The layout (GDS), the CAD files of the geometry (BREP, XAO, STEP), the mesh
+quality report and all logs stay with the preparer. The results, fields and
+reports of a run prepared from a package are those of one prepared directly.
+
+The archive holds plain files only, without an owner, a group or a time, so the
+same inputs give the same bytes. SCGSim takes an archive only in this form: one
+that was unpacked and packed again with another program is refused.
+
+### `input_package.json` {#package-record}
+
+The first file of the archive says what will be solved. A platform can read it
+alone, for example to show it to the person who approves a job:
+
+| Field | Content |
+|---|---|
+| `schema` | `scgsim.palace.input-package.v1` |
+| `problem` | `Electrostatic`, `Eigenmode` or `Driven` |
+| `route` | `A` or `B`, how the conductors are modelled |
+| `scgsim_version` | the SCGSim that wrote the package |
+| `config_schema` | the version of Palace's config format, `1-7-0` |
+| `size.mesh_bytes` | the size of the mesh file in bytes |
+| `size.mesh_nodes` | the nodes in the mesh file, `null` for a mesh Palace refined |
+| `size.mesh_tetrahedra` | the tetrahedra in the mesh. The triangles on its surfaces are not counted |
+| `size.finite_element_order` | the order of the finite elements, `Solver.Order` of the config |
+| `size.max_refinement_passes` | how many times the mesh may be refined and solved again, `Model.Refinement.MaxIts` of the config. The first solve is not counted: with 5, the model is solved at most 6 times |
+| `convergence` | `null` when no convergence is declared; otherwise the two fields below |
+| `convergence.minimum_converged_passes` | at how many passes in a row every criterion must hold |
+| `convergence.criteria` | a list with, for each criterion, its `quantity`; its `measure`, `change_from_previous_pass` or `value`; the `limit` of that measure; and the limit's `unit`: `%` for a relative change, `1` for a number without a unit |
+| `files` | the `path`, the size in `bytes` and the `sha256` of every other file, sorted by path |
+
+`write_input_package` computes the summary from the files it packs; nobody types
+it in. `check_input_package` computes it again and refuses a package whose
+summary says something else. `package.size` holds the same numbers. How many
+modes an Eigenmode run looks for and how many frequencies a Driven run solves
+also decide how long it takes; they are not in the summary but in
+`config.json`, as `Solver.Eigenmode.N` and `Solver.Driven.Samples`.
+
+The nodes and tetrahedra of `palace.msh` are counted in the mesh file. A mesh
+that Palace refined (`palace.meshgz`, `palace.mesh`) is in a format that does
+not state them: there `mesh_tetrahedra` is what the preparer's
+`metadata/reused_mesh.json` says, taken from what Palace recorded of that mesh,
+and only `mesh_bytes` is measured.
+
+**The input ID is the SHA-256 of this file**, so `sha256sum input_package.json`
+prints it. It covers every other file through the list, and does not depend on
+Palace, the processes or any other setting of a computer. The file has one
+form, compact JSON with sorted keys, in ASCII and without a line end; any other
+form is refused, also one with a key given twice.
 
 ### What the check requires {#package-check}
 
-`check_handoff_package` reads the archive without extracting it, and refuses it
-unless all of this holds:
+- **It is the package you expect:** its input ID is `expected_input_id`.
+- **It holds the files above and no other,** each a plain file, once, with the
+  size and SHA-256 the list gives. A link, a folder, a device, an absolute path
+  and a path with `..` are refused.
+- **Each file is what its name says.** A record is a JSON object of the version
+  this SCGSim reads, and a mesh is a mesh file; of a mesh Palace refined, only
+  the start is looked at. A script under one of these names is refused.
+- **`config.json` opens nothing else and refines no more than it says.** `Model.Mesh` is the
+  package's mesh and `Problem.Output` is `results/palace`. `Model.Partitioning`
+  and `Solver.Backend` must be absent, and every other text is a plain word of
+  letters, digits, spaces, `_`, `+` and `-`, so none can be a path or a command.
+  `Model.Refinement.UniformLevels` is 0 and that section has only the keys
+  SCGSim writes, because Palace's other keys refine the mesh beyond what the
+  summary says.
+- **Its records describe one model,** as [reading a result](#handoff-lifecycle)
+  requires of a returned run, and the summary is that of the files.
 
-- **It is the package you expect.** The resource record holds the archive's
-  SHA-256, all records name one handoff, and the handoff ID, computed again
-  from the sealed inputs, is `expected_handoff_id`.
-- **It is complete and unchanged.** The archive holds exactly the files and
-  folders its own list names, each file with its recorded size and SHA-256.
-- **It holds only its run folder.** Every member is a plain file or folder
-  below one top-level folder. A link, a device, an absolute path, a path with
-  `..` or a name given twice is refused.
-- **Nobody has run it.** The records say so, and no log, output or receipt of
-  a run is in it.
-- **It was prepared from a model.** A package that was itself made from
-  another package is refused: submit the original one.
-- **This SCGSim reads its records.** See
-  [which version reads which package](#package-versions).
-- **Its parts describe one model.** The mesh's record, the index map, the
-  config, the convergence plan and the sealed correction record fit each other,
-  as [result reading](#handoff-lifecycle) requires of a returned run.
-- **Palace opens nothing else.** Three keys of `config.json` name a file or a
-  folder: `Model.Mesh` must be the run folder's own mesh, `Problem.Output` must
-  be `results/palace`, and `Model.Partitioning` must be absent. A convergence
-  plan may read tables in the folders of the passes only.
+The check does not judge the mesh or the physics, and Palace reads the mesh
+itself. A platform should run Palace for a package with no more rights than the
+job needs.
 
-The `HandoffPackage` it returns states what was found:
+`check_input_package` reads the JSON records into memory, at most 64 MiB of them
+together; the largest set SCGSim has written for a design so far has 7 MB. Files
+made to take much memory made the check use 1.7 GB. The mesh is read in blocks
+and has no limit, and a small archive can unpack to a very large one, so limit
+the size of what you accept and the time of the check, and compare
+`package.size.mesh_bytes` with the free disk space before the next call.
 
-| Field | What it says |
+The returned `InputPackage` has `input_id`, `scgsim_version`, `problem`,
+`route`, `size`, the declared `convergence` (`None` without one) and `archive`,
+the file it was read from.
+
+### Why a package is refused {#package-problems}
+
+A refused package raises `InputPackageError`, a `ValueError`. The check goes on
+after a problem where it can, so one call finds them all: `error.problems` holds
+the first 20 (`max_problems` changes that), and `error.problem_count` says how
+many there are. Each is a dictionary of at most 3,000 bytes as JSON, in
+printable ASCII, whatever the package holds, so it can be stored and shown as it
+is:
+
+| Key | Content |
 |---|---|
-| `handoff_id`, `archive_sha256`, `resource_record_sha256` | The three values that name this package |
-| `scgsim_version` | The SCGSim that prepared it |
-| `problem`, `route` | What is solved, and how conductors are modelled |
-| `mesh_nodes`, `mesh_elements`, `finite_element_order` | The size of the first solve. The two counts are `None` for a mesh Palace refined, which no record counts |
-| `passes_allowed` | The most solves the config allows, the first one included |
-| `convergence` | The declared convergence that can end the run earlier, or `None` |
-| `requested` | The profile, executable, resources, setup commands, PETSc options, node check and Palace pin it was prepared with |
-| `files_not_carried` | The files a new run folder does not get |
+| `path` | the file in the package, and for a value inside it `#` with its position, such as `config.json#/Model/Mesh`; empty for the package as a whole |
+| `code` | what kind of problem it is, from the table below |
+| `message` | one sentence for a person |
+| `ids` | the names the problem is about when `path` is not enough, mostly an empty list |
 
-It gives no estimate of memory or time.
+| `code` | Meaning |
+|---|---|
+| `not_an_input_package` | The archive does not start with `input_package.json`. An archive of `prepare_handoff()`, of any version, is refused with this code: it holds scripts |
+| `unreadable_archive` | The file is not a complete `.tar.gz`, or holds bytes that belong to no file |
+| `invalid_record` | `input_package.json` lacks a field, has an unknown one or a value of another form, or is not in its one form |
+| `unsupported_version` | A record is of a version this SCGSim does not read |
+| `input_id_mismatch` | The input ID is not the expected one |
+| `summary_mismatch` | The model summary is not that of the files |
+| `unexpected_file` | A file a package of this problem and route may not hold, or one the list does not name |
+| `missing_file` | A file is not in the archive or not in the list |
+| `duplicate_file` | A name is in the archive twice |
+| `not_a_plain_file` | A link, a folder, a device, or an entry with an owner or a time |
+| `changed_file` | A file has another size or SHA-256 than the list says |
+| `too_large` | The JSON records are larger than the limit together |
+| `invalid_json` | A record is not a JSON object, or gives a key twice |
+| `not_a_mesh` | The mesh is not a mesh file as SCGSim or Palace writes it |
+| `not_allowed_value` | A value of `config.json` breaks the rules above |
+| `inconsistent_records` | Two files do not describe the same model |
+
+A wrong argument, such as an `expected_input_id` that is no SHA-256, is an
+ordinary `ValueError`.
 
 ### What the new run folder holds {#package-run-folder}
 
 `package.prepare_handoff(output_dir, ...)` takes the settings of
 [the profiles](#fixed-handoff-profiles), with `node_check`,
 `node_check_slowdown_limit` and `expected_palace`, and checks them as a
-simulation's `prepare_handoff` does.
+simulation's `prepare_handoff` does. It takes no `petsc_options`: they can load
+libraries and change what is solved.
 
 | Part | Where it comes from |
 |---|---|
-| Mesh, `config.json`, geometry, index map, convergence plan and the other records of the model | The package, compared again with what the check read |
-| Run script, recorder, convergence runner, node check | The SCGSim installed here. The package's own are left out, and nothing in the package is run |
-| Profile, executable, resources, setup commands, node check, Palace pin | This call. `package.requested` is shown, never used as a default |
-| `petsc_options` | This call, and they must be exactly the package's: they change what is solved |
+| Mesh, `config.json` and the records of the model | The package, compared again with what the check read |
+| Run script, recorder, convergence runner, node check | The SCGSim installed here |
+| Profile, executable, resources, setup commands, node check, Palace pin | This call |
 
 `output_dir` is a new or an empty folder, outside any other run folder, and
 the `.tar.gz` beside it must not exist yet. The folder is moved into place
 only when it is finished, so a refused or failed call leaves nothing behind.
-If the archive changed since it was checked, the call refuses it.
+If the package changed since it was checked, the call refuses it.
 
 The new folder is a handoff of its own, with its own handoff ID, archive and
 resource record. The ID is computed from the inputs, your settings and the
 SCGSim version, so the same package with the same settings and version always
-gives the same ID. `metadata/source_handoff.json` names the package:
+gives the same ID: it does not number your attempts.
+`metadata/source_input.json` names the package:
 
 ```json
 {
-  "schema": "scgsim.palace.source-handoff.v1",
-  "handoff_id": "<the package's handoff ID>",
-  "scgsim_version": "4.2.0",
-  "archive_sha256": "<SHA-256 of the archive>",
-  "resource_record_sha256": "<SHA-256 of the resource record>"
+  "schema": "scgsim.palace.source-input.v1",
+  "input_id": "<the package's input ID>",
+  "scgsim_version": "4.3.0"
 }
 ```
 
-The new handoff ID covers this file, and
-`resolve_palace_result(...).source_handoff` returns it; it is `None` for a run
-prepared where it was meshed.
+`scgsim_version` is that of the SCGSim that wrote the package. The new handoff
+ID covers this file, and `resolve_palace_result(...).source_input` returns it;
+it is `None` for a run prepared where it was meshed.
 
 ### What to keep {#package-keep}
 
 For a platform that runs jobs for others:
 
-- **When a job is approved:** the package's handoff ID, `archive_sha256` and
-  `resource_record_sha256`. The handoff ID covers what is solved; the archive's
-  SHA-256 also covers the records beside it, such as the geometry files. When
-  the job starts, check the two files again and compare all three values with
-  the approval.
-- **For as long as the result matters:** the archive and the resource record as
-  they were submitted. The new run folder names them but holds no copy.
-- **After the second call:** the new `handoff_id`, apart from the run folder.
+- **When a job is approved:** the input ID. When the job starts, check the
+  package again with that ID.
+- **For as long as the result matters:** the package as it was submitted. The
+  new run folder names it but holds no copy.
+- **After `prepare_handoff`:** the new `handoff_id`, apart from the run folder.
 - **After the run:** the whole run folder with the `.tar.gz` beside it.
 
 The receipt of the run holds the new handoff ID, the SHA-256 of every sealed
-input with that of `source_handoff.json`, how the run ended, the exit codes,
-the Palace it met and the output files. It does not hold who submitted or
-approved the job, or the package's own ID: that is in `source_handoff.json`.
+input with that of `source_input.json`, how the run ended, the exit codes, the
+Palace it met and the output files. It does not hold who submitted or approved
+the job, or the input ID itself: that is in `source_input.json`.
 
 ### Which version reads which package {#package-versions}
 
 There is no list of versions. Each record in a package states its format, and
 the check reads a package when every format is the one the installed SCGSim
-writes: that of the handoff records, the mesh's record, the geometry record,
-the index map, the convergence plan, the sealed correction record, the
-reused-mesh record and Palace's config schema. Otherwise the refusal names the
-record and says which SCGSim to prepare the package again with. Packages
-prepared with 4.1.0 and 4.2.0 are read by this version.
+writes. Otherwise it names the record, with the code `unsupported_version`: have
+the package written again with the SCGSim that runs it.
 
 ### AEDT {#aedt-prepared-native-epr-stages}
 

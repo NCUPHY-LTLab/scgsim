@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shlex
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from scgsim.contracts.palace_run_folder import (
@@ -74,6 +75,7 @@ def render_script(
     lines.extend(_setup_lines(execution.setup_commands))
     # After the setup commands, which may put a newer ``python3`` on ``PATH``; still before Palace starts.
     lines.append(_RESOURCE_RECORD_CHECK)
+    lines.extend(_pinned_executable_lines(execution.expected_palace))
     lines.extend(
         _cleanup_lines(
             execution.profile,
@@ -94,7 +96,7 @@ def render_script(
     lines.extend(
         _compatibility_lines(
             profile=execution.profile,
-            probe=_compatibility_probe(config_schema, execution.expected_palace),
+            probe=_compatibility_probe(config_schema, execution),
             receipt_command=_receipt_command(
                 "--execution-stage config_compatibility "
                 '--preflight-exit-code "$COMPATIBILITY_VERIFY_EXIT" '
@@ -210,15 +212,30 @@ def _petsc_lines(petsc_options: Sequence[str]) -> list[str]:
     ]
 
 
-def _compatibility_probe(config_schema: str, pin: PalacePin | None) -> str:
+def _pinned_executable_lines(pin: PalacePin | None) -> list[str]:
+    """With ``pin``, replace the executable's name by the one file the check compares and the solve starts.
+
+    The solve's launcher may have another ``PATH`` than the check, so a name could give it another Palace.
+    """
+    if pin is None:
+        return []
+    return [
+        f'PALACE_EXECUTABLE="$(python3 {RECORDER} find-executable "$PALACE_EXECUTABLE")" || exit 2'
+    ]
+
+
+def _compatibility_probe(config_schema: str, execution: ExecutionSettings) -> str:
     """The recorder call that dry-runs Palace on the sealed config before the solve.
 
-    With ``pin`` it first compares the Palace it finds with the pinned one and starts none that differs.
+    For a pinned handoff it first compares the Palace it finds with the pin and starts none that differs; the
+    record keeps the executable's name as the handoff gives it.
     """
+    pin = execution.expected_palace
     pinned = (
         ""
         if pin is None
-        else f" --expected-executable-sha256 {pin['executable_sha256']}"
+        else f" --executable-name {shlex.quote(Path(execution.executable).name)}"
+        f" --expected-executable-sha256 {pin['executable_sha256']}"
         f" --expected-binary-sha256 {pin['binary_sha256']}"
     )
     return (

@@ -157,7 +157,9 @@ runtime-eligibility Gate unless the caller pins them.
 
 With [`expected_palace`](../../reference/specs/execution-profiles.qmd#expected-palace)
 the handoff metadata and the execution identity hold the two SHA-256 values
-(`PalacePin`), and the script passes them to `verify-config`, which hashes the
+(`PalacePin`). The script replaces the executable's name by the path
+`find-executable` finds for it, so that the file compared is the file every
+later line starts, and passes the values to `verify-config`, which hashes the
 executable before running it for anything, then the binary the wrapper
 announces, and only then makes the dry run. A mismatch exits 4
 (`OTHER_PALACE_EXIT_CODE`) with the receipt of a failed preflight. The
@@ -170,30 +172,34 @@ If this preflight fails, the returned receipt records
 preflight and pipeline exit codes, and `solver_exit_code=null`. Receipts use
 `execution_stage="solver"` only after the solver command was actually invoked.
 
-### A package from another computer {#palace-handoff-package}
+### Input packages {#palace-input-package}
 
-`scgsim.palace.handoff_package` holds `check_handoff_package` and
-`HandoffPackage`. The check is that of a returned run folder made on an
-archive: `scgsim.palace.results` checks its records through a `FileLookup`, a
-function from a run-folder path to the file's size and SHA-256, which reads a
-folder on disk for a returned run and the archive's content
-(`read_archive` in `scgsim.palace.run.archive`) for a package.
+`scgsim.palace.input_package` writes and reads the
+[input package](../../reference/specs/execution-profiles.qmd#input-package).
 `package.prepare_handoff` and a simulation's `prepare_handoff` both check the
 caller's settings with `execution_settings` and write the handoff with
 `write_handoff`, which takes the run folder alone.
 
-The files carried into the new folder are a list of what the mesh and config
-stages write, not the package without its scripts: Python imports any `.py`
-file it finds beside the recorder in `metadata/`, and PETSc reads a
-`.petscrc` in the run folder. A new record of those stages is therefore added
-to that list in `handoff_package/check.py`. The keys of `config.json` that name
-a file are listed in `handoff_package/config_paths.py` for one config schema;
-raising `CONFIG_SCHEMA` without reading that list again is refused there.
+The files of a package are a list of exact names per problem and route
+(`contents.py`), never the run folder without its scripts: Python imports any
+`.py` file it finds beside the recorder in `metadata/`, and PETSc reads a
+`.petscrc` in the run folder. A new record that the solve, the handoff or a
+result reads is therefore added to that list, with its version in `check.py`.
+`tests/test_palace_input_package_results.py` compares everything a result
+shows between a run prepared directly and one prepared from a package.
 
-`metadata/source_handoff.json` (`SourceHandoff`) is a sealed input that only
-such a run folder has, as `reused_mesh.json` is for a reused mesh. The handoff
-ID, the receipt and `resolve_palace_result()` therefore bind it without a
-change to any other record.
+The archive is read by SCGSim's own reader (`archive.py`), because `tarfile`
+loads an extended header into memory however long it says it is. The model
+summary has one function for the writer and the check (`summary.py`), and the
+mesh is counted while it is read for its hash (`mesh_file.py`).
+`config_values.py` states what `config.json` may say; it holds for Palace's
+config schema 1-7-0, so a new `CONFIG_SCHEMA` means reading that schema again
+for keys that name a file or refine the mesh.
+
+`metadata/source_input.json` (`SourceInput`) is a sealed input that only such a
+run folder has, as `reused_mesh.json` is for a reused mesh. The handoff ID, the
+receipt and `resolve_palace_result()` therefore bind it without a change to any
+other record.
 
 ### The node check {#palace-node-check}
 

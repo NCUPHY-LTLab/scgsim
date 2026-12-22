@@ -1,7 +1,7 @@
 ---
 lang: zh-TW
 title: "執行已準備的模型"
-description: "已準備的模型附帶的執行腳本、各 Palace 執行設定產生的命令列，如何在另一台電腦執行並取回結果，以及如何用自己的設定執行別人準備的模型。"
+description: "已準備的模型附帶的執行腳本、各 Palace 執行設定產生的命令列，如何在另一台電腦執行並取回結果，以及如何用不含腳本的輸入套件，讓別人執行你的模型。"
 scgsim-kind: "course"
 scgsim-status: "CONVERGING"
 scgsim-id: "docs/course/execute"
@@ -17,7 +17,7 @@ aliases:
 | 以 Slurm 執行 Palace（`slurm-single-node`、`slurm-multi-node`） | `sbatch run_palace.sbatch` |
 | AEDT（HFSS、Q3D、Q2D） | `bash run_aedt.sh` |
 
-腳本會先確認求解器接受這份輸入，再開始求解，並記錄執行如何結束。在多個 Slurm 節點上，它還會先檢查節點。本頁列出各種 Palace 執行設定（profile）產生的命令列、求解器電腦需要什麼、如何把執行資料夾搬過去再搬回來，以及如何用自己的設定執行[別人準備的模型](#run-a-package)。
+腳本會先確認求解器接受這份輸入，再開始求解，並記錄執行如何結束。在多個 Slurm 節點上，它還會先檢查節點。本頁列出各種 Palace 執行設定（profile）產生的命令列、求解器電腦需要什麼、如何把執行資料夾搬過去再搬回來，以及如何[讓別人執行你的模型](#input-package)，由他用自己的設定執行。
 
 ## 一個例子 {#example}
 
@@ -66,9 +66,9 @@ handoff = sim.prepare_handoff(
 ```
 
 ```bash
+#SBATCH --cpus-per-task=1
 #SBATCH --nodes=1
 #SBATCH --ntasks=16
-#SBATCH --cpus-per-task=1
 #SBATCH --time=01:00:00
 #SBATCH --output=logs/palace-%j.log
 #SBATCH --error=logs/palace-%j.log
@@ -112,7 +112,7 @@ handoff = sim.prepare_handoff(
 
 <span id="準備-solver-主機"></span>
 
-- **Palace：** Palace 0.18.1、你的執行設定用到的 MPI 或 Slurm，以及 `python3`（Python 3.10 或更新）：腳本會用一支自帶的小腳本檢查並記錄這次執行，只需要 Python 標準函式庫。使用[節點檢查](#node-check)時，作業的每個節點都會執行它。如果那台電腦自己的 `python3` 比較舊，可以加一條 setup command，把較新的 Python 放到 `PATH` 最前面，例如 `export PATH=/path/to/python/bin:$PATH`；在 Slurm 下，`sbatch` 也預設會帶上提交工作的 shell 的 `PATH`。請見 [Palace 安裝說明](https://awslabs.github.io/palace/stable/install/)。那台電腦不需要安裝 SCGSim，除非你要[執行別人準備的套件](#run-a-package)。
+- **Palace：** Palace 0.18.1、你的執行設定用到的 MPI 或 Slurm，以及 `python3`（Python 3.10 或更新）：腳本會用一支自帶的小腳本檢查並記錄這次執行，只需要 Python 標準函式庫。使用[節點檢查](#node-check)時，作業的每個節點都會執行它。如果那台電腦自己的 `python3` 比較舊，可以加一條 setup command，把較新的 Python 放到 `PATH` 最前面，例如 `export PATH=/path/to/python/bin:$PATH`；在 Slurm 下，`sbatch` 也預設會帶上提交工作的 shell 的 `PATH`。請見 [Palace 安裝說明](https://awslabs.github.io/palace/stable/install/)。那台電腦不需要安裝 SCGSim，除非你要[執行別人交給你的套件](#run-a-package)。
 - **AEDT：** 準備時指定的 AEDT 版本（2023.2 或 2024.2）及其授權，以及裝有 SCGSim 與其 `aedt` extra 的 Python 環境；這個 extra 會帶入 PyAEDT 1.3.0（[安裝 SCGSim](../start/install.qmd#extras)）。
 
 ## 在另一台電腦執行 Palace {#move-a-run}
@@ -137,34 +137,59 @@ handoff = sim.prepare_handoff(
 
 如果求解器在第一步檢查（Palace 對 `config.json` 的 `--dry-run`）就拒絕輸入，Palace 不會開始求解，收據會記載執行停在這一步檢查，因此不會把被拒絕的輸入誤認為求解失敗。
 
-## 執行別人準備的套件 {#run-a-package}
+## 讓別人執行你的模型 {#input-package}
 
-別人在他的電腦上準備好一個 Palace 模型，交給你在你的電腦上求解。他的執行資料夾裡的腳本，寫的是他的 Palace 命令和他的行程數。你不需要修改那支腳本：讓 SCGSim 檢查你拿到的東西，再用你的設定寫出一個執行資料夾。
+上面的步驟會把執行資料夾連同你的腳本一起搬過去，適合兩台都由你自己使用的電腦。要讓別人求解你的模型，請改為交出*輸入套件*：一個 `.tar.gz` 檔，裡面有網格、求解器的 `config.json`，以及讀取結果時需要的紀錄。它只含資料：沒有腳本、程式或任何電腦的設定，也沒有你的路徑或使用者名稱。因此，替別人執行工作的平台可以收下它，而不必執行來自提交者的任何東西。
 
-你的電腦上要有 SCGSim，並向準備模型的人拿到三樣東西：
+執行的人加上自己的設定，腳本則由他電腦上的 SCGSim 提供，所以你們兩邊都要有 SCGSim。這項功能只適用於 Palace；AEDT 沒有輸入套件。
 
-- 執行資料夾的封存檔，一個 `.tar.gz` 檔；
-- 它的資源紀錄，也就是執行資料夾裡的 `metadata/palace_resource_record.json`；
-- 交接 ID，和這兩個檔案分開傳給你。
+### 寫出套件 {#write-a-package}
 
-這兩個檔案合起來就是*交接套件*，檔名可以改過。SCGSim 不需要裝任何 [extra](../start/install.qmd#extras)，下面兩步也都不需要 Palace。
+在 `mesh()` 與 `write_config()` 之後，寫出套件，而不是準備交接：
+
+```python
+sim.mesh()
+sim.write_config()
+package = sim.write_input_package("two-pads.tar.gz")
+print(package.input_id)
+```
+
+這裡不需要給 Palace 命令，也不需要給行程數。已經有同名的檔案時，不會覆寫它。
+
+把這個檔案交給對方，並另外把 `package.input_id` 傳給他。*輸入 ID* 是套件全部內容的指紋：對方可以用它確認檔案確實是你給的，而且沒有改變。同一個模型，以同一個版本的 SCGSim 再寫一次，輸入 ID 會相同。
+
+### 執行別人交給你的套件 {#run-a-package}
+
+你需要這個套件（檔名可以改過）、它的輸入 ID，以及你電腦上的 SCGSim；SCGSim 不需要裝任何 [extra](../start/install.qmd#extras)。下面兩步都不需要 Palace。
 
 **1. 檢查套件。**
 
 ```python
-from scgsim.palace import check_handoff_package
+from scgsim.palace import check_input_package
 
-package = check_handoff_package(
-    "4de138d3f97d.tar.gz",
-    "palace_resource_record.json",
-    expected_handoff_id="你拿到的交接 ID",
+package = check_input_package(
+    "two-pads.tar.gz", expected_input_id="你拿到的輸入 ID"
 )
 print(package)
 ```
 
-檢查只讀這兩個檔案，不寫出任何東西。`print(package)` 顯示你將要求解的內容：問題類型、網格大小、細化網格時最多求解幾次、執行會在什麼收斂條件下停止，以及它準備時用的設定。SCGSim 不估計需要多少記憶體或時間。
+檢查不會寫出任何東西。`print(package)` 顯示你將要求解的內容，這裡以一個小模型為例：
 
-如果你的電腦上執行工作要有人核准，他就是依這些內容決定。請把其中三個值寫進核准紀錄：交接 ID、封存檔的 SHA-256、資源紀錄的 SHA-256。三者合起來就只指這一個套件。
+```text
+Input package e31497844652ebba51152fd6b2ff6ac1550620b2c02bcd0636002d6ff1ac2ae9
+  problem: Electrostatic, Route B
+  written with: SCGSim 4.3.0
+  mesh: 258,113 bytes, 1,350 nodes, 4,636 tetrahedra
+  finite-element order: 1
+  refinement passes at most: 5
+  convergence: ends when these hold at 2 passes in a row
+    C diagonal: changes by at most 0.1 %
+    error indicator (Norm): at most 0.05
+```
+
+各行依序是問題類型與 Route、寫出套件的 SCGSim 版本、網格大小、有限元素階數、最多細化幾次，以及執行在什麼收斂條件下停止。`package.size` 有同一組數字，可以用來和你的電腦的限制或先前的執行比較。SCGSim 不估計求解需要多少記憶體或時間。
+
+如果你的電腦上執行工作要有人核准，他就是依這些內容決定，核准紀錄只需要寫下輸入 ID 這一個值。套件裡的 `input_package.json` 也記有相同的內容，平台可以把它顯示在網頁上（[各欄位](../reference/specs/execution-profiles.qmd#package-record)）。
 
 **2. 用你的設定寫出執行資料夾。**
 
@@ -178,30 +203,43 @@ handoff = package.prepare_handoff(
 )
 ```
 
-這些設定就是 [Palace 執行設定](#palace-select-the-hosts-launch-shape)裡的那些，全部由你決定，不會沿用套件裡的任何一項。模型本身，包括網格、求解器設定與收斂條件，維持準備時的樣子。只有一項設定屬於模型：PETSc 選項會改變求解的內容，所以如果 `print(package)` 列出了 PETSc 選項，請用 `petsc_options` 傳入完全相同的選項。
+這些設定就是 [Palace 執行設定](#palace-select-the-hosts-launch-shape)裡的那些。網格、求解器的 config 與收斂條件都維持套件裡的樣子。PETSc 選項會改變求解的內容，所以套件不接受任何 PETSc 選項。
 
-接著照平常的方式執行 `runs/job-17` 裡的腳本。它由你的 SCGSim 寫出，套件裡的程式都不會被執行。新的執行資料夾有自己的交接 ID：請保存 `handoff.handoff_id`，讀取結果時需要它。結果會說明它來自哪一個套件：
+接著照平常的方式執行 `runs/job-17` 裡的腳本。新的執行資料夾有自己的交接 ID。請保存 `handoff.handoff_id`，讀取結果時需要它；也請把套件照收到時的樣子保存下來，因為執行資料夾裡沒有副本。結果會說明它來自哪一份輸入：
 
 ```python
 from scgsim.palace import resolve_palace_result
 
 result = resolve_palace_result("runs/job-17", expected_handoff_id=handoff.handoff_id)
-result.source_handoff["handoff_id"]  # 你當初拿到的 ID
+result.source_input["input_id"]  # 你當初拿到的輸入 ID
 ```
 
-套件的兩個檔案也請一起保存。執行資料夾只以 SHA-256 指明它們，裡面沒有副本。
+要把結果交回去，請交出整個執行資料夾、旁邊的 `.tar.gz`，以及 `handoff.handoff_id`；對方用同一個呼叫讀取。
 
 ### SCGSim 拒絕時 {#package-refused}
 
-拒絕的訊息會說明哪裡不符，而且不會寫出任何東西。處理方式如下：
+檢查拒絕套件時，不會寫出任何東西。訊息會列出有哪些問題，每一項都寫出問題所在的檔案，並在方括號裡附上代碼：
 
-| 訊息說 | 怎麼做 |
+| 代碼 | 怎麼做 |
 |---|---|
-| 交接 ID、某個檔案或它的 SHA-256 不是預期的那一個 | 這兩個檔案不是對方說的那個套件，或在途中被改變了。請對方重新提供兩個檔案和 ID。 |
-| 套件已經執行過 | 請對方提供執行之前的封存檔與紀錄。 |
-| 請以某個版本的 SCGSim 重新準備 | 對方電腦上的 SCGSim 寫出的檔案，你的版本無法讀取。請對方用訊息裡的版本重新準備模型。 |
-| `petsc_options` 必須與套件完全相同 | 傳入 `print(package)` 列出的選項；沒有列出時就不要傳。 |
-| `output_dir` 不是空的、位於另一個執行資料夾內，或會覆寫某個封存檔 | 換一個資料夾名稱。 |
+| `input_id_mismatch` | 這不是該輸入 ID 所屬的套件。請對方重新提供檔案和 ID。 |
+| `not_an_input_package` | 這個檔案是別的東西，例如 `prepare_handoff` 寫出的封存檔，裡面含有腳本。請對方用 `sim.write_input_package()` 寫出套件。 |
+| `unsupported_version` | 它由另一個版本的 SCGSim 寫出，格式是你的版本無法讀取的。請對方用你的版本重新寫出，或改用它的 `input_package.json` 裡 `scgsim_version` 記載的版本。 |
+| 其他 | 檔案損壞、被改過，或不是 SCGSim 寫出的。請不要自行修補，請對方重新提供。 |
+
+程式可以從例外取得同一份清單：
+
+```python
+from scgsim.palace import InputPackageError
+
+try:
+    package = check_input_package("two-pads.tar.gz", expected_input_id=input_id)
+except InputPackageError as error:
+    for problem in error.problems:
+        print(problem["path"], problem["code"], problem["message"])
+```
+
+每個代碼的意義列在[參考](../reference/specs/execution-profiles.qmd#package-problems)。第二步也會拒絕不是空的資料夾，或封存檔會覆寫既有檔案的資料夾：請換一個名稱。
 
 ### 指定可以求解的 Palace {#pin-palace}
 

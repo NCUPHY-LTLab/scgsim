@@ -54,17 +54,19 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 
 產生的腳本開始求解之前，會以原生 `--dry-run` 選項，將確切複製的 `config.json` 傳給選定 Palace 執行檔。只有對這些確切位元組成功執行 dry-run，才建立設定／執行期相容性。相容性產物及回傳憑證保留設定雜湊與觀察的原生 GitTag。若設定的執行檔可直接且如實解析為 Palace 二進位檔，也會保留其檔名與 SHA-256。SCGSim 不穿透包裝器尋找隱藏的二進位檔。GitTag、提交及可用的二進位雜湊，是供重現與診斷的來源資訊；除非呼叫端指定它們，其存在或數值不是執行期資格門檻。
 
-使用 [`expected_palace`](../../reference/specs/execution-profiles.qmd#expected-palace) 時，交接 metadata 與執行身分記有兩個 SHA-256 值（`PalacePin`），腳本把它們交給 `verify-config`：它先計算執行檔的雜湊，才為任何目的執行它；接著計算包裝器說出的 binary；兩者都相符才進行 dry run。不符時以 4 結束（`OTHER_PALACE_EXIT_CODE`），憑證與前置檢查失敗時相同。相容性紀錄多出 `expected_palace`（`PalacePinCheck`）：預期與觀察的值、`matched` 與 `problem`。沒有指定 Palace 的交接不寫出這些欄位，所以它的紀錄與以前相同。
+使用 [`expected_palace`](../../reference/specs/execution-profiles.qmd#expected-palace) 時，交接 metadata 與執行身分記有兩個 SHA-256 值（`PalacePin`），腳本先以 `find-executable` 找到的路徑取代執行檔的名稱，讓比對的檔案就是之後每一行啟動的檔案，再把它們交給 `verify-config`：它先計算執行檔的雜湊，才為任何目的執行它；接著計算包裝器說出的 binary；兩者都相符才進行 dry run。不符時以 4 結束（`OTHER_PALACE_EXIT_CODE`），憑證與前置檢查失敗時相同。相容性紀錄多出 `expected_palace`（`PalacePinCheck`）：預期與觀察的值、`matched` 與 `problem`。沒有指定 Palace 的交接不寫出這些欄位，所以它的紀錄與以前相同。
 
 若此前置檢查失敗，回傳憑證記錄 `execution_stage="config_compatibility"`、`solver_invoked=false`、分開的前置檢查與管線結束碼，以及 `solver_exit_code=null`。只有實際呼叫求解器命令之後，憑證才使用 `execution_stage="solver"`。
 
-### 另一台電腦的套件 {#palace-handoff-package}
+### 輸入套件 {#palace-input-package}
 
-`scgsim.palace.handoff_package` 包含 `check_handoff_package` 與 `HandoffPackage`。這項檢查就是對回傳執行資料夾的檢查，只是對象換成封存檔：`scgsim.palace.results` 透過 `FileLookup` 檢查紀錄，它是一個函式，由執行資料夾內的路徑得到檔案的大小與 SHA-256；對回傳的執行，它讀磁碟上的資料夾；對套件，它讀封存檔的內容（`scgsim.palace.run.archive` 的 `read_archive`）。`package.prepare_handoff` 與模擬的 `prepare_handoff` 都用 `execution_settings` 檢查呼叫端的設定，並用只需要執行資料夾的 `write_handoff` 寫出交接。
+`scgsim.palace.input_package` 寫出並讀取[輸入套件](../../reference/specs/execution-profiles.qmd#input-package)。`package.prepare_handoff` 與模擬的 `prepare_handoff` 都用 `execution_settings` 檢查呼叫端的設定，並用只需要執行資料夾的 `write_handoff` 寫出交接。
 
-帶入新資料夾的檔案，是一份「網格與 config 階段會寫出什麼」的清單，而不是「套件扣掉腳本」：Python 會匯入 `metadata/` 裡位於記錄器旁邊的任何 `.py` 檔，PETSc 會讀取執行資料夾裡的 `.petscrc`。因此這些階段若新增紀錄，也要加進 `handoff_package/check.py` 的清單。`config.json` 中指名檔案的鍵，依某一個 config schema 列在 `handoff_package/config_paths.py`；只提高 `CONFIG_SCHEMA` 而沒有重新讀過那份清單時，檢查會在那裡拒絕。
+套件的檔案是依問題與 Route 逐一列出的確切名稱（`contents.py`），絕不是「執行資料夾扣掉腳本」：Python 會匯入 `metadata/` 裡位於記錄器旁邊的任何 `.py` 檔，PETSc 會讀取執行資料夾裡的 `.petscrc`。因此，求解、交接或結果若要讀取新的紀錄，就要把它加進那份清單，並在 `check.py` 加上它的版本。`tests/test_palace_input_package_results.py` 會比較直接準備的執行與從套件準備的執行，檢查結果所顯示的一切都相同。
 
-`metadata/source_handoff.json`（`SourceHandoff`）是只有這種執行資料夾才有的封存輸入，就像重用網格時的 `reused_mesh.json`。因此交接 ID、憑證與 `resolve_palace_result()` 都會綁定它，不需要更改其他紀錄。
+封存檔由 SCGSim 自己的讀取器讀取（`archive.py`），因為 `tarfile` 會把延伸標頭整個載入記憶體，不論標頭宣稱自己有多長。模型摘要由寫出端與檢查端共用同一個函式（`summary.py`）；網格在讀取以計算雜湊時同時計數（`mesh_file.py`）。`config_values.py` 說明 `config.json` 可以寫什麼；它對應 Palace 的 config schema 1-7-0，所以更改 `CONFIG_SCHEMA` 時，要重新閱讀新的 schema，找出會指名檔案或細化網格的鍵。
+
+`metadata/source_input.json`（`SourceInput`）是只有這種執行資料夾才有的封存輸入，就像重用網格時的 `reused_mesh.json`。因此交接 ID、憑證與 `resolve_palace_result()` 都會綁定它，不需要更改其他紀錄。
 
 ### 節點檢查 {#palace-node-check}
 

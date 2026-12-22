@@ -54,6 +54,7 @@ handoff = sim.prepare_handoff(
 | `mesh()` | Builds the SGB model, checks it for fine structure, meshes it and writes `palace.msh`. |
 | `write_config()` | Writes Palace's `config.json` for that mesh. |
 | `prepare_handoff(profile=..., executable=..., resources=...)` | Writes the run script and the handoff; it does not start Palace. See [Execution profiles](execution-profiles.qmd). |
+| `write_input_package(path)` | In place of `prepare_handoff`, writes the inputs without a script to one file, for someone else to run. See [Input packages](execution-profiles.qmd#input-package). |
 
 A setter that fails leaves everything as it was. A setter that changes a value
 discards the mesh, configuration and handoff that depended on it, so run

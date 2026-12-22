@@ -1,7 +1,7 @@
 """How the run script starts Palace: the caller's settings of a handoff, each checked before a file is written.
 
 ``execution_settings`` checks what ``prepare_handoff`` was called with and returns the ``ExecutionSettings`` the
-script, the records and the handoff id are made from.  A simulation and a handoff package take the same settings
+script, the records and the handoff id are made from.  A simulation and an input package take the same settings
 through it.
 """
 
@@ -118,14 +118,17 @@ def _command_style(resources: Mapping[str, Any]) -> str:
 
 
 def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The resources of ``profile``, with every count the profile needs."""
+    """The resources of ``profile``, with every count the profile needs, sorted by name.
+
+    The Slurm directives are written in this order, so equal resources give the same script and handoff id.
+    """
     if not isinstance(resources, Mapping) or not resources:
         raise ValueError(
             Declared(
                 "handoff requires caller-supplied resources", WHERE_HANDOFF_CALL
             ).refusal(found_text(resources))
         )
-    result = dict(resources)
+    result = dict(sorted(resources.items(), key=lambda item: str(item[0])))
     if profile == "direct-local":
         positive_int(result.get("threads", 1), "resources.threads")
         positive_int(result.get("processes", 1), "resources.processes")

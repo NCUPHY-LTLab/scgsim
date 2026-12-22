@@ -46,6 +46,7 @@ handoff = sim.prepare_handoff(
 | `mesh()` | 建立 SGB 模型、檢查細微結構、產生網格並寫出 `palace.msh`。 |
 | `write_config()` | 為該網格寫出 Palace 的 `config.json`。 |
 | `prepare_handoff(profile=..., executable=..., resources=...)` | 寫出執行腳本與交接；它不啟動 Palace。見[執行設定檔](execution-profiles.qmd)。 |
+| `write_input_package(path)` | 取代 `prepare_handoff`：把輸入寫成一個不含腳本的檔案，交給別人執行。見[輸入套件](execution-profiles.qmd#input-package)。 |
 
 設定失敗的呼叫不會改變任何東西。改變了某個值的呼叫，會捨棄依賴它的網格、設定與交接，所以請再執行一次 `mesh()` 與 `write_config()`。
 

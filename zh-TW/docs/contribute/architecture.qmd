@@ -78,7 +78,7 @@ Palace 與 AEDT 求解的模型出自同一個建構器：
 
 執行之後，`palace/results` 把回傳的資料夾讀成檢查過的紀錄（`ResolvedRunData`），`palace/reports` 建立給人看的內容（`resolve_palace_result` 回傳 `ResolvedPalaceResult`，帶有信任度、物理與效能三種檢視）。所有公開名稱都從 `scgsim.palace` 匯入。
 
-交接也可以從另一台電腦的封存檔開始。`palace/handoff_package` 用 `palace/results` 的檢查來檢查它（`check_handoff_package`），再經由 `palace/run` 寫出新的執行資料夾（`HandoffPackage.prepare_handoff`）；所以帶來的模型不經過模擬類別，但仍遵守交接的規則（[作法](internals/report-records.qmd#palace-handoff-package)）。
+模型也可以不帶腳本交給另一台電腦。`palace/input_package` 把已有 config 的執行的輸入寫成一個只含資料的檔案（`sim.write_input_package`），用 `palace/results` 的檢查來檢查這種檔案（`check_input_package`），再經由 `palace/run` 從它寫出執行資料夾（`InputPackage.prepare_handoff`）；所以帶來的模型不經過模擬類別，但仍遵守交接的規則（[作法](internals/report-records.qmd#palace-input-package)）。
 
 ## AEDT 執行生命週期 {#aedt-execution-lifecycle}
 

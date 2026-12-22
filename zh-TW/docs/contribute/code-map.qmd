@@ -47,7 +47,8 @@ flowchart TB
     prun -. "執行資料夾" .-> palace_solver(["Palace"])
     palace_solver -. "回傳的執行資料夾<br/>contracts/palace_run_folder" .-> presults["palace/results"]
     presults --> preports["palace/reports"]
-    other(["另一台電腦的交接"]) -. "封存檔與資源紀錄" .-> ppackage["palace/handoff_package"]
+    pconfig -. "含網格與 config 的執行資料夾" .-> ppackage["palace/input_package"]
+    other(["別人交來的輸入套件"]) -. "一個檔案與它的輸入 ID" .-> ppackage
     presults -- "它的檢查" --> ppackage
     ppackage -- "呼叫" --> prun
   end

@@ -8,13 +8,14 @@ Palace that was not to be started is seen not to have been.  No native Palace ru
 from __future__ import annotations
 
 import json
+import os
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from palace_convergence_support import electrostatic
-from palace_handoff_package_support import packed
-from palace_stop_support import prepared_run, rewrite_json, run_script
+from palace_stop_support import prepared_run, rewrite_json, run_of, run_script
 
 from scgsim.contracts.palace_run_folder import (
     HANDOFF_METADATA,
@@ -71,19 +72,16 @@ def pin_of(host: SimpleNamespace, style: str, **changed: str) -> dict[str, str]:
 
 
 def prepared(host: SimpleNamespace, name: str, style: str, pin) -> SimpleNamespace:
-    """The host's run prepared again from its package in the folder ``name``, with ``pin``."""
-    plan = (
-        packed(host.run.plan)
-        .check()
-        .prepare_handoff(
-            host.folder / name,
-            profile="direct-local",
-            executable=str(host.wrapper if style == "wrapper" else host.binary),
-            resources={"processes": 1, "command_style": style},
-            expected_palace=pin,
-        )
+    """The host's run prepared again in the folder ``name``, from its input package, with ``pin``."""
+    package = host.run.sim.write_input_package(host.folder / f"{name}.input.tar.gz")
+    plan = package.prepare_handoff(
+        host.folder / name,
+        profile="direct-local",
+        executable=str(host.wrapper if style == "wrapper" else host.binary),
+        resources={"processes": 1, "command_style": style},
+        expected_palace=pin,
     )
-    return SimpleNamespace(**{**vars(host.run), "root": plan.run_dir, "plan": plan})
+    return run_of(host.run, plan)
 
 
 @pytest.mark.parametrize("style", ["binary", "wrapper"])
@@ -155,6 +153,72 @@ def test_a_missing_executable_is_refused(host):
     run = prepared(host, "job", "binary", {"binary_sha256": sha256(host.binary)})
     host.binary.unlink()
     assert refused_run(run)["problem"] == "the executable was not found"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+@pytest.mark.parametrize("style", ["binary", "wrapper"])
+def test_a_palace_that_cannot_be_read_is_refused_with_the_reason(host, style):
+    """An executable or an announced binary nobody may read has no SHA-256 to compare: exit 4, not a crash."""
+    # A compiled program, unlike a script, runs without being readable.
+    shutil.copyfile(shutil.which("true"), host.binary)
+    run = prepared(host, "job", style, pin_of(host, style))
+    host.binary.chmod(0o311)
+    found = refused_run(run)
+    assert "could not be read" in found["problem"]
+    assert "Permission denied" in found["problem"]
+    assert found["observed"]["binary_sha256"] is None
+    # Without a pin the same program is started, as before, and its identity is recorded as unknown.
+    free = prepared(host, "free", style, None)
+    assert run_script(free) == 3, free.log
+    assert read_json(free.root / RETURNED_RECEIPT)["solver_invoked"] is True
+    identity = read_json(free.root / RUNTIME_COMPATIBILITY)["observed_identity"]
+    unknown = "announced_binary_sha256" if style == "wrapper" else "executable_sha256"
+    assert identity[unknown] is None
+
+
+def test_a_wrapper_that_announces_a_binary_elsewhere_solves_nothing(tmp_path):
+    """Palace's wrapper starts the one binary in its own folder; one from elsewhere can change between two calls."""
+    elsewhere = tmp_path / "elsewhere" / "palace.bin"
+    host = palace_on(tmp_path, f'echo ">> {elsewhere} --version"')
+    elsewhere.parent.mkdir()
+    elsewhere.write_bytes(host.binary.read_bytes())
+    elsewhere.chmod(0o755)
+    run = prepared(host, "job", "wrapper", pin_of(host, "wrapper"))
+    assert "folder" in refused_run(run)["problem"]
+
+
+def test_a_launcher_starts_the_file_that_was_compared(host):
+    """``srun`` may look a name up on another PATH than the script does, so a pinned file is started by its path.
+
+    Without a pin the same launcher finds the other ``palace-pinned``, so this test would see one started.
+    """
+    bin_dir, other = host.folder / "bin", host.folder / "other" / "palace-pinned"
+    pinned = bin_dir / "palace-pinned"
+    pinned.write_bytes(host.binary.read_bytes())
+    other.parent.mkdir()
+    other.write_text(f'#!/bin/sh\necho "other $*" >> "{host.calls}"\nexit 9\n')
+    # Its own options end at the executable.
+    (bin_dir / "srun").write_text(
+        "#!/bin/sh\n"
+        'while [ "${1##*/}" != palace-pinned ]; do shift; done\n'
+        f'PATH="{other.parent}:$PATH" exec "$@"\n'
+    )
+    for file in (pinned, other):
+        file.chmod(0o755)
+    package = host.run.sim.write_input_package(host.folder / "input.tar.gz")
+    solves = {}
+    for name, pin in (("free", None), ("job", {"binary_sha256": sha256(pinned)})):
+        plan = package.prepare_handoff(
+            host.folder / name,
+            profile="slurm-single-node",
+            executable="palace-pinned",
+            resources={"nodes": 1, "ntasks": 2, "cpus_per_task": 1},
+            node_check=False,
+            expected_palace=pin,
+        )
+        code = run_script(run_of(host.run, plan))
+        solves[name] = (code, host.calls.read_text().splitlines()[-1].split()[0])
+    assert solves == {"free": (9, "other"), "job": (0, "binary")}
 
 
 def test_a_wrapper_that_runs_another_binary_solves_nothing(host):

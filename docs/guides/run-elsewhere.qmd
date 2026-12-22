@@ -1,6 +1,6 @@
 ---
 title: "Run a prepared model"
-description: "The script a prepared model carries, the command line it runs for each Palace profile, how to run it on another computer and bring the results back, and how to run a model someone else prepared with your own settings."
+description: "The script a prepared model carries, the command line it runs for each Palace profile, how to run it on another computer and bring the results back, and how to let someone else run your model from an input package, which holds no script."
 scgsim-kind: "course"
 scgsim-status: "CONVERGING"
 scgsim-id: "docs/course/execute"
@@ -22,8 +22,8 @@ The script first checks that the solver accepts the input, then solves and
 records how the run ended. On several Slurm nodes it also checks the nodes
 first. This page shows the command line the Palace script runs for each launch
 profile, what the solver computer needs, how to move a run folder there
-and back, and how to run a model [someone else prepared](#run-a-package) with
-your own settings.
+and back, and how to [let someone else run your model](#input-package) with
+settings of their own.
 
 ## One example {#example}
 
@@ -84,9 +84,9 @@ handoff = sim.prepare_handoff(
 ```
 
 ```bash
+#SBATCH --cpus-per-task=1
 #SBATCH --nodes=1
 #SBATCH --ntasks=16
-#SBATCH --cpus-per-task=1
 #SBATCH --time=01:00:00
 #SBATCH --output=logs/palace-%j.log
 #SBATCH --error=logs/palace-%j.log
@@ -167,7 +167,7 @@ lists everything the check records.
   the job. See the
   [Palace installation guide](https://awslabs.github.io/palace/stable/install/).
   SCGSim itself is not needed there, unless you
-  [run a package someone else prepared](#run-a-package).
+  [run a package you were given](#run-a-package).
 - **AEDT:** the AEDT release the run was prepared for (2023.2 or 2024.2), its
   licence, and a Python environment with SCGSim and its `aedt` extra, which
   brings PyAEDT 1.3.0 ([Install SCGSim](../start/install.qmd#extras)).
@@ -221,48 +221,80 @@ If the solver rejects the input in its first check (Palace's `--dry-run` on
 `config.json`), Palace never starts solving and the receipt says the run
 stopped at that check, so a rejected input is not mistaken for a failed solve.
 
-## Run a package someone else prepared {#run-a-package}
+## Let someone else run your model {#input-package}
 
-Someone prepared a Palace model on their computer and gives it to you to solve
-on yours. The script in their run folder holds their Palace command and their
-number of processes. Instead of editing it, let SCGSim check what you were
-given and write a run folder with your settings.
+The steps above move a run folder with your script in it, so they fit two
+computers you use yourself. To let someone else solve your model, send an
+*input package* instead: one `.tar.gz` file with the mesh, the solver's
+`config.json` and the records a result is read with. It holds data only: no
+script, no program, no setting of a computer, and neither a path nor your user
+name. A platform that runs jobs for others can take it without running
+anything of its sender's.
 
-You need SCGSim on your computer, and three things from the person who
-prepared the model:
+The person who runs it adds the settings and gets the scripts from the SCGSim
+on their own computer, so both of you need SCGSim. This is for Palace; AEDT
+has no input package.
 
-- the archive of the run folder, a `.tar.gz` file;
-- its resource record, `metadata/palace_resource_record.json` in the run
-  folder;
-- the handoff ID, sent to you apart from the two files.
+### Write the package {#write-a-package}
 
-The two files together are the *handoff package*. They may have been renamed.
-SCGSim without any [extra](../start/install.qmd#extras) is enough, and the two
-steps below run without Palace.
+After `mesh()` and `write_config()`, write the package instead of preparing a
+handoff:
+
+```python
+sim.mesh()
+sim.write_config()
+package = sim.write_input_package("two-pads.tar.gz")
+print(package.input_id)
+```
+
+You give no Palace command and no number of processes. A file that already has
+this name is not replaced.
+
+Send the file, and send `package.input_id` apart from it. The *input ID* is a
+fingerprint of everything in the package: with it, the other person can tell
+that the file is yours and has not changed. The same model, written again with
+the same version of SCGSim, has the same input ID.
+
+### Run a package you were given {#run-a-package}
+
+You need the package, which may have been renamed, its input ID, and SCGSim on
+your computer; SCGSim without any [extra](../start/install.qmd#extras) is
+enough. The two steps below do not need Palace.
 
 **1. Check the package.**
 
 ```python
-from scgsim.palace import check_handoff_package
+from scgsim.palace import check_input_package
 
-package = check_handoff_package(
-    "4de138d3f97d.tar.gz",
-    "palace_resource_record.json",
-    expected_handoff_id="the handoff ID you were given",
+package = check_input_package(
+    "two-pads.tar.gz", expected_input_id="the input ID you were given"
 )
 print(package)
 ```
 
-The check reads the two files and writes nothing. `print(package)` shows what
-you are about to solve: the problem, the size of the mesh, how many times it
-may be solved while the mesh is refined, the convergence the run stops at, and
-the settings it was prepared with. SCGSim does not estimate how much memory or
-time it takes.
+The check writes nothing. `print(package)` shows what you are about to solve,
+here a small model:
 
-If someone approves runs on your computer, this is what they decide on. Write
-three values from it into the approval: the handoff ID, the SHA-256 of the
-archive and the SHA-256 of the resource record. Together they name exactly
-this package.
+```text
+Input package e31497844652ebba51152fd6b2ff6ac1550620b2c02bcd0636002d6ff1ac2ae9
+  problem: Electrostatic, Route B
+  written with: SCGSim 4.3.0
+  mesh: 258,113 bytes, 1,350 nodes, 4,636 tetrahedra
+  finite-element order: 1
+  refinement passes at most: 5
+  convergence: ends when these hold at 2 passes in a row
+    C diagonal: changes by at most 0.1 %
+    error indicator (Norm): at most 0.05
+```
+
+`package.size` holds the same numbers, for comparing with the limits of your
+computer or with earlier runs. SCGSim does not estimate how much memory or time
+the solve takes.
+
+If someone has to approve runs on your computer, this is what they decide on,
+and the input ID is the one value to write into the approval. The package's
+own `input_package.json` says the same, for a platform that shows it on a page
+([its fields](../reference/specs/execution-profiles.qmd#package-record)).
 
 **2. Write a run folder with your settings.**
 
@@ -276,39 +308,52 @@ handoff = package.prepare_handoff(
 )
 ```
 
-The settings are those of [Palace launch profiles](#palace-select-the-hosts-launch-shape),
-and all of them come from you; nothing is taken over from the package. The
-model itself, with its mesh, its solver settings and its convergence, stays as
-it was prepared. One setting belongs to the model: PETSc options change what
-is solved, so if `print(package)` shows any, pass exactly those as
-`petsc_options`.
+The settings are those of [Palace launch profiles](#palace-select-the-hosts-launch-shape).
+The mesh, the solver's config and the convergence stay the package's. PETSc
+options would change what is solved, so a package takes none.
 
-Now run the script in `runs/job-17` as you run any other. It was written by
-your SCGSim, and no program from the package is run. The new run folder has a
-handoff ID of its own: keep `handoff.handoff_id`, which you need to read the
-result. The result says which package it came from:
+Now run the script in `runs/job-17` as you run any other. The new run folder
+has a handoff ID of its own. Keep `handoff.handoff_id`, which is needed to read
+the result, and keep the package as you received it, because the run folder
+does not hold a copy. The result says which input it came from:
 
 ```python
 from scgsim.palace import resolve_palace_result
 
 result = resolve_palace_result("runs/job-17", expected_handoff_id=handoff.handoff_id)
-result.source_handoff["handoff_id"]  # the ID you were given
+result.source_input["input_id"]  # the input ID you were given
 ```
 
-Keep the two files of the package as well. The run folder names them by their
-SHA-256 but does not hold a copy.
+To give the result back, send the whole run folder, the `.tar.gz` beside it and
+`handoff.handoff_id`; the other person reads it with the same call.
 
 ### When SCGSim refuses {#package-refused}
 
-A refusal says what does not fit, and nothing is written. What to do about it:
+If the check refuses a package, nothing is written. The message lists what is
+wrong, each problem with the file it is in and a code in brackets:
 
-| The message says | What to do |
+| Code | What to do |
 |---|---|
-| the handoff ID, a file or its SHA-256 is not the expected one | The files are not the package you were told about, or changed on the way. Ask for both files and the ID again. |
-| the package has already been run | Ask for the archive and the record as they were before the run. |
-| prepare it again with SCGSim, and a version | The other computer has an SCGSim whose files yours does not read. Have the model prepared again with the version named. |
-| `petsc_options` must be exactly those of the package | Pass the ones `print(package)` shows, or none if it shows none. |
-| `output_dir` is not empty, lies inside a run folder, or would write over an archive | Choose another folder name. |
+| `input_id_mismatch` | This is not the package the input ID belongs to. Ask for the file and the ID again. |
+| `not_an_input_package` | The file is something else, such as the archive `prepare_handoff` writes, which holds scripts. Ask for a package written with `sim.write_input_package()`. |
+| `unsupported_version` | Another version of SCGSim wrote it, in a form yours does not read. Ask for it to be written again with your version, or use the version `scgsim_version` in its `input_package.json` names. |
+| any other | The file was damaged or changed, or SCGSim did not write it. Do not repair it; ask for a new one. |
+
+A program reads the same list from the error:
+
+```python
+from scgsim.palace import InputPackageError
+
+try:
+    package = check_input_package("two-pads.tar.gz", expected_input_id=input_id)
+except InputPackageError as error:
+    for problem in error.problems:
+        print(problem["path"], problem["code"], problem["message"])
+```
+
+The [reference](../reference/specs/execution-profiles.qmd#package-problems)
+explains every code. The second step also refuses a folder that is not empty,
+or one whose archive would replace a file: choose another name.
 
 ### Name the Palace that may solve {#pin-palace}
 

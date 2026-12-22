@@ -116,7 +116,7 @@ AREAS = (
             Folder("palace/run"),
             Folder("palace/results"),
             Folder("palace/reports"),
-            Folder("palace/handoff_package"),
+            Folder("palace/input_package"),
         ),
     ),
     Area(

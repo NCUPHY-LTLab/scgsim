@@ -46,6 +46,8 @@ from ..config.numerical import (
     ProblemDefault,
     ProblemDefaults,
 )
+from ..input_package.package import InputPackage
+from ..input_package.write import write_input_package
 from ..mesh.build import (
     MeshBuildResult,
     RouteGeometry,
@@ -651,6 +653,24 @@ class PalaceSimulation(ABC):
         )
         self._stage = Stage.HANDED_OFF
         return self.handoff_plan
+
+    def write_input_package(self, path: str | Path) -> InputPackage:
+        """Write the run's inputs as one file of data only, for another computer to solve.
+
+        ``path`` is the new ``.tar.gz``.  It holds the mesh, ``config.json`` and their records, and no script,
+        setting, local path or name of a person or computer, so no profile, executable or resources are given
+        here: whoever runs it gives them, after ``check_input_package(path, expected_input_id=...)``.
+
+        Give them the file and, apart from it, the ``input_id`` of the package this returns.
+
+        Raises:
+            ValueError: ``write_config()`` has not written the config of the current mesh.
+            FileExistsError: ``path`` is there already.
+            InputPackageError: a package cannot carry something of this simulation; nothing is written.
+        """
+        self._require("write_input_package", self.config_path)
+        mesh = self._require("write_input_package", self._mesh_result)
+        return write_input_package(mesh.output_dir, path, problem=self.problem)
 
     # ---- The lifecycle table, applied ---------------------------------------------------------------
 

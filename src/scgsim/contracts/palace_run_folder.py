@@ -8,12 +8,13 @@ outputs from here.  A path is relative to the run folder, in POSIX form::
     palace.msh                          MESH             (mesh)
     palace.meshgz | palace.mesh         the mesh input of a run that reuses a returned run's mesh (reuse_mesh)
     geometry/design.gds, .stack.json    SOURCE_GDS, SOURCE_STACK (mesh)
+    geometry/semantic_geometry_route_<a|b>.sidecar.json  geometry_sidecar(route) (mesh)
     mesh/                               MESH_DIR: the meshing module's records (mesh)
     metadata/mesh_manifest.json         MESH_MANIFEST    (mesh)
     metadata/route_<a|b>_provenance.json  route_provenance(route) (mesh)
     metadata/reused_mesh.json           REUSED_MESH_RECORD (reuse_mesh), only for a run that reuses a returned mesh
-    metadata/source_handoff.json        SOURCE_HANDOFF_RECORD (handoff_package), only for a run prepared from a
-                                        handoff package of another computer
+    metadata/source_input.json          SOURCE_INPUT_RECORD (input_package), only for a run prepared from an
+                                        input package
     metadata/palace_index_map.json      INDEX_MAP        (config), with the problem's other metadata files
     metadata/palace_convergence_plan.json  CONVERGENCE_PLAN (config), only when convergence is declared
     metadata/surface_epr_correction.json  SURFACE_EPR_CORRECTION (config), only for an Electrostatic plan with one
@@ -67,9 +68,9 @@ REUSED_MESH_RECORD = "metadata/reused_mesh.json"
 """Where the mesh input of a run that reuses a returned run's mesh comes from (schema ``REUSED_MESH_SCHEMA``):
 the returned run, its pass, the mesh's SHA-256 and the lumped values that changed.  ``EigenmodeSim.reuse_mesh``
 writes it in place of a mesh; a run folder without it meshed its own ``palace.msh``."""
-SOURCE_HANDOFF_RECORD = "metadata/source_handoff.json"
-"""The handoff package a run folder was prepared from (schema ``SOURCE_HANDOFF_SCHEMA``, ``SourceHandoff``).
-``HandoffPackage.prepare_handoff`` writes it; a run folder without it was meshed and configured where it is."""
+SOURCE_INPUT_RECORD = "metadata/source_input.json"
+"""The input package a run folder was prepared from (schema ``SOURCE_INPUT_SCHEMA``, ``SourceInput``).
+``InputPackage.prepare_handoff`` writes it; a run folder without it was meshed and configured where it is."""
 INDEX_MAP = "metadata/palace_index_map.json"
 MATERIAL_RESOLUTION = "metadata/palace_material_resolution.json"
 PORT_INFORMATION = "metadata/port_information.json"
@@ -123,7 +124,7 @@ SEALED_WHEN_PRESENT = (
     CONVERGENCE_PLAN,
     SURFACE_EPR_CORRECTION,
     REUSED_MESH_RECORD,
-    SOURCE_HANDOFF_RECORD,
+    SOURCE_INPUT_RECORD,
 )
 """The inputs the handoff hashes after ``sealed_inputs`` when the run folder has them; a reader refuses one
 that is present but not hashed."""
@@ -186,6 +187,11 @@ def route_provenance(route: str) -> str:
     return f"metadata/route_{route.lower()}_provenance.json"
 
 
+def geometry_sidecar(route: str) -> str:
+    """The geometry sidecar of representation ``route``, whose SHA-256 the mesh manifest records."""
+    return f"{GEOMETRY_DIR}/semantic_geometry_route_{route.lower()}.sidecar.json"
+
+
 def solver_log(job: str) -> str:
     """The solver log the run script writes for Slurm job ``job`` (``manual`` outside Slurm).
 
@@ -246,24 +252,21 @@ REUSED_MESH_SCHEMA = "scgsim.palace.reused-mesh.v1"
 """The schema of ``REUSED_MESH_RECORD``."""
 NODE_CHECK_SCHEMA = "scgsim.palace.node-check.v1"
 """The schema of ``NODE_CHECK_RECORD``."""
-SOURCE_HANDOFF_SCHEMA = "scgsim.palace.source-handoff.v1"
-"""The schema of ``SOURCE_HANDOFF_RECORD``."""
+SOURCE_INPUT_SCHEMA = "scgsim.palace.source-input.v1"
+"""The schema of ``SOURCE_INPUT_RECORD``."""
 
 
-class SourceHandoff(TypedDict):
-    """The handoff package a run folder was prepared from, as ``SOURCE_HANDOFF_RECORD`` holds it.
+class SourceInput(TypedDict):
+    """The input package a run folder was prepared from, as ``SOURCE_INPUT_RECORD`` holds it.
 
-    ``handoff_id`` is the package's own id, ``scgsim_version`` the SCGSim that prepared it, and the two SHA-256
-    values are of the archive and of the resource record as they were checked.  It names no time, computer or
-    folder: the record is hashed into the new handoff id, and the same package prepared again with the same
+    ``input_id`` is the package's id and ``scgsim_version`` the SCGSim that wrote it.  The record names no time,
+    computer or folder: it is hashed into the handoff id, and the same package prepared again with the same
     settings has the same id.
     """
 
     schema: str
-    handoff_id: str
+    input_id: str
     scgsim_version: str
-    archive_sha256: str
-    resource_record_sha256: str
 
 
 def collects_adapted_meshes(palace_identity: Any) -> bool:
@@ -745,10 +748,14 @@ class HandoffIdentity:
         )
 
 
+def canonical_json(payload: Any) -> bytes:
+    """``payload`` as compact JSON with sorted keys, in ASCII."""
+    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
 def canonical_sha256(payload: Any) -> str:
     """The SHA-256 of ``payload`` as compact JSON with sorted keys."""
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return hashlib.sha256(canonical_json(payload)).hexdigest()
 
 
 # ---- Reading and writing run-folder files ------------------------------------------------------------

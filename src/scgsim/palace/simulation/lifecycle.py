@@ -2,23 +2,25 @@
 
 A simulation moves forward one stage per call: ``set_plan`` binds a plan, ``mesh()`` writes ``palace.msh``
 (or, for Eigenmode, ``reuse_mesh()`` copies a returned run's mesh in its place), ``write_config()`` writes
-``config.json`` and ``prepare_handoff()`` writes the run script and archive.
+``config.json`` and ``prepare_handoff()`` writes the run script and archive; ``write_input_package()`` writes
+the same inputs, without a script, for another computer to hand off.
 Each stage holds the outputs of the stages before it.  A setter that changes what a stage was built from
 falls back to the last stage it leaves valid, so the outputs it changes are never read stale:
 
-=====================  =====================  ===========================================
-Call                   Needs                  Falls back to before it runs or once it is set
-=====================  =====================  ===========================================
-``set_plan``           nothing                ``BOUND`` (a new plan; nothing built is kept)
-geometry setters       nothing                ``BOUND``
-problem setters        nothing                ``MESHED``
-``input_summary``      ``BOUND``              nothing is discarded
-``mesh``               ``BOUND``              ``BOUND``
-``reuse_mesh``         ``BOUND``              ``BOUND``
-``mesh_summary``       ``MESHED``             nothing is discarded
-``write_config``       ``MESHED``             ``MESHED``
-``prepare_handoff``    ``CONFIG_WRITTEN``     nothing is discarded
-=====================  =====================  ===========================================
+=======================  =====================  ===========================================
+Call                     Needs                  Falls back to before it runs or once it is set
+=======================  =====================  ===========================================
+``set_plan``             nothing                ``BOUND`` (a new plan; nothing built is kept)
+geometry setters         nothing                ``BOUND``
+problem setters          nothing                ``MESHED``
+``input_summary``        ``BOUND``              nothing is discarded
+``mesh``                 ``BOUND``              ``BOUND``
+``reuse_mesh``           ``BOUND``              ``BOUND``
+``mesh_summary``         ``MESHED``             nothing is discarded
+``write_config``         ``MESHED``             ``MESHED``
+``write_input_package``  ``CONFIG_WRITTEN``     nothing is discarded
+``prepare_handoff``      ``CONFIG_WRITTEN``     nothing is discarded
+=======================  =====================  ===========================================
 
 The geometry setters are the others whose value ``mesh()`` reads (output folder, route, mesh controls,
 Eigenmode ports); the vacuum and Surface EPR are the plan's, so a new value comes with ``set_plan``.  The
@@ -63,6 +65,7 @@ Call = Literal[
     "reuse_mesh",
     "mesh_summary",
     "write_config",
+    "write_input_package",
     "prepare_handoff",
 ]
 
@@ -133,6 +136,13 @@ CALLS: dict[Call, CallRule] = {
         refusal=_out_of_order(
             "has no mesh to write a config for",
             "set_plan() and mesh() before write_config()",
+        ),
+    ),
+    "write_input_package": CallRule(
+        needs=Stage.CONFIG_WRITTEN,
+        refusal=_out_of_order(
+            "has no config to write a package of",
+            "mesh() and write_config() before write_input_package()",
         ),
     ),
     "prepare_handoff": CallRule(

@@ -24,6 +24,7 @@ from scgsim.contracts.palace_run_folder import (
     BUILD_INPUT_SCHEMA,
     MESH,
     MESH_MANIFEST,
+    geometry_sidecar,
     route_provenance,
 )
 from scgsim.geometry.source.surface_epr_specs import normalize_surface_epr_specs
@@ -68,6 +69,30 @@ def _banded_build(directory: Path) -> tuple[dict, dict]:
     return sidecar, groups_from_sidecar(sidecar)
 
 
+ONE_TETRAHEDRON = """$MeshFormat
+2.2 0 8
+$EndMeshFormat
+$PhysicalNames
+2
+2 1 "face"
+3 2 "volume"
+$EndPhysicalNames
+$Nodes
+4
+1 0 0 0
+2 1 0 0
+3 0 1 0
+4 0 0 1
+$EndNodes
+$Elements
+2
+1 2 2 1 1 1 2 3
+2 4 2 2 2 1 2 3 4
+$EndElements
+"""
+"""A mesh file as Gmsh writes it, which stands for the mesh of the build: 4 nodes, 1 triangle, 1 tetrahedron."""
+
+
 def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
     """``sim`` as ``mesh()`` leaves it on the banded build, with a run folder ``directory / "run"``.
 
@@ -76,16 +101,16 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
     sidecar, groups = _banded_build(directory)
     run = directory / "run"
     (run / "metadata").mkdir(parents=True)
-    (run / MESH).write_text("$MeshFormat\n4.1 0 8\n$EndMeshFormat\n", encoding="utf-8")
+    (run / MESH).write_text(ONE_TETRAHEDRON, encoding="utf-8")
     # The sidecar is in the run folder where the manifest records it, as mesh() leaves it: a result reads it.
     (run / "geometry").mkdir()
     sidecar_bytes = json.dumps(sidecar).encode("utf-8")
-    (run / "geometry/sidecar.json").write_bytes(sidecar_bytes)
+    (run / geometry_sidecar("B")).write_bytes(sidecar_bytes)
     manifest = build_mesh_manifest(
         groups=groups,
         sidecar=sidecar,
         sidecar_file={
-            "path": "geometry/sidecar.json",
+            "path": geometry_sidecar("B"),
             "sha256": hashlib.sha256(sidecar_bytes).hexdigest(),
         },
         mesh_name=MESH,
@@ -140,7 +165,7 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
         provenance_path=run / route_provenance("B"),
         stack_path=run / "geometry/design.stack.json",
         xao_path=run / "geometry.xao",
-        sidecar_path=run / "geometry/sidecar.json",
+        sidecar_path=run / geometry_sidecar("B"),
         quality_report_path=run / "mesh/quality.json",
     )
     sim._stage = Stage.MESHED  # noqa: SLF001 -- stands for set_plan() and mesh()

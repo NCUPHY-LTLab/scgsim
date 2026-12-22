@@ -20,18 +20,21 @@ heading decides which number of the version rises:
 
 ### Added
 
-- Palace: a model prepared on one computer can be solved on another with that
-  computer's own settings. `check_handoff_package(archive, resource_record,
-  expected_handoff_id=...)` checks the two files without writing anything, and
-  `package.prepare_handoff(output_dir, ...)` writes a run folder from them with
-  the profile, executable, resources and setup commands you give, the scripts
-  of the SCGSim installed there, and a handoff ID of its own. Both work without
-  Gmsh, a layout library or Palace installed. `result.source_handoff` names the
-  package a run came from.
+- Palace: someone else can solve your model with the settings of their own
+  computer, without running anything of yours. `sim.write_input_package(path)`
+  writes the mesh, the config and the records a result needs to one file that
+  holds data only: no script, setting, path or user name. The other person
+  checks it with `check_input_package(path, expected_input_id=...)`, which also
+  shows the size of the model, and writes a run folder with
+  `package.prepare_handoff(output_dir, ...)`; the scripts come from the SCGSim
+  installed there, and neither Gmsh, a layout library nor Palace is needed for
+  these two steps. `result.source_input` names the package a run came from.
+  [How to use it](https://ncuphy-ltlab.github.io/scgsim/v4.3.0/docs/guides/run-elsewhere.html#input-package)
   ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
 - Palace: `prepare_handoff(expected_palace=...)` limits a handoff to one Palace
   by the SHA-256 of its files. The run script compares them before the solve and
   exits 4, without solving, when it finds another Palace.
+  [What it compares](https://ncuphy-ltlab.github.io/scgsim/v4.3.0/docs/reference/specs/execution-profiles.html#expected-palace)
   ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
 
 ## 4.2.1

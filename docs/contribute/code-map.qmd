@@ -57,7 +57,8 @@ flowchart TB
     prun -. "run folder" .-> palace_solver(["Palace"])
     palace_solver -. "returned run folder<br/>contracts/palace_run_folder" .-> presults["palace/results"]
     presults --> preports["palace/reports"]
-    other(["another computer's handoff"]) -. "archive and resource record" .-> ppackage["palace/handoff_package"]
+    pconfig -. "run folder with mesh and config" .-> ppackage["palace/input_package"]
+    other(["an input package someone sent"]) -. "one file and its input ID" .-> ppackage
     presults -- "its checks" --> ppackage
     ppackage -- "calls" --> prun
   end
