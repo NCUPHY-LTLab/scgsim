@@ -284,9 +284,9 @@ jobs:
       - name: Check format, lint, readable style, types, and import layers
         run: uv run --locked --no-sync python scripts/check_quality.py
 
+  # Not for the product lane only: the site is built from the prose files too.
   docs-smoke:
-    needs: change-scope
-    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.change-scope.outputs.lane == 'product'
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: docs-smoke
     runs-on: ubuntu-latest
     env:
@@ -335,6 +335,12 @@ jobs:
         run: uv pip install --python .venv-docs/bin/python --no-deps cadquery-ocp-novtk==7.8.1.1.post1
       - name: Run installed SCGSim documentation through file-only preparation
         run: .venv-docs/bin/python -I -B scripts/check_docs_examples.py
+      # Pages and the Nightly render see a change only after its merge, so each
+      # pull request into develop is built here first, as Pages will build it. A
+      # promotion into main brings only what was built on its way into develop.
+      - name: Build the site as Pages would after the merge
+        if: github.event_name == 'pull_request' && github.base_ref == 'develop'
+        uses: ./.github/actions/documentation-site
 
   # Tests marked `pdk` import the public OrcaPen SC PDK (`orcapen_sc_pdk`). They
   # run against the PDK's own frozen lock at the commit README.md installs, with

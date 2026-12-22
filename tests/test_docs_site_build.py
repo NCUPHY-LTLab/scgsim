@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEVELOP, STABLE, PRESENTATION = (letter * 40 for letter in "abc")
 
 
-def _source_files(version, label):
+def _source_files(version, label, askr="0.14.0"):
     config = f"""project:
   type: website
   source-label: {label}
@@ -64,7 +64,7 @@ format:
         "docs/legacy.qmd": f"Original {label} legacy body.\n",
         "docs/current.qmd": f"Original {label} current body.\n",
         "docs/styles.css": f"original {label} consumer stylesheet",
-        "_extensions/arfiligol/askr/_extension.yml": "version: 0.14.0\n",
+        "_extensions/arfiligol/askr/_extension.yml": f"version: {askr}\n",
         "_extensions/arfiligol/askr/theme.txt": f"theme from {label}",
     }
 
@@ -433,7 +433,7 @@ def test_preview_binds_inventory_without_published_commit_attribution(publisher)
     )
     manifest = json.loads((output / "build.json").read_text())
     assert manifest["preview"] is True
-    assert not (output / "google76ef899619e30d2a.html").exists()
+    assert (output / "google76ef899619e30d2a.html").is_file()
     assert manifest["presentation_export_sha256"] == digest
     candidate = manifest["versions"][0]
     assert candidate["candidate_inventory"] == inventory
@@ -525,10 +525,16 @@ def test_source_owned_pages_profile_remains_an_error(publisher, profile):
     assert not (publisher.root / "publication").exists()
 
 
-def test_build_metadata_records_verified_askr_commit(publisher):
-    """Publication metadata names the separately verified Askr 0.14.0 commit."""
+def test_build_metadata_records_the_askr_of_each_version(publisher):
+    """Each version renders with the copy of Askr it holds, so each has the version that copy states."""
+    publisher.sources = {
+        DEVELOP: _source_files("2.1.0", "development", askr="0.23.1"),
+        STABLE: _source_files("2.0.0", "stable", askr="0.14.0"),
+        PRESENTATION: _source_files("2.1.0", "presentation", askr="0.18.0"),
+    }
     output = publisher.invoke()
-    assert (
-        json.loads((output / "build.json").read_text())["askr_commit"]
-        == "ab12c10b61d590c00ce1316f700ed56227027d71"
-    )
+    versions = json.loads((output / "build.json").read_text())["versions"]
+    assert {version["slug"]: version["askr_version"] for version in versions} == {
+        "preview": "0.23.1",
+        "v2.0.0": "0.14.0",
+    }
