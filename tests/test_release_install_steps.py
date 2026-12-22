@@ -2,7 +2,8 @@
 
 pip and the virtual environment are stand-ins that record their calls; the Release
 workflow runs the real ones. What is tested here is the order: nothing is installed
-unless the environment is new and both files match the SHA-256 the host recorded.
+unless both files match the SHA-256 the host recorded and the environment is new, and
+an earlier install stays as it is.
 """
 
 from __future__ import annotations
@@ -18,10 +19,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 WHEEL = "scgsim-9.9.9-py3-none-any.whl"
 LOCKED = "scgsim-9.9.9-requirements.txt"
+ENVIRONMENT = "scgsim-9.9.9"
 NEW_ENVIRONMENT = """#!/bin/bash
-mkdir -p scgsim-env/bin
-printf '#!/bin/bash\\necho "$*" >> installs\\n' > scgsim-env/bin/python
-chmod +x scgsim-env/bin/python
+[ "$1 $2" = "-m venv" ] || exit 1
+mkdir -p "$3/bin"
+printf '#!/bin/bash\\necho "$*" >> installs\\n' > "$3/bin/python"
+chmod +x "$3/bin/python"
 """
 
 
@@ -76,19 +79,32 @@ def test_files_that_match_the_record_are_installed(host):
 
 
 @pytest.mark.parametrize("name", [WHEEL, LOCKED])
-def test_a_file_that_differs_from_the_record_installs_nothing(host, name):
-    """A replaced or missing wheel or list stops the steps before the first install."""
+def test_a_file_that_differs_from_the_record_changes_nothing(host, name):
+    """A replaced or missing wheel or list stops the steps before the environment is made."""
     (host / name).write_text("replaced", encoding="utf-8")
     status, installs = _run(host)
     assert (status != 0, installs) == (True, [])
     (host / name).unlink()
     status, installs = _run(host)
     assert (status != 0, installs) == (True, [])
+    assert not (host / ENVIRONMENT).exists()
+
+
+@pytest.mark.parametrize("files_match", [True, False])
+def test_an_earlier_install_stays_as_it_is(host, files_match):
+    """A second run of the same version neither installs into the folder nor empties it."""
+    assert _run(host)[0] == 0
+    (host / "installs").unlink()
+    kept = host / ENVIRONMENT / "kept"
+    kept.write_text("in use", encoding="utf-8")
+    if not files_match:
+        (host / WHEEL).write_text("replaced", encoding="utf-8")
+    status, installs = _run(host)
+    assert (status != 0, installs) == (True, [])
+    assert kept.read_text(encoding="utf-8") == "in use"
 
 
 def test_a_failed_new_environment_installs_nothing(host):
-    """An environment left by an earlier install is not used in its place."""
-    assert _run(host)[0] == 0
-    (host / "installs").unlink()
+    """Without its environment, nothing is installed, wherever else a Python is."""
     (host / "bin" / "python3").write_text("#!/bin/bash\nexit 1\n", encoding="utf-8")
     assert _run(host) == (1, [])

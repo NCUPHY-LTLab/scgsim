@@ -240,19 +240,22 @@ from the same Release as the files, so it finds a damaged download, not a
 replaced one.
 
 ```bash
-python3 -m venv --clear scgsim-env &&
 sha256sum --check --strict <<'RECORDED' &&
 <recorded SHA-256 of the wheel>  scgsim-<version>-py3-none-any.whl
 <recorded SHA-256 of the list>  scgsim-<version>-requirements.txt
 RECORDED
-scgsim-env/bin/python -m pip install --require-hashes -r scgsim-<version>-requirements.txt &&
-scgsim-env/bin/python -m pip install --no-deps scgsim-<version>-py3-none-any.whl
+mkdir scgsim-<version> &&
+python3 -m venv scgsim-<version> &&
+scgsim-<version>/bin/python -m pip install --require-hashes -r scgsim-<version>-requirements.txt &&
+scgsim-<version>/bin/python -m pip install --no-deps scgsim-<version>-py3-none-any.whl
 ```
 
-Each step runs only when the one before it succeeded. The environment is new
-because pip keeps a dependency that is already installed without checking its
-hash. The list covers the base package only, without the extras that build a
-mesh or start a solver's application.
+Each step runs only when the one before it succeeded. Every install gets a
+folder of its own, and `mkdir` stops when the folder exists: earlier installs
+stay as they are, and pip never meets a dependency that is already installed,
+which it would keep without checking its hash. If a later step fails, remove
+that folder before you try again. The list covers the base package only,
+without the extras that build a mesh or start a solver's application.
 
 The `publish` job uses the files the `build` job checked, which GitHub keeps for
 7 days. If `publish` fails, rerun it within that time; later, rerun all jobs of

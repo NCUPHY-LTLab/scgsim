@@ -343,6 +343,8 @@ def test_a_prerelease_version_is_refused(repository):
         ("- Ends in `\n- See [Upgrade](upgrade.qmd).\n- Ends in `", [1]),
         ("- See [Upgrade][guide].\n\n[guide]: docs/guides/upgrade.qmd", [2]),
         ("- See [Upgrade].\n- [Upgrade]: docs/guides/upgrade.qmd", [1]),
+        ("- See [Upgrade][the guide].\n\n[the\n  guide]: upgrade.qmd", [3]),
+        ("- See [Upgrade](\n  docs/guides/upgrade.qmd).", [0]),
         ("- See [Upgrade](https://example.org/upgrade.html).", []),
         ("- See [Upgrade](<https://example.org/upgrade.html>).", []),
         ("- `matrix[row][column]` and `names[0]` are not links.", []),

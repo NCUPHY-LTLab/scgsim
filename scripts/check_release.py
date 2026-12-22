@@ -33,9 +33,10 @@ CHANGELOG = "CHANGELOG.md"
 # A CHANGELOG section is also the text of its GitHub Release, where a relative target
 # does not open and a definition elsewhere in the file is missing. So a section's
 # links are written `[text](https://...)`, and the file defines no reference links.
-# Both rules read single lines and hold in code too, so no code can hide a link.
+# Markdown never splits `](` or `]:` over two lines, so reading single lines finds
+# every one, however the text is wrapped; both rules hold in code too.
 LINK_WITHOUT_URL = re.compile(r"\]\((?!<?https?://)")
-LINK_DEFINITION = re.compile(r"^[\s>*+-]*\[[^\]]+\]:")
+LINK_DEFINITION = re.compile(r"\]:")
 
 # Each CHANGELOG category and the number of the version it raises; the most severe
 # category of a section decides. Breaking: code that used SCGSim must change, or
