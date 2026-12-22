@@ -37,11 +37,13 @@ class InputPackageSize:
 class ConvergenceCriterionSummary(TypedDict):
     """One declared criterion: the quantity, and the limit of its value or of its change from the pass before.
 
-    ``unit`` is ``%`` for a relative change, and ``1`` for a number without a unit.
+    What is measured must be ``relation`` the ``limit``: ``<`` or ``<=``.  ``unit`` is ``%`` for a relative change,
+    and ``1`` for a number without a unit.
     """
 
     quantity: str
     measure: Literal["change_from_previous_pass", "value"]
+    relation: Literal["<", "<="]
     limit: float
     unit: str
 
@@ -97,6 +99,7 @@ def _criterion_summary(criterion: PlannedCriterion) -> ConvergenceCriterionSumma
     return ConvergenceCriterionSummary(
         quantity=criterion.name,
         measure="change_from_previous_pass" if criterion.measures_change else "value",
+        relation=criterion.relation,
         limit=criterion.threshold,
         unit="%" if criterion.test == "percent_change" else criterion.unit,
     )

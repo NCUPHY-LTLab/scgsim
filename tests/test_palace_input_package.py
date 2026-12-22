@@ -67,11 +67,12 @@ COMMON = {
     MESH_MANIFEST,
     NUMERICAL_CONTROLS,
     ROUTE,
+    SIDECAR,
     "palace.msh",
 }
 FILES = {
-    "Electrostatic": {*COMMON, SIDECAR, CONVERGENCE_PLAN},
-    "Eigenmode": {*COMMON, SIDECAR, PORT_INFORMATION},
+    "Electrostatic": {*COMMON, CONVERGENCE_PLAN},
+    "Eigenmode": {*COMMON, PORT_INFORMATION},
     "Driven": {*COMMON, PORT_INFORMATION},
 }
 
@@ -127,6 +128,7 @@ def test_a_package_holds_exactly_the_files_of_its_problem(
                 {
                     "quantity": "C diagonal",
                     "measure": "change_from_previous_pass",
+                    "relation": "<=",
                     "limit": 1.0,
                     "unit": "%",
                 }
@@ -206,11 +208,12 @@ def test_a_declaration_is_shown_with_every_name_and_digit(tmp_path):
     package = packed(sim, tmp_path / "input.tar.gz")
     declared = json.loads(files_of(package)[RECORD])["convergence"]["criteria"]
     assert [criterion["limit"] for criterion in declared] == limits
-    names = ", ".join(f"C[{one}][{other}]" for one, other in pairs)
+    # A name with a comma or a bracket is in quotes, so that no two declarations look alike.
+    names = ", ".join(f'C["{one}"]["{other}"]' for one, other in pairs)
     assert len(names) > 300
     assert str(package.check()).splitlines()[-2:] == [
         f"    C {names}: changes by at most 0.123456789 %",
-        f"    C[{pad}][{plane}]: changes by at most 0.3333333333333333 %",
+        f'    C["{pad}"]["{plane}"]: changes by at most 0.3333333333333333 %',
     ]
 
 

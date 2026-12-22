@@ -48,6 +48,7 @@ class ClosedMesh:
         self._triangles: list[np.ndarray] = []
         self._surface = np.empty(0, dtype=np.uint64)
         self._unpaired = 0
+        self._inside = 0
 
     def add_triangles(self, rows: np.ndarray) -> None:
         """Take the next triangles of surfaces, a row of nodes each."""
@@ -63,6 +64,7 @@ class ClosedMesh:
             place = np.searchsorted(self._surface, faces)
             place[place == len(self._surface)] = 0
             faces[self._surface[place] == faces] = 0
+        self._inside += np.count_nonzero(faces)
         self._unpaired ^= int(np.bitwise_xor.reduce(faces))
 
     def require_closed(self) -> None:
@@ -76,6 +78,10 @@ class ClosedMesh:
                 "has a face that is on no surface and that not exactly two tetrahedra have, so the mesh is cut open "
                 "or overlaps there"
             )
+
+    def faces(self) -> int:
+        """The faces of a closed mesh, each once: those on a surface, and those two tetrahedra share inside."""
+        return len(self._surface) + int(self._inside) // 2
 
 
 def require_different_nodes(elements: np.ndarray) -> None:

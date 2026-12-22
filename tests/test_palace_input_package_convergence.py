@@ -11,8 +11,10 @@ import json
 import pytest
 from palace_convergence_support import driven, eigenmode, electrostatic
 from palace_input_package_support import (
+    RECORD,
     change_json,
     files_of,
+    little_memory,
     packed,
     repacked,
     state_contents,
@@ -64,7 +66,7 @@ def quantities(problem: str, names: tuple[str, ...]) -> dict[str, object]:
 @pytest.mark.parametrize("count", [2, 4])
 def test_the_plan_of_a_config_is_found_to_be_its_own(problem, count):
     """Whatever was declared, the names and numbers of the plan lead back to it."""
-    names = ("pad", "C[a][b]", "MA, x", "4")[:count]
+    names = ("pad", "C[a][b]", 'MA, "x"', "4")[:count]
     context = PlanContext(
         problem=problem,
         terminals={name: index for index, name in enumerate(names, 1)},
@@ -203,7 +205,8 @@ def test_a_count_no_run_has_is_refused_without_listing_it(simulations, tmp_path)
         sim.write_config()
         package = packed(sim, tmp_path / f"{problem}.tar.gz")
         changed = repacked(package, tmp_path, change_json(CONFIG, change))
-        assert (CONVERGENCE_PLAN, "inconsistent_records") in changed.problems()
+        with little_memory():
+            assert (CONVERGENCE_PLAN, "inconsistent_records") in changed.problems()
 
 
 def test_a_forged_plan_is_compared_number_by_number(simulations, tmp_path):
@@ -229,3 +232,147 @@ def test_a_forged_plan_is_compared_number_by_number(simulations, tmp_path):
         assert changed.problems() == [(CONVERGENCE_PLAN, "inconsistent_records")], (
             forged
         )
+
+
+@pytest.mark.parametrize(
+    ("problem", "criterion", "test"),
+    [
+        ("Electrostatic", Capacitance.diagonal().within(percent=1), "at_most"),
+        ("Eigenmode", ModeFrequency().within(percent=1), "at_most"),
+        ("Eigenmode", SurfaceEpr("MA").within(absolute=1e-6), "at_most"),
+        ("Eigenmode", ErrorIndicator().below(0.1), "percent_change"),
+        ("Driven", ErrorIndicator().below(0.1), "absolute_change"),
+    ],
+)
+def test_a_test_the_quantity_does_not_offer_is_refused(
+    simulations, tmp_path, problem, criterion, test
+):
+    """``set_convergence`` takes no such criterion; the summary beside the plan is the true one of it."""
+    sim = simulations[problem][0]
+    sim.set_convergence(criterion)
+    sim.write_config()
+    package = packed(sim, tmp_path / "package.tar.gz")
+    package.check()
+
+    def change(files: dict) -> None:
+        change_json(
+            CONVERGENCE_PLAN, lambda plan: plan["criteria"][0].update(test=test)
+        )(files)
+        state_contents(files)
+
+    changed = repacked(package, tmp_path, change)
+    assert changed.problems() == [(CONVERGENCE_PLAN, "inconsistent_records")]
+
+
+def test_a_quantity_of_another_problem_is_refused(simulations, tmp_path):
+    """An Eigenmode run has no S-parameters, and no name in the plan can make it read some."""
+    package = with_plan_of_another(
+        {
+            "mixed": (simulations["Eigenmode"][0], simulations["Eigenmode"][0]),
+        },
+        "mixed",
+        ErrorIndicator().below(0.1),
+        tmp_path,
+    )
+    sim = simulations["Driven"][0]
+    sim.set_convergence(SMatrix().within(delta_s=0.02))
+    sim.write_config()
+    of_driven = files_of(packed(sim, tmp_path / "driven.tar.gz"))[CONVERGENCE_PLAN]
+    (criterion,) = json.loads(of_driven)["criteria"]
+
+    def change(files: dict) -> None:
+        change_json(
+            CONVERGENCE_PLAN, lambda plan: plan["criteria"].__setitem__(0, criterion)
+        )(files)
+        state_contents(files)
+
+    changed = repacked(package, tmp_path, change)
+    assert changed.problems() == [(CONVERGENCE_PLAN, "inconsistent_records")]
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        (
+            Capacitance.element("a", "b][c"),
+            Capacitance.element("a][b", "c"),
+        ),
+        (
+            SurfaceEpr("MA", terminals=("a", "b, c")),
+            SurfaceEpr("MA", terminals=("a, b", "c")),
+        ),
+        (
+            Capacitance.element('"a][b"', "c"),
+            Capacitance.element("a][b", "c"),
+        ),
+        (
+            Capacitance.elements([("a", "a"), ("b", "b")]),
+            Capacitance.elements([("a", "a], C[b][b")]),
+        ),
+        (SurfaceEpr("MA", terminals=("a",)), SurfaceEpr("MA", terminals=(" a",))),
+    ],
+)
+def test_two_declarations_do_not_look_alike(one, other):
+    """The name is what a person approves, whatever the terminals in it are called."""
+    assert one.label != other.label
+
+
+def test_an_ordinary_name_is_shown_as_it_is():
+    """Only a name that could be read as another one is in quotes."""
+    assert Capacitance.element("pad 1", "Q1-a.b").label == "C[pad 1][Q1-a.b]"
+    assert SurfaceEpr("MA", terminals=("a", "b")).label == "MA, excitations a, b"
+    assert Capacitance.element("a", "b][c").label == 'C[a]["b][c"]'
+
+
+@pytest.mark.parametrize(
+    ("problem", "criterion", "shown"),
+    [
+        (
+            "Driven",
+            SMatrix().within(delta_s=0.02),
+            ("<", "Maximum Delta S: changes by less than 0.02"),
+        ),
+        (
+            "Driven",
+            ErrorIndicator().below(0.02),
+            ("<=", "error indicator (Norm): at most 0.02"),
+        ),
+        (
+            "Eigenmode",
+            ModeFrequency().within(percent=0.5),
+            ("<=", "frequency, every mode: changes by at most 0.5 %"),
+        ),
+    ],
+)
+def test_the_summary_says_whether_a_change_may_reach_its_limit(
+    simulations, tmp_path, problem, criterion, shown
+):
+    """As the check of a pass compares them: ``test_palace_driven_delta_check`` has a change equal to the limit."""
+    relation, text = shown
+    sim = simulations[problem][0]
+    sim.set_convergence(criterion)
+    sim.write_config()
+    package = packed(sim, tmp_path / "package.tar.gz")
+    (declared,) = json.loads(files_of(package)[RECORD])["convergence"]["criteria"]
+    assert declared["relation"] == relation
+    checked = package.check()
+    assert checked.convergence.criteria[0].relation == relation
+    assert str(checked).splitlines()[-1].strip() == text
+
+
+@pytest.mark.parametrize("kind", ["Linear", "Log"])
+@pytest.mark.parametrize("points", [1, 0, True])
+def test_a_range_of_one_frequency_is_a_problem_of_the_package(
+    simulations, tmp_path, kind, points
+):
+    """The step between the frequencies of such a range is a division by zero."""
+    sim = simulations["Driven"][0]
+    sim.set_convergence(SMatrix().within(delta_s=0.02))
+    sim.write_config()
+    package = packed(sim, tmp_path / "package.tar.gz")
+    sample = {"Type": kind, "MinFreq": 1.0, "MaxFreq": 2.0, "NSample": points}
+    change = change_json(
+        CONFIG, lambda config: config["Solver"]["Driven"].update(Samples=[sample])
+    )
+    problems = repacked(package, tmp_path, change).problems()
+    assert (CONFIG, "inconsistent_records") in problems

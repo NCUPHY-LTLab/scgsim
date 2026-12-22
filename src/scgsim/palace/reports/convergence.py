@@ -538,7 +538,7 @@ def _axis_words(criterion: PlannedCriterion) -> str:
 
 def _threshold_words(criterion: PlannedCriterion) -> str:
     """The declared threshold as a heading states it: ``≤ 0.5 %``, ``change ≤ 0.001 GHz``, ``≤ 0.045``."""
-    relation = "<" if criterion.quantity == "s_matrix" else "≤"
+    relation = criterion.relation.replace("<=", "≤")
     bound = f"{relation} {_number(criterion.threshold, criterion)}"
     return f"change {bound}" if criterion.test == "absolute_change" else bound
 

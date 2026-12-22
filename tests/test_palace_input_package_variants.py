@@ -21,7 +21,12 @@ from test_simulation_drc import LAYER_STACK, level, two_pads
 
 from scgsim.contracts.palace_run_folder import CONFIG, read_json
 from scgsim.geometry import GeometryPlan, LumpedElement, LumpedPort
-from scgsim.meshing import FeatureRecipe, GlobalSizeRecipe, MesherOptions
+from scgsim.meshing import (
+    FeatureRecipe,
+    GlobalSizeRecipe,
+    GmshDefaultRecipe,
+    MesherOptions,
+)
 from scgsim.palace import (
     Capacitance,
     DrivenSim,
@@ -101,11 +106,26 @@ FILMS_AND_MESHES = {
     "Surface EPR without a loss": Model(
         (JUNCTION,), {"MA": {**BANDED, "loss_tangent": None}, "SA": FILM}
     ),
+    "Surface EPR of a material, in metres, with margins of one conductor": Model(
+        (JUNCTION,),
+        {
+            "MA": {
+                "film_thickness_m": 3e-9,
+                "material_id": "Si",
+                "inset_margins_um": [0.5],
+                "inset_margins_by_entity_um": {"chip/pad_0000": [0.25, 1.0]},
+            },
+            "SA": {**FILM, "required": False},
+        },
+    ),
     "Surface EPR of the top faces": Model(
         (JUNCTION,), {"MA": {**BANDED, "face_kinds": ["top"]}}
     ),
     "a finer mesh": Model(mesh={"recipe": FeatureRecipe(max_size_divisor=15.0)}),
     "a mesh of one size": Model(mesh={"recipe": GlobalSizeRecipe(5.0)}),
+    "a mesh of any quality": Model(
+        mesh={"recipe": GmshDefaultRecipe(), "quality_threshold": 0.3}
+    ),
     "curved elements": Model(mesh={"mesher": MesherOptions(geometry_order=2)}),
 }
 MODELS["Eigenmode"] |= FILMS_AND_MESHES

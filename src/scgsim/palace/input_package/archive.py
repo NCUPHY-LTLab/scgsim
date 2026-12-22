@@ -161,9 +161,11 @@ def _entries(stream: _GzipContent) -> Iterator[ArchiveEntry]:
         yield ArchiveEntry(info.name, info.size, is_plain, blocks)
         for _ in blocks:
             pass  # What the reader of this entry left.
-    while block := stream.read(_CHUNK):
-        if any(block):
-            raise _UnreadableArchiveError("it holds bytes after its last entry")
+    # The empty block just read is the first of the two that end the archive.
+    if any(_exactly(stream, _BLOCK)) or stream.read(1):
+        raise _UnreadableArchiveError(
+            "it does not end with two empty blocks after its last entry"
+        )
     if not stream.is_plain:
         raise _UnreadableArchiveError(
             "its gzip header has a name, a time or another field SCGSim does not write"

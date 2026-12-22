@@ -25,6 +25,14 @@ _ATTRIBUTE_FIELDS = (
 )
 
 
+def fallback_text(algorithm_3d: int) -> str:
+    """What the manifest says of a mesh that Gmsh's other 3D algorithm made, because ``algorithm_3d`` made none.
+
+    Gmsh's own message can name a folder of the computer, so only the quality report has it, which stays there.
+    """
+    return f"algorithm {algorithm_3d} made no mesh"
+
+
 def build_mesh_manifest(  # noqa: PLR0913 -- the manifest records each independent identity of the run
     *,
     groups: Groups,

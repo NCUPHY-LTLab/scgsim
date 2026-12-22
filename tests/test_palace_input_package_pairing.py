@@ -37,7 +37,6 @@ from scgsim.contracts.palace_run_folder import (
     MESH_MANIFEST,
     NUMERICAL_CONTROLS,
     SURFACE_EPR_CORRECTION,
-    route_provenance,
 )
 from scgsim.geometry import GeometryPlan, LumpedElement, LumpedPort
 from scgsim.geometry.source.surface_epr_specs import normalize_surface_epr_specs
@@ -212,9 +211,6 @@ ACCEPTED: dict[str, dict[str, str]] = {
         "the meshes are equal; the manifests differ in the hash of what each was built from, which reuse_mesh "
         "compares with the plan of the new run",
     ),
-    route_provenance("B"): {
-        "size": "it has another name of the layout's cell, which no program reads"
-    },
 }
 CASES = [
     (problem, route, change)

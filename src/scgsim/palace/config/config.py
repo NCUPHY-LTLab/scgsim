@@ -54,8 +54,6 @@ __all__ = [
     "build_driven_config",
     "build_eigenmode_config",
     "build_electrostatic_config",
-    "material_rows_of_volumes",
-    "refuse_ports_on_loss_groups",
     "solve_sections",
 ]
 
@@ -86,7 +84,7 @@ def build_electrostatic_config(
         electrostatic=electrostatic,
     )
     domain_volumes = _domains_from_solution_volumes(common.groups.get("volumes", {}))
-    material_rows = material_rows_of_volumes(domain_volumes, common.materials)
+    material_rows = _materials_from_solution_volumes(domain_volumes, common.materials)
     epr = _surface_epr_rows(common)
     energy = _domain_energy_rows(domain_volumes, common.materials)
     config = _config(
@@ -144,11 +142,11 @@ def _lumped_port_config(
     """The config of a problem with lumped ports and its solver ``settings``, with its index entries and records."""
     groups = common.groups
     domain_volumes = _domains_from_solution_volumes(groups.get("volumes", {}))
-    material_rows = material_rows_of_volumes(domain_volumes, common.materials)
+    material_rows = _materials_from_solution_volumes(domain_volumes, common.materials)
     energy = _domain_energy_rows(domain_volumes, common.materials)
     epr = _surface_epr_rows(common)
     ports_rows = _lumped_ports(groups, ports)
-    refuse_ports_on_loss_groups(ports_rows.rows, epr.rows)
+    _refuse_ports_on_loss_groups(ports_rows.rows, epr.rows)
     boundaries: dict[str, Any] = {
         "PEC": {"Attributes": _pec_attributes(groups, common.problem)}
     }
@@ -304,7 +302,7 @@ def _pec_attributes(groups: Groups, problem: str) -> list[int]:
     return attributes
 
 
-def refuse_ports_on_loss_groups(
+def _refuse_ports_on_loss_groups(
     port_rows: Sequence[Mapping[str, Any]], epr_rows: Sequence[Mapping[str, Any]]
 ) -> None:
     """Refuse a lumped port whose attributes are also a Surface-EPR ``Dielectric`` row's."""
@@ -532,7 +530,7 @@ def _domains_from_solution_volumes(
     return {name: dict(groups[name]) for name in sorted(groups)}
 
 
-def material_rows_of_volumes(
+def _materials_from_solution_volumes(
     domain_volumes: Mapping[str, Mapping[str, Any]],
     materials: Mapping[str, Mapping[str, Any]],
 ) -> list[dict[str, Any]]:

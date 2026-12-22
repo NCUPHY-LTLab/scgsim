@@ -7,12 +7,13 @@ platform can store it as it is.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+import math
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Literal, NoReturn, TypedDict
 
 from scgsim.contracts.palace_run_folder import canonical_json
-from scgsim.refusal import found_text
+from scgsim.refusal import INTERNAL, found_text
 
 MOST_PROBLEMS = 20
 """How many problems an error lists unless the caller asks for another number."""
@@ -133,9 +134,12 @@ class Problems:
                 "inconsistent_records",
                 f"the record is not as SCGSim writes it ({type(error).__name__}: {error})",
             )
-        except (TypeError, ValueError, OverflowError) as error:
-            # The advice of these checks is for a run folder, not for a package.
-            sentence = str(error).partition(". Change it in ")[0]
+        except (TypeError, ValueError, ArithmeticError) as error:
+            # The advice of these checks is for a run folder, and the builders of a run call wrong input a defect of
+            # SCGSim; here the package is wrong.
+            sentence = str(error).removeprefix(INTERNAL).strip()
+            for advice in (". Change it in ", ". Nothing in the input is to blame"):
+                sentence = sentence.partition(advice)[0]
             self.add(path, "inconsistent_records", sentence)
 
 
@@ -146,6 +150,46 @@ def require_equal(what: str, found: object, expected: object) -> None:
     """
     if canonical_json(found) != canonical_json(expected):
         raise ValueError(f"{what}: {found_text(found, expected)}")
+
+
+_ABSENT = "no such field"
+
+
+def differences(
+    found: object,
+    expected: object,
+    *,
+    place: str = "",
+    rounding: float = 0.0,
+) -> Iterator[tuple[str, object, object]]:
+    """Each place where ``found`` is not the ``expected`` JSON value, and what each has there.
+
+    A field that only one of them has is such a place.  Two numbers with a fraction may differ by ``rounding`` of
+    their size.
+    """
+    if isinstance(found, Mapping) and isinstance(expected, Mapping):
+        for key in sorted({*expected, *found}):
+            inside = f"{place}.{key}" if place else key
+            if key in found and key in expected:
+                yield from differences(
+                    found[key], expected[key], place=inside, rounding=rounding
+                )
+            else:
+                yield inside, found.get(key, _ABSENT), expected.get(key, _ABSENT)
+    elif (
+        isinstance(found, list)
+        and isinstance(expected, list)
+        and len(found) == len(expected)
+    ):
+        for number, (here, there) in enumerate(zip(found, expected, strict=True)):
+            yield from differences(
+                here, there, place=f"{place}[{number}]", rounding=rounding
+            )
+    elif isinstance(found, float) and isinstance(expected, float):
+        if not math.isclose(found, expected, rel_tol=rounding):
+            yield place, found, expected
+    elif canonical_json(found) != canonical_json(expected):
+        yield place, found, expected
 
 
 def _printable(text: str, limit: int) -> str:
@@ -165,5 +209,6 @@ __all__ = [
     "PackageProblem",
     "ProblemCode",
     "Problems",
+    "differences",
     "require_equal",
 ]

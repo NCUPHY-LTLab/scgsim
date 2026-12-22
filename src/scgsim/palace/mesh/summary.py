@@ -19,6 +19,9 @@ from scgsim.contracts.palace_run_folder import (
 )
 from scgsim.refusal import found_text, internal
 
+EDGE_LENGTHS_ARE = "primary-corner chords, not curved edge lengths"
+"""What the record of the edge lengths says they are."""
+
 
 def _corner_chord_statistics(
     edges: set[tuple[int, ...]], points: Mapping[int, tuple[float, ...]]
@@ -27,7 +30,7 @@ def _corner_chord_statistics(
     lengths = [math.dist(points[a], points[b]) for a, b in edges]
     return dict(
         unit="um",
-        interpretation="primary-corner chords, not curved edge lengths",
+        interpretation=EDGE_LENGTHS_ARE,
         count=len(lengths),
         minimum=min(lengths) if lengths else None,
         maximum=max(lengths) if lengths else None,
