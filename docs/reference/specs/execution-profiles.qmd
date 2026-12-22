@@ -458,9 +458,9 @@ form is refused, also one with a key given twice.
   size and SHA-256 the list gives. A link, a folder, a device, an absolute path
   and a path with `..` are refused.
 - **Each file is what its name says.** A record is a JSON object of the version
-  this SCGSim reads. A mesh is a mesh file that holds as many elements as it
-  states, all of them tetrahedra and their surface triangles. A script under one
-  of these names is refused.
+  this SCGSim reads. A mesh is a whole mesh file, to its end, that holds as many
+  elements as it states, all of them tetrahedra and their surface triangles. A
+  script under one of these names is refused.
 - **`config.json` has only what SCGSim writes.** Every key is one SCGSim writes
   for this problem, in the place where it writes it; each other key is named and
   refused, because Palace has keys that open a file, refine the mesh further or
@@ -471,8 +471,15 @@ form is refused, also one with a key given twice.
 - **Its records describe one model,** as [reading a result](#handoff-lifecycle)
   requires of a returned run: the mesh manifest and the geometry sidecar name
   the same model and groups, the surfaces the result is read with are in both,
-  and the summary is that of the files. The record of a mesh Palace refined must
-  state the tetrahedra the file holds, when it states them.
+  and the summary is that of the files. The groups in the mesh file are those of
+  its manifest, the records of the materials, the ports and the numerical
+  settings are those of `config.json`, and a declared convergence reads the
+  numbers this `config.json` gives for each name it shows. The record of a mesh
+  Palace refined must state the tetrahedra the file holds, when it states them.
+
+What only one file states cannot be compared: the material constants, the
+element values, the frequencies and most solver settings are in `config.json`
+alone. Only the input ID tells you that they are the ones you expect.
 
 A record in `metadata/` may have a field that no program reads. It is not
 refused: it changes neither the solve nor the result, and the input ID covers

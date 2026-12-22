@@ -12,19 +12,25 @@ import io
 import json
 import tarfile
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
 from palace_convergence_support import driven, eigenmode, electrostatic
 
-from scgsim.contracts.palace_run_folder import canonical_json
+from scgsim.contracts.palace_run_folder import CONFIG, MESH_INPUTS, canonical_json
 from scgsim.palace import (
     Capacitance,
     InputPackage,
     InputPackageError,
     check_input_package,
+)
+from scgsim.palace.input_package.mesh_file import mesh_contents
+from scgsim.palace.input_package.summary import (
+    convergence_summary,
+    declared_convergence,
+    package_size,
 )
 
 RECORD = "input_package.json"
@@ -94,19 +100,42 @@ def repacked(
     change(files)
     if files.get(RECORD) == before:
         record = json.loads(before)
-        record["files"] = [
-            {
-                "path": path,
-                "bytes": len(data),
-                "sha256": hashlib.sha256(data).hexdigest(),
-            }
-            for path, data in sorted(files.items())
-            if path != RECORD
-        ]
+        record["files"] = listed(files)
         files[RECORD] = canonical_json(record)
     archive = directory / "changed.tar.gz"
     tarred(archive, files)
     return Packed(archive, input_id_of(files))
+
+
+def state_contents(files: Files) -> None:
+    """Write the record of ``files`` that is correct for them: the list, and the summary of the calculation."""
+    records = {
+        path: json.loads(data) for path, data in files.items() if path.endswith(".json")
+    }
+    (mesh,) = files.keys() & set(MESH_INPUTS)
+    contents = mesh_contents(mesh, iter([files[mesh]]))
+    size = package_size(records[CONFIG], len(files[mesh]), contents)
+    files[RECORD] = canonical_json(
+        {
+            **records[RECORD],
+            "files": listed(files),
+            "size": asdict(size),
+            "convergence": convergence_summary(declared_convergence(records)),
+        }
+    )
+
+
+def listed(files: Mapping[str, bytes]) -> list[dict[str, Any]]:
+    """The list of ``files`` a record of them holds."""
+    return [
+        {
+            "path": path,
+            "bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+        for path, data in sorted(files.items())
+        if path != RECORD
+    ]
 
 
 def input_id_of(files: Mapping[str, bytes]) -> str:

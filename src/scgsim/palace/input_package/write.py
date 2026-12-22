@@ -30,7 +30,7 @@ from .contents import (
     package_id,
     required_files,
 )
-from .mesh_file import mesh_counts
+from .mesh_file import mesh_contents
 from .package import InputPackage
 from .problems import InputPackageError, Problems
 from .publish import publish
@@ -95,7 +95,7 @@ def _package_files(
     mesh = mesh_input(records.get(REUSED_MESH_RECORD))
     with (run_dir / mesh).open("rb") as handle:
         try:
-            counts = mesh_counts(mesh, iter(lambda: handle.read(1 << 20), b""))
+            contents = mesh_contents(mesh, iter(lambda: handle.read(1 << 20), b""))
         except ValueError as error:
             problems.stop(mesh, "not_a_mesh", str(error))
     convergence = None
@@ -112,7 +112,9 @@ def _package_files(
         route=route,
         scgsim_version=version("scgsim"),
         config_schema=CONFIG_SCHEMA,
-        size=asdict(package_size(records[CONFIG], files[mesh].stat().st_size, counts)),
+        size=asdict(
+            package_size(records[CONFIG], files[mesh].stat().st_size, contents)
+        ),
         convergence=convergence,
         files=[
             PackagedFile(path=name, bytes=path.stat().st_size, sha256=sha256(path))

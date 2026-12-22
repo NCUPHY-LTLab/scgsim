@@ -12,10 +12,10 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+from palace_mesh_file_support import built_mesh, mesh_statistics
 from palace_sgb_support import (
     MATERIALS,
     effective_input,
-    regions_of,
     sidecar_of,
     surface_epr_specs,
 )
@@ -43,18 +43,6 @@ DRIVEN_PORT = LayoutPortBinding(
     1, "P1", "metal", "9/0", (1.0, 0.0, 0.0), {"R": 50.0}, excited=True
 )
 DRIVEN_FREQUENCIES_GHZ = (2.0, 4.0, 6.0)
-# The mesher records the corner topology of the tetrahedra; a report estimates the unknowns of an ND problem from it.
-MESHING = {
-    "recipe": {"name": "feature", "version": "1"},
-    "statistics": {
-        "tetrahedral_topology": {
-            "vertices": 100,
-            "edges": 600,
-            "faces": 900,
-            "tetrahedra": 400,
-        }
-    },
-}
 
 
 def _banded_build(directory: Path) -> tuple[dict, dict]:
@@ -69,30 +57,6 @@ def _banded_build(directory: Path) -> tuple[dict, dict]:
     return sidecar, groups_from_sidecar(sidecar)
 
 
-ONE_TETRAHEDRON = """$MeshFormat
-2.2 0 8
-$EndMeshFormat
-$PhysicalNames
-2
-2 1 "face"
-3 2 "volume"
-$EndPhysicalNames
-$Nodes
-4
-1 0 0 0
-2 1 0 0
-3 0 1 0
-4 0 0 1
-$EndNodes
-$Elements
-2
-1 2 2 1 1 1 2 3
-2 4 2 2 2 1 2 3 4
-$EndElements
-"""
-"""A mesh file as Gmsh writes it, which stands for the mesh of the build: 4 nodes, 1 triangle, 1 tetrahedron."""
-
-
 def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
     """``sim`` as ``mesh()`` leaves it on the banded build, with a run folder ``directory / "run"``.
 
@@ -101,7 +65,7 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
     sidecar, groups = _banded_build(directory)
     run = directory / "run"
     (run / "metadata").mkdir(parents=True)
-    (run / MESH).write_text(ONE_TETRAHEDRON, encoding="utf-8")
+    (run / MESH).write_text(built_mesh(groups), encoding="utf-8")
     # The sidecar is in the run folder where the manifest records it, as mesh() leaves it: a result reads it.
     (run / "geometry").mkdir()
     sidecar_bytes = json.dumps(sidecar).encode("utf-8")
@@ -124,11 +88,8 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
             "surface_epr_specs_sha256": None,
         },
         meshing={
-            **MESHING,
-            "statistics": {
-                **MESHING["statistics"],
-                "physical_regions": regions_of(groups),
-            },
+            "recipe": {"name": "feature", "version": "1"},
+            "statistics": mesh_statistics(groups),
         },
     )
     (run / MESH_MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")

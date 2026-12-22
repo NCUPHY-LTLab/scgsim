@@ -8,15 +8,16 @@ from pathlib import Path
 
 
 def publish(staged: Path, target: Path) -> None:
-    """Move the finished file ``staged`` to the new name ``target`` in the same file system.
+    """Give the finished file ``staged`` the new name ``target`` in the same file system.
 
-    A hard link is one step that fails when anything has the name, however late it came.  Where the file system
-    has no hard links (exFAT, some network folders), the content is copied into a file that is created only when
-    nothing has the name; until the copy ends, others see an unfinished file there.
+    ``staged`` lies in a temporary folder of the caller and is removed with it.  A hard link is one step that fails
+    when anything has the name, however late it came.  Where the file system has no hard links (exFAT, some network
+    folders), the content is copied into a file that is created only when nothing has the name; until the copy
+    ends, others see an unfinished file there.
 
     Raises:
         FileExistsError: something has the name ``target``; it is left as it is.
-        OSError: the file cannot be written; nothing of it is left.
+        OSError: the file cannot be read or written; nothing of it is left at ``target``.
     """
     try:
         os.link(staged, target)
@@ -24,20 +25,28 @@ def publish(staged: Path, target: Path) -> None:
         raise
     except OSError:
         _copy_to_new_file(staged, target)
-    staged.unlink()
 
 
 def _copy_to_new_file(source: Path, target: Path) -> None:
-    created = None
+    # The source first: when it cannot be opened, nothing was created.
+    with source.open("rb") as content:
+        copy = target.open("xb")
+        created = os.fstat(copy.fileno())
+        try:
+            with copy:
+                shutil.copyfileobj(content, copy)
+        except BaseException:
+            _remove_created(target, created)
+            raise
+
+
+def _remove_created(target: Path, created: os.stat_result) -> None:
+    """Remove the file ``created`` at ``target``, unless it is gone or another file has its name by now."""
     try:
-        with target.open("xb") as copy, source.open("rb") as content:
-            created = os.fstat(copy.fileno())
-            shutil.copyfileobj(content, copy)
-    except BaseException:
-        # Only the file this call created is removed: another may have taken its name since.
-        if created is not None and os.path.samestat(created, target.lstat()):
+        if os.path.samestat(created, target.lstat()):
             target.unlink()
-        raise
+    except FileNotFoundError:
+        pass
 
 
 __all__ = ["publish"]

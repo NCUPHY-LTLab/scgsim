@@ -1,4 +1,4 @@
-"""The geometry sidecar, the mesh manifest and the index map of a package must come from one model.
+"""The mesh, its manifest, the geometry sidecar and the index map of a package must come from one model.
 
 Each package here is written by a simulation and passes the check.  Then one takes records of another, each of
 which is valid on its own, and the mesh manifest names the sidecar it is given with, so only a comparison of their
@@ -9,15 +9,23 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 import palace_convergence_support
 import pytest
-from palace_input_package_support import files_of, packed, repacked, simulation
+from palace_input_package_support import (
+    change_json,
+    files_of,
+    packed,
+    repacked,
+    simulation,
+)
 
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     INDEX_MAP,
     MATERIAL_RESOLUTION,
+    MESH,
     MESH_MANIFEST,
     canonical_json,
 )
@@ -98,3 +106,62 @@ def test_a_manifest_of_another_sidecar_is_refused_by_field(
         (MESH_MANIFEST, "inconsistent_records")
     ]
     assert f"source.{field}" in refusal.problems[0]["message"]
+
+
+def test_a_mesh_with_the_surfaces_of_two_terminals_exchanged_is_refused(tmp_path):
+    """It has as many nodes and elements and every group; the charge of one terminal would be the other's."""
+    package = packed(simulation("Electrostatic", tmp_path / "sim"), tmp_path / "a.gz")
+    rows = json.loads(files_of(package)[CONFIG])["Boundaries"]["Terminal"]
+    pad, plane = (str(row["Attributes"][0]).encode() for row in rows)
+
+    def exchange(files: dict) -> None:
+        other = {pad: plane, plane: pad}
+        files[MESH] = re.sub(
+            rb"(?m)^([0-9]+ 2 2 )([0-9]+)(?= )",
+            lambda row: row[1] + other.get(row[2], row[2]),
+            files[MESH],
+        )
+
+    problems = repacked(package, tmp_path, exchange).refusal().problems
+    assert [(item["path"], item["code"]) for item in problems] == [
+        (MESH_MANIFEST, "inconsistent_records")
+    ]
+    assert "its physical group" in problems[0]["message"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda region, _group: region.update(element_count=region["element_count"] + 1),
+        lambda region, _group: region.update(name="another"),
+        lambda region, _group: region.update(attribute=99),
+        lambda _region, group: group.update(tags=[*group["tags"], 99]),
+    ],
+)
+def test_a_manifest_that_states_another_group_than_the_mesh_has_is_refused(
+    models, tmp_path, change
+):
+    """Each group is compared by its attribute, name, elements and geometry entities."""
+
+    def change_a_group(manifest: dict) -> None:
+        region = manifest["meshing"]["statistics"]["physical_regions"][0]
+        key = region["dimension"], region["attribute"]
+        (group,) = [
+            group
+            for group in manifest["groups"]
+            if (group["dimension"], group["attributes"][0]) == key
+        ]
+        change(region, group)
+
+    changed = change_json(MESH_MANIFEST, change_a_group)
+    problems = repacked(models["usual"], tmp_path, changed).problems()
+    assert problems == [(MESH_MANIFEST, "inconsistent_records")]
+
+
+@pytest.mark.parametrize("problem", ["Electrostatic", "Eigenmode", "Driven"])
+def test_an_index_map_without_entries_is_a_problem_and_no_crash(tmp_path, problem):
+    """Every comparison looks its fields up itself, so a missing one is noted as any other problem."""
+    package = packed(simulation(problem, tmp_path / "sim"), tmp_path / "a.gz")
+    changed = change_json(INDEX_MAP, lambda index_map: index_map.pop("entries"))
+    problems = repacked(package, tmp_path, changed).problems()
+    assert (INDEX_MAP, "inconsistent_records") in problems

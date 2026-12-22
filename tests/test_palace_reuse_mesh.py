@@ -6,13 +6,14 @@ manifest and its ``build_input`` are the ones ``mesh()`` writes.  The run script
 starts is a stand-in that copies pass folders in Palace 0.18.1's layout into ``results/palace``: three passes,
 ``iteration1`` without a mesh, ``iteration2`` and the top level each with its ``palace.meshgz`` and the
 ``SavedAdaptedMesh`` that describes it, and the copied recorder writes the receipt.  The mesh files hold as many
-elements as their pass and no nodes: these tests check what ``reuse_mesh`` finds, copies, seals and refuses.  That
+elements as their pass, all with the same corners: these tests check what ``reuse_mesh`` finds, copies, seals and refuses.  That
 Palace reads a saved mesh and solves it again is checked by a native run, not here.
 """
 
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import os
 import shutil
@@ -24,10 +25,23 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from palace_convergence_support import ONE_TETRAHEDRON, write_eigenmode_pass
-from palace_input_package_support import Packed, change_json, packed, repacked
-from palace_saved_mesh_support import nonconforming_mesh
-from palace_sgb_support import FILM, MATERIALS, regions_of
+from palace_convergence_support import write_eigenmode_pass
+from palace_input_package_support import (
+    RECORD,
+    Packed,
+    change_json,
+    listed,
+    packed,
+    repacked,
+    state_contents,
+)
+from palace_mesh_file_support import (
+    built_mesh,
+    compressed,
+    mesh_statistics,
+    refined_mesh,
+)
+from palace_sgb_support import FILM, MATERIALS
 from test_simulation_drc import LAYER_STACK, two_pads
 
 import scgsim.palace.mesh.build as build_module
@@ -39,6 +53,7 @@ from scgsim.contracts.palace_run_folder import (
     MESH_MANIFEST,
     REUSED_MESH_RECORD,
     REUSED_MESH_SCHEMA,
+    canonical_json,
     read_json,
     sha256,
 )
@@ -52,6 +67,9 @@ pytestmark = pytest.mark.skipif(
 )
 
 PORT = "chip/P1"
+CELLS = {1: 500, 2: 703, 3: 1403}
+"""The cells of each pass.  The stand-in mesh has one tetrahedron in each of its three volumes, and refining one adds
+seven, so the passes with a mesh have 3 and a multiple of 7."""
 _COMPONENTS: dict[float, object] = {}
 _FAKE_PALACE = """#!/usr/bin/env bash
 # A stand-in for Palace: it reports the supported release, accepts the dry run, and copies the pass folders
@@ -117,28 +135,17 @@ def _without_gmsh(monkeypatch) -> None:
         return SimpleNamespace(mesh=source, report=report, report_path=report_path)
 
     def lower(*, source_mesh, mesh_path, groups, run_dir):  # noqa: ARG001 -- the worker's keywords
-        mesh_path.write_text(ONE_TETRAHEDRON, encoding="utf-8")
+        mesh_path.write_text(built_mesh(groups), encoding="utf-8")
         # The physical groups the lowered mesh has, which write_config() checks the config against.
-        return {
-            "gmsh_version": None,
-            "statistics": {
-                "physical_regions": regions_of(groups),
-                "tetrahedral_topology": {
-                    "vertices": 100,
-                    "edges": 600,
-                    "faces": 900,
-                    "tetrahedra": 400,
-                },
-            },
-        }
+        return {"gmsh_version": None, "statistics": mesh_statistics(groups)}
 
     monkeypatch.setattr(build_module, "_mesh_geometry", mesh_geometry)
     monkeypatch.setattr(build_module, "lower_mesh_in_worker", lower)
 
 
-def _attributes(run_dir: Path) -> dict[str, list[int]]:
-    """The volume and surface attributes of the run's mesh manifest, as ``SavedAdaptedMesh`` lists them."""
-    groups = read_json(run_dir / MESH_MANIFEST)["groups"]
+def _attributes(manifest: dict) -> dict[str, list[int]]:
+    """The volume and surface attributes of the mesh ``manifest``, as ``SavedAdaptedMesh`` lists them."""
+    groups = manifest["groups"]
     return {
         key: sorted(
             a for g in groups if g["dimension"] == dimension for a in g["attributes"]
@@ -147,24 +154,30 @@ def _attributes(run_dir: Path) -> dict[str, list[int]]:
     }
 
 
-def _write_pass(folder: Path, number: int, counts, attributes, *, cells=None) -> None:
+def _write_pass(folder: Path, number: int, counts, manifest, *, cells=None) -> None:
     """The tables and ``palace.json`` of pass ``number``; a later pass has its saved mesh beside them.
 
-    ``cells`` is what ``SavedAdaptedMesh`` records, the cells of the pass (500 per pass) unless given.
+    ``cells`` is what ``SavedAdaptedMesh`` records, the ``CELLS`` of the pass unless given.
     """
     write_eigenmode_pass(folder, number, counts, (5.0 + number / 100,), 0.1 / number)
-    if number == 1:
-        return
     metadata = folder / "palace.json"
     payload = read_json(metadata)
+    payload["Problem"]["MeshElements"] = CELLS[number]
+    metadata.write_text(json.dumps(payload), encoding="utf-8")
+    if number == 1:
+        return
     payload["SavedAdaptedMesh"] = {
-        "Cells": {"tetrahedron": 500 * number if cells is None else cells},
+        "Cells": {"tetrahedron": CELLS[number] if cells is None else cells},
         "Dimension": 3,
-        **attributes,
+        **_attributes(manifest),
     }
     metadata.write_text(json.dumps(payload), encoding="utf-8")
     (folder / "palace.meshgz").write_bytes(
-        gzip.compress(nonconforming_mesh(500 * number))
+        compressed(
+            refined_mesh(
+                CELLS[number], manifest["meshing"]["statistics"]["physical_regions"]
+            )
+        )
     )
 
 
@@ -187,7 +200,7 @@ def _run(
     sim.write_config()
     counts = count_index_entries(read_json(sim.output_dir / INDEX_MAP))
     solve = tmp_path / f"solve-{sim.output_dir.name}"
-    write_solve(solve, counts, _attributes(sim.output_dir))
+    write_solve(solve, counts, read_json(sim.output_dir / MESH_MANIFEST))
     palace = tmp_path / f"palace-{sim.output_dir.name}"
     palace.write_text(_FAKE_PALACE.replace("{solve}", str(solve)), encoding="utf-8")
     palace.chmod(0o755)
@@ -223,20 +236,20 @@ def _run(
 def _three_passes(*, cells_of_pass_2=None):
     """A solve of three passes: ``iteration1``, ``iteration2`` and the top level, each later one with its mesh."""
 
-    def write(solve: Path, counts, attributes) -> None:
-        _write_pass(solve / "iteration1", 1, counts, attributes)
-        _write_pass(solve / "iteration2", 2, counts, attributes, cells=cells_of_pass_2)
-        _write_pass(solve, 3, counts, attributes)
+    def write(solve: Path, counts, manifest) -> None:
+        _write_pass(solve / "iteration1", 1, counts, manifest)
+        _write_pass(solve / "iteration2", 2, counts, manifest, cells=cells_of_pass_2)
+        _write_pass(solve, 3, counts, manifest)
 
     return write
 
 
-def _one_pass(solve: Path, counts, attributes, *, iteration=1) -> None:
-    """A solve of one pass on the 1000 cells of pass 2, at the top level, as Palace leaves a run with ``MaxIts`` 0."""
-    _write_pass(solve, 1, counts, attributes)
+def _one_pass(solve: Path, counts, manifest, *, iteration=1) -> None:
+    """A solve of one pass on the cells of pass 2, at the top level, as Palace leaves a run with ``MaxIts`` 0."""
+    _write_pass(solve, 1, counts, manifest)
     metadata = solve / "palace.json"
     payload = read_json(metadata)
-    payload["Problem"].update(MeshElements=1000, Iteration=iteration)
+    payload["Problem"].update(MeshElements=CELLS[2], Iteration=iteration)
     metadata.write_text(json.dumps(payload), encoding="utf-8")
 
 
@@ -313,7 +326,7 @@ def test_a_child_run_solves_the_saved_mesh_of_pass_2_with_its_own_inductance(
     assert record["mesh"]["sha256"] == sha256(returned_mesh)
     source = record["source"]
     assert source["handoff_id"] == parent.handoff.handoff_id
-    assert (source["pass"], source["mesh_elements"]) == (2, 1000)
+    assert (source["pass"], source["mesh_elements"]) == (2, CELLS[2])
     assert source["mesh"]["path"] == "results/palace/iteration2/palace.meshgz"
     assert source["palace"] == {"git_tag": "v0.18.1", "release": "0.18.1"}
     assert record["changed_values"] == [
@@ -330,7 +343,7 @@ def test_a_child_run_solves_the_saved_mesh_of_pass_2_with_its_own_inductance(
     assert result.status == "completed"
     assert result.provenance.reused_mesh == record
     assert result.convergence.verdict.state == "not_declared"
-    assert result.cost.mesh_elements == 1000
+    assert result.cost.mesh_elements == CELLS[2]
     assert result.mesh_summary()["status"] == "not_recorded"
     assert result.mesh_summary()["mesh_sha256"] == sha256(returned_mesh)
     assert _tree_hashes(parent.handoff.run_dir) == before
@@ -347,12 +360,12 @@ def test_pass_1_reuses_the_returned_runs_own_mesh_input(parent, monkeypatch, tmp
     assert record["changed_values"] == []
     assert sim.mesh_summary()["status"] == "recorded"
 
-    # Palace may refine ``palace.msh`` at a conductor sheet as it reads it, so the 500 cells it recorded need not
-    # be in the file: a package states what the file holds.
-    assert record["source"]["mesh_elements"] == 500
+    # Palace may refine ``palace.msh`` at a conductor sheet as it reads it, so the cells it recorded need not be
+    # in the file: a package states what the file holds.
+    assert record["source"]["mesh_elements"] == CELLS[1]
     sim.write_config()
     package = packed(sim, tmp_path / "child.tar.gz")
-    assert package.check().size.mesh_tetrahedra == 1
+    assert package.check().size.mesh_tetrahedra == 3
 
 
 def test_the_last_pass_reuses_the_top_level_mesh(parent, monkeypatch, tmp_path):
@@ -361,10 +374,10 @@ def test_the_last_pass_reuses_the_top_level_mesh(parent, monkeypatch, tmp_path):
     sim.reuse_mesh(parent.result, pass_number=3)
     record = read_json(tmp_path / "child" / REUSED_MESH_RECORD)
     assert record["source"]["mesh"]["path"] == "results/palace/palace.meshgz"
-    assert record["source"]["mesh_elements"] == 1500
+    assert record["source"]["mesh_elements"] == CELLS[3]
 
 
-@pytest.mark.parametrize(("iteration", "recorded"), [(1, 1000), (None, None)])
+@pytest.mark.parametrize(("iteration", "recorded"), [(1, 703), (None, None)])
 def test_a_child_of_a_child_reuses_the_childs_mesh_input(
     parent, monkeypatch, tmp_path, iteration, recorded
 ):
@@ -384,7 +397,7 @@ def test_a_child_of_a_child_reuses_the_childs_mesh_input(
     assert record["source"]["mesh_elements"] == recorded
     grandchild.write_config()
     package = packed(grandchild, tmp_path / "grandchild.tar.gz")
-    assert package.check().size.mesh_tetrahedra == 1000
+    assert package.check().size.mesh_tetrahedra == CELLS[2]
 
 
 def test_a_package_carries_a_reused_mesh_and_a_run_from_a_package_gives_one(
@@ -396,12 +409,12 @@ def test_a_package_carries_a_reused_mesh_and_a_run_from_a_package_gives_one(
     mesh = sim.reuse_mesh(first.result, pass_number=2)
     second = _run(sim, tmp_path, _one_pass, package=tmp_path / "second.tar.gz")
 
-    # The package describes the mesh of 1000 cells it holds, not the one SCGSim built; its nodes are not counted.
+    # The package describes the refined mesh it holds, not the one SCGSim built; its nodes are not counted.
     package = Packed(tmp_path / "second.tar.gz", second.result.source_input["input_id"])
     assert package.check().size == InputPackageSize(
         mesh_bytes=mesh.stat().st_size,
         mesh_nodes=None,
-        mesh_tetrahedra=1000,
+        mesh_tetrahedra=CELLS[2],
         finite_element_order=1,
         max_refinement_passes=0,
     )
@@ -419,7 +432,7 @@ def test_a_package_carries_a_reused_mesh_and_a_run_from_a_package_gives_one(
     for change in (
         other_mesh,
         # The size of a package is counted, so a record that states another one is a problem of the record.
-        lambda record: record["source"].update(mesh_elements=999),
+        lambda record: record["source"].update(mesh_elements=CELLS[2] - 1),
         lambda record: record["source"].pop("mesh_elements"),
     ):
         assert refusal(change_json(REUSED_MESH_RECORD, change)) == [
@@ -428,9 +441,96 @@ def test_a_package_carries_a_reused_mesh_and_a_run_from_a_package_gives_one(
     assert refusal(lambda files: files.pop(REUSED_MESH_RECORD)) == [
         ("palace.meshgz", "inconsistent_records")
     ]
-    assert refusal(lambda files: files.update({MESH: ONE_TETRAHEDRON.encode()})) == [
+    assert refusal(
+        change_json(
+            REUSED_MESH_RECORD,
+            lambda record: record["changed_values"][0].update(to=3e-9),
+        )
+    ) == [(REUSED_MESH_RECORD, "inconsistent_records")]
+    built = (first.handoff.run_dir / MESH).read_bytes()
+    assert refusal(lambda files: files.update({MESH: built})) == [
         ("input_package.json#/files", "inconsistent_records")
     ]
+
+
+@pytest.mark.parametrize("name", ["palace.meshgz", "palace.mesh"])
+def test_a_reused_mesh_that_was_cut_short_is_refused(
+    parent, monkeypatch, tmp_path, name
+):
+    """Its elements are all there to count, and every record states the file as it is; Palace could not read it."""
+    sim = _child(monkeypatch, tmp_path / "child")
+    sim.reuse_mesh(parent.result, pass_number=2)
+    sim.write_config()
+    package = packed(sim, tmp_path / "child.tar.gz")
+
+    def with_mesh(change) -> Packed:
+        """The package with its mesh, compressed as its name says, changed by ``change``."""
+
+        def put_mesh(files: dict) -> None:
+            mesh = files.pop("palace.meshgz")
+            mesh = change(mesh if name == "palace.meshgz" else gzip.decompress(mesh))
+            files[name] = mesh
+            stated = {
+                "path": name,
+                "bytes": len(mesh),
+                "sha256": hashlib.sha256(mesh).hexdigest(),
+            }
+            change_json(REUSED_MESH_RECORD, lambda r: r["mesh"].update(stated))(files)
+            change_json(CONFIG, lambda config: config["Model"].update(Mesh=name))(files)
+            record = json.loads(files[RECORD])
+            record["size"]["mesh_bytes"] = len(mesh)
+            record["files"] = listed(files)
+            files[RECORD] = canonical_json(record)
+
+        return repacked(package, tmp_path, put_mesh)
+
+    assert with_mesh(lambda mesh: mesh).check().size.mesh_tetrahedra == CELLS[2]
+    cuts = (
+        [lambda mesh: mesh[:-8], lambda mesh: mesh[:-1]]
+        if name == "palace.meshgz"
+        else [
+            lambda mesh: mesh[: mesh.index(b"\n# attr geom nodes")],
+            lambda mesh: mesh[: mesh.index(b"\n# mesh curvature")],
+            lambda mesh: mesh.removesuffix(b"\nmfem_mesh_end\n"),
+        ]
+    )
+    for cut in cuts:
+        assert with_mesh(cut).problems() == [(name, "not_a_mesh")]
+
+
+def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path):
+    """Its own record names the mesh, so only the groups and the volumes of the mesh manifest can refuse it."""
+    sim = _child(monkeypatch, tmp_path / "child")
+    sim.reuse_mesh(parent.result, pass_number=2)
+    sim.write_config()
+    package = packed(sim, tmp_path / "child.tar.gz")
+    package.check()
+    manifest = read_json(sim.output_dir / MESH_MANIFEST)
+    *others, surface = manifest["meshing"]["statistics"]["physical_regions"]
+    volume = others[0]
+    assert (surface["dimension"], volume["dimension"]) == (2, 3)
+
+    def refusal(regions: list[dict]) -> str:
+        """The message for the mesh of ``regions``, with as many elements as the package's."""
+        mesh = compressed(refined_mesh(CELLS[2], regions))
+        stated = {"bytes": len(mesh), "sha256": hashlib.sha256(mesh).hexdigest()}
+
+        def put_mesh(files: dict) -> None:
+            files["palace.meshgz"] = mesh
+            change_json(REUSED_MESH_RECORD, lambda r: r["mesh"].update(stated))(files)
+            state_contents(files)
+
+        (problem,) = repacked(package, tmp_path, put_mesh).refusal().problems
+        assert (problem["path"], problem["code"]) == (
+            MESH_MANIFEST,
+            "inconsistent_records",
+        )
+        return problem["message"]
+
+    assert "of the mesh Palace refined" in refusal(others)
+    # A volume that had seven elements more, of which one fewer was refined, so the mesh has as many.
+    larger = {**volume, "element_count": volume["element_count"] + 7}
+    assert "the mesh was refined from 9" in refusal([larger, *others[1:], surface])
 
 
 # ---- Refusals ------------------------------------------------------------------------------------------------
@@ -488,10 +588,10 @@ def test_a_saved_mesh_that_is_not_the_one_the_pass_solved_is_refused(
     monkeypatch, tmp_path
 ):
     """``SavedAdaptedMesh`` must count the cells the pass solved on: a mesh one pass ahead is refused."""
-    returned = _returned(monkeypatch, tmp_path, cells_of_pass_2=1500)
+    returned = _returned(monkeypatch, tmp_path, cells_of_pass_2=CELLS[3])
     sim = _child(monkeypatch, tmp_path / "child")
     with pytest.raises(
-        ValueError, match="records a saved mesh of 1500 cells and a solve on 1000"
+        ValueError, match="records a saved mesh of 1403 cells and a solve on 703"
     ):
         sim.reuse_mesh(returned.result, pass_number=2)
     sim.reuse_mesh(returned.result, pass_number=3)

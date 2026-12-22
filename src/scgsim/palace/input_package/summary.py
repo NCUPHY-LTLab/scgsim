@@ -15,7 +15,7 @@ from scgsim.contracts.palace_convergence import ConvergencePlan, PlannedCriterio
 from scgsim.contracts.palace_run_folder import CONVERGENCE_PLAN
 from scgsim.refusal import found_text
 
-from .mesh_file import MeshCounts
+from .mesh_file import MeshContents
 
 _NAME_CHARACTERS = 200
 
@@ -56,13 +56,13 @@ class ConvergenceSummary(TypedDict):
 
 
 def package_size(
-    config: Mapping[str, Any], mesh_bytes: int, counts: MeshCounts
+    config: Mapping[str, Any], mesh_bytes: int, mesh: MeshContents
 ) -> InputPackageSize:
-    """The size of the calculation of ``config`` on a mesh file of ``mesh_bytes`` with ``counts``."""
+    """The size of the calculation of ``config`` on the file of ``mesh_bytes`` that holds ``mesh``."""
     return InputPackageSize(
         mesh_bytes=mesh_bytes,
-        mesh_nodes=counts.nodes,
-        mesh_tetrahedra=counts.tetrahedra,
+        mesh_nodes=mesh.nodes,
+        mesh_tetrahedra=mesh.tetrahedra,
         finite_element_order=config["Solver"]["Order"],
         max_refinement_passes=config["Model"]["Refinement"]["MaxIts"],
     )

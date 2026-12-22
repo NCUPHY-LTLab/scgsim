@@ -6,7 +6,9 @@ expected id.  Then the content: every record is JSON of a version this SCGSim re
 (``mesh_file``), and ``config.json`` names no file but the run folder's own (``config_values``).  Last, the records
 must describe one model of one problem, by the checks a returned run folder passes (``results``), so that a package
 which passes is not refused when its result is read, and the model summary must be the one of these files
-(``summary``).  ``geometry_records`` compares the geometry sidecar with the records made from it.
+(``summary``).  ``mesh_records`` compares the mesh with the records of it, ``geometry_records`` the records of the
+model with each other and ``config_records`` the config with the records of its settings; a declared convergence
+must be one of this config.
 
 Every problem found is noted, and all are raised together as one ``InputPackageError``.
 """
@@ -25,6 +27,7 @@ from scgsim.contracts.palace_convergence import (
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONVERGENCE_PLAN,
+    DRIVEN,
     INDEX_MAP,
     INDEX_MAP_SCHEMA_VERSION,
     MANIFEST_SCHEMA_VERSION,
@@ -38,10 +41,13 @@ from scgsim.contracts.palace_run_folder import (
     SURFACE_EPR_CORRECTION,
     canonical_json,
     geometry_sidecar,
-    mesh_input,
     route_provenance,
 )
 from scgsim.contracts.sgb_sidecar import SIDECAR_SCHEMA
+from scgsim.palace.config.convergence_plan import (
+    PlanContext,
+    require_plan_of_config,
+)
 from scgsim.palace.results.index_contract import (
     RouteConsistency,
     validate_config_index_correspondence,
@@ -65,6 +71,7 @@ from .archive import (
     read_record,
     too_large,
 )
+from .config_records import note_config_records
 from .config_values import note_config_values
 from .contents import (
     PACKAGE_RECORD,
@@ -75,8 +82,9 @@ from .contents import (
     package_id,
     required_files,
 )
-from .geometry_records import note_geometry_records
-from .mesh_file import MeshCounts, mesh_counts
+from .geometry_records import note_geometry_records, note_model_groups
+from .mesh_file import MeshContents, mesh_contents
+from .mesh_records import note_mesh_records
 from .package import InputPackage
 from .problems import MOST_PROBLEMS, Problems, require_equal
 from .summary import (
@@ -141,10 +149,10 @@ def checked_package(
                 f"has the input id {found}, not the expected {expected_input_id}",
             )
         note_other_files(record, problems)
-        records, counts = _read_files(entries, record, problems)
+        records, contents = _read_files(entries, record, problems)
     _note_versions(records, problems)
-    meshes = [file["path"] for file in record["files"] if file["path"] in MESH_INPUTS]
-    mesh = meshes[0] if meshes else MESH
+    files = {file["path"]: file for file in record["files"]}
+    mesh = next((path for path in files if path in MESH_INPUTS), MESH)
     if CONFIG in records:
         note_config_values(
             records[CONFIG], record["problem"], mesh=mesh, problems=problems
@@ -152,9 +160,14 @@ def checked_package(
     # The checks across the records say nothing useful of a package that is not whole.
     problems.refuse_any()
     _note_model(record, records, mesh, problems)
-    _note_mesh_records(record, records, mesh, counts, problems)
+    note_config_records(records, problems)
+    note_model_groups(records, problems)
+    note_mesh_records(records, files[mesh], contents, problems)
+    sidecar = geometry_sidecar(record["route"])
+    if sidecar in records:
+        note_geometry_records(records, sidecar, files[sidecar]["sha256"], problems)
     problems.refuse_any()
-    size = _summarized_size(record, records, mesh, counts, problems)
+    size = _summarized_size(record, records, files[mesh]["bytes"], contents, problems)
     problems.refuse_any()
     return InputPackage(
         archive=archive,
@@ -169,20 +182,18 @@ def checked_package(
 
 def _read_files(
     entries: Iterator[ArchiveEntry], record: PackageRecord, problems: Problems
-) -> tuple[dict[str, dict[str, Any]], MeshCounts]:
-    """The JSON records of the package by path, and the counts of its mesh, which is read in blocks."""
+) -> tuple[dict[str, dict[str, Any]], MeshContents]:
+    """The JSON records of the package by path, and the contents of its mesh, which is read in blocks."""
     known = required_files(record["problem"], record["route"])
     known |= optional_files(record["problem"])
     records: dict[str, dict[str, Any]] = {}
-    counts = MeshCounts(
-        nodes=None, tetrahedra=0
-    )  # A mesh that cannot be counted is a problem.
+    contents = MeshContents(None, 0, {})  # Without a mesh, the package has a problem.
     # The package's own record is in memory already, so it counts too.
     room = RECORDS_LIMIT - len(canonical_json(record))
     for entry in listed_files(entries, record, problems):
         if entry.name in MESH_INPUTS:
             try:
-                counts = mesh_counts(entry.name, entry.blocks)
+                contents = mesh_contents(entry.name, entry.blocks)
             except ValueError as error:
                 problems.add(entry.name, "not_a_mesh", str(error))
         elif entry.name in known:
@@ -198,7 +209,7 @@ def _read_files(
                 records[entry.name] = json_object(b"".join(entry.blocks))
             except ValueError as error:
                 problems.add(entry.name, "invalid_json", str(error))
-    return records, counts
+    return records, contents
 
 
 _VERSIONS: dict[str, dict[str, object]] = {
@@ -259,8 +270,11 @@ def _note_model(
         ).validate()
         validate_config_index_correspondence(config, index_map, counts, problem)
     with problems.noted(CONVERGENCE_PLAN):
-        if (plan := declared_convergence(records)) is not None:
+        plan = declared_convergence(records)
+        if plan is not None:
             require_equal("problem", plan.problem, problem)
+            _require_countable_sweep(config)
+            require_plan_of_config(plan, PlanContext.of(config, index_map))
             convergence_summary(plan)  # Refuses a name that cannot be shown.
     if (payload := records.get(SURFACE_EPR_CORRECTION)) is not None:
         with problems.noted(SURFACE_EPR_CORRECTION):
@@ -268,43 +282,31 @@ def _note_model(
             require_record_fits_index_map(index_map, correction.record, PACKAGE_RECORD)
 
 
-def _note_mesh_records(
-    package: PackageRecord,
-    records: Mapping[str, dict[str, Any]],
-    mesh: str,
-    counts: MeshCounts,
-    problems: Problems,
-) -> None:
-    """Note a record that names another mesh, or another geometry, than the package holds."""
-    files = {file["path"]: file for file in package["files"]}
-    reused = records.get(REUSED_MESH_RECORD)
-    with problems.noted(MESH_MANIFEST):
-        # Its counts are of this mesh; a mesh Palace refined from it is named by the reused-mesh record.
-        require_equal("mesh_file", records[MESH_MANIFEST]["mesh_file"], MESH)
-    with problems.noted(REUSED_MESH_RECORD if reused is not None else mesh):
-        require_equal("the mesh to solve", mesh, mesh_input(reused))
-        if reused is not None:
-            require_equal("mesh", reused["mesh"], dict(files[mesh]))
-            stated = reused["source"]["mesh_elements"]
-            # It is None when the returned run kept no record of the pass.  For palace.msh it is what Palace
-            # solved on, more than the file holds when Palace refined it at a conductor sheet as it read it.
-            if stated is not None and mesh != MESH:
-                require_equal("source.mesh_elements", stated, counts.tetrahedra)
-    sidecar = geometry_sidecar(package["route"])
-    if sidecar in records:
-        note_geometry_records(records, sidecar, files[sidecar]["sha256"], problems)
+_MOST_FREQUENCIES = 1 << 20
+"""More frequencies than a run solves; the plan states how many there are, and the check lists them to count."""
+
+
+def _require_countable_sweep(config: Mapping[str, Any]) -> None:
+    """A made-up range can state more frequencies than fit in memory."""
+    stated = sum(
+        len(sample["Freq"]) if "Freq" in sample else max(sample["NSample"], 0)
+        for sample in config["Solver"].get(DRIVEN.name, {}).get("Samples", ())
+    )
+    if stated > _MOST_FREQUENCIES:
+        raise ValueError(
+            f"cannot be compared with the sweep of config.json, which has {stated} frequencies"
+        )
 
 
 def _summarized_size(
     package: PackageRecord,
     records: Mapping[str, dict[str, Any]],
-    mesh: str,
-    counts: MeshCounts,
+    mesh_bytes: int,
+    contents: MeshContents,
     problems: Problems,
 ) -> InputPackageSize:
     """The size of the calculation; where the model summary says something else than these files is noted."""
-    mesh_bytes = {file["path"]: file["bytes"] for file in package["files"]}[mesh]
-    size = package_size(records[CONFIG], mesh_bytes, counts)
+    size = package_size(records[CONFIG], mesh_bytes, contents)
     convergence = convergence_summary(declared_convergence(records))
     for field, stated, derived in (
         ("size", package["size"], asdict(size)),

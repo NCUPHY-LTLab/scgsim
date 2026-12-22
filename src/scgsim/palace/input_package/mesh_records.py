@@ -1,0 +1,133 @@
+"""Whether the mesh of an input package is the one its records describe.
+
+The mesh manifest states the physical groups Gmsh read back from the ``palace.msh`` it was made with: the name, the
+elements and the geometry entities of each.  Gmsh numbers the entities in an order made from the geometry, so two
+layouts of one study that share every name still differ here.  A mesh Palace refined from that ``palace.msh`` has
+its attributes and, in the elements it kept from before refinement, its volumes.  The reused-mesh record names the
+file that was reused and the values that were changed for this run.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from scgsim.contracts.palace_run_folder import (
+    CONFIG,
+    MESH,
+    MESH_MANIFEST,
+    REUSED_MESH_RECORD,
+    mesh_input,
+)
+
+from .contents import PackagedFile
+from .mesh_file import MeshContents, MeshGroup
+from .problems import Problems, require_equal
+
+
+def note_mesh_records(
+    records: Mapping[str, dict[str, Any]],
+    file: PackagedFile,
+    contents: MeshContents,
+    problems: Problems,
+) -> None:
+    """Note where the mesh manifest or the reused-mesh record is not of the mesh ``file`` with ``contents``."""
+    mesh, manifest = file["path"], records[MESH_MANIFEST]
+    with problems.noted(MESH_MANIFEST):
+        # It describes the mesh SCGSim built; a mesh Palace refined from it is named by the reused-mesh record.
+        require_equal("mesh_file", manifest["mesh_file"], MESH)
+        if mesh == MESH:
+            _require_built_mesh(manifest, contents)
+        else:
+            _require_refined_mesh(manifest, contents)
+    reused = records.get(REUSED_MESH_RECORD)
+    with problems.noted(REUSED_MESH_RECORD if reused is not None else mesh):
+        require_equal("the mesh to solve", mesh, mesh_input(reused))
+        if reused is not None:
+            require_equal("mesh", reused["mesh"], dict(file))
+            stated = reused["source"]["mesh_elements"]
+            # It is None when the returned run kept no record of the pass.  For palace.msh it is what Palace
+            # solved on, more than the file holds when Palace refined it at a conductor sheet as it read it.
+            if stated is not None and mesh != MESH:
+                require_equal("source.mesh_elements", stated, contents.tetrahedra)
+            _require_changed_values(reused["changed_values"], records[CONFIG])
+
+
+def _require_built_mesh(manifest: Mapping[str, Any], contents: MeshContents) -> None:
+    """The nodes and every physical group of ``palace.msh`` are those the manifest states."""
+    statistics = manifest["meshing"]["statistics"]
+    require_equal(f"the nodes of {MESH}", contents.nodes, statistics["node_count"])
+    entities = {
+        (group["dimension"], attribute): frozenset(group["tags"])
+        for group in manifest["groups"]
+        for attribute in group["attributes"]
+    }
+    stated = {
+        key: MeshGroup(
+            region["element_count"], region["name"], entities.get(key, frozenset())
+        )
+        for key, region in _regions(manifest).items()
+    }
+    for key in sorted({*stated, *contents.groups}):
+        found, expected = contents.groups.get(key), stated.get(key)
+        if found != expected:
+            raise ValueError(
+                f"does not describe {MESH}: its physical group {key[1]} of dimension {key[0]} is "
+                f"{_shown(expected)}, and in the mesh it is {_shown(found)}"
+            )
+
+
+def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -> None:
+    """The mesh has the attributes the manifest states, and was refined from volumes of as many elements.
+
+    Before it refines, Palace splits some elements at a conductor sheet, an inner face with metal on both sides, so
+    on Route A a volume may have had more.
+    """
+    regions = _regions(manifest)
+    require_equal(
+        "the physical groups, by dimension and attribute, of the mesh Palace refined",
+        sorted(contents.groups),
+        sorted(regions),
+    )
+    sheets = manifest["route_policy"]["conductor_sheets"]
+    for (dimension, attribute), region in sorted(regions.items()):
+        found, stated = (
+            contents.groups[dimension, attribute].elements,
+            region["element_count"],
+        )
+        if dimension == 3 and not (found == stated or (sheets and found > stated)):
+            raise ValueError(
+                f"does not describe the mesh Palace refined: volume {attribute} had {stated} elements before, "
+                f"and the mesh was refined from {found}"
+            )
+
+
+def _require_changed_values(
+    changed: Sequence[Mapping[str, Any]], config: Mapping[str, Any]
+) -> None:
+    """The values the record says the elements were changed to, which the result shows, are the config's."""
+    ports = {row["Index"]: row for row in config["Boundaries"]["LumpedPort"]}
+    for value in changed:
+        key = value["key"]
+        require_equal(
+            f"changed_values: the {key} of {value['element']!r}",
+            value["to"],
+            ports[value["index"]].get(key),
+        )
+
+
+def _regions(manifest: Mapping[str, Any]) -> dict[tuple[int, int], Mapping[str, Any]]:
+    """The physical groups the manifest states, by dimension and attribute."""
+    return {
+        (region["dimension"], region["attribute"]): region
+        for region in manifest["meshing"]["statistics"]["physical_regions"]
+    }
+
+
+def _shown(group: MeshGroup | None) -> str:
+    if group is None:
+        return "absent"
+    return f"{group.name!r} with {group.elements} elements on the entities {sorted(group.entities)}"
+
+
+__all__ = ["note_mesh_records"]

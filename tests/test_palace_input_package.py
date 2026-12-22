@@ -121,7 +121,7 @@ def test_a_package_holds_exactly_the_files_of_its_problem(
         "size": {
             "mesh_bytes": len(files["palace.msh"]),
             "mesh_nodes": 4,
-            "mesh_tetrahedra": 1,
+            "mesh_tetrahedra": 2,
             "finite_element_order": 2 if problem == "Driven" else 1,
             "max_refinement_passes": 3 if problem == "Electrostatic" else 0,
         },
@@ -182,7 +182,7 @@ def test_a_package_describes_the_calculation(packages):
         f"Input package {package.input_id}",
         "  problem: Electrostatic, Route B",
         f"  written with: SCGSim {version('scgsim')}",
-        f"  mesh: {record['size']['mesh_bytes']} bytes, 4 nodes, 1 tetrahedra",
+        f"  mesh: {record['size']['mesh_bytes']:,} bytes, 4 nodes, 2 tetrahedra",
         "  finite-element order: 1",
         "  refinement passes at most: 3",
         "  convergence: ends when these hold at 2 passes in a row",
@@ -453,41 +453,60 @@ def test_a_refused_setting_leaves_nothing_behind(packages, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("step", ["_extract", "write_handoff", "archive"])
+FAILURES = {
+    "_extract": "the disk is full",
+    "write_handoff": "the disk is full",
+    "copy": "the disk is full",
+    "copy that is gone": "the disk is full",
+    "source of the copy": "No such file",
+}
+"""The step of ``prepare_handoff`` that fails, and the error it fails with, which is the one the caller must see."""
+
+
+@pytest.mark.parametrize(("step", "message"), FAILURES.items())
 @pytest.mark.parametrize("existing", [False, True])
-def test_a_handoff_that_fails_leaves_nothing_behind(
-    packages, tmp_path, monkeypatch, step, existing
+def test_a_handoff_that_fails_leaves_nothing_behind(  # noqa: PLR0913 -- two fixtures of pytest's own
+    packages, tmp_path, monkeypatch, step, message, existing
 ):
-    """No folder, archive or temporary file, whichever step fails, and an empty folder stays empty."""
+    """No folder, archive or temporary file, whichever step fails, an empty folder stays, and a new try works."""
     package = packages["Driven"].check()
     target = tmp_path / "jobs" / "job"
     if existing:
         target.mkdir(parents=True)
     before = sorted(tmp_path.rglob("*"))
-    if step == "archive":
-        fail_to_name_archives(monkeypatch)
-    else:
-        original = getattr(run_folder, step)
+    with monkeypatch.context() as patch:
+        if step in ("_extract", "write_handoff"):
+            original = getattr(run_folder, step)
 
-        def fail_after(*arguments, **options):
-            original(*arguments, **options)
-            raise OSError("the disk is full")
+            def fail_after(*arguments, **options):
+                original(*arguments, **options)
+                raise OSError("the disk is full")
 
-        monkeypatch.setattr(run_folder, step, fail_after)
-    with pytest.raises(OSError, match="the disk is full"):
-        package.prepare_handoff(target, **SETTINGS)
+            patch.setattr(run_folder, step, fail_after)
+        else:
+            fail_to_copy(patch, step)
+        with pytest.raises(OSError, match=message):
+            package.prepare_handoff(target, **SETTINGS)
     assert sorted(tmp_path.rglob("*")) == before
+    assert package.prepare_handoff(target, **SETTINGS).archive_path.is_file()
 
 
-def fail_to_name_archives(monkeypatch) -> None:
-    """The file system has no hard links, and the disk is full in the middle of the copy that takes their place."""
+def fail_to_copy(patch: pytest.MonkeyPatch, step: str) -> None:
+    """The file system has no hard links, and the copy that takes their place fails at ``step``."""
+
+    def link_nothing(source, target) -> None:
+        if step == "source of the copy":
+            os.unlink(source)
+        no_hard_links(source, target)
 
     def write_some(_content, copy) -> None:
         copy.write(b"some")
+        if step == "copy that is gone":
+            os.unlink(copy.name)
         raise OSError("the disk is full")
 
-    monkeypatch.setattr(os, "link", no_hard_links)
-    monkeypatch.setattr(shutil, "copyfileobj", write_some)
+    patch.setattr(os, "link", link_nothing)
+    patch.setattr(shutil, "copyfileobj", write_some)
 
 
 def no_hard_links(_source, _target) -> None:

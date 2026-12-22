@@ -24,6 +24,7 @@ from typing import Any, ClassVar, Literal, TypeVar
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONVERGENCE_PLAN,
+    INDEX_MAP,
     INDEX_MAP_SCHEMA_VERSION,
     ProblemName,
 )
@@ -139,10 +140,6 @@ class PalaceSimulation(ABC):
     @abstractmethod
     def write_config(self) -> Path:
         """Write ``config.json`` and its metadata for the current mesh; see the problem class."""
-
-    @abstractmethod
-    def _plan_context(self, entries: Sequence[IndexEntry]) -> PlanContext:
-        """What the config with index ``entries`` holds that a convergence criterion is checked against."""
 
     def __post_init__(self) -> None:
         """Check the route setting the constructor was given, and fill the problem's numerical defaults.
@@ -573,13 +570,12 @@ class PalaceSimulation(ABC):
         self,
         config: Mapping[str, Any],
         metadata: Sequence[MetadataFile],
-        entries: Sequence[IndexEntry],
         removed: Sequence[str] = (),
     ) -> Path:
         """Plan the declared convergence, write each metadata file in order, then ``config.json`` last.
 
-        The plan is derived from the config's index ``entries`` before anything is written, so a criterion
-        the config cannot satisfy leaves the run folder as it was.  Without a declaration an earlier plan is
+        The plan is derived from the config and the index map in ``metadata`` before anything is written, so a
+        criterion the config cannot satisfy leaves the run folder as it was.  Without a declaration an earlier plan is
         removed, and so is each of ``removed``, a file an earlier config of the problem wrote and this one does
         not.  The simulation then reaches ``CONFIG_WRITTEN``.
 
@@ -594,10 +590,13 @@ class PalaceSimulation(ABC):
         require_attributes_in_mesh(
             config, json.loads(mesh.mesh_manifest_path.read_text(encoding="utf-8"))
         )
+        payloads = {item.relative: item.payload for item in metadata}
         plan = (
             None
             if self.convergence is None
-            else convergence_plan(self.convergence, self._plan_context(entries))
+            else convergence_plan(
+                self.convergence, PlanContext.of(config, payloads[INDEX_MAP])
+            )
         )
         self.config_path = persist_problem_files(
             run_folder=mesh.output_dir,

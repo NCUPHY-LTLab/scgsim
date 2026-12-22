@@ -1,9 +1,13 @@
-"""The mesh of an input package: whether it is one, and how many nodes and tetrahedra it holds.
+"""The mesh of an input package: whether it is one, and what it holds.
 
-Both numbers are counted in the file itself, while it is read in blocks, so what an approver is shown does not
-depend on a record beside it.  ``palace.msh`` is MSH 2.2 text, as ``mesh()`` writes it.  A mesh Palace saved is
-MFEM text, gzip-compressed when its name ends in ``.meshgz``.  That format lists the refined elements together
-with the ones they came from, so only the elements that are solved are counted.  Its nodes are not counted.
+The nodes, the tetrahedra and the physical groups are read in the file itself, in blocks, so what an approver is
+shown does not depend on a record beside it, and the records can be compared with it (``mesh_records``).
+``palace.msh`` is MSH 2.2 text, as ``mesh()`` writes it.  A mesh Palace saved is MFEM text, gzip-compressed when its
+name ends in ``.meshgz``, in the one format of nonconforming refinement, the only one ``reuse_mesh`` takes a mesh
+of.  That format lists the refined elements together with the ones they came from, so only the elements that are
+solved are counted.
+
+A file is read to its end, and one that is cut short or has a section Palace could not read is refused.
 """
 
 from __future__ import annotations
@@ -11,9 +15,8 @@ from __future__ import annotations
 import re
 import zlib
 from collections import Counter
-from collections.abc import Iterator
-from dataclasses import dataclass
-from itertools import chain
+from collections.abc import Iterable, Iterator, Mapping
+from typing import NamedTuple
 
 import numpy as np
 
@@ -21,41 +24,48 @@ from scgsim.contracts.palace_run_folder import MESH
 
 _LONGEST_LINE = 1 << 20
 _BLOCK = 1 << 20
-
-_NODES, _ELEMENTS = b"Nodes", b"Elements"
-_SECTIONS = (b"MeshFormat", b"PhysicalNames", _NODES, _ELEMENTS)
-_KEYWORDS = [word for name in _SECTIONS for word in (name, b"End" + name)]
-_KEYWORD = re.compile(rb"^\$([A-Za-z]+)\n", re.MULTILINE)
-_VERSION = b"2.2 0 8"
-"""MSH 2.2 as text, the one form ``mesh()`` writes."""
-
-# Gmsh's element codes of orders 1 to 10.
-_TRIANGLE_CODES = (2, 9, 21, 23, 25, 42, 43, 44, 45, 46)
-_TETRAHEDRON_CODES = (4, 11, 29, 30, 31, 71, 72, 73, 74, 75)
+_MOST_MEMBERS = 16
+_MOST_GROUPS = 1 << 20
+"""More physical groups, or pairs of a group and an entity, than a design has; a made-up mesh could have as many
+as elements, and the check would hold them all in memory."""
 
 
-@dataclass(frozen=True)
-class MeshCounts:
-    """The nodes and the tetrahedra of a mesh file; the nodes are None for a mesh Palace saved."""
+class MeshGroup(NamedTuple):
+    """One physical group of a mesh file.
+
+    ``elements`` of a volume in a mesh Palace refined are the ones it had before; it is None for a surface there,
+    and so is the ``name`` of either.  ``entities`` are the tags of the geometry its elements lie on, which only
+    ``palace.msh`` has.
+    """
+
+    elements: int | None
+    name: str | None = None
+    entities: frozenset[int] = frozenset()
+
+
+class MeshContents(NamedTuple):
+    """The nodes of a mesh file, None for one Palace saved, the tetrahedra that are solved, and its physical groups
+    by dimension and attribute."""
 
     nodes: int | None
     tetrahedra: int
+    groups: Mapping[tuple[int, int], MeshGroup]
 
 
-def mesh_counts(name: str, blocks: Iterator[bytes]) -> MeshCounts:
-    """The counts of the mesh file ``name`` with the bytes ``blocks``.
+def mesh_contents(name: str, blocks: Iterator[bytes]) -> MeshContents:
+    """What the mesh file ``name`` with the bytes ``blocks`` holds.
 
     Raises:
-        ValueError: the file is not a mesh of the format its name says, or it holds no tetrahedron.
+        ValueError: the file is not a whole mesh of the format its name says, or it holds no tetrahedron.
     """
     if name == MESH:
-        counts = _msh_counts(_whole_lines(blocks))
+        contents = _built_mesh(_whole_lines(blocks))
     else:
         text = _unpacked(blocks) if name.endswith(".meshgz") else blocks
-        counts = MeshCounts(None, _saved_tetrahedra(_whole_lines(text)))
-    if counts.tetrahedra == 0:
+        contents = _saved_mesh(_Lines(_whole_lines(text)))
+    if contents.tetrahedra == 0:
         raise ValueError("holds no tetrahedron")
-    return counts
+    return contents
 
 
 def _whole_lines(blocks: Iterator[bytes]) -> Iterator[bytes]:
@@ -74,104 +84,186 @@ def _whole_lines(blocks: Iterator[bytes]) -> Iterator[bytes]:
 
 
 def _unpacked(blocks: Iterator[bytes]) -> Iterator[bytes]:
-    """The content of the gzip file ``blocks``, which holds one member and nothing after it, in small pieces."""
-    member = zlib.decompressobj(zlib.MAX_WBITS | 16)
+    """The content of the gzip file ``blocks`` in small pieces, checked to the end of the last member.
+
+    MFEM starts another member each time it flushes the file, so a whole mesh is in three: the text, its last line
+    and nothing.
+    """
+    member, members = zlib.decompressobj(zlib.MAX_WBITS | 16), 1
     for block in blocks:
         packed = block
-        while packed and not member.eof:
+        while packed:
+            if member.eof:
+                member, members = zlib.decompressobj(zlib.MAX_WBITS | 16), members + 1
+                if members > _MOST_MEMBERS:
+                    raise ValueError("is compressed in more pieces than a mesh is")
             try:
                 yield member.decompress(packed, _BLOCK)
             except zlib.error as error:
                 raise ValueError(f"is not a gzip file: {error}") from error
-            packed = member.unconsumed_tail
-        if packed or member.unused_data:
-            raise ValueError("holds bytes after its compressed mesh")
+            packed = member.unused_data if member.eof else member.unconsumed_tail
     if not member.eof:
         raise ValueError("ends before its compressed mesh does")
+
+
+def _count(counter: Counter[bytes], found: Iterable[bytes]) -> None:
+    counter.update(found)
+    if len(counter) > _MOST_GROUPS:
+        raise ValueError("has more physical groups than a design has")
 
 
 # ---- A mesh Palace saved: MFEM text ------------------------------------------------------------------------
 
 _HEAD_BYTES = 1 << 12
 _NOTES = rb"(?:#.*\n|\n)*"
-_SAVED_HEAD = re.compile(
-    rb"(?P<format>.*)\n"
+_NUMBER = rb"[1-9][0-9]{0,9}"
+_ELEMENTS_HEAD = re.compile(
+    rb"MFEM NC mesh v1\.0\n"
     + _NOTES
     + rb"dimension\n3\n"
     + _NOTES
-    + rb"(?:rank\n0\n"
+    + rb"rank\n0\n"
     + _NOTES
-    + rb")?elements\n(?P<rows>[1-9][0-9]{0,9})\n"
+    + rb"elements\n("
+    + _NUMBER
+    + rb")\n"
 )
-"""The start of an MFEM text mesh up to its first element: the format, comments, and the number of elements."""
+"""The start of the file up to its first element: the format, comments, and the number of elements."""
+_BOUNDARY_HEAD = re.compile(_NOTES + rb"boundary\n(" + _NUMBER + rb")\n")
+_PARENTS_HEAD = re.compile(_NOTES + rb"vertex_parents\n(" + _NUMBER + rb")\n")
+_NODES_HEAD = re.compile(
+    _NOTES
+    + rb"nodes\nFiniteElementSpace\nFiniteElementCollection: [A-Za-z0-9_@.-]+\nVDim: 3\nOrdering: [01]\n\n"
+)
+_END = re.compile(rb"\nmfem_mesh_end\n")
 
-_CONFORMING = (b"MFEM mesh v1.0", b"MFEM mesh v1.2", b"MFEM mesh v1.3")
-_NONCONFORMING = b"MFEM NC mesh v1.0"
 _MOST_ROWS = (1 << 31) - 1
 """MFEM numbers its elements with 32-bit integers."""
 
-# The rows of the elements, whole lines as MFEM writes them.  Geometry 4 is a tetrahedron.
-_PLAIN_ROW = re.compile(rb"^[0-9]+ 4(?: [0-9]+){4}$", re.MULTILINE)
-# In a nonconforming mesh: an element that is solved, one refined into eight others (refinement type 7, the only
-# one of a tetrahedron), and an unused place.
-_LEAF_ROW = re.compile(rb"^0 [0-9]+ 4 0(?: [0-9]+){4}$", re.MULTILINE)
-_REFINED_ROW = re.compile(rb"^-1 [0-9]+ 4 7((?: [0-9]{1,10}){8})$", re.MULTILINE)
+# The rows of each section, whole lines as MFEM writes them.  Geometry 2 is a triangle and 4 a tetrahedron.  An
+# element is one that is solved, one refined into eight others (refinement type 7, the only one of a tetrahedron),
+# or an unused place.  The group of each is its attribute.
+_LEAF_ROW = re.compile(rb"^0 (" + _NUMBER + rb") 4 0(?: [0-9]+){4}$", re.MULTILINE)
+_REFINED_ROW = re.compile(
+    rb"^-1 (" + _NUMBER + rb") 4 7((?: [0-9]{1,10}){8})$", re.MULTILINE
+)
 _UNUSED_ROW = re.compile(rb"^-?[0-9]+ [0-9]+ -1$", re.MULTILINE)
+_BOUNDARY_ROW = re.compile(rb"^(" + _NUMBER + rb") 2(?: [0-9]+){3}$", re.MULTILINE)
+_PARENTS_ROW = re.compile(rb"^[0-9]+ [0-9]+ [0-9]+$", re.MULTILINE)
+_IN_NUMBERS = b"0123456789.eE+- \n"
 
 
-def _saved_tetrahedra(texts: Iterator[bytes]) -> int:
-    """How many tetrahedra Palace solves on the MFEM mesh of whole lines ``texts``.
+class _Lines:
+    """The lines of a text, taken from its start on: what a pattern matches, or a number of rows."""
 
-    What follows the elements (their boundary, the nodes) adds no element and is not looked at.
-    """
-    start = b""
-    while len(start) < _HEAD_BYTES and (text := next(texts, b"")):
-        start += text
-    head = _SAVED_HEAD.match(start)
-    if head is None or head["format"] not in (*_CONFORMING, _NONCONFORMING):
+    def __init__(self, texts: Iterator[bytes]) -> None:
+        self._texts = texts
+        self._text = b""
+
+    def _more(self) -> bool:
+        more = next(self._texts, b"")
+        self._text += more
+        return bool(more)
+
+    def take(self, pattern: re.Pattern[bytes]) -> re.Match[bytes] | None:
+        """What ``pattern`` matches at the start of the rest, None when it does not match there."""
+        while len(self._text) < _HEAD_BYTES and self._more():
+            pass
+        match = pattern.match(self._text)
+        if match is not None:
+            self._text = self._text[match.end() :]
+        return match
+
+    def rows(self, stated: int) -> Iterator[bytes]:
+        """The next ``stated`` lines, in pieces."""
+        left = stated
+        while left:
+            if not self._text and not self._more():
+                raise ValueError("ends before the rows it states")
+            taken = self._text
+            lines = taken.count(b"\n")
+            if lines > left:
+                taken = taken[: len(taken) - len(taken.split(b"\n", left)[-1])]
+                lines = left
+            self._text = self._text[len(taken) :]
+            left -= lines
+            yield taken
+
+    def rows_to_an_empty_line(self) -> Iterator[bytes]:
+        """The next lines up to an empty one, in pieces."""
+        while self._text or self._more():
+            if self._text.startswith(b"\n"):
+                return
+            end = self._text.find(b"\n\n")
+            taken = self._text if end < 0 else self._text[: end + 1]
+            self._text = self._text[len(taken) :]
+            yield taken
+        raise ValueError("ends in its nodes")
+
+    def at_end(self) -> bool:
+        """Whether nothing follows; at the end of a compressed file this checks the end of the compression."""
+        return not self._text and not self._more()
+
+
+def _saved_mesh(lines: _Lines) -> MeshContents:
+    """The mesh of nonconforming refinement in ``lines``: its sections in the order Palace writes them."""
+    head = lines.take(_ELEMENTS_HEAD)
+    if head is None:
         raise ValueError(
-            "does not start as a mesh Palace saves: MFEM NC mesh v1.0, or MFEM mesh v1.0, v1.2 or v1.3, of "
-            "dimension 3 and with a number of elements"
+            "does not start as a mesh Palace refined and saved: MFEM NC mesh v1.0, of dimension 3 and with a "
+            "number of elements"
         )
-    stated = int(head["rows"])
+    elements = _refined_elements(lines, int(head[1]))
+    surfaces: Counter[bytes] = Counter()
+    boundary = lines.take(_BOUNDARY_HEAD)
+    if boundary is None:
+        raise ValueError(
+            "does not hold as many elements as it states, and then its boundary"
+        )
+    for rows in lines.rows(int(boundary[1])):
+        found = _BOUNDARY_ROW.findall(rows)
+        _require_all_rows(rows, len(found), "boundary element that is no triangle")
+        _count(surfaces, found)
+    if (parents := lines.take(_PARENTS_HEAD)) is not None:
+        for rows in lines.rows(int(parents[1])):
+            found = _PARENTS_ROW.findall(rows)
+            _require_all_rows(
+                rows, len(found), "node between two others that is not one"
+            )
+    if lines.take(_NODES_HEAD) is None:
+        raise ValueError("does not hold its nodes after its boundary")
+    for rows in lines.rows_to_an_empty_line():
+        if rows.translate(None, _IN_NUMBERS):
+            raise ValueError("has a node that is not written in numbers")
+    if lines.take(_END) is None or not lines.at_end():
+        raise ValueError("does not end where its nodes end")
+    groups = {
+        (3, int(attribute)): MeshGroup(count)
+        for attribute, count in elements.before_refinement().items()
+    } | {(2, int(attribute)): MeshGroup(None) for attribute in surfaces}
+    return MeshContents(None, elements.solved.total(), groups)
+
+
+def _refined_elements(lines: _Lines, stated: int) -> _Refinement:
     if stated > _MOST_ROWS:
         raise ValueError(f"states {stated} elements, more than MFEM can number")
-    refinement = _Refinement(stated) if head["format"] == _NONCONFORMING else None
-    tetrahedra = 0
-    for rows in _rows(chain((start[head.end() :],), texts), stated):
-        if refinement is None:
-            solved, others = len(_PLAIN_ROW.findall(rows)), 0
-        else:
-            solved, others = len(_LEAF_ROW.findall(rows)), refinement.read(rows)
-        if solved + others != rows.count(b"\n"):
-            raise ValueError(
-                "has an element that is no tetrahedron as Palace writes one, or has fewer elements than it states"
-            )
-        tetrahedra += solved
-    return tetrahedra
+    elements = _Refinement(stated)
+    for rows in lines.rows(stated):
+        elements.read(rows)
+    return elements
 
 
-def _rows(texts: Iterator[bytes], stated: int) -> Iterator[bytes]:
-    """The ``stated`` lines ``texts`` begins with; an empty line must follow them, as MFEM writes one."""
-    left = stated
-    for text in texts:
-        lines = text.count(b"\n")
-        if lines <= left:
-            left -= lines
-            yield text
-            continue
-        rest = text.split(b"\n", left)[-1]
-        if not rest.startswith(b"\n"):
-            break
-        yield text[: len(text) - len(rest)]
-        return
-    raise ValueError(
-        "does not hold as many elements as it states, and then an empty line"
-    )
+def _require_all_rows(rows: bytes, found: int, other: str) -> None:
+    """Refuse ``rows`` unless all of them were ``found`` to be what the section holds, and none is the ``other``."""
+    if found != rows.count(b"\n"):
+        raise ValueError(
+            f"has a {other} as Palace writes one, or fewer rows than it states"
+        )
 
 
 class _Refinement:
-    """The refined elements of a nonconforming mesh: each is replaced by eight others, its children.
+    """The elements of a nonconforming mesh: ``solved``, by attribute, and ``refined``, each replaced by eight others,
+    its children.
 
     MFEM solves an element once for every refined element that names it as a child, so a second one would hide
     elements from the count.  It is refused: Palace writes each child under one element.  The count is therefore
@@ -180,15 +272,34 @@ class _Refinement:
     """
 
     def __init__(self, elements: int) -> None:
+        self.solved: Counter[bytes] = Counter()
+        self.refined: Counter[bytes] = Counter()
         self._elements = elements
         self._has_parent = np.zeros(elements // 8 + 1, dtype=np.uint8)  # One bit each.
 
-    def read(self, rows: bytes) -> int:
-        """The number of ``rows`` that are not solved themselves: refined elements and unused places."""
+    def read(self, rows: bytes) -> None:
+        """Take the next ``rows`` of the element section."""
+        solved = _LEAF_ROW.findall(rows)
         refined = _REFINED_ROW.findall(rows)
+        unused = len(_UNUSED_ROW.findall(rows))
+        _require_all_rows(
+            rows, len(solved) + len(refined) + unused, "element that is no tetrahedron"
+        )
+        _count(self.solved, solved)
         if refined:
-            self._note_children(np.array(b"".join(refined).split()).astype(np.int64))
-        return len(refined) + len(_UNUSED_ROW.findall(rows))
+            attributes, children = zip(*refined, strict=True)
+            _count(self.refined, attributes)
+            self._note_children(np.array(b"".join(children).split()).astype(np.int64))
+
+    def before_refinement(self) -> dict[bytes, int]:
+        """How many elements of each attribute the mesh had before Palace refined it.
+
+        A child has the attribute of the element it replaces a part of.
+        """
+        return {
+            attribute: self.solved[attribute] - 7 * self.refined[attribute]
+            for attribute in self.solved | self.refined
+        }
 
     def _note_children(self, children: np.ndarray) -> None:
         if children.max() >= self._elements:
@@ -204,27 +315,46 @@ class _Refinement:
 
 # ---- palace.msh: MSH 2.2 text --------------------------------------------------------------------------------
 
+_NAMES, _NODES, _ELEMENTS = b"PhysicalNames", b"Nodes", b"Elements"
+_SECTIONS = (b"MeshFormat", _NAMES, _NODES, _ELEMENTS)
+_KEYWORDS = [word for name in _SECTIONS for word in (name, b"End" + name)]
+_KEYWORD = re.compile(rb"^\$([A-Za-z]+)\n", re.MULTILINE)
+_VERSION = b"2.2 0 8"
+"""MSH 2.2 as text, the one form ``mesh()`` writes."""
+_NAME = re.compile(rb"^([23] " + _NUMBER + rb') "(.*)"$', re.MULTILINE)
 
-def _msh_counts(texts: Iterator[bytes]) -> MeshCounts:
+# Gmsh's element codes of orders 1 to 10, by the dimension of the element.
+_CODES = {
+    2: (2, 9, 21, 23, 25, 42, 43, 44, 45, 46),
+    3: (4, 11, 29, 30, 31, 71, 72, 73, 74, 75),
+}
+
+
+def _built_mesh(texts: Iterator[bytes]) -> MeshContents:
     reader = _MshReader()
     for text in texts:
         reader.read_lines(text)
-    return reader.counts()
+    return reader.contents()
 
 
 def _element_line(codes: tuple[int, ...], dimension: int) -> re.Pattern[bytes]:
-    """The whole line of an element of these ``codes``: its number, code, two tags and nodes, as Gmsh writes it."""
+    """The whole line of an element of these ``codes`` as Gmsh writes it: its number, code, two tags and nodes.
+
+    What the pattern gives of a line is the two tags, the attribute and the entity.
+    """
     lines = []
     nodes = dimension + 1
     for order, code in enumerate(codes, start=1):
         lines.append(rf"{code} 2(?: [0-9]+){{{nodes + 2}}}")
         # The nodes of the simplex of the next order.
         nodes = nodes * (order + 1 + dimension) // (order + 1)
-    return re.compile(rf"^[0-9]+ (?:{'|'.join(lines)})$".encode(), re.MULTILINE)
+    tags = r"(?=[0-9]+ 2 ([0-9]{1,10} [0-9]{1,10}) )"
+    return re.compile(rf"^[0-9]+ {tags}(?:{'|'.join(lines)})$".encode(), re.MULTILINE)
 
 
-_TRIANGLE = _element_line(_TRIANGLE_CODES, 2)
-_TETRAHEDRON = _element_line(_TETRAHEDRON_CODES, 3)
+_ELEMENT = {
+    dimension: _element_line(codes, dimension) for dimension, codes in _CODES.items()
+}
 
 
 class _MshReader:
@@ -234,8 +364,8 @@ class _MshReader:
         self._keywords: list[bytes] = []
         self._first: dict[bytes, bytes] = {}
         self._lines: Counter[bytes] = Counter()
-        self._triangles = 0
-        self._tetrahedra = 0
+        self._names: dict[bytes, bytes] = {}
+        self._elements: dict[int, Counter[bytes]] = {2: Counter(), 3: Counter()}
 
     def read_lines(self, text: bytes) -> None:
         """Take the next whole lines of the file."""
@@ -255,11 +385,15 @@ class _MshReader:
         self._first.setdefault(section, text[: text.index(b"\n")])
         self._lines[section] += text.count(b"\n")
         if section == _ELEMENTS:
-            self._triangles += len(_TRIANGLE.findall(text))
-            self._tetrahedra += len(_TETRAHEDRON.findall(text))
+            for dimension, line in _ELEMENT.items():
+                _count(self._elements[dimension], line.findall(text))
+        elif section == _NAMES:
+            self._names.update(_NAME.findall(text))
+            if len(self._names) > _MOST_GROUPS:
+                raise ValueError("has more physical groups than a design has")
 
-    def counts(self) -> MeshCounts:
-        """The counts, once the file is whole and each section holds as many lines as it states."""
+    def contents(self) -> MeshContents:
+        """The contents, once the file is whole and each section holds as many lines as it states."""
         if (
             self._keywords != _KEYWORDS
             or not self._lines.keys() <= set(_SECTIONS)
@@ -267,20 +401,40 @@ class _MshReader:
         ):
             raise ValueError("does not have the sections of an MSH 2.2 text mesh")
         nodes, elements = self._stated(_NODES), self._stated(_ELEMENTS)
-        if elements != self._triangles + self._tetrahedra:
+        if elements != sum(found.total() for found in self._elements.values()):
             raise ValueError(
                 "has an element that is no triangle or tetrahedron as mesh() writes one"
             )
-        return MeshCounts(nodes=nodes, tetrahedra=self._tetrahedra)
+        if self._stated(_NAMES) != len(self._names):
+            raise ValueError("does not name each surface and volume group once")
+        return MeshContents(nodes, self._elements[3].total(), self._groups())
+
+    def _groups(self) -> dict[tuple[int, int], MeshGroup]:
+        """The physical groups that have elements or a name."""
+        counts: Counter[tuple[int, int]] = Counter()
+        entities: dict[tuple[int, int], set[int]] = {}
+        for dimension, found in self._elements.items():
+            for tags, count in found.items():
+                attribute, entity = map(int, tags.split())
+                counts[dimension, attribute] += count
+                entities.setdefault((dimension, attribute), set()).add(entity)
+        names = {
+            (int(group[:1]), int(group[2:])): name.decode("utf-8")
+            for group, name in self._names.items()
+        }
+        return {
+            group: MeshGroup(
+                counts[group], names.get(group), frozenset(entities.get(group, ()))
+            )
+            for group in {*counts, *names}
+        }
 
     def _stated(self, section: bytes) -> int:
         """The number a section states in its first line, which Palace reads, compared with its other lines."""
         rows = self._lines[section] - 1
         if self._first.get(section) != b"%d" % rows:
-            raise ValueError(
-                f"does not have as many {section.decode().lower()} as it states"
-            )
+            raise ValueError(f"does not have as many {section.decode()} as it states")
         return rows
 
 
-__all__ = ["MeshCounts", "mesh_counts"]
+__all__ = ["MeshContents", "MeshGroup", "mesh_contents"]

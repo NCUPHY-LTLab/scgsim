@@ -191,10 +191,11 @@ shows between a run prepared directly and one prepared from a package.
 The archive is read by SCGSim's own reader (`archive.py`), because `tarfile`
 loads an extended header into memory however long it says it is. The model
 summary has one function for the writer and the check (`summary.py`), and the
-mesh is counted while it is read for its hash (`mesh_file.py`). A mesh Palace
-saved is MFEM text; the reader knows the four versions of that format Palace
-can write for a conforming or a refined mesh and refuses any other, so an MFEM
-that writes a new one needs a change there.
+mesh is read for its elements and physical groups in the same pass as for its
+hash, to the end of the file (`mesh_file.py`). A mesh Palace saved is MFEM
+text; the reader knows the one format Palace writes for the nonconforming
+refinement that `reuse_mesh` requires, and refuses any other, so an MFEM that
+writes a new one needs a change there.
 
 The keys `config.json` may have are one table, `palace/config/config_keys.py`.
 `write_config()` refuses a key the config builders write and the table lacks,
@@ -203,6 +204,16 @@ uses, so a new key is added to both at once. Before you add one, read what it
 does in Palace's schema: it must not open a file or add work the model summary
 does not show. `input_package/config_values.py` adds which values a package may
 have in these places.
+
+Two files that are each valid can still be of two models, so each record is
+compared with the file it describes. `mesh_records.py` compares the groups of
+the mesh with the mesh manifest, `config_records.py` compares `config.json`
+with the records of its materials, ports and numerical settings, and
+`require_plan_of_config` in `palace/config/convergence_plan.py` makes the values
+of a convergence plan again, by the functions that wrote them.
+`tests/test_palace_input_package_pairing.py` puts each file of one package into
+another that differs in one choice of the user; a pair that passes is listed
+there with the reason. A new record, or a new setting, gets its case there.
 
 `geometry_records.py` compares the geometry sidecar with the mesh manifest and
 the index map. A surface row must cover the same faces in the index map and in
