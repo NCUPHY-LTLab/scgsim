@@ -34,7 +34,7 @@ from scgsim.palace.reports.plotting import (
     fmt,
     html_cell,
 )
-from scgsim.palace.results.convergence import SolverEnd
+from scgsim.palace.results.convergence import SolverEnd, ended_at_pass_limit
 from scgsim.palace.results.inspection_records import AmrPassSnapshot
 
 
@@ -133,7 +133,7 @@ def ending_sentence(check: ConvergenceCheck, end: SolverEnd | None) -> str:
             f"{'was' if not_run == 1 else 'were'} not run."
         )
     if end.ending == "solver_ended":
-        if allowed is not None and last == allowed:
+        if allowed is not None and ended_at_pass_limit(end, last):
             return f" Palace ended by itself at its limit of {_passes(allowed)}."
         return f" Palace ended by itself after pass {last}."
     return f" The solver's ending: {end.ending}."

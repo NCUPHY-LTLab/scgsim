@@ -191,6 +191,17 @@ def passes_allowed(config: dict[str, Any] | None) -> int | None:
     return limit + 1 if type(limit) is int and limit >= 0 else None
 
 
+def ended_at_pass_limit(end: SolverEnd, last_pass: int | None) -> bool | None:
+    """Whether a solver that ended by itself had solved every pass its limit allows; ``last_pass`` is its last.
+
+    False when it ended before its limit, as Palace does once its own error tolerance is met.  None when the
+    solver was ended by something else, or the limit or the last pass is not known.
+    """
+    if end.ending != "solver_ended" or end.passes_allowed is None or last_pass is None:
+        return None
+    return last_pass == end.passes_allowed
+
+
 def inspected_end(
     root: Path, receipt: dict[str, Any] | None, passes_allowed: int | None
 ) -> SolverEnd:
@@ -333,6 +344,7 @@ __all__ = [
     "ReturnedConvergence",
     "SolverEnd",
     "check_passes",
+    "ended_at_pass_limit",
     "inspected_end",
     "passes_allowed",
     "read_plan",

@@ -20,6 +20,7 @@ from scgsim.palace.results.artifacts import (
     FileHash,
     compute_hash_entry,
     extract_hash_map,
+    require_receipt_file,
 )
 from scgsim.palace.results.inspection_records import (
     CollectedSnapshots,
@@ -78,6 +79,7 @@ def _validate_receipt_inputs(
             ).refusal(found_text(receipt_inputs, handoff_inputs))
         )
     for relative, expected in receipt_inputs.items():
+        require_receipt_file(root, relative)
         observed = compute_hash_entry(confined_path(root, relative))
         if observed != expected:
             raise ValueError(
@@ -161,6 +163,7 @@ def _verify_receipt_file_record(root: Path, entry: Any, label: str) -> str:
                     f"returned receipt {label} sha256", RETURNED_RUN_FOLDER
                 ).refusal("must have 64 digits")
             )
+        require_receipt_file(root, relative)
         if observed != FileHash(size, sha256):
             raise ValueError(
                 Declared("returned receipt output hash", RETURNED_RUN_FOLDER).refusal(

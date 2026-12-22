@@ -1,0 +1,142 @@
+"""Read a run folder whose run did not complete: a failed run, or one no receipt says the end of.
+
+``read_returned_run`` is the reader for a caller that takes a run in either state: a completed run comes back as
+the ``ResolvedRunData`` of ``results.resolve``, any other as an ``UnfinishedRunData``.  Both are held to the same
+handoff: its identity, the bytes of every sealed input and of the archive, and every file the receipt records.
+An ``UnfinishedRunData`` holds how the run ended and no result, because nothing in the folder is one.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from scgsim.contracts.palace_convergence import ConvergenceCheck
+from scgsim.contracts.palace_run_folder import RETURNED_RECEIPT
+from scgsim.palace.results.artifacts import read_optional_json
+from scgsim.palace.results.convergence import (
+    SolverEnd,
+    check_passes,
+    inspected_end,
+    passes_allowed,
+    read_plan,
+)
+from scgsim.palace.results.handoff_records import (
+    HandoffRecords,
+    check_handoff_files,
+    check_handoff_identity,
+    read_handoff_records,
+    require_file,
+    require_handoff_id,
+)
+from scgsim.palace.results.inspection import (
+    failure_diagnosis,
+    validate_inspection_receipt,
+)
+from scgsim.palace.results.inspection_records import PalaceFailureDiagnosis
+from scgsim.palace.results.receipt_contract import validate_returned_state_agreement
+from scgsim.palace.results.resolve import read_resolved_run
+from scgsim.palace.results.resolved_records import ResolvedRunData
+from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
+from scgsim.refusal import Declared, found_text
+
+_PREPARED_STATUS = "not_run"
+"""The run record's status from the handoff until the recorder writes the receipt's."""
+
+
+@dataclass(frozen=True)
+class UnfinishedRunData:
+    """The checked records of a run that did not complete.
+
+    ``failure`` says why a failed run failed; it is None, as ``returned_receipt`` is, for a folder without a
+    receipt: its run was not started, has not ended, or was ended before its script could record how.
+    ``convergence`` is the check of the passes a failed run returned.  It is None for a folder without a receipt
+    whose run declared a convergence, because nothing vouches for the passes in it.
+    """
+
+    run_dir: Path
+    prepared: HandoffRecords
+    returned_receipt: dict[str, Any] | None
+    receipt_paths: frozenset[str]
+    failure: PalaceFailureDiagnosis | None
+    convergence: ConvergenceCheck | None
+    solver_end: SolverEnd
+
+
+def read_returned_run(
+    run_dir: str | Path, *, expected_handoff_id: str, where: str
+) -> ResolvedRunData | UnfinishedRunData:
+    """Read the run folder of the expected handoff, whatever became of its run; ``where`` names the call.
+
+    Raises:
+        FileNotFoundError: a file the handoff, the receipt or a completed run needs is missing.
+        TypeError: a record holds a value of another type than SCGSim writes.
+        ValueError: the folder is of another handoff, a file changed, or the receipt was written after the fact
+            and verifies nothing.
+    """
+    require_handoff_id(expected_handoff_id, where)
+    root = Path(run_dir).expanduser().resolve()
+    receipt = read_optional_json(root / RETURNED_RECEIPT)
+    if receipt is not None and receipt.get("status") == "completed":
+        return read_resolved_run(root, expected_handoff_id=expected_handoff_id)
+    try:
+        return _checked_unfinished_run(root, receipt, expected_handoff_id)
+    except (FileNotFoundError, TypeError, ValueError) as error:
+        # Each check names what disagrees; every one of them is acted on the same way.
+        error.add_note(
+            f"Run folder {root}, expected handoff {expected_handoff_id!r}: only the folder of that handoff, as its "
+            "run left it, is read. Fetch the returned files again, or prepare and run a new handoff."
+        )
+        raise
+
+
+def _checked_unfinished_run(
+    root: Path, receipt: dict[str, Any] | None, expected_handoff_id: str
+) -> UnfinishedRunData:
+    """Check the folder against its handoff and its receipt, then read how the run ended."""
+    prepared = read_handoff_records(root)
+    check_handoff_identity(root, prepared, expected_handoff_id)
+    _check_recorded_state(root, prepared, receipt)
+    receipt_paths = validate_inspection_receipt(
+        root, prepared.handoff_metadata, receipt
+    )
+    check_handoff_files(root, prepared)
+    plan = read_plan(root, prepared.handoff_metadata, prepared.problem)
+    return UnfinishedRunData(
+        run_dir=root,
+        prepared=prepared,
+        returned_receipt=receipt,
+        receipt_paths=receipt_paths,
+        failure=failure_diagnosis(root, receipt, receipt_paths),
+        convergence=None
+        if receipt is None and plan is not None
+        else check_passes(plan, root),
+        solver_end=inspected_end(root, receipt, passes_allowed(prepared.config)),
+    )
+
+
+def _check_recorded_state(
+    root: Path, prepared: HandoffRecords, receipt: dict[str, Any] | None
+) -> None:
+    """The receipt says the run failed, or is not there because nothing was recorded, as the run record agrees."""
+    if receipt is None:
+        if prepared.run_metadata.get("status") != _PREPARED_STATUS:
+            # The recorder writes the receipt first and the run record's status after it.
+            require_file(root / RETURNED_RECEIPT)
+        return
+    if receipt.get("status") != "failed":
+        raise ValueError(
+            Declared(
+                f"status of {RETURNED_RECEIPT}, a receipt written after the fact, verifies nothing",
+                RETURNED_RUN_FOLDER,
+            ).refusal(found_text(receipt.get("status"), "completed or failed"))
+        )
+    validate_returned_state_agreement(
+        receipt_payload=receipt,
+        run_metadata=prepared.run_metadata,
+        resource_record=prepared.resource_record,
+    )
+
+
+__all__ = ["UnfinishedRunData", "read_returned_run"]

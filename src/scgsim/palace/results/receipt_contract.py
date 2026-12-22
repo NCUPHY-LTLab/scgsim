@@ -32,6 +32,7 @@ from scgsim.palace.results.artifacts import (
     expect_mapping,
     expect_scalar,
     extract_hash_map,
+    require_receipt_file,
     validate_timestamp,
 )
 from scgsim.palace.results.resolved_records import PalaceReturnedReceipt
@@ -307,6 +308,7 @@ def _validate_log_and_solver_identity(receipt_payload: Any, root: Path) -> None:
     log_expected = FileHash(
         expect_scalar(log, "bytes", int), expect_scalar(log, "sha256", str)
     )
+    require_receipt_file(root, log_path)
     log_observed = compute_hash_entry(confined_path(root, log_path))
     if log_expected != log_observed:
         raise ValueError(
@@ -511,6 +513,9 @@ def _validate_returned_outputs(
     """
     output_files = expect_list(receipt_payload.get("output_files"), "output_files")
     output_map = extract_hash_map(output_files)
+    # Before the required outputs: which adapted mesh is required is read from the files that are there.
+    for relative in output_map:
+        require_receipt_file(root, relative)
     index_map = read_json(root / INDEX_MAP)
     config = read_json(root / CONFIG)
     required_outputs = _required_output_records(
@@ -579,6 +584,7 @@ def _validate_returned_inputs(
             ).refusal(found_text(expected_input_map, configured_input_map))
         )
     for name, expected in expected_input_map.items():
+        require_receipt_file(root, name)
         observed = compute_input_hash_entry(root, name)
         if expected != observed:
             raise ValueError(

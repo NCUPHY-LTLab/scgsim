@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, overload
 
 from scgsim.contracts.palace_run_folder import (
+    RETURNED_RECEIPT,
     RUN_RECORD_SCHEMA_VERSION,
     confined_path,
     read_json,
@@ -67,6 +68,20 @@ def extract_hash_map(
             sha_value = expect_scalar(entry, "sha256", str)
         result[path] = FileHash(bytes_value, sha_value)
     return result
+
+
+def require_receipt_file(root: Path, relative: str) -> None:
+    """Refuse a file the returned receipt records that the run folder does not hold, naming the file.
+
+    Raises:
+        FileNotFoundError: nothing is at ``relative``; a file that is there and differs is the caller's to refuse.
+    """
+    if not confined_path(root, relative).is_file():
+        raise FileNotFoundError(
+            Declared(f"returned file {relative}", RETURNED_RUN_FOLDER).refusal(
+                f"is missing, and {RETURNED_RECEIPT} records it: bring it back from the computer that ran Palace"
+            )
+        )
 
 
 def compute_hash_entry(path: Path) -> FileHash:
