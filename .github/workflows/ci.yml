@@ -340,10 +340,11 @@ jobs:
       # Pages and the Nightly render only see a change after its merge. One to Askr
       # or to how the site is built is therefore rendered here first, with the
       # Quarto of Pages. The checkout is the merge of the pull request into its
-      # first parent, the base.
+      # first parent, the base. A promotion into main brings only what was
+      # rendered on its way into develop.
       - name: See whether the pull request changes how the site is built
         id: site
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.base_ref == 'develop'
         run: |
           if git diff --quiet HEAD^1 HEAD -- _extensions '*_quarto*.yml' .github/pages-assets \
             scripts/build_docs_site.py scripts/build_bilingual_docs.py; then
@@ -355,7 +356,7 @@ jobs:
         if: steps.site.outputs.changed == 'true'
         with:
           version: "1.10.18"
-      - name: Render the latest release and this change as Pages would
+      - name: Render the latest release and this change as Pages would after the merge
         if: steps.site.outputs.changed == 'true'
         run: |
           mkdir "$RUNNER_TEMP/candidate"
