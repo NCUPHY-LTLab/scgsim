@@ -239,30 +239,38 @@ recorded values, never with a `SHA256SUMS` downloaded later: that file comes
 from the same Release as the files, so it finds a damaged download, not a
 replaced one.
 
+The steps need Bash, GNU `sha256sum`, and a `python3` that is 3.12 or 3.13 and
+whose `venv` makes an environment with pip; on Debian and Ubuntu that takes the
+`python3-venv` package. Run them where the two files are, in a folder that only
+the installing user can write to:
+
 ```bash
-sha256sum --check --strict <<'RECORDED' &&
-<recorded SHA-256 of the wheel>  scgsim-<version>-py3-none-any.whl
-<recorded SHA-256 of the list>  scgsim-<version>-requirements.txt
-RECORDED
 mkdir scgsim-<version> &&
+cp scgsim-<version>-py3-none-any.whl scgsim-<version>-requirements.txt scgsim-<version>/ &&
+sha256sum --check --strict <<'RECORDED' &&
+<recorded SHA-256 of the wheel>  scgsim-<version>/scgsim-<version>-py3-none-any.whl
+<recorded SHA-256 of the list>  scgsim-<version>/scgsim-<version>-requirements.txt
+RECORDED
 python3 -I -m venv scgsim-<version> &&
-PIP_CONFIG_FILE=/dev/null scgsim-<version>/bin/python -I -m pip --isolated install --require-hashes --only-binary :all: -r scgsim-<version>-requirements.txt &&
-PIP_CONFIG_FILE=/dev/null scgsim-<version>/bin/python -I -m pip --isolated install --no-deps scgsim-<version>-py3-none-any.whl &&
+PIP_CONFIG_FILE=/dev/null scgsim-<version>/bin/python -I -m pip --isolated install --require-hashes --only-binary :all: -r scgsim-<version>/scgsim-<version>-requirements.txt &&
+PIP_CONFIG_FILE=/dev/null scgsim-<version>/bin/python -I -m pip --isolated install --no-deps scgsim-<version>/scgsim-<version>-py3-none-any.whl &&
 scgsim-<version>/bin/python -I -c "import scgsim"
 ```
 
 Each step runs only when the one before it succeeded. Every install gets a
 folder of its own, and `mkdir` stops when the folder exists: earlier installs
 stay as they are, and pip never meets a dependency that is already installed,
-which it would keep without checking its hash. `--only-binary :all:` keeps pip
-from building a dependency from its source, which would download build tools
-that the list does not lock. `-I`, `--isolated` and
-`PIP_CONFIG_FILE=/dev/null` keep the host's `PYTHONPATH`, `PIP_*` variables and
-pip configuration files from sending the install elsewhere; a host that reaches
-PyPI through a mirror adds `--index-url` to the first `pip` line. The last line
-fails unless SCGSim is in the new folder. If a step after `mkdir` fails, remove that folder before you try again. The
-list covers the base package only, without the extras that build a mesh or
-start a solver's application.
+which it would keep without checking its hash. The files are copied there first,
+and the copies are both compared and installed, so a download that is replaced
+meanwhile changes nothing. `--only-binary :all:` keeps pip from building a
+dependency from its source, which would download build tools that the list does
+not lock. `-I`, `--isolated` and `PIP_CONFIG_FILE=/dev/null` keep the host's
+`PYTHONPATH`, `PIP_*` variables and pip configuration files from sending the
+install elsewhere; a host that reaches PyPI through a mirror adds `--index-url`
+to the first `pip` line. The last line fails unless SCGSim is in the new folder.
+If a step after `mkdir` fails, remove that folder before you try again. The list
+covers the base package only, without the extras that build a mesh or start a
+solver's application.
 
 The `publish` job uses the files the `build` job checked, which GitHub keeps for
 7 days. If `publish` fails, rerun it within that time; later, rerun all jobs of

@@ -1,9 +1,9 @@
 """The steps that publish the files of a GitHub Release and those that install them, run as written.
 
-MAINTAINING.md gives the install steps. Most tests use stand-ins for pip and the environment that record their calls, and look
-at the order: nothing is installed unless both files match the SHA-256 the host
-recorded and the environment is new, and an earlier install stays as it is. Others run
-the real pip on two small wheels, with settings of the host that change what it does.
+MAINTAINING.md gives the install steps. Most tests use stand-ins for pip and the
+environment that record their calls, and look at the order: nothing is installed
+unless both files match the SHA-256 the host recorded and the environment is new,
+and an earlier install stays as it is. Others run the real pip on two small wheels, with settings of the host that change what it does.
 The last ones run the publish step of the Release workflow with a stand-in for gh.
 """
 
@@ -77,23 +77,38 @@ def test_files_that_match_the_record_are_installed(host):
     assert _run(host) == (
         0,
         [
-            f"-I -m pip --isolated install --require-hashes --only-binary :all: -r {LOCKED}",
-            f"-I -m pip --isolated install --no-deps {WHEEL}",
+            f"-I -m pip --isolated install --require-hashes --only-binary :all: -r {ENVIRONMENT}/{LOCKED}",
+            f"-I -m pip --isolated install --no-deps {ENVIRONMENT}/{WHEEL}",
             "-I -c import scgsim",
         ],
     )
 
 
 @pytest.mark.parametrize("name", [WHEEL, LOCKED])
-def test_a_file_that_differs_from_the_record_changes_nothing(host, name):
+@pytest.mark.parametrize("missing", [False, True])
+def test_a_file_that_differs_from_the_record_installs_nothing(host, name, missing):
     """A replaced or missing wheel or list stops the steps before the environment is made."""
-    (host / name).write_text("replaced", encoding="utf-8")
+    if missing:
+        (host / name).unlink()
+    else:
+        (host / name).write_text("replaced", encoding="utf-8")
     status, installs = _run(host)
     assert (status != 0, installs) == (True, [])
-    (host / name).unlink()
+    assert not (host / ENVIRONMENT / "bin").exists()
+
+
+def test_a_download_replaced_after_the_comparison_is_not_installed(host):
+    """The environment is made after the comparison; the downloads change just before it."""
+    replace = f"echo replaced | tee {WHEEL} {LOCKED}\n"
+    python3 = host / "bin" / "python3"
+    python3.write_text(
+        NEW_ENVIRONMENT.replace("mkdir -p", f"{replace}mkdir -p"), encoding="utf-8"
+    )
     status, installs = _run(host)
-    assert (status != 0, installs) == (True, [])
-    assert not (host / ENVIRONMENT).exists()
+    assert status == 0
+    assert (host / WHEEL).read_text(encoding="utf-8") == "replaced\n"
+    given = [host / call.split()[-1] for call in installs[:2]]
+    assert [path.read_text(encoding="utf-8") for path in given] == [LOCKED, WHEEL]
 
 
 @pytest.mark.parametrize("files_match", [True, False])
@@ -133,8 +148,10 @@ def _write_wheel(folder: Path, name: str) -> Path:
     return wheel
 
 
-def _run_real_steps(folder: Path, digest: str | None = None, **settings: str) -> bool:
-    """Whether the documented steps, with the real pip and ``settings`` of the host, succeed.
+def _run_real_steps(
+    folder: Path, digest: str | None = None, **settings: str
+) -> subprocess.CompletedProcess[str]:
+    """The documented steps, run with the real pip and ``settings`` of the host.
 
     ``digest`` is what the list states for the dependency, by default its SHA-256.
     """
@@ -149,14 +166,14 @@ def _run_real_steps(folder: Path, digest: str | None = None, **settings: str) ->
     python3.write_text(f'#!/bin/bash\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
     python3.chmod(0o755)
     path = f"{python3.parent}{os.pathsep}{os.environ['PATH']}"
-    steps = subprocess.run(
+    return subprocess.run(
         ["bash", "-c", _documented_steps(folder)],
         cwd=folder,
         env={"PATH": path, "HOME": str(folder), **settings},
         capture_output=True,
+        text=True,
         check=False,
     )
-    return steps.returncode == 0
 
 
 def _installed(folder: Path) -> set[str]:
@@ -167,8 +184,9 @@ def _installed(folder: Path) -> set[str]:
 
 def test_a_dependency_with_another_hash_stops_the_install(tmp_path):
     """The list is the recorded one, but the dependency pip gets is not the one it locks."""
-    assert not _run_real_steps(tmp_path, digest="0" * 64)
-    assert (tmp_path / ENVIRONMENT).is_dir()
+    steps = _run_real_steps(tmp_path, digest="0" * 64)
+    assert steps.returncode != 0
+    assert "DO NOT MATCH THE HASHES" in steps.stderr
     assert not _installed(tmp_path) & {"dependency", "scgsim"}
 
 
@@ -196,7 +214,8 @@ def test_settings_of_the_host_do_not_send_the_install_elsewhere(tmp_path, source
         },
         "configuration file": {"PIP_CONFIG_FILE": str(tmp_path / "pip.conf")},
     }[source]
-    assert _run_real_steps(tmp_path, **settings)
+    steps = _run_real_steps(tmp_path, **settings)
+    assert steps.returncode == 0, steps.stderr
     assert _installed(tmp_path) >= {"dependency", "scgsim"}
     assert [path.name for path in earlier.iterdir()] == ["scgsim.py"]
     assert (earlier / "scgsim.py").read_text(encoding="utf-8") == "in use"
