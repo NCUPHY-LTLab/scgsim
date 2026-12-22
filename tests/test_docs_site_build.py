@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEVELOP, STABLE, PRESENTATION = (letter * 40 for letter in "abc")
 
 
-def _source_files(version, label):
+def _source_files(version, label, askr="0.14.0"):
     config = f"""project:
   type: website
   source-label: {label}
@@ -64,7 +64,7 @@ format:
         "docs/legacy.qmd": f"Original {label} legacy body.\n",
         "docs/current.qmd": f"Original {label} current body.\n",
         "docs/styles.css": f"original {label} consumer stylesheet",
-        "_extensions/arfiligol/askr/_extension.yml": "version: 0.14.0\n",
+        "_extensions/arfiligol/askr/_extension.yml": f"version: {askr}\n",
         "_extensions/arfiligol/askr/theme.txt": f"theme from {label}",
     }
 
@@ -527,6 +527,14 @@ def test_source_owned_pages_profile_remains_an_error(publisher, profile):
 
 def test_build_metadata_records_the_askr_of_each_version(publisher):
     """Each version renders with the copy of Askr it holds, so each has the version that copy states."""
+    publisher.sources = {
+        DEVELOP: _source_files("2.1.0", "development", askr="0.23.1"),
+        STABLE: _source_files("2.0.0", "stable", askr="0.14.0"),
+        PRESENTATION: _source_files("2.1.0", "presentation", askr="0.18.0"),
+    }
     output = publisher.invoke()
     versions = json.loads((output / "build.json").read_text())["versions"]
-    assert {version["askr_version"] for version in versions} == {"0.14.0"}
+    assert {version["slug"]: version["askr_version"] for version in versions} == {
+        "preview": "0.23.1",
+        "v2.0.0": "0.14.0",
+    }

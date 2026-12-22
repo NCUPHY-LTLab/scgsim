@@ -49,10 +49,24 @@ and its Askr adoption reference own site implementation and theme consumption.
 
 The site uses the complete upstream Askr extension without local CSS or JS.
 The copy in `_extensions/` is an Askr release, unchanged; its `_extension.yml`
-states its version and the Quarto range it supports. Once a week the Update
-Askr workflow opens a pull request when a newer release is out: look at the
-built site before you merge it. The Quarto version of the Pages build is
-`QUARTO_VERSION` of `scripts/build_docs_site.py`. Use native Quarto structures for tables, callouts
+states its version and the Quarto range it supports. The Quarto version of the
+Pages build is `QUARTO_VERSION` of `scripts/build_docs_site.py`. Once a week
+the Update Askr workflow (`.github/workflows/update-askr.yml`) proposes a newer
+Askr release:
+
+- It opens a pull request when the repository setting **Allow GitHub Actions to
+  create and approve pull requests** is on. Otherwise it only prepares the
+  branch `askr/v<version>`, and its run links to the page where you open the
+  pull request.
+- GitHub holds the checks of a pull request the workflow opened until you choose
+  **Approve workflows to run**. `docs-smoke` then renders the site with it.
+- Look at the built site in both languages before you merge: navigation, the
+  language menu and the version menu.
+
+The workflow is pinned to an Askr release and runs the update program of the
+newest one with write access to this repository, so it trusts Askr's releases.
+
+Use native Quarto structures for tables, callouts
 and navigation; keep source identity separate from generated presentation
 identity.
 
@@ -315,7 +329,7 @@ The product jobs run on a non-Draft pull request, on pushes to `develop` and
 | `build-and-import (3.12)`, `(3.13)` | The distribution build, the editable import and an isolated wheel import, on Python 3.12 and 3.13. |
 | `fast-tests` | The public offline suite except the `slow`, `pdk` and `private_golden` tests. |
 | `quality` | `scripts/check_quality.py`: Ruff formatting and lint, the readable-style check, Pyright (standard mode, with the strict files listed in `pyproject.toml`) and the import-layer contracts of `.importlinter`. |
-| `docs-smoke` | The current source examples, through file-only preparation, with the pinned public PDK (`scripts/check_docs_examples.py`); it installs OCP at the version of the `aedt` extra, because the AEDT examples export a STEP. |
+| `docs-smoke` | The current source examples, through file-only preparation, with the pinned public PDK (`scripts/check_docs_examples.py`); it installs OCP at the version of the `aedt` extra, because the AEDT examples export a STEP. A pull request that changes Askr, a Quarto configuration or a build script of the site is also rendered as Pages would, with the same Quarto. |
 | `pdk-tests` | The `pdk`-marked tests against the public OrcaPen SC PDK at the commit `README.md` installs, from that PDK's frozen lock with the current SCGSim wheel; it installs OCP at the version of the `aedt` extra, because its HFSS and Q3D preparation tests export a STEP. |
 
 `fast-tests` and `quality` install the `dev` group, which includes `occt`, so

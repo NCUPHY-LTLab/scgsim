@@ -37,7 +37,15 @@ SCGSim 的來源、封裝欄位、撰寫規則與術語，依照 [DOCS_STYLE.md]
 
 ## 原生呈現
 
-網站使用完整的上游 Askr 擴充功能，不加本機 CSS 或 JS。Askr 的修訂版本與 Pages 建置使用的 Quarto 版本，是 `scripts/build_docs_site.py` 中的常數 `ASKR_COMMIT` 與 `QUARTO_VERSION`；`_extensions/` 中供編寫使用的副本是同一個 Askr 版本，並寫明它支援的 Quarto 範圍。表格、提示框與導覽使用原生 Quarto 結構；來源識別與產生的呈現識別分開保存。
+網站使用完整的上游 Askr 擴充功能，不加本機 CSS 或 JS。`_extensions/` 中的副本是未經修改的 Askr 發行版；它的版本與支援的 Quarto 範圍寫在 `_extension.yml`。Pages 建置使用的 Quarto 版本，是 `scripts/build_docs_site.py` 中的 `QUARTO_VERSION`。Update Askr 工作流程（`.github/workflows/update-askr.yml`）每週檢查一次，有新的 Askr 發行版時提出更新：
+
+- 儲存庫設定 **Allow GitHub Actions to create and approve pull requests** 開啟時，它會直接開 pull request。沒有開啟時，它只準備分支 `askr/v<version>`，並在執行結果中附上連結，由你開 pull request。
+- 工作流程開的 pull request，GitHub 會先暫停檢查，直到你選擇 **Approve workflows to run**。之後 `docs-smoke` 會用新版 Askr 渲染網站。
+- 合併前，請看過兩種語言的網站：導覽、語言選單與版本選單。
+
+這個工作流程固定在一個 Askr 發行版，但執行的是最新發行版的更新程式，而且能寫入本儲存庫，所以它信任 Askr 的發行版。
+
+表格、提示框與導覽使用原生 Quarto 結構；來源識別與產生的呈現識別分開保存。
 
 <a id="documentation-builds"></a>
 
@@ -45,7 +53,7 @@ SCGSim 的來源、封裝欄位、撰寫規則與術語，依照 [DOCS_STYLE.md]
 
 網站有兩個版本：最新正式版來自 `main`，位於 `v<version>/`；預覽來自 `develop`，位於 `preview/`。每個安裝檔都帶著自己版本的頁面，所以不保留任何較早的版本。`scripts/build_docs_site.py` 會固定兩個來源修訂版本，在停用程式碼執行的狀態下渲染乾淨的快照，並組合完整網站；每個版本都用自己的呈現渲染。
 
-根目錄與 `/main/` 導向最新正式版，`/develop/` 導向預覽。找不到頁面時，任何其他版本根目錄之下的路徑（例如已安裝的較早版本或尚未發版的版本所產生的連結），會被導向最新正式版之下的同一路徑。切換版本時，若目前頁面存在就留在該頁，否則開啟該版本的首頁。兩個版本的選單相同：發布腳本會為每個語言專案寫入選單（`askr-versions.json`），渲染前寫一次、渲染後在頁面旁再寫一次；其中每個根目錄都相對於該專案的資料夾，這是 Askr 讀取它的方式。儲存庫中提交的 `askr-versions.json` 只供本機預覽使用。套件版本、內容修訂版本、呈現修訂版本、Askr 修訂版本與分支，在產生的建置紀錄中是分開的欄位。
+根目錄與 `/main/` 導向最新正式版，`/develop/` 導向預覽。找不到頁面時，任何其他版本根目錄之下的路徑（例如已安裝的較早版本或尚未發版的版本所產生的連結），會被導向最新正式版之下的同一路徑。切換版本時，若目前頁面存在就留在該頁，否則開啟該版本的首頁。兩個版本的選單相同：發布腳本會為每個語言專案寫入選單（`askr-versions.json`），渲染前寫一次、渲染後在頁面旁再寫一次；其中每個根目錄都相對於該專案的資料夾，這是 Askr 讀取它的方式。儲存庫中提交的 `askr-versions.json` 只供本機預覽使用。套件版本、內容修訂版本、呈現修訂版本、Askr 版本與分支，在產生的建置紀錄中是分開的欄位。
 
 Documentation Pages 工作流程在推送到 `develop` 與 `main`、以及手動派送時建置；pull request 不會發布。每次部署都會取代整個網站。必要的渲染失敗時不會發布，上一次部署的網站保持不變。發布腳本的變更，以 `tests/test_docs_site_build.py` 與 `tests/test_documentation_links.py` 檢查。
 
@@ -137,7 +145,7 @@ python scripts/check_release.py --base origin/develop
 | `build-and-import (3.12)`、`(3.13)` | 在 Python 3.12 與 3.13 上檢查發行套件建置、可編輯匯入，以及隔離環境中的 wheel 匯入。 |
 | `fast-tests` | 公開的離線測試套件，但不含 `slow`、`pdk` 與 `private_golden` 測試。 |
 | `quality` | `scripts/check_quality.py`：Ruff 格式與程式檢查、可讀性檢查、Pyright（標準模式，加上 `pyproject.toml` 列出的嚴格檔案），以及 `.importlinter` 的匯入層契約。 |
-| `docs-smoke` | 以固定版本的公開 PDK，透過純檔案準備流程執行目前來源中的範例（`scripts/check_docs_examples.py`）；它安裝與 `aedt` extra 相同版本的 OCP，因為 AEDT 的範例會匯出 STEP。 |
+| `docs-smoke` | 以固定版本的公開 PDK，透過純檔案準備流程執行目前來源中的範例（`scripts/check_docs_examples.py`）；它安裝與 `aedt` extra 相同版本的 OCP，因為 AEDT 的範例會匯出 STEP。pull request 若更動 Askr、Quarto 設定或網站的建置腳本，也會以 Pages 使用的 Quarto，依 Pages 的方式渲染網站。 |
 | `pdk-tests` | 以 `README.md` 安裝的公開 OrcaPen SC PDK 版本，依該 PDK 凍結的鎖定檔並搭配目前的 SCGSim wheel，執行標記為 `pdk` 的測試；它另外安裝 `aedt` extra 所用版本的 OCP，因為其中 HFSS 與 Q3D 的準備測試會匯出 STEP。 |
 
 `fast-tests` 與 `quality` 安裝 `dev` 群組，其中包含 `occt`，所以 Pyright 能解析 OCP，標記為 `occt` 的檢查也會執行。測試工作都加上 `--fail-on-skip`：它們已安裝測試需要的全部相依套件，所以任何略過都會讓執行失敗，不會無聲通過。

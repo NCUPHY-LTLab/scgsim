@@ -10,6 +10,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: arfiligol/askr/.github/workflows/update-askr.yml@main
+    # It runs the update program of the newest Askr release, with this repository's token.
+    uses: arfiligol/askr/.github/workflows/update-askr.yml@0d1493616e4c6d013f6f2a82a850e36e91ec1ac8 # v0.23.1
     with:
       project: .
