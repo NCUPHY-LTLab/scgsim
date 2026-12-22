@@ -27,6 +27,7 @@ from palace_convergence_support import (
     write_eigenmode_pass,
     write_electrostatic_pass,
 )
+from palace_slurm_support import sbatch_copy
 from palace_stand_in_solver import (
     end_left_over,
     runner_processes,
@@ -235,6 +236,7 @@ def run_of(run: SimpleNamespace, plan) -> SimpleNamespace:
 
 def start_script(run: SimpleNamespace) -> subprocess.Popen:
     """Start the run script as a person or a scheduler would: in its own session, the log where it goes."""
+    script = run.plan.script_path
     environment = {
         **os.environ,
         "PATH": f"{run.python}{os.pathsep}{os.environ['PATH']}",
@@ -249,10 +251,12 @@ def start_script(run: SimpleNamespace) -> subprocess.Popen:
                 "SLURM_JOB_NAME": "stop",
             }
         )
+        script = sbatch_copy(script, run.root.parent / "spool")
         # Slurm writes the job's output to the log the script's directives name.
         output = (run.root / solver_log("4242")).open("ab")
     return subprocess.Popen(
-        ["bash", str(run.plan.script_path)],
+        ["bash", str(script)],
+        stdin=subprocess.DEVNULL,
         stdout=output,
         stderr=subprocess.STDOUT,
         env=environment,

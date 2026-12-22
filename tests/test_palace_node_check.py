@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 from palace_node_check_support import healthy, rank, srun_calls, write_srun
+from palace_slurm_support import sbatch_copy
 
 from scgsim.contracts.palace_run_folder import (
     HANDOFF_METADATA,
@@ -393,7 +394,7 @@ def run_script(tmp_path, plan, ranks, *, launch_exit_code=0):
     log = plan.run_dir / solver_log("4242")
     with log.open("ab") as output:
         exit_code = subprocess.run(
-            ["bash", str(plan.script_path)],
+            ["bash", str(sbatch_copy(plan.script_path, tmp_path / "spool"))],
             stdout=output,
             stderr=subprocess.STDOUT,
             env={
@@ -506,7 +507,10 @@ def test_the_probe_runs_under_the_solvers_launcher(tmp_path):
     _, calls, _ = run_script(tmp_path, plan, healthy(4, 2))
     assert calls[0][:3] == ["--mpi=pmix", "python3", NODE_CHECK_SCRIPT]
     script = plan.script_path.read_text()
-    assert "timeout 120 srun --mpi=pmix python3 metadata/node_check.py probe" in script
+    assert (
+        "timeout 120 srun $STEP_LAYOUT --mpi=pmix python3 metadata/node_check.py probe"
+        in script
+    )
 
 
 def test_a_handoff_prepared_again_without_the_check_keeps_nothing_of_it(tmp_path):

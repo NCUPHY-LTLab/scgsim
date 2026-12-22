@@ -1,4 +1,11 @@
-"""Render the run script of a handoff, direct-local or Slurm, from checked settings."""
+"""Render the run script of a handoff, direct-local or Slurm, from checked settings.
+
+A Slurm script runs in one of two ways.  ``sbatch run_palace.sbatch`` makes a job of it: Slurm takes the resources
+from its ``#SBATCH`` lines, runs its own copy of it, and writes what it prints to the log.
+``bash <run folder>/run_palace.sbatch`` runs the file itself in a job that is already running, whose script or
+shell started it: nothing of that has been done, so the script does it (``_started_directly_lines``).  After that
+both ways are the same lines.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from scgsim.contracts.palace_job_allocation import takes_layout_options
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONVERGENCE_DECISION,
@@ -24,12 +32,14 @@ from scgsim.contracts.palace_run_folder import (
     RETURNED_RECEIPT,
     RUN_METADATA,
     RUNTIME_COMPATIBILITY,
+    SLURM_SCRIPT,
     PalacePin,
     solver_log,
 )
 from scgsim.refusal import Declared, found_text
 
 from .node_check import FAILED_EXIT_CODE, LAUNCH_TIMEOUT_S, START_DELAY_S
+from .returned_receipt import JOB_ALLOCATION_EXIT_CODE
 from .settings import (
     WHERE_HANDOFF_CALL,
     ExecutionSettings,
@@ -71,7 +81,7 @@ def render_script(
     lines = _script_start_lines(
         execution,
         directives,
-        _run_folder_lines(execution.profile),
+        _run_folder_lines(execution),
         convergence_declared=convergence_declared,
         mesh=single_line(mesh, "mesh input"),
     )
@@ -89,6 +99,15 @@ def render_script(
             node_check=execution.node_check["enabled"],
         )
     )
+    if execution.profile != "direct-local":
+        lines.extend(
+            _job_check_lines(
+                execution,
+                receipt_command=_receipt_command(
+                    f"--execution-stage job_allocation --preflight-exit-code {JOB_ALLOCATION_EXIT_CODE} "
+                ),
+            )
+        )
     if execution.node_check["enabled"]:
         lines.extend(
             _node_check_lines(
@@ -147,7 +166,8 @@ def _slurm_directives(execution: ExecutionSettings) -> list[str]:
         directives.append(f"#SBATCH --{key.replace('_', '-')}={value}")
     # Slurm defaults to slurm-%j.out in the submit directory. Palace stdout
     # already belongs in logs/palace-%j.log, so bind both streams there and
-    # do not tee (tee would duplicate every line into the same file).
+    # do not tee (tee would duplicate every line into the same file).  A script
+    # started directly has no such binding and does tee (``_LOGGED_BY_TEE``).
     directives.extend(
         [
             f"#SBATCH --output={solver_log('%j')}",
@@ -168,7 +188,11 @@ def _solver_command(execution: ExecutionSettings) -> str:
 
 
 def _launcher(execution: ExecutionSettings) -> list[str]:
-    """The quoted launcher tokens that start one process per rank: none for ``direct-local``, ``srun`` by default."""
+    """The quoted launcher tokens that start one process per rank: none for ``direct-local``, ``srun`` by default.
+
+    ``srun`` is followed by ``$STEP_LAYOUT``, empty under ``sbatch``; options of the caller's own come after it, so
+    they win over it as they win over the job's settings.
+    """
     if execution.profile == "direct-local":
         return []
     launcher = launcher_tokens(execution.resources.get("launcher", ("srun",)))
@@ -178,7 +202,8 @@ def _launcher(execution: ExecutionSettings) -> list[str]:
                 f"must be non-empty: profile {execution.profile!r} got resources.launcher={execution.resources.get('launcher')!r}; pass a launcher such as ('srun',) or leave it out"
             )
         )
-    return [shlex.quote(item) for item in launcher]
+    layout = ["$STEP_LAYOUT"] if takes_layout_options(launcher) else []
+    return [shlex.quote(launcher[0]), *layout, *map(shlex.quote, launcher[1:])]
 
 
 def _receipt_command(stage_arguments: str) -> str:
@@ -194,16 +219,179 @@ def _receipt_command(stage_arguments: str) -> str:
     )
 
 
-def _run_folder_lines(profile: str) -> list[str]:
-    """Set ``RUN_DIR`` to the run folder: the script's own folder locally, the submit folder under Slurm."""
-    if profile == "direct-local":
+def _run_folder_lines(execution: ExecutionSettings) -> list[str]:
+    """Set ``RUN_DIR`` to the run folder: the script's own folder, or under ``sbatch`` the folder it was submitted from.
+
+    A Slurm script reads which way it was started from where the file is that bash is running.  ``sbatch`` hands
+    the text of the script to Slurm, and Slurm runs it from a file of its own (``_IS_SBATCH_COPY``) in a folder that
+    holds nothing of the run.  A script started directly is the file in the run folder, with the handoff's metadata
+    beside it.  No environment variable tells them apart: a script started directly inherits
+    those of the job it is in, ``SLURM_SUBMIT_DIR`` too, which may be another run's folder.  A file that is neither,
+    such as a copy a person made, stops the script.
+    """
+    if execution.profile == "direct-local":
         return [
             'SCRIPT_SOURCE="${BASH_SOURCE[0]}"',
             'RUN_DIR="$(CDPATH= cd -- "$(dirname -- "$SCRIPT_SOURCE")" && pwd -P)" || exit 2',
         ]
     return [
-        '[[ -n "${SLURM_SUBMIT_DIR:-}" ]] || { echo "missing SLURM_SUBMIT_DIR" >&2; exit 2; }',
-        'RUN_DIR="$(CDPATH= cd -- "$SLURM_SUBMIT_DIR" && pwd -P)" || exit 2',
+        "# sbatch runs a copy of this script outside the run folder; bash runs the file in it.",
+        'SCRIPT_SOURCE="$(readlink -f -- "${BASH_SOURCE[0]:-}")"',
+        'STARTED_DIRECTLY=""',
+        'STEP_LAYOUT=""',
+        "TEE_EXIT_CODE=0",
+        'logged() { "$@"; }',
+        f'if [[ -f "${{SCRIPT_SOURCE%/*}}/{HANDOFF_METADATA}" ]]; then',
+        *(f"  {line}" for line in _started_directly_lines(execution)),
+        f"elif [[ {_IS_SBATCH_COPY} ]]; then",
+        '  [[ -n "${SLURM_SUBMIT_DIR:-}" ]] || { echo "missing SLURM_SUBMIT_DIR" >&2; exit 2; }',
+        '  RUN_DIR="$(CDPATH= cd -- "$SLURM_SUBMIT_DIR" && pwd -P)" || exit 2',
+        "else",
+        f'  echo "this script is not in its run folder (no {HANDOFF_METADATA} beside ${{SCRIPT_SOURCE:-it}}), so '
+        f"it does not know which run it is: submit {SLURM_SCRIPT} with sbatch from inside the run folder, or run "
+        f'bash <run folder>/{SLURM_SCRIPT} in a Slurm job" >&2',
+        "  exit 2",
+        "fi",
+    ]
+
+
+_IS_SBATCH_COPY = (
+    '"${SCRIPT_SOURCE##*/}" == "slurm_script" '
+    '|| "$SCRIPT_SOURCE" == "/tmp/slurm/startup"'
+)
+"""Whether bash is running the file Slurm wrote for ``sbatch``: ``slurm_script`` in the job's folder of the node's
+daemon, or for ``sbatch --container`` that file mounted at one path in the container.  The manual names neither;
+Slurm's source has had both since the option exists (``src/slurmd/slurmstepd/mgr.c``, ``container.c``, 21.08 to
+25.05).  A Slurm that names it otherwise gets a refusal, not another folder."""
+
+_INTERACTIVE_STEP_ID = 4294967290
+"""The step id of the shell ``salloc`` opens on a node of the job.  That step holds no resources, so an ``srun`` in
+it finds the job's free (``slurm.conf(5)``, ``InteractiveStepOptions``)."""
+
+_LAUNCH_VARIABLES = (
+    # How many processes, and with how many CPUs.
+    "SRUN_CPUS_PER_TASK",
+    "SLURM_CPUS_PER_GPU",
+    "SLURM_TRES_PER_TASK",
+    "SLURM_NTASKS_PER_NODE",
+    "SLURM_NTASKS_PER_SOCKET",
+    "SLURM_NTASKS_PER_GPU",
+    "SLURM_NTASKS_PER_TRES",
+    "SLURM_OVERCOMMIT",
+    # Whether the CPUs are shared with the job's other steps.
+    "SLURM_EXACT",
+    "SLURM_EXCLUSIVE",
+    "SLURM_OVERLAP",
+    # On which nodes and CPUs.
+    "SLURM_DISTRIBUTION",
+    "SLURM_DIST_PLANESIZE",
+    "SLURM_HOSTFILE",
+    "SLURM_CPU_BIND",
+    "SLURM_CPU_BIND_LIST",
+    "SLURM_CPU_BIND_TYPE",
+    "SLURM_CPU_BIND_VERBOSE",
+    "SLURM_MEM_BIND",
+    "SLURM_MEM_BIND_LIST",
+    "SLURM_MEM_BIND_PREFER",
+    "SLURM_MEM_BIND_SORT",
+    "SLURM_MEM_BIND_TYPE",
+    "SLURM_MEM_BIND_VERBOSE",
+    # With which environment, in which folder, and where their output goes.
+    "SLURM_EXPORT_ENV",
+    "SRUN_EXPORT_ENV",
+    "SLURM_REMOTE_CWD",
+    "SLURM_WORKING_DIR",
+    "SRUN_INPUT",
+    "SRUN_OUTPUT",
+    "SRUN_ERROR",
+    "SLURM_STDINMODE",
+    "SLURM_STDOUTMODE",
+    "SLURM_STDERRMODE",
+)
+"""The variables that ``srun`` reads as options (``srun(1)``, input environment variables) and that decide how the
+run's processes start.  Slurm sets many of them from the options of the job, or of the ``srun`` or ``salloc`` shell
+the job was submitted from.  ``SLURM_TRES_PER_TASK`` would even stop ``srun``, which refuses two different
+``--cpus-per-task``.
+
+``SLURM_THREADS_PER_CORE``, ``SLURM_NTASKS_PER_CORE`` and ``SLURM_HINT`` are not among them: they say which hardware
+threads of its cores the job uses, and without them two processes could share a core of a job that was given one
+core for each.  Neither is what the site needs to start any step, such as ``SLURM_MPI_TYPE``."""
+
+_LAYOUT_RESOURCES = (
+    "ntasks_per_node",
+    "ntasks_per_socket",
+    "ntasks_per_core",
+    "threads_per_core",
+    "hint",
+    "distribution",
+    "mem_bind",
+)
+"""The resources that ``sbatch`` passes on to the job's ``srun`` in a variable of the same name, ``SLURM_<NAME>``
+(``sbatch(1)``, output environment variables; ``SLURM_HINT`` and ``SLURM_MEM_BIND`` it sets without listing them)."""
+
+_LOGGED_BY_TEE = (
+    "logged() {",
+    # A signal that ends the job's processes must not end the log before the convergence runner and Palace,
+    # which still write to it.
+    '  "$@" 2>&1 | (trap "" HUP INT TERM; exec tee -a "$PALACE_LOG")',
+    '  local codes=("${PIPESTATUS[@]}")',
+    "  TEE_EXIT_CODE=${codes[1]}",
+    "  return ${codes[0]}",
+    "}",
+)
+"""Run a command with its output in the log and in the job's own output, and exit with the command's code.
+
+It returns when ``tee`` has written everything, so the log is complete when the receipt takes its hash."""
+
+
+def _started_directly_lines(execution: ExecutionSettings) -> list[str]:
+    """What ``sbatch`` does for the script, done by the script when it was started directly in a running job.
+
+    The run gets the processes, CPUs and nodes of the handoff's ``resources``: the variables that would start it
+    otherwise are taken away, the ones ``sbatch`` would set are set, and ``srun`` gets the three numbers on its
+    command line, where they hold in a larger job and for every version of Slurm.  ``--mem=0`` is all the memory
+    the job has on each node.  The job's own numbers are kept for the job check.  All this precedes the setup
+    commands, which may set such a variable for the run.
+
+    A script started by ``srun`` is refused: the step it is in holds the CPUs that its own ``srun`` would wait for,
+    and with several tasks it would run several times in one folder.  So is a job whose own output file is the
+    run's log, which would get every line twice.
+    """
+    resources = execution.resources
+    nodes, tasks, cpus_per_task = (
+        positive_int(resources.get(key), f"resources.{key}")
+        for key in ("nodes", "ntasks", "cpus_per_task")
+    )
+    layout = {
+        "SLURM_NTASKS": tasks,
+        "SLURM_NPROCS": tasks,
+        "SLURM_CPUS_PER_TASK": cpus_per_task,
+        **{
+            f"SLURM_{key.upper()}": shlex.quote(str(resources[key]))
+            for key in _LAYOUT_RESOURCES
+            if key in resources
+        },
+    }
+    return [
+        '[[ -n "${SLURM_JOB_ID:-}" ]] || { echo "this is not a Slurm job (SLURM_JOB_ID is not set): start the '
+        "script in a job that has the run's resources, or submit it with sbatch from inside the run folder\" "
+        ">&2; exit 2; }",
+        f'[[ "${{SLURM_STEP_ID:-{_INTERACTIVE_STEP_ID}}}" == {_INTERACTIVE_STEP_ID} ]] || {{ echo "this script was '
+        "started by srun or in a shell srun opened, which holds the CPUs the script's own srun needs: start it "
+        "from the job's batch script or from the shell salloc opens, without srun. If srun has no part in it, "
+        'SLURM_STEP_ID is left over from where the job was submitted: unset it first" >&2; exit 2; }',
+        "STARTED_DIRECTLY=1",
+        'RUN_DIR="${SCRIPT_SOURCE%/*}"',
+        f'[[ ! /dev/stdout -ef "$RUN_DIR/{solver_log("$SLURM_JOB_ID")}" ]] || {{ echo "the output of this job goes '
+        f"to {solver_log('$SLURM_JOB_ID')}, which is the run's own log: give the job another --output\" "
+        ">&2; exit 2; }",
+        "exec </dev/null",
+        'JOB_TASKS="${SLURM_NTASKS:-}"',
+        'JOB_CPUS_PER_TASK="${SLURM_CPUS_PER_TASK:-}"',
+        f"unset {' '.join(_LAUNCH_VARIABLES)}",
+        "export " + " ".join(f"{name}={value}" for name, value in layout.items()),
+        f'STEP_LAYOUT="--nodes={nodes} --ntasks={tasks} --cpus-per-task={cpus_per_task} --mem=0"',
+        *_LOGGED_BY_TEE,
     ]
 
 
@@ -360,6 +548,32 @@ def _setup_lines(setup: Sequence[str]) -> list[str]:
     return lines
 
 
+def _job_check_lines(
+    execution: ExecutionSettings, *, receipt_command: str
+) -> list[str]:
+    """Check that the job a script was started in can hold the run; if not, record it and exit before the solve.
+
+    The recorder compares the job with the handoff's resources and then starts the run's processes once, with a
+    command that does nothing (``check-job``).
+
+    Its output is the first of the run's log, which starts empty: a second run in the same job has the same job ID,
+    so the same log, and what is read of a log (the adaptive sweep, an out-of-memory message) must be of the run
+    the receipt is of.  Under ``sbatch`` a second run is another job with a log of its own.
+    """
+    launch = " ".join([f"timeout {LAUNCH_TIMEOUT_S}", *_launcher(execution), "true"])
+    return [
+        'if [[ -n "$STARTED_DIRECTLY" ]]; then',
+        '  rm -f "$PALACE_LOG"',
+        f'  logged python3 {RECORDER} check-job "$(pwd)" --tasks "$JOB_TASKS" '
+        f'--cpus-per-task "$JOB_CPUS_PER_TASK" -- {launch} || {{',
+        f"    PIPELINE_EXIT_CODE={JOB_ALLOCATION_EXIT_CODE}",
+        f"    {receipt_command}",
+        f"    exit {JOB_ALLOCATION_EXIT_CODE}",
+        "  }",
+        "fi",
+    ]
+
+
 def _node_check_lines(
     execution: ExecutionSettings, *, receipt_command: str
 ) -> list[str]:
@@ -373,14 +587,14 @@ def _node_check_lines(
     setting = execution.node_check
     probe = " ".join(
         [
-            f"timeout {LAUNCH_TIMEOUT_S}",
+            f"logged timeout {LAUNCH_TIMEOUT_S}",
             *_launcher(execution),
             f"python3 {NODE_CHECK_SCRIPT} probe {NODE_CHECK_PROBES}",
             '"$NODE_CHECK_START"',
         ]
     )
     judge = (
-        f'python3 {NODE_CHECK_SCRIPT} judge "$(pwd)" '
+        f'logged python3 {NODE_CHECK_SCRIPT} judge "$(pwd)" '
         f"--ranks {positive_int(resources.get('ntasks'), 'resources.ntasks')} "
         f"--cores-per-rank {positive_int(resources.get('cpus_per_task'), 'resources.cpus_per_task')} "
         f"--slowdown-limit {setting['slowdown_limit']!r} "
@@ -394,7 +608,6 @@ def _node_check_lines(
         judge,
         "NODE_CHECK_EXIT=$?",
         'if [ "$NODE_CHECK_EXIT" -ne 0 ]; then',
-        "  TEE_EXIT_CODE=0",
         f"  PIPELINE_EXIT_CODE={FAILED_EXIT_CODE}",
         f"  {receipt_command}",
         f"  exit {FAILED_EXIT_CODE}",
@@ -420,9 +633,9 @@ def _compatibility_lines(
     else:
         lines.extend(
             [
-                probe,
+                f"logged {probe}",
                 "COMPATIBILITY_VERIFY_EXIT=$?",
-                "COMPATIBILITY_TEE_EXIT=0",
+                "COMPATIBILITY_TEE_EXIT=$TEE_EXIT_CODE",
             ]
         )
     lines.extend(
@@ -457,13 +670,11 @@ def _solver_lines(
             "PALACE_EXIT_CODE=${PALACE_PIPE_STATUS[0]:-1}",
             "TEE_EXIT_CODE=${PALACE_PIPE_STATUS[1]:-1}",
             "PIPELINE_EXIT_CODE=$PALACE_EXIT_CODE",
-            'if [ "$PIPELINE_EXIT_CODE" -eq 0 ] && [ "$TEE_EXIT_CODE" -ne 0 ]; then PIPELINE_EXIT_CODE=$TEE_EXIT_CODE; fi',
         ]
         if profile == "direct-local"
         else [
-            command,
+            f"logged {command}",
             "PALACE_EXIT_CODE=$?",
-            "TEE_EXIT_CODE=0",
             "PIPELINE_EXIT_CODE=$PALACE_EXIT_CODE",
         ]
     )
@@ -478,6 +689,7 @@ def _solver_lines(
     )
     return [
         *execution_lines,
+        'if [ "$PIPELINE_EXIT_CODE" -eq 0 ] && [ "$TEE_EXIT_CODE" -ne 0 ]; then PIPELINE_EXIT_CODE=$TEE_EXIT_CODE; fi',
         receipt_command,
         "RECEIPT_EXIT=${RECEIPT_EXIT:-0}",
         *exits,

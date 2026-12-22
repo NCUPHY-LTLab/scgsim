@@ -307,11 +307,14 @@ ReceiptStatus = Literal["completed", "failed", "diagnostic_unverified"]
 of the two ways a run completes (``COMPLETED_ENDINGS``); ``diagnostic_unverified`` for a receipt written after
 the fact, which ``resolve`` never accepts."""
 
-ExecutionStage = Literal["node_check", "config_compatibility", "solver"]
-"""The stage of the run script a receipt is written after.  ``node_check`` and ``config_compatibility`` are the
-checks before the solve, the node check (on a Slurm profile with the check on) and Palace's dry run of the
-config; the script writes a receipt after one only when it failed, and the solver is not started.  ``solver`` is
-the solve."""
+ExecutionStage = Literal[
+    "job_allocation", "node_check", "config_compatibility", "solver"
+]
+"""The stage of the run script a receipt is written after.  ``job_allocation``, ``node_check`` and
+``config_compatibility`` are the checks before the solve: whether the job the script was started in can hold the
+run (a Slurm script started directly, not by ``sbatch``), the node check (on a Slurm profile with the check on)
+and Palace's dry run of the config; the script writes a receipt after one only when it failed, and the solver is
+not started.  ``solver`` is the solve."""
 
 RunEnding = Literal[
     "not_started",
@@ -323,7 +326,7 @@ RunEnding = Literal[
 ]
 """How the solver of a run ended, as the receipt states it.
 
-``not_started``: the run stopped before the solve (the node check or the config's dry run).  ``solver_ended``: the solver ended
+``not_started``: the run stopped before the solve, at one of the checks (``ExecutionStage``).  ``solver_ended``: the solver ended
 without a stop from SCGSim, by itself or ended by something else; its exit code says which, and only exit
 code 0 completes the run.  ``stopped_at_convergence``: the convergence runner stopped it with SIGTERM after a
 pass at which the declared criteria had converged, and it ended within the runner's wait; this completes the

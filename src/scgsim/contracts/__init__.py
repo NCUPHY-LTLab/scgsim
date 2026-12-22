@@ -14,6 +14,9 @@ reader can import it whatever their own layer (``.importlinter``: ``contracts-im
 ``palace_index_map``
     the sections of the Palace index map, which ``palace/config`` writes and ``palace/results`` and the
     Palace preview loader read.
+``palace_job_allocation``
+    the comparison of a running Slurm job with a handoff's resources: ``palace/run`` writes the script that asks
+    for it, and the recorder in the run folder makes it.
 ``sgb_sidecar``
     the SGB sidecar: its record definitions, the JSON Schema derived from them, its version and the shared
     reader.

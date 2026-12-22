@@ -388,6 +388,13 @@ def _failure_cause(
     state: _ExecutionState, scheduler_oom: bool, ending: Any = None
 ) -> _FailureCause:
     """Classify a failure: the checks before the solve, scheduler memory, the convergence runner, a kill, the solver, the capture."""
+    if state.stage == "job_allocation":
+        return _FailureCause(
+            "job_allocation",
+            "The Slurm job the run script was started in cannot hold the run: it has fewer nodes, processes, "
+            "CPUs or memory than the handoff's resources, or another step of the job holds them (the log says "
+            "which); the solver was not invoked.",
+        )
     if state.stage == "node_check":
         return _FailureCause(
             "node_check",

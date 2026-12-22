@@ -7,8 +7,9 @@ runs unless the run folder holds its handoff's resource record; ``verify-config`
 Palace's dry run of ``config.json``; and then with the solver's exit codes, which writes the returned-run receipt
 and the run's status into that resource record and the run metadata.  For a handoff that pins its Palace,
 ``find-executable`` gives the script the one file that ``verify-config`` compares with the pin and the solve
-starts.  When a check before the solve fails (the
-node check or the dry run), the receipt is written after it instead, and the solver is not started.  The receipt
+starts.  A Slurm script started directly in a job that is already running calls ``check-job`` to compare that job
+with the handoff's resources.  When a check before the solve fails (the job, the node check or the dry run), the
+receipt is written after it instead, and the solver is not started.  The receipt
 summarizes the node check from the handoff's setting and the check's record.  For a run with
 a convergence plan the receipt states how the solver ended from the runner's decision record, which it binds by
 hash.  When the config saves fields, it first writes the field manifest of the ParaView files Palace saved and
@@ -37,6 +38,11 @@ from scgsim.contracts.palace_convergence import (
 from scgsim.contracts.palace_field_manifest import (
     field_manifest,
     writes_paraview_fields,
+)
+from scgsim.contracts.palace_job_allocation import (
+    job_allocation,
+    job_problems,
+    run_layout,
 )
 from scgsim.contracts.palace_run_folder import (
     ADAPTED_MESH_SUFFIXES,
@@ -95,6 +101,8 @@ def _script_main() -> None:
     step = sys.argv[1:2]
     if step == ["check-resource-record"]:
         raise SystemExit(_check_resource_record(sys.argv[2:]))
+    if step == ["check-job"]:
+        raise SystemExit(_check_job(sys.argv[2:]))
     if step == ["find-executable"]:
         raise SystemExit(_print_executable(sys.argv[2:]))
     if step == ["verify-config"]:
@@ -145,6 +153,59 @@ def _resource_record_problem(root: Path) -> str | None:
             f"{expected!r} ({HANDOFF_METADATA})"
         )
     return None
+
+
+# ---- The job a script was started in, before the solve -------------------------------------------------
+
+JOB_ALLOCATION_EXIT_CODE = 5
+"""The exit code of ``check-job``, and of the run script, when the job it was started in cannot hold the run."""
+_LAUNCH_TIMED_OUT = 124
+"""The exit code of ``timeout`` when it ended the command."""
+
+
+def _check_job(argv: list[str]) -> int:
+    """Compare the running Slurm job with the handoff's resources, then start the run's processes once for nothing.
+
+    The command after ``--`` starts ``true`` as the script starts Palace: with the solver's launcher and layout.
+    Only Slurm knows whether it can start that now, since another step of the job may hold the CPUs, and it would
+    let the solve wait for them until the job's time limit.
+    """
+    split = argv.index("--")
+    options, launch = argv[:split], argv[split + 1 :]
+    parser = argparse.ArgumentParser(
+        description="Check that the running Slurm job can hold the run before Palace starts.",
+    )
+    parser.add_argument("run_dir", type=Path, help="The run folder of the handoff.")
+    parser.add_argument("--tasks", required=True, help="The job's own SLURM_NTASKS.")
+    parser.add_argument(
+        "--cpus-per-task", required=True, help="The job's own SLURM_CPUS_PER_TASK."
+    )
+    args = parser.parse_args(options)
+    resources = read_json(args.run_dir / HANDOFF_METADATA)["requested_resources"]
+    launcher = resources.get("launcher", "srun")
+    run = run_layout(resources)
+    problems = job_problems(
+        job_allocation(os.environ, tasks=args.tasks, cpus_per_task=args.cpus_per_task),
+        run,
+        [launcher] if isinstance(launcher, str) else launcher,
+    )
+    if not problems:
+        exit_code = subprocess.run(launch, check=False).returncode
+        if exit_code == 0:
+            print(f"The run starts in this Slurm job: {run}.")
+            return 0
+        problems = [
+            "another step of the job (another srun) holds the CPUs the run needs, or Slurm could not start the "
+            "processes in time"
+            if exit_code == _LAUNCH_TIMED_OUT
+            else f"the launcher could not start the run's processes in it (exit code {exit_code}, its message "
+            "is above)"
+        ]
+    print(
+        f"This Slurm job cannot hold the run, {run}: {'; '.join(problems)}. Palace was not started. Submit the "
+        "job for at least the resources the handoff was prepared with, or prepare a handoff for this job."
+    )
+    return JOB_ALLOCATION_EXIT_CODE
 
 
 # ---- The returned-run receipt -------------------------------------------------------------------------

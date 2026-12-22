@@ -218,6 +218,7 @@ class PalaceResultSelection:
 
 
 FailureCategory = Literal[
+    "job_allocation",
     "node_check",
     "config_compatibility",
     "out_of_memory",
