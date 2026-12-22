@@ -86,6 +86,7 @@ jobs:
         if: steps.version.outputs.build == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          PIP_CONFIG_FILE: /dev/null
         run: |
           uv venv --seed --python 3.12 "$RUNNER_TEMP/clean"
           cd "$RUNNER_TEMP/dist"

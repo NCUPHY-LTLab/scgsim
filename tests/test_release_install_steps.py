@@ -24,10 +24,10 @@ WHEEL = "scgsim-9.9.9-py3-none-any.whl"
 LOCKED = "scgsim-9.9.9-requirements.txt"
 ENVIRONMENT = "scgsim-9.9.9"
 NEW_ENVIRONMENT = """#!/bin/bash
-[ "$1 $2" = "-m venv" ] || exit 1
-mkdir -p "$3/bin"
-printf '#!/bin/bash\\necho "$*" >> installs\\n' > "$3/bin/python"
-chmod +x "$3/bin/python"
+[ "$1 $2 $3" = "-I -m venv" ] || exit 1
+mkdir -p "$4/bin"
+printf '#!/bin/bash\\necho "$*" >> installs\\n' > "$4/bin/python"
+chmod +x "$4/bin/python"
 """
 
 
@@ -155,19 +155,32 @@ def _run_real_steps(folder: Path, **settings: str) -> bool:
     return steps.returncode == 0
 
 
-def test_settings_of_the_host_do_not_send_the_install_elsewhere(tmp_path):
-    """With ``PIP_*`` variables that install nothing or elsewhere, both packages reach the new folder."""
-    elsewhere = tmp_path / "elsewhere"
-    assert _run_real_steps(
-        tmp_path, PIP_DRY_RUN="1", PIP_TARGET=str(elsewhere), PYTHONPATH=str(elsewhere)
+def _earlier_install(folder: Path) -> Path:
+    """The packages of an earlier environment, where SCGSim is in use, and a pip configuration that names them."""
+    earlier = folder / "earlier"
+    earlier.mkdir()
+    (earlier / "scgsim.py").write_text("in use", encoding="utf-8")
+    (folder / "pip.conf").write_text(
+        f"[install]\ntarget = {earlier}\nupgrade = true\n", encoding="utf-8"
     )
+    return earlier
+
+
+@pytest.mark.parametrize("source", ["variables", "configuration file"])
+def test_settings_of_the_host_do_not_send_the_install_elsewhere(tmp_path, source):
+    """Told to install over an earlier environment, or nothing, pip still fills the new one and no other."""
+    earlier = _earlier_install(tmp_path)
+    settings = {
+        "variables": {
+            "PIP_TARGET": str(earlier),
+            "PIP_UPGRADE": "1",
+            "PIP_DRY_RUN": "1",
+            "PYTHONPATH": str(earlier),
+        },
+        "configuration file": {"PIP_CONFIG_FILE": str(tmp_path / "pip.conf")},
+    }[source]
+    assert _run_real_steps(tmp_path, **settings)
     installed = (tmp_path / ENVIRONMENT).glob("lib/python*/site-packages/*.py")
     assert {path.stem for path in installed} >= {"dependency", "scgsim"}
-    assert not elsewhere.exists()
-
-
-def test_an_install_that_did_nothing_is_a_failure(tmp_path):
-    """A pip configuration file, which ``--isolated`` still reads, cannot make an empty install pass."""
-    config = tmp_path / "pip.conf"
-    config.write_text("[install]\ndry-run = true\n", encoding="utf-8")
-    assert not _run_real_steps(tmp_path, PIP_CONFIG_FILE=str(config))
+    assert [path.name for path in earlier.iterdir()] == ["scgsim.py"]
+    assert (earlier / "scgsim.py").read_text(encoding="utf-8") == "in use"

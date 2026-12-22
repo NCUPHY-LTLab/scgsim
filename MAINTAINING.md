@@ -246,7 +246,8 @@ sha256sum --check --strict <<'RECORDED' &&
 <recorded SHA-256 of the list>  scgsim-<version>-requirements.txt
 RECORDED
 mkdir scgsim-<version> &&
-python3 -m venv scgsim-<version> &&
+python3 -I -m venv scgsim-<version> &&
+export PIP_CONFIG_FILE=/dev/null &&
 scgsim-<version>/bin/python -I -m pip --isolated install --require-hashes -r scgsim-<version>-requirements.txt &&
 scgsim-<version>/bin/python -I -m pip --isolated install --no-deps scgsim-<version>-py3-none-any.whl &&
 scgsim-<version>/bin/python -I -c "import scgsim"
@@ -255,10 +256,11 @@ scgsim-<version>/bin/python -I -c "import scgsim"
 Each step runs only when the one before it succeeded. Every install gets a
 folder of its own, and `mkdir` stops when the folder exists: earlier installs
 stay as they are, and pip never meets a dependency that is already installed,
-which it would keep without checking its hash. `-I` and `--isolated` keep the
-host's `PYTHONPATH`, `PIP_*` variables and user settings from sending the
-install elsewhere, and the last line fails unless SCGSim is in the new folder.
-If a step after `mkdir` fails, remove that folder before you try again. The
+which it would keep without checking its hash. `-I`, `--isolated` and
+`PIP_CONFIG_FILE=/dev/null` keep the host's `PYTHONPATH`, `PIP_*` variables and
+pip configuration files from sending the install elsewhere; a host that reaches
+PyPI through a mirror adds `--index-url` to the first `pip` line. The last line
+fails unless SCGSim is in the new folder. If a step after `mkdir` fails, remove that folder before you try again. The
 list covers the base package only, without the extras that build a mesh or
 start a solver's application.
 

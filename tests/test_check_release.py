@@ -346,6 +346,8 @@ def test_a_prerelease_version_is_refused(repository):
         ("- See [Upgrade][the guide].\n\n[the\n  guide]: upgrade.qmd", [3]),
         ("- See [Upgrade](\n  docs/guides/upgrade.qmd).", [0]),
         ("- See [Upgrade](https://).", [0]),
+        ("- See [Upgrade](https://docs@/upgrade.html).", [0]),
+        ("- See [Upgrade](https://docs/upgrade.html).", [0]),
         ('- See <a href="docs/guides/upgrade.qmd">Upgrade</a>.', [0]),
         ('- See <A\n  href="docs/guides/upgrade.qmd">Upgrade</A>.', [0]),
         ("- See [Upgrade](https://example.org/upgrade.html).", []),

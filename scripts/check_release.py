@@ -32,10 +32,11 @@ CHANGELOG = "CHANGELOG.md"
 
 # A CHANGELOG section is also the text of its GitHub Release, where a relative target
 # does not open and a definition elsewhere in the file is missing. So a section's
-# links are written `[text](https://...)`, never as HTML, and the file defines no
-# reference links. Markdown never splits `](`, `]:` or `<a` over two lines, so reading
+# links are written `[text](https://...)` with a plain host name, never as HTML, and
+# the file defines no reference links. Markdown never splits `](`, `]:` or `<a` over two lines, so reading
 # single lines finds every one, however the text is wrapped; the rules hold in code too.
-LINK_WITHOUT_URL = re.compile(r"(?i)\]\((?!<?https?://\w)|<a(?![\w-])")
+FULL_URL = r"https?://[\w-]+(?:\.[\w-]+)+[/?#)>]"
+LINK_WITHOUT_URL = re.compile(rf"(?i)\]\((?!<?{FULL_URL})|<a(?![\w-])")
 LINK_DEFINITION = re.compile(r"\]:")
 
 # Each CHANGELOG category and the number of the version it raises; the most severe
