@@ -45,7 +45,8 @@ heading decides which number of the version rises:
   changed a call SCGSim uses, so with a new installation `mesh()` stopped with
   `private gmsh_mesh_worker exited with status 1`. SCGSim now requires
   `gmsh<5`. If your project already has Gmsh 5, run `uv add` again with the tag
-  `v4.2.1` and the same extras, as [Upgrade SCGSim](docs/guides/upgrade.qmd)
+  `v4.2.1` and the same extras, as
+  [Upgrade SCGSim](https://ncuphy-ltlab.github.io/scgsim/v4.2.1/docs/guides/upgrade.html)
   shows; `uv sync` alone keeps the old tag and Gmsh 5. Meshes made with Gmsh 4
   are not affected.
 
