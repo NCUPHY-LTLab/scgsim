@@ -89,7 +89,7 @@ def test_the_source_and_the_palace_are_the_run_s(solved):
     }
 
 
-def test_the_resources_are_palace_s_own_in_si_units(solved):
+def test_the_benchmark_is_palace_s_own_in_si_units(solved):
     """Seconds as Palace counted them, and its megabytes of 2**20 bytes as bytes."""
     result = solved.result
     assert solved.summary["benchmark"] == {
