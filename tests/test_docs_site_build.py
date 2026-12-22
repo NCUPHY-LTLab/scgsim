@@ -400,40 +400,49 @@ def test_a_moved_folder_routes_its_old_files_to_the_new_folder(publisher):
     assert not (output / "preview/docs/old").exists()
 
 
-def test_a_preview_of_another_commit_is_built_like_the_head_of_develop(publisher):
-    """The merge of a pull request, as the head of develop and as the named commit: only the branches differ."""
+@pytest.mark.parametrize(
+    ("branch", "root"), [("develop", "preview"), ("main", "v2.1.0")]
+)
+def test_a_merge_is_built_before_it_is_made_as_pages_builds_it_after(
+    publisher, branch, root
+):
+    """A pull request into develop is the new preview, a promotion the new release: every file is the same."""
     merge = "d" * 40
     publisher.sources[merge] = _source_files("2.1.0", "merge")
-    named = publisher.invoke("--preview-commit", merge)
-    files = _files_of(named)
-    named.rename(publisher.root / "named")
-    publisher.branches["develop"] = merge
-    published = _files_of(publisher.invoke())
-    for build in (files, published):
-        build["build.json"] = json.loads(build["build.json"])
-    assert files["build.json"]["branches"].pop("develop") == DEVELOP
-    assert published["build.json"]["branches"].pop("develop") == merge
-    assert files["build.json"]["versions"][0].pop("branches") == []
-    assert published["build.json"]["versions"][0].pop("branches") == ["develop"]
-    assert files == published
+    before = publisher.invoke("--merge", branch, merge)
+    built = _files_of(before)
+    before.rename(publisher.root / "before")
+    publisher.branches[branch] = merge
+    assert built == _files_of(publisher.invoke())
+
+    observed = json.loads(built[root + "/render-observation.json"])
     for project in ("", "zh-TW/"):
-        observed = json.loads(files["preview/render-observation.json"])
-        assert "repo-actions: [source, issue]" in observed[project + "_quarto.yml"]
+        assert "Original merge" in observed[project + "index.qmd"]
         website = json.loads(observed[project + "_quarto-pages.yml"])["website"]
         assert website["repo-branch"] == merge
+        assert website["site-url"].endswith(f"/scgsim/{root}/{project}")
+        menu = json.loads(built[f"{root}/{project}askr-versions.json"])
+        assert len(menu["versions"]) == 2
 
 
-@pytest.mark.parametrize("name", ["preview_commit", "presentation_commit"])
+def test_a_merge_into_a_branch_the_site_does_not_have_is_refused(publisher, capsys):
+    """The site is built from two branches; the commit of a third would be left out without a word."""
+    with pytest.raises(SystemExit, match="2"):
+        publisher.invoke("--merge", "topic", "d" * 40)
+    assert "develop and main" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("branch", ["develop", "main"])
 @pytest.mark.parametrize("value", ["", "develop", "d" * 7, "D" * 40, "d" * 40 + "\n"])
-def test_a_commit_is_named_in_full_or_nothing_is_built(publisher, name, value):
-    """An empty value, as of a variable that is not set, does not mean the default: that would be another source."""
+def test_a_commit_is_named_in_full_or_nothing_is_built(publisher, branch, value):
+    """An empty value, as of a variable that is not set, or a branch, which can move while the site is built."""
     sys.argv = [str(publisher.script)]
     build = runpy.run_path(str(publisher.script))["build"]
     output = publisher.root / "publication"
-    with pytest.raises(ValueError, match="not a full commit SHA"):
-        build(publisher.branches, output, "quarto-test", **{name: value})
-    with pytest.raises(ValueError, match="not a full commit SHA"):
-        publisher.invoke("--" + name.replace("_", "-"), value)
+    with pytest.raises(ValueError, match=f"{branch}: not a full commit SHA"):
+        build({**publisher.branches, branch: value}, output, "quarto-test")
+    with pytest.raises(ValueError, match=f"{branch}: not a full commit SHA"):
+        publisher.invoke("--merge", branch, value)
     assert not [call for call in publisher.calls if call[0] == "archive"]
     assert not output.exists()
 

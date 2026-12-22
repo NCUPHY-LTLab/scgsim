@@ -87,14 +87,18 @@ revision, presentation revision, Askr version and branch are separate fields
 in the generated build records.
 
 `docs-smoke` builds a pull request before the merge, with the action Pages uses
-(`.github/actions/documentation-site`): the latest release beside a `preview/`
-built from the merge commit GitHub made, where Pages takes the head of
-`develop`. It does so for every pull request that is not a Draft, whatever its
-base, a change of prose only included. The code cells of the pages are not
-executed; the render hook of `_quarto.yml`, `scripts/build_bilingual_docs.py`,
-is. A promotion into `main` is built as a `preview/` too: Pages builds the new
-release at its own `v<version>/` for the first time after the promotion, so
-open that version when the workflow ends.
+(`.github/actions/documentation-site`) and as Pages will build it afterwards:
+the merge commit GitHub made stands for the head of `develop`, so it becomes
+the `preview/`, and in a promotion for the head of `main`, so it becomes the new
+`v<version>/`. It does so for every pull request that is not a Draft, a change
+of prose only included; one into another branch counts as one into `develop`.
+The code cells of the pages are not executed; the render hook of `_quarto.yml`,
+`scripts/build_bilingual_docs.py`, is.
+
+The publisher downloads its sources from GitHub, so it builds only commits that
+are pushed: `python scripts/build_docs_site.py --merge develop <commit>
+--output <folder>` builds one of them as the preview. For local changes, render
+the project itself with `quarto preview`.
 
 A run checks a pull request together with its base as it was at that moment.
 When the base moves on, or the pull request gets another base, no check starts:

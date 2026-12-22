@@ -4,8 +4,8 @@ The site holds two versions, each from a frozen Git archive: the latest release,
 ``main``, at ``v<version>/``, and the preview, ``develop``, at ``preview/``. Each
 installed package carries its own version's pages, so no earlier version is kept;
 the missing page sends a link into an earlier version's root to the same page of
-the latest release. The preview can be another commit of the repository, such as
-the merge of a pull request, to build it the same way before ``develop`` has it.
+the latest release. ``--merge BRANCH COMMIT`` builds the site as it will be once
+COMMIT, the merge of a pull request, is the head of that branch.
 """
 
 from __future__ import annotations
@@ -76,41 +76,30 @@ def build(
     branches: dict[str, str],
     output: Path,
     quarto: str = "quarto",
-    *,
-    preview_commit: str | None = None,
-    presentation_commit: str | None = None,
 ) -> None:
     """Stage both versions before exposing the combined publication.
 
-    The preview is ``preview_commit``, by default the head of ``develop``. ``presentation_commit``, by default the
-    commit checked out, states which folders of the pages moved.  Each is a full SHA: the build record names it,
-    so a branch, or the empty value of a variable that is not set, is refused.
+    ``branches`` has the commit of ``develop``, the preview, and of ``main``, the latest release.  Each is a full
+    SHA: the build record names it, so a branch, or the empty value of a variable that is not set, is refused.
+    The commit checked out states which folders of the pages moved.
     """
     _check_quarto_version(quarto)
     if output.exists():
         raise FileExistsError(output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    if preview_commit is None:
-        preview_commit = branches[DEVELOPMENT_REF]
-    if presentation_commit is None:
-        presentation_commit = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"],
-            cwd=Path(__file__).resolve().parents[1],
-            text=True,
-        ).strip()
-    for commit in (preview_commit, presentation_commit):
+    for name, commit in branches.items():
         if re.fullmatch(r"[0-9a-f]{40}", commit) is None:
-            raise ValueError(f"not a full commit SHA: {commit!r}")
+            raise ValueError(f"{name}: not a full commit SHA: {commit!r}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    presentation_commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"],
+        cwd=Path(__file__).resolve().parents[1],
+        text=True,
+    ).strip()
     with tempfile.TemporaryDirectory(
         prefix="scgsim-pages-", dir=output.parent
     ) as temporary:
         work = Path(temporary)
-        sources = _SourceCatalog(
-            branches,
-            work,
-            preview_commit,
-            presentation_commit,
-        )
+        sources = _SourceCatalog(branches, work, presentation_commit)
         sources.collect()
         site = _stage_publication(sources, work, quarto)
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -330,7 +319,6 @@ class _SourceCatalog:
 
     branches: dict[str, str]
     work: Path
-    preview_commit: str
     presentation_commit: str
     entries: list[_VersionEntry] = field(default_factory=list, init=False)
     sources: dict[str, Path] = field(default_factory=dict, init=False)
@@ -338,11 +326,13 @@ class _SourceCatalog:
 
     def collect(self) -> None:
         """Acquire the preview, then the latest release, which ``main`` must hold."""
-        preview = snapshot(self.preview_commit, self.work / "development")
+        preview = snapshot(self.branches[DEVELOPMENT_REF], self.work / "development")
         self.presentation = snapshot(
             self.presentation_commit, self.work / "presentation"
         )
-        self.add(preview, PREVIEW_SLUG, PREVIEW_LABELS[""], self.preview_commit)
+        self.add(
+            preview, PREVIEW_SLUG, PREVIEW_LABELS[""], self.branches[DEVELOPMENT_REF]
+        )
         stable = snapshot(self.branches[STABLE_REF], self.work / "stable")
         version = package_version(stable)
         self.add(stable, release_slug(version), version, self.branches[STABLE_REF])
@@ -615,18 +605,19 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--quarto", default="quarto")
     parser.add_argument(
-        "--preview-commit",
-        help="the commit of this repository to build as the preview; by default the head of develop",
+        "--merge",
+        nargs=2,
+        metavar=("BRANCH", "COMMIT"),
+        help="build as if COMMIT, which GitHub has, were the head of BRANCH, develop or main",
     )
-    parser.add_argument("--presentation-commit")
     arguments = parser.parse_args()
-    build(
-        resolve_branches(),
-        arguments.output,
-        arguments.quarto,
-        preview_commit=arguments.preview_commit,
-        presentation_commit=arguments.presentation_commit,
-    )
+    branches = resolve_branches()
+    if arguments.merge:
+        branch, commit = arguments.merge
+        if branch not in branches:
+            parser.error(f"--merge: the site is built from {' and '.join(branches)}")
+        branches[branch] = commit
+    build(branches, arguments.output, arguments.quarto)
 
 
 if __name__ == "__main__":

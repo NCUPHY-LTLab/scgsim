@@ -4,9 +4,9 @@ description: >-
   `$RUNNER_TEMP/scgsim-pages`. The code cells of the pages are not executed; the
   project's own render hook is, which renders the other language. Pages, the Nightly render
   and the check of a pull request all call this, so a pull request is built the
-  way Pages builds it after the merge. The preview is the head of `develop`; for
-  a pull request it is the merge commit GitHub made of the two, the state its
-  base would get. Run it after checking out SCGSim.
+  way Pages builds it after the merge: the merge commit GitHub made of the two
+  stands for the head of its base, of `main` in a promotion and otherwise of
+  `develop`. Run it after checking out SCGSim.
 
 runs:
   using: composite
@@ -26,9 +26,12 @@ runs:
     - name: Render the latest release and the preview without execution
       shell: bash
       run: |
-        preview=()
+        merge=()
         if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-          preview=(--preview-commit "$GITHUB_SHA")
+          # A pull request into another branch gets develop as its base once that branch is merged.
+          base=develop
+          if [[ "$GITHUB_BASE_REF" == main ]]; then base=main; fi
+          merge=(--merge "$base" "$GITHUB_SHA")
         fi
-        python scripts/build_docs_site.py "${preview[@]}" --output "$RUNNER_TEMP/scgsim-pages"
+        python scripts/build_docs_site.py "${merge[@]}" --output "$RUNNER_TEMP/scgsim-pages"
         ls "$RUNNER_TEMP/scgsim-pages"

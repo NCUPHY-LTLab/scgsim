@@ -54,7 +54,9 @@ SCGSim 的來源、封裝欄位、撰寫規則與術語，依照 [DOCS_STYLE.md]
 
 根目錄與 `/main/` 導向最新正式版，`/develop/` 導向預覽。找不到頁面時，任何其他版本根目錄之下的路徑（例如已安裝的較早版本或尚未發版的版本所產生的連結），會被導向最新正式版之下的同一路徑。切換版本時，若目前頁面存在就留在該頁，否則開啟該版本的首頁。兩個版本的選單相同：發布腳本會為每個語言專案寫入選單（`askr-versions.json`），渲染前寫一次、渲染後在頁面旁再寫一次；其中每個根目錄都相對於該專案的資料夾，這是 Askr 讀取它的方式。儲存庫中提交的 `askr-versions.json` 只供本機預覽使用。套件版本、內容修訂版本、呈現修訂版本、Askr 版本與分支，在產生的建置紀錄中是分開的欄位。
 
-pull request 在合併前由 `docs-smoke` 建置一次網站，使用的動作和 Pages 相同（`.github/actions/documentation-site`）：旁邊同樣是最新正式版，只有 `preview/` 不同：Pages 用的是 `develop` 的最新 commit，這裡用的是 GitHub 為這個 pull request 產生的合併 commit。草稿以外的每個 pull request 都會建置，不論 base 是哪個分支，只改文字的變更也一樣。頁面裡的程式碼區塊不會執行；`_quarto.yml` 的渲染掛鉤 `scripts/build_bilingual_docs.py` 會執行。推進到 `main` 的 pull request 也是建置成 `preview/`；新版本自己的 `v<version>/`，要到推進之後才由 Pages 第一次建置，所以工作流程結束後請開啟那個版本看一次。
+pull request 在合併前由 `docs-smoke` 建置一次網站，使用的動作和 Pages 相同（`.github/actions/documentation-site`），結果也和合併後 Pages 建置的相同：GitHub 為這個 pull request 產生的合併 commit，會當作 `develop` 的最新 commit，成為 `preview/`；推進到 `main` 時，則當作 `main` 的最新 commit，成為新的 `v<version>/`。草稿以外的每個 pull request 都會建置，只改文字的變更也一樣；目標是其他分支的，視為進入 `develop`。頁面裡的程式碼區塊不會執行；`_quarto.yml` 的渲染掛鉤 `scripts/build_bilingual_docs.py` 會執行。
+
+發布腳本會從 GitHub 下載來源，所以只能建置已經推送的 commit：`python scripts/build_docs_site.py --merge develop <commit> --output <folder>` 會把其中一個建置成預覽。還在本機的變更，請用 `quarto preview` 直接渲染專案。
 
 每次執行檢查的是 pull request 與當時的 base 合在一起的狀態。之後 base 有新的 commit，或 pull request 換了 base，都不會重新檢查；兩邊可能互相影響時，請再推送一次。
 
