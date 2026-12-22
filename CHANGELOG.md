@@ -23,8 +23,10 @@ heading decides which number of the version rises:
 - `scgsim[palace]` installs Gmsh 4 again. Gmsh 5.0.0, released on 2026-12-18,
   changed a call SCGSim uses, so with a new installation `mesh()` stopped with
   `private gmsh_mesh_worker exited with status 1`. SCGSim now requires
-  `gmsh<5`. If your project already has Gmsh 5, install this version and Gmsh
-  is replaced; meshes made with Gmsh 4 are not affected.
+  `gmsh<5`. If your project already has Gmsh 5, run `uv add` again with the tag
+  `v4.2.1` and the same extras, as [Upgrade SCGSim](docs/guides/upgrade.qmd)
+  shows; `uv sync` alone keeps the old tag and Gmsh 5. Meshes made with Gmsh 4
+  are not affected.
 
 ## 4.2.0
 
