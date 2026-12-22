@@ -19,6 +19,7 @@ from .problems import Problems
 
 _STARTS = (
     r"(?!(?<=\+)/-|(?<=-)/\+)/[^\s/\"'`]",  # /data/x, and not the slash of +/- or "/"
+    r"(?<=\S)/\s+\w",  # "/ data/x", and not the slash of a / b
     r"\\+[^\s\\]",  # \data\x and \\server\x
     r"(?<!http:)(?<!https:)//+[^\s/]",  # //server/x, which is no web address
     r"~[^/\\\s]*[/\\]",  # ~/x and ~me/x
@@ -32,7 +33,7 @@ _NOT_IN_A_NAME = r"""(?<![\w.%$°/\\])(?<![\w)\]}][)\]}>|'"+*-])"""
 _PATH = re.compile(
     r"^\s*/"
     rf"|{_NOT_IN_A_NAME}(?:{'|'.join(_STARTS)})"
-    r"""|(?:(?<![\w)\]}>])|(?<!\w)[rbfuRBFU]{1,2})["'`][/\\](?!["'`])"""  # "/x", r"/x" and "/ x"
+    r"""|(?<!\w)[rbfuRBFU]{1,2}["'`][/\\](?!["'`])"""  # r"/data/x"
     r"|:[/\\](?!/)"  # C:\x, and not https://
     r"|[/\\]\.\.(?:[/\\]|$)|(?<![\w.])\.\.[/\\]"  # Up a folder.
     r"|[/\\](?i:home|users)[/\\]"  # The next word is the name of a user.

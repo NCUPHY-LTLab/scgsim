@@ -6,6 +6,7 @@ A package goes to other people, so what SCGSim writes about the computer it ran 
 from __future__ import annotations
 
 import json
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
@@ -172,6 +173,23 @@ def test_a_path_of_a_computer_is_refused_wherever_it_is(own_sizes, tmp_path):
     assert [text for number, text in enumerate(texts) if str(number) not in named] == []
 
 
+def test_a_path_is_refused_after_any_mark_of_unicode(own_sizes, tmp_path):
+    """Such as the quotation marks of a language; only a mark of a unit or a name can have a slash of its own after it."""
+    marks = [
+        mark
+        for mark in map(chr, range(0x110000))
+        if unicodedata.category(mark)[0] in "PS" and mark not in "$%\u00b0_/"
+    ]
+    for path in ("/data/chip.gds", "/ data/chip.gds"):
+        texts = [f"sizes from {mark}{path}" for mark in marks]
+        changed = with_texts(own_sizes, tmp_path, texts)
+        refusal = changed.refusal(max_problems=len(texts))
+        assert {problem["code"] for problem in refusal.problems} == {
+            "not_allowed_value"
+        }
+        assert refusal.problem_count == len(texts) > 5000
+
+
 def test_a_name_that_is_a_path_is_refused(own_sizes, tmp_path):
     """A parameter can be a table by file."""
 
@@ -233,6 +251,7 @@ def test_a_text_that_is_no_path_of_a_computer_is_accepted(own_sizes, tmp_path):
         "../local/mesh-sizing.json",
         'sizes from r"/data/mesh-sizing.json"',
         'sizes from "/ data/mesh-sizing.json"',
+        "sizes from \u201c/ data/mesh-sizing.json\u201d",
         "sizes from /-data/mesh-sizing.json",
     ],
 )
