@@ -51,10 +51,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
   },
   "run": {
     "status": "completed",
-    "exit_code": 0,
     "stage": "solver",
     "solve_started": true,
-    "solver_exit_code": 0,
     "failure": null,
     "null_reasons": {"failure": "the run completed"}
   },
@@ -131,6 +129,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `physics` | 結果：[Electrostatic](#electrostatic)、[Eigenmode](#eigenmode) 或 [Driven](#driven)；沒有完成的計算，以及自適應掃頻沒有收斂的 Driven 計算，是 `null` |
 | `resources` | 時間、記憶體與行程（[見下](#resources)）；沒有完成的計算是 `null` |
 
+: {tbl-colwidths="[26,74]"}
+
 ### `source` {#source}
 
 | 欄位 | 意義 |
@@ -141,6 +141,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `handoff_scgsim_version` | 準備這次計算的 SCGSim |
 | `input_id` | 這次計算所用[輸入套件](../../guides/run-elsewhere.qmd#input-package)的 ID；沒有用輸入套件時是 `null` |
 | `input_scgsim_version` | 寫出那個套件的 SCGSim；沒有用輸入套件時是 `null` |
+
+: {tbl-colwidths="[38,62]"}
 
 ### `palace` {#palace}
 
@@ -153,29 +155,45 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `executable_sha256` | 腳本啟動的程式的 SHA-256：Palace 的啟動腳本，或 Palace 程式本身 |
 | `binary_sha256` | 實際求解的 Palace 程式的 SHA-256；啟動腳本沒有指出可以讀取的程式時是 `null` |
 
+: {tbl-colwidths="[32,68]"}
+
 ### `run` {#run}
 
 | 欄位 | 意義 |
 |---|---|
 | `status` | `completed`（完成）；`failed`（失敗）；或 `not_recorded`，表示執行資料夾裡沒有結束的紀錄 |
-| `exit_code` | 執行腳本的結束代碼 |
 | `stage` | 計算到達的最後一個階段：`node_check`（檢查節點）、`config_compatibility`（檢查 Palace 是否接受設定）或 `solver`（求解） |
 | `solve_started` | Palace 已經開始求解時是 `true` |
-| `solver_exit_code` | Palace 的結束代碼；沒有開始求解時是 `null` |
-| `failure` | 除非計算失敗，否則是 `null`。`cause` 是下表中的一個詞，`explanation` 用一句話說明。 |
+| `failure` | 計算為什麼失敗（[見下](#failure)）；沒有失敗時是 `null` |
+
+: {tbl-colwidths="[26,74]"}
 
 計算還沒開始、還沒結束，或在腳本來得及記錄之前就被終止（例如取消的作業立刻被終止）時，資料夾是 `not_recorded`；從資料夾分不出是哪一種。取消時來得及記錄的計算是 `failed`。
 
-| `failure.cause` | 發生了什麼 |
+#### `failure` {#failure}
+
+| 欄位 | 意義 |
 |---|---|
-| `node_check` | 有節點沒有通過[求解前的檢查](../../guides/run-elsewhere.qmd#node-check) |
-| `config_compatibility` | Palace 拒絕了設定，或它不是這次計算指定的 Palace |
-| `out_of_memory` | Slurm 回報作業用完了記憶體 |
-| `signal_killed` | Palace 被外部終止（結束代碼 137）；常見原因是記憶體不足，但沒有證明 |
-| `convergence_stop` | 計算正在被停止，或收到停止的要求，但沒有以完成的計算結束；`stop_reason` 會說明是哪一種 |
-| `solver_error` | Palace 以錯誤結束 |
-| `output_capture_error` | Palace 的輸出無法寫入記錄檔 |
-| `unknown` | 以上都不是 |
+| `cause` | 下表中的一個詞 |
+| `exit_code` | 失敗的那一步的結束代碼：檢查、Palace，或把 Palace 的輸出寫入記錄檔的程式。它不會是 0；沒有任何一步以錯誤結束，或不知道 Palace 自己的代碼時，是 `null`。 |
+| `explanation` | 用一句話說明原因 |
+
+: {tbl-colwidths="[24,76]"}
+
+| `cause` | 發生了什麼 | `exit_code` |
+|---|---|---|
+| `node_check` | 有節點沒有通過[求解前的檢查](../../guides/run-elsewhere.qmd#node-check) | 3 |
+| `config_compatibility` | Palace 拒絕了設定，或它不是這次計算指定的 Palace | 78；不是指定的 Palace 時是 4 |
+| `out_of_memory` | Slurm 回報作業用完了記憶體 | Palace 的代碼 |
+| `signal_killed` | Palace 被外部終止；常見原因是記憶體不足，但沒有證明 | 137 |
+| `convergence_stop` | 計算正在被停止，或收到停止的要求，但沒有以完成的計算結束；`stop_reason` 會說明是哪一種 | Palace 被停止時的結束代碼，必須強制終止時是 137；`reason_not_recorded` 時是 `null` |
+| `solver_error` | Palace 以錯誤結束 | Palace 的代碼 |
+| `output_capture_error` | Palace 的輸出無法寫入記錄檔 | 寫記錄檔的程式的代碼 |
+| `unknown` | 以上都不是：每一步都沒有錯誤，但缺少輸出檔，或輸入在計算期間改變了 | `null` |
+
+: {tbl-colwidths="[34,34,32]"}
+
+在收斂時停止的計算是 `completed`，所以這裡沒有它的結束代碼，雖然 Palace 被停止時並不是以 0 結束。
 
 ## `convergence` {#convergence}
 
@@ -189,6 +207,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `criteria` | 你宣告的條件（[見下](#criteria)）；沒有宣告時是空的 |
 | `passes` | 依序列出求解過的回合（[見下](#passes)）。`physics` 是最後一個回合的結果。 |
 
+: {tbl-colwidths="[32,68]"}
+
 判定與原因是兩件事。求解完上限允許的所有回合時，`stop_reason` 是 `pass_limit_reached`，判定則三種都有可能。請把兩者都顯示出來：`not_converged` 或 `not_declared` 的計算給出的電容，沒有人確認過它是否還在變化（[數值要連同什麼一起保存](../../guides/convergence-and-reports.qmd#interpret-for-scq-use)）。
 
 ### 計算為什麼停止 {#stop-reasons}
@@ -198,11 +218,13 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `converged` | 宣告的條件已經成立了足夠的回合，SCGSim 因此停止 Palace |
 | `pass_limit_reached` | 允許的回合都求解了。不細化的計算只有一個回合，也以此結束。 |
 | `ended_before_pass_limit` | Palace 在上限之前自行結束，例如達到它自己的誤差容許值（`amr_tolerance`） |
-| `run_failed` | Palace 以錯誤結束，或被終止 |
+| `run_failed` | 計算在求解期間或之後失敗；[`failure`](#failure) 會說明原因 |
 | `stop_escalated` | SCGSim 在收斂時停止 Palace，但 Palace 沒有及時結束而被強制終止；計算是 `failed` |
 | `runner_terminated` | 排程器或人要求計算結束，計算先結束了 Palace |
 | `reason_not_recorded` | 監看收斂的程式結束時沒有留下紀錄，所以不知道原因 |
 | `not_started` | 計算在求解前的檢查就結束了 |
+
+: {tbl-colwidths="[39,61]"}
 
 `not_recorded` 的計算，`verdict` 與 `stop_reason` 是 `null`，`passes` 是空的：沒有結束的紀錄，就無法證明資料夾裡的回合屬於這次計算。
 
@@ -217,6 +239,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `threshold` | 門檻。等於門檻時條件也成立；只有 `s_matrix` 必須低於門檻。 |
 | `threshold_unit` | `threshold` 與 `measured` 的單位：`percent`，或數值的單位 |
 
+: {tbl-colwidths="[26,74]"}
+
 ### `passes` {#passes}
 
 | 欄位 | 意義 |
@@ -225,6 +249,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `element_count` | 網格元素的數量 |
 | `unknown_count` | Palace 求解的未知數數量（自由度） |
 | `tracked` | 每個條件一筆，所以沒有宣告條件時是空的；失敗的計算是 `null` |
+
+: {tbl-colwidths="[26,74]"}
 
 `tracked` 的每一筆有條件的名稱 `criterion`、它在這個回合是否成立 `holds`，以及它的 `values`。每個數值有名稱 `name`（例如 `C[pad][pad]`）、數值本身 `value`、拿來和門檻比較的 `measured`，以及是否成立 `holds`。比較變化的條件，第 1 個回合的 `measured` 是 `null`，因為前面沒有回合。對 `s_matrix`，`value` 是整段掃頻中最大的幅值，`measured` 是所有頻率中最大的變化。
 
@@ -238,6 +264,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `capacitance_farad` | F | 求解得到的 Maxwell 電容矩陣 |
 | `surface_correction` | | Surface-EPR 修正；沒有套用時是 `null` |
 
+: {tbl-colwidths="[36,10,54]"}
+
 `surface_correction` 列出每個表面在[修正](palace-electrostatic-sgb.qmd#electrostatic-surface-correction)前後的值。`record_sha256` 指出套用的是哪一份修正紀錄。`surfaces` 的每一筆有：
 
 | 欄位 | 單位 | 意義 |
@@ -248,6 +276,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `factor` | 1 | 修正係數；`kept_raw` 時是 `null`，並附原因 |
 | `solved_energy_matrix_farad` | F | 求解得到的表面能量矩陣 |
 | `corrected_energy_matrix_farad` | F | 修正後的矩陣；`replaced` 時是 `null`，`kept_raw` 時等於求解值 |
+
+: {tbl-colwidths="[48,10,42]"}
 
 把各端子的電壓寫成向量 $v$，表面的矩陣 $M$ 給出其中的電能 $\tfrac12 v^\mathsf{T} M v$。除以 $\tfrac12 v^\mathsf{T} C v$（$C$ 是電容矩陣），就是這個表面的參與比。
 
@@ -263,6 +293,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `junctions` | | 每個接面或其他電感薄片的 `name` 與 `participation`：它的電感中的能量除以模態的電能。正負號照 Palace 的輸出。 |
 | `interfaces` | | plan 有 Surface EPR 時，每個表面的參與比 |
 
+: {tbl-colwidths="[29,10,61]"}
+
 `interfaces` 的每一筆有：
 
 | 欄位 | 單位 | 意義 |
@@ -274,6 +306,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `film_relative_permittivity` | 1 | 薄膜的相對介電常數 |
 | `film_loss_tangent` | 1 | 薄膜的損耗正切；沒有給時是 `null` |
 
+: {tbl-colwidths="[44,10,46]"}
+
 ## Driven 計算的 `physics` {#driven}
 
 欄位的名稱與順序和 SCNSim 的結果文件相同，所以同一個網頁可以顯示兩者的 S 參數。
@@ -284,6 +318,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `ports` | Ω | 每個埠的 `id` 與參考阻抗 `reference_impedance_ohm`，順序與列、行相同。沒有單一參考阻抗的埠（例如波導埠）是 `null`；SCGSim 目前求解的埠都有。 |
 | `frequencies_hertz` | Hz | 掃頻的各個頻率 |
 | `s_real`、`s_imag` | 1 | S 矩陣。`s_real[f][i][j]` 是在頻率 `f`、波從埠 `j` 進入時，從埠 `i` 出來的波的實部，索引從 0 開始。 |
+
+: {tbl-colwidths="[32,10,58]"}
 
 ### 相位的正負號 {#phase}
 
@@ -300,6 +336,8 @@ SCNSim 寫的是 `exp(-i*omega*t)`。要把兩者畫在同一張圖，請把其�
 | `peak_process_memory_byte` | B | 一個 Palace 行程的記憶體用量峰值，取最高的那一個 |
 | `process_count` | | MPI 行程的數量 |
 | `threads_per_process` | | 每個行程的 OpenMP 執行緒數量 |
+
+: {tbl-colwidths="[42,10,48]"}
 
 ## 經常是 null 的欄位 {#often-null}
 

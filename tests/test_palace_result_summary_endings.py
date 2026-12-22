@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import sys
 from pathlib import Path
@@ -27,15 +28,18 @@ from palace_stop_support import (
     start_script,
     wait_for,
 )
+from test_palace_pinned_palace import palace_on, pin_of, prepared
 
 from scgsim.contracts.palace_run_folder import (
     CONVERGENCE_RUNNER,
     HANDOFF_METADATA,
+    MESH,
     NATIVE_METADATA,
     OUTPUT_DIR,
     RETURNED_RECEIPT,
     RUN_METADATA,
     output_table,
+    read_json,
 )
 from scgsim.palace import resolve_palace_result, write_result_summary
 
@@ -44,6 +48,8 @@ pytestmark = pytest.mark.skipif(
     reason="the runner's stop is checked through /proc",
 )
 
+STOPPED_AFTER_4 = [0.05, 0.05, 0.05, LONG_S, 0.05, 0.05]
+"""The passes of a run SCGSim stops at convergence: it has converged at pass 4 and would refine for a minute."""
 NO_RECORD = (
     "the run folder has no record of an end: the run was not started, has not ended, or was ended before its "
     "script could record it"
@@ -74,6 +80,17 @@ def outcome(summary: dict) -> tuple:
     )
 
 
+def failure_of(summary: dict) -> tuple:
+    """Why the run failed and the exit code of the step that did."""
+    failure = summary["run"]["failure"]
+    return (failure["cause"], failure["exit_code"])
+
+
+def no_code_reason(summary: dict) -> str:
+    """Why the failure has no exit code."""
+    return summary["run"]["failure"]["null_reasons"]["exit_code"]
+
+
 # ---- Completed runs: the verdict and the reason are two things -----------------------------------------------
 
 
@@ -98,7 +115,7 @@ def test_the_pass_limit_is_a_reason_and_not_a_verdict(
 
 def test_a_run_stopped_at_convergence_says_so(tmp_path):
     """SCGSim ends Palace after pass 4: the reason is the convergence, and passes 5 and 6 are not there."""
-    run = prepared_run(tmp_path, refine_s=[0.05, 0.05, 0.05, LONG_S, 0.05, 0.05])
+    run = prepared_run(tmp_path, refine_s=STOPPED_AFTER_4)
     assert run_script(run) == 0, run.log
     summary = summary_of(run, tmp_path)
     assert outcome(summary) == ("completed", "converged", "converged")
@@ -132,12 +149,11 @@ def test_a_solver_that_fails_gives_its_exit_code_and_no_results(tmp_path, proble
     assert outcome(summary) == ("failed", "not_converged", "run_failed")
     assert summary["run"] == {
         "status": "failed",
-        "exit_code": 2,
         "stage": "solver",
         "solve_started": True,
-        "solver_exit_code": 2,
         "failure": {
             "cause": "solver_error",
+            "exit_code": 2,
             "explanation": summary["run"]["failure"]["explanation"],
         },
     }
@@ -160,8 +176,7 @@ def test_a_solver_killed_from_outside_is_failed(tmp_path):
     assert finish_script(run, process) == 137
     summary = summary_of(run, tmp_path)
     assert outcome(summary) == ("failed", "not_converged", "run_failed")
-    assert summary["run"]["solver_exit_code"] == 137
-    assert summary["run"]["failure"]["cause"] in ("signal_killed", "out_of_memory")
+    assert failure_of(summary) == ("signal_killed", 137)
     no_results(summary, "the run failed")
 
 
@@ -175,18 +190,12 @@ def test_a_configuration_palace_refuses_never_started_the_solve(tmp_path):
     palace.write_text(
         text.replace(accepts, accepts.replace("return 0", "return 1")), encoding="utf-8"
     )
-    exit_code = run_script(run)
+    assert run_script(run) == 78
     summary = summary_of(run, tmp_path)
     assert outcome(summary) == ("failed", "not_converged", "not_started")
     ended = summary["run"]
-    assert (ended["exit_code"], ended["stage"], ended["solve_started"]) == (
-        exit_code,
-        "config_compatibility",
-        False,
-    )
-    assert ended["solver_exit_code"] is None
-    assert ended["null_reasons"] == {"solver_exit_code": "the solve was not started"}
-    assert ended["failure"]["cause"] == "config_compatibility"
+    assert (ended["stage"], ended["solve_started"]) == ("config_compatibility", False)
+    assert failure_of(summary) == ("config_compatibility", 78)
     assert summary["convergence"]["passes"] == []
 
 
@@ -198,16 +207,14 @@ def test_a_node_that_failed_its_check_is_not_named(tmp_path):
     assert "node17" in run.log
     summary = summary_of(run, tmp_path)
     assert outcome(summary) == ("failed", "not_converged", "not_started")
-    assert (summary["run"]["exit_code"], summary["run"]["stage"]) == (3, "node_check")
-    assert summary["run"]["failure"]["cause"] == "node_check"
+    assert summary["run"]["stage"] == "node_check"
+    assert failure_of(summary) == ("node_check", 3)
     assert "node17" not in (tmp_path / "summary.json").read_text(encoding="utf-8")
 
 
 def test_a_solver_that_ignores_the_stop_is_escalated(tmp_path):
     """The run had converged and Palace had to be killed: the verdict stays, the run failed."""
-    run = prepared_run(
-        tmp_path, ignore_sigterm=True, refine_s=[0.05, 0.05, 0.05, LONG_S, 0.05, 0.05]
-    )
+    run = prepared_run(tmp_path, ignore_sigterm=True, refine_s=STOPPED_AFTER_4)
     runner = run.root / CONVERGENCE_RUNNER
     # The real runner with its wait shortened, so the test does not wait the minute out.
     runner.write_text(
@@ -222,13 +229,13 @@ def test_a_solver_that_ignores_the_stop_is_escalated(tmp_path):
     )
     summary = summary_of(run, tmp_path)
     assert outcome(summary) == ("failed", "converged", "stop_escalated")
-    assert summary["run"]["failure"]["cause"] == "convergence_stop"
+    assert failure_of(summary) == ("convergence_stop", 137)
     no_results(summary, "the run failed")
 
 
 def test_a_run_told_to_end_says_who_ended_it(tmp_path):
-    """SIGTERM during a solve, as ``scancel`` or a time limit gives time for: ``runner_terminated``."""
-    run = prepared_run(tmp_path, refine_s=[LONG_S] * 6)
+    """SIGTERM during a solve, as ``scancel`` or a time limit gives time for; Palace's wrapper then ends with 143."""
+    run = prepared_run(tmp_path, refine_s=[LONG_S] * 6, behind_wrapper=True)
     process = start_script(run)
     pids = read_pids(run.pids_path)
     wait_for(run.root / OUTPUT_DIR / "iteration1")
@@ -236,10 +243,11 @@ def test_a_run_told_to_end_says_who_ended_it(tmp_path):
     assert finish_script(run, process) != 0
     summary = summary_of(run, tmp_path)
     assert outcome(summary) == ("failed", "not_converged", "runner_terminated")
+    assert failure_of(summary) == ("convergence_stop", 143)
 
 
 def test_a_runner_that_left_no_record_of_the_end_is_said(tmp_path):
-    """The runner is killed: the run failed, and why Palace stopped is not recorded."""
+    """The runner is killed: why Palace stopped is not recorded, and the 137 in the receipt is the runner's."""
     run = prepared_run(tmp_path, refine_s=[LONG_S] * 6)
     process = start_script(run)
     pids = read_pids(run.pids_path)
@@ -247,7 +255,79 @@ def test_a_runner_that_left_no_record_of_the_end_is_said(tmp_path):
     os.kill(pids["runner"], signal.SIGKILL)
     assert finish_script(run, process) != 0
     summary = summary_of(run, tmp_path)
+    assert read_json(run.root / RETURNED_RECEIPT)["solver_exit_code"] == 137
     assert outcome(summary) == ("failed", "not_converged", "reason_not_recorded")
+    assert failure_of(summary) == ("convergence_stop", None)
+    assert "watches the convergence" in no_code_reason(summary)
+
+
+def test_a_palace_that_is_not_the_expected_one_gives_the_code_of_that_check(tmp_path):
+    """The script exits 4 for another Palace than the one the handoff pins."""
+    host = palace_on(tmp_path)
+    other = pin_of(host, "binary", binary_sha256="0" * 64, executable_sha256="0" * 64)
+    run = prepared(host, "pinned", "binary", other)
+    assert run_script(run) == 4
+    assert failure_of(summary_of(run, tmp_path)) == ("config_compatibility", 4)
+
+
+def test_a_job_out_of_memory_gives_the_solver_s_code(tmp_path):
+    """Slurm's own line in the log names the cause; the code is what the solve ended with."""
+    killed = "slurmstepd: error: Detected 1 oom_kill event in StepId=4242.0"
+    run = prepared_run(
+        tmp_path, profile="slurm-single-node", fail_after=2, logs=[killed] * 6
+    )
+    assert run_script(run) == 2
+    assert failure_of(summary_of(run, tmp_path)) == ("out_of_memory", 2)
+
+
+@pytest.mark.parametrize(
+    ("step", "refine_s"),
+    [("dry run", None), ("solve", None), ("solve", STOPPED_AFTER_4)],
+    ids=["dry run", "solve", "solve stopped at convergence"],
+)
+@pytest.mark.parametrize("code", [1, 137])
+def test_a_log_that_could_not_be_written_gives_the_code_of_its_writer(
+    tmp_path, step, refine_s, code
+):
+    """Palace ended well, or was stopped by SCGSim: the failure and its code are those of ``tee``, killed or not."""
+    run = prepared_run(tmp_path, refine_s=refine_s)
+    write_failing_tee(tmp_path / "bin", call=1 if step == "dry run" else 2, code=code)
+    assert run_script(run) != 0
+    summary = summary_of(run, tmp_path)
+    assert summary["run"]["solve_started"] is (step == "solve")
+    assert failure_of(summary) == ("output_capture_error", code)
+
+
+@pytest.mark.parametrize("refine_s", [[0.3] * 6, STOPPED_AFTER_4])
+def test_a_run_whose_input_changed_has_no_failed_step(tmp_path, refine_s):
+    """The mesh changed on the other computer: Palace made no error, also when SCGSim stopped it at convergence.
+
+    The folder is read with the prepared mesh in it, as when the results are laid over the prepared folder.
+    """
+    run = prepared_run(tmp_path, refine_s=refine_s)
+    mesh = run.root / MESH
+    prepared_mesh = mesh.read_bytes()
+    process = start_script(run)
+    wait_for(run.root / OUTPUT_DIR / "iteration2")
+    mesh.write_bytes(prepared_mesh + b"\n")
+    assert finish_script(run, process) != 0
+    mesh.write_bytes(prepared_mesh)
+    summary = summary_of(run, tmp_path)
+    assert summary["run"]["status"] == "failed"
+    assert failure_of(summary) == ("unknown", None)
+    assert "an input changed" in no_code_reason(summary)
+
+
+def write_failing_tee(folder: Path, *, call: int, code: int) -> None:
+    """A ``tee`` that copies as the real one and ends its ``call``-th use, 1 the dry run and 2 the solve, with ``code``."""
+    calls = folder / "tee.calls"
+    tee = folder / "tee"
+    tee.write_text(
+        f'#!/bin/sh\necho >> "{calls}"\ncall=$(wc -l < "{calls}")\n{shutil.which("tee")} "$@"\n'
+        f'if [ "$call" -eq {call} ]; then exit {code}; fi\n',
+        encoding="utf-8",
+    )
+    tee.chmod(0o755)
 
 
 # ---- Folders without a record of an end ------------------------------------------------------------------------

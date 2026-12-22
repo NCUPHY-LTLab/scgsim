@@ -149,7 +149,6 @@ class SummaryRun(_Nullable):
             "ended (a cancelled job) before its script could record it."
         ),
     ]
-    exit_code: Annotated[int | None, Doc("The exit code of the run script.")]
     stage: Annotated[
         ExecutionStage | None,
         Doc(
@@ -158,14 +157,21 @@ class SummaryRun(_Nullable):
         ),
     ]
     solve_started: Annotated[bool | None, Doc("Whether Palace was started to solve.")]
-    solver_exit_code: Annotated[int | None, Doc("The exit code of Palace's solve.")]
     failure: Annotated[RunFailure | None, Doc("Why a failed run failed.")]
 
 
-class RunFailure(TypedDict):
+class RunFailure(_Nullable):
     """Why a run failed."""
 
     cause: FailureCategory
+    exit_code: Annotated[
+        int | None,
+        Minimum(1),
+        Doc(
+            "The exit code of the step that failed: the check, Palace, or the program that writes Palace's output "
+            "to the log. Null when no step ended with an error, or when Palace's own code is not known."
+        ),
+    ]
     explanation: Annotated[str, Doc("The cause as a sentence.")]
 
 

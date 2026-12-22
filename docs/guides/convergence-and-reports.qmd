@@ -258,7 +258,7 @@ run). Of `s_real`, only the first frequency is shown:
 ```json
 {
   "schema": "scgsim.palace.result-summary.v1",
-  "run": {"status": "completed", "exit_code": 0},
+  "run": {"status": "completed", "solve_started": true},
   "convergence": {
     "verdict": "not_declared",
     "stop_reason": "pass_limit_reached",

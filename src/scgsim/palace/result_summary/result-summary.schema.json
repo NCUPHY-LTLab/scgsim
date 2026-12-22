@@ -206,9 +206,16 @@
       "description": "Why a run failed.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["cause", "explanation"],
+      "required": ["cause", "exit_code", "explanation"],
       "properties": {
+        "null_reasons": {
+          "description": "Why each null field of this record is null, by the field's name.",
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "minProperties": 1
+        },
         "cause": {"enum": ["node_check", "config_compatibility", "out_of_memory", "signal_killed", "convergence_stop", "solver_error", "output_capture_error", "unknown"]},
+        "exit_code": {"description": "The exit code of the step that failed: the check, Palace, or the program that writes Palace's output to the log. Null when no step ended with an error, or when Palace's own code is not known.", "type": ["integer", "null"], "minimum": 1},
         "explanation": {"description": "The cause as a sentence.", "type": "string"}
       }
     },
@@ -367,7 +374,7 @@
       "description": "How the run ended.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "exit_code", "stage", "solve_started", "solver_exit_code", "failure"],
+      "required": ["status", "stage", "solve_started", "failure"],
       "properties": {
         "null_reasons": {
           "description": "Why each null field of this record is null, by the field's name.",
@@ -376,10 +383,8 @@
           "minProperties": 1
         },
         "status": {"description": "not_recorded: the folder has no record of an end. The run was not started, has not ended, or was ended (a cancelled job) before its script could record it.", "enum": ["completed", "failed", "not_recorded"]},
-        "exit_code": {"description": "The exit code of the run script.", "type": ["integer", "null"]},
         "stage": {"description": "The last stage the run reached: the check of the nodes, the check that Palace takes the configuration, or the solve.", "enum": ["node_check", "config_compatibility", "solver", null]},
         "solve_started": {"description": "Whether Palace was started to solve.", "type": ["boolean", "null"]},
-        "solver_exit_code": {"description": "The exit code of Palace's solve.", "type": ["integer", "null"]},
         "failure": {
           "description": "Why a failed run failed.",
           "oneOf": [

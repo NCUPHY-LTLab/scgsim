@@ -8,9 +8,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from importlib.metadata import version
-from typing import Any, cast
+from typing import Any, assert_never, cast
 
 from scgsim.contracts.palace_run_folder import SourceInput
+from scgsim.palace.results.convergence import SolverEnd
+from scgsim.palace.results.inspection_records import PalaceFailureDiagnosis
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.unfinished_run import UnfinishedRunData
 from scgsim.refusal import internal
@@ -39,6 +41,15 @@ _NO_RECEIPT = (
     "script could record it"
 )
 _NOT_CHECKED = "the run ended before its script looked at Palace"
+_NO_STEP_FAILED = (
+    "no step ended with an error; the run failed because its files are not those of a complete run: an output is "
+    "missing, or an input changed while it ran"
+)
+_RUNNER_LOST = (
+    "the program that watches the convergence ended without recording how Palace ended, so Palace's exit code is "
+    "not known"
+)
+_PALACE_ENDED_WELL = "Palace ended with exit code 0, which is no error"
 
 
 def result_summary(run: ResolvedRunData | UnfinishedRunData) -> ResultSummary:
@@ -139,22 +150,15 @@ def _run(run: ResolvedRunData | UnfinishedRunData) -> SummaryRun:
         return why.attached(
             {
                 "status": "not_recorded",
-                "exit_code": why.null("exit_code", _NO_RECEIPT),
                 "stage": why.null("stage", _NO_RECEIPT),
                 "solve_started": why.null("solve_started", _NO_RECEIPT),
-                "solver_exit_code": why.null("solver_exit_code", _NO_RECEIPT),
                 "failure": why.null("failure", _NO_RECEIPT),
             }
         )
-    started = receipt["solver_invoked"]
     ended: SummaryRun = {
         "status": "completed" if isinstance(run, ResolvedRunData) else "failed",
-        "exit_code": receipt["exit_code"],
         "stage": receipt["execution_stage"],
-        "solve_started": started,
-        "solver_exit_code": receipt["solver_exit_code"]
-        if started
-        else why.null("solver_exit_code", "the solve was not started"),
+        "solve_started": receipt["solver_invoked"],
         "failure": why.null("failure", "the run completed")
         if isinstance(run, ResolvedRunData)
         else _failure(run),
@@ -166,7 +170,36 @@ def _failure(run: UnfinishedRunData) -> RunFailure:
     """Why the run failed, in the diagnosis's own fixed words; its evidence names computers and is left out."""
     if run.failure is None:
         raise ValueError(internal("a failed run has no diagnosis"))
-    return {"cause": run.failure.category, "explanation": run.failure.summary}
+    why = NullReasons()
+    failure: RunFailure = {
+        "cause": run.failure.category,
+        "exit_code": _failed_step_exit_code(run.failure, run.solver_end, why),
+        "explanation": run.failure.summary,
+    }
+    return why.attached(failure)
+
+
+def _failed_step_exit_code(
+    failure: PalaceFailureDiagnosis, end: SolverEnd, why: NullReasons
+) -> int | None:
+    """The code the receipt records for the step the cause names, null when that says nothing about the failure.
+
+    The receipt's own ``exit_code`` is not it: for a run stopped at convergence that is the code of the stop, and
+    for one whose files were not complete it is 0.
+    """
+    match failure.category:
+        case "node_check" | "config_compatibility":
+            return failure.preflight_exit_code
+        case "output_capture_error":
+            return failure.tee_exit_code
+        case "unknown":
+            return why.null("exit_code", _NO_STEP_FAILED)
+        case "solver_error" | "signal_killed" | "out_of_memory" | "convergence_stop":
+            if end.ending == "not_recorded":
+                return why.null("exit_code", _RUNNER_LOST)
+            return failure.solver_exit_code or why.null("exit_code", _PALACE_ENDED_WELL)
+        case _:
+            assert_never(failure.category)
 
 
 def _resources(run: ResolvedRunData) -> SummaryResources:

@@ -63,10 +63,8 @@ file without spaces and line breaks.
   },
   "run": {
     "status": "completed",
-    "exit_code": 0,
     "stage": "solver",
     "solve_started": true,
-    "solver_exit_code": 0,
     "failure": null,
     "null_reasons": {"failure": "the run completed"}
   },
@@ -156,6 +154,8 @@ A website can check a file with it before showing it.
 | `physics` | The results: [Electrostatic](#electrostatic), [Eigenmode](#eigenmode) or [Driven](#driven); `null` for a run that did not complete, and for a Driven run whose adaptive sweep did not converge |
 | `resources` | Time, memory and processes ([below](#resources)); `null` for a run that did not complete |
 
+: {tbl-colwidths="[26,74]"}
+
 ### `source` {#source}
 
 | Field | Meaning |
@@ -166,6 +166,8 @@ A website can check a file with it before showing it.
 | `handoff_scgsim_version` | The SCGSim that prepared the run |
 | `input_id` | The ID of the [input package](../../guides/run-elsewhere.qmd#input-package) the run was prepared from; `null` without one |
 | `input_scgsim_version` | The SCGSim that wrote that package; `null` without one |
+
+: {tbl-colwidths="[38,62]"}
 
 ### `palace` {#palace}
 
@@ -179,32 +181,49 @@ are `null` for a run that ended before that check.
 | `executable_sha256` | The SHA-256 of the program the script started: Palace's launcher script or the Palace program |
 | `binary_sha256` | The SHA-256 of the Palace program that solves; `null` when a launcher script did not name one it could be read from |
 
+: {tbl-colwidths="[32,68]"}
+
 ### `run` {#run}
 
 | Field | Meaning |
 |---|---|
 | `status` | `completed`; `failed`; or `not_recorded`, when the run folder has no record of an end |
-| `exit_code` | The exit code of the run script |
 | `stage` | The last stage the run reached: `node_check` (the check of the nodes), `config_compatibility` (the check that Palace takes the configuration) or `solver` (the solve) |
 | `solve_started` | `true` when Palace was started to solve |
-| `solver_exit_code` | The exit code of Palace; `null` when the solve was not started |
-| `failure` | `null` unless the run failed. `cause` is one of the words below and `explanation` says it in a sentence. |
+| `failure` | Why the run failed ([below](#failure)); `null` unless it failed |
+
+: {tbl-colwidths="[26,74]"}
 
 A folder is `not_recorded` when its run has not started, has not ended, or was
 ended before the script could write how, as when a cancelled job is killed at
 once. The folder does not tell these apart. A run that was cancelled and had
 time to record it is `failed`.
 
-| `failure.cause` | What happened |
+#### `failure` {#failure}
+
+| Field | Meaning |
 |---|---|
-| `node_check` | A node failed the [check before the solve](../../guides/run-elsewhere.qmd#node-check) |
-| `config_compatibility` | Palace refused the configuration, or it was not the Palace the run was prepared for |
-| `out_of_memory` | Slurm reported that the job ran out of memory |
-| `signal_killed` | Palace was killed from outside (exit code 137); running out of memory is a common reason and is not proven |
-| `convergence_stop` | The run was being stopped, or was told to stop, and did not end as a completed run; `stop_reason` says which |
-| `solver_error` | Palace ended with an error |
-| `output_capture_error` | Palace's output could not be written to the log |
-| `unknown` | None of these |
+| `cause` | One of the words below |
+| `exit_code` | The exit code of the step that failed: the check, Palace, or the program that writes Palace's output to the log. It is never 0, and `null` when no step ended with an error or Palace's own code is not known. |
+| `explanation` | The cause in a sentence |
+
+: {tbl-colwidths="[24,76]"}
+
+| `cause` | What happened | `exit_code` |
+|---|---|---|
+| `node_check` | A node failed the [check before the solve](../../guides/run-elsewhere.qmd#node-check) | 3 |
+| `config_compatibility` | Palace refused the configuration, or it was not the Palace the run was prepared for | 78, or 4 for another Palace |
+| `out_of_memory` | Slurm reported that the job ran out of memory | Palace's |
+| `signal_killed` | Palace was killed from outside; running out of memory is a common reason and is not proven | 137 |
+| `convergence_stop` | The run was being stopped, or was told to stop, and did not end as a completed run; `stop_reason` says which | The one Palace ended with when it was stopped, 137 when it had to be killed; `null` for `reason_not_recorded` |
+| `solver_error` | Palace ended with an error | Palace's |
+| `output_capture_error` | Palace's output could not be written to the log | That of the program that writes the log |
+| `unknown` | None of these: every step ended without an error, but an output is missing or an input changed while the run went on | `null` |
+
+: {tbl-colwidths="[34,34,32]"}
+
+A run stopped at convergence is `completed`, so it has no exit code here,
+although Palace itself does not end with 0 when it is stopped.
 
 ## `convergence` {#convergence}
 
@@ -217,6 +236,8 @@ time to record it is `failed`.
 | `passes_in_a_row` | How many passes in a row every criterion must hold (`minimum_converged_passes`) |
 | `criteria` | The criteria you declared ([below](#criteria)); empty when you declared none |
 | `passes` | The passes solved, in order ([below](#passes)). `physics` holds the results of the last one. |
+
+: {tbl-colwidths="[32,68]"}
 
 The verdict and the reason are two things. A run that solved every pass its
 limit allows has `stop_reason` `pass_limit_reached`, and its verdict can be any
@@ -231,11 +252,13 @@ run is a number whose change nobody checked
 | `converged` | SCGSim stopped Palace because the declared criteria had held for enough passes |
 | `pass_limit_reached` | Every allowed pass was solved. A run without refinement has one pass and ends here. |
 | `ended_before_pass_limit` | Palace ended by itself before the limit, as it does when its own error tolerance (`amr_tolerance`) is met |
-| `run_failed` | Palace ended with an error or was killed |
+| `run_failed` | The run failed during the solve or after it; [`failure`](#failure) says how |
 | `stop_escalated` | SCGSim stopped Palace at convergence, but Palace did not end in time and was killed; the run is `failed` |
 | `runner_terminated` | The run was told to end, by the scheduler or a person, and ended Palace first |
 | `reason_not_recorded` | The program that watches the convergence ended without a record, so the reason is not known |
 | `not_started` | The run ended in a check before the solve |
+
+: {tbl-colwidths="[39,61]"}
 
 For a run that is `not_recorded`, `verdict` and `stop_reason` are `null` and
 `passes` is empty: without a record of the end, nothing shows that the passes in
@@ -252,6 +275,8 @@ the folder are the run's.
 | `threshold` | The threshold. A criterion holds up to and including it; `s_matrix` holds only below it. |
 | `threshold_unit` | The unit of `threshold` and of `measured`: `percent`, or the unit of the value |
 
+: {tbl-colwidths="[26,74]"}
+
 ### `passes` {#passes}
 
 | Field | Meaning |
@@ -260,6 +285,8 @@ the folder are the run's.
 | `element_count` | The mesh elements |
 | `unknown_count` | The unknowns Palace solved for (degrees of freedom) |
 | `tracked` | One entry per criterion, so none when you declared none; `null` for a run that failed |
+
+: {tbl-colwidths="[26,74]"}
 
 Each entry of `tracked` has the name of the `criterion`, whether it `holds` at
 this pass, and its `values`. A value has a `name` such as `C[pad][pad]`, the
@@ -278,6 +305,8 @@ sweep, and `measured` the largest change at any frequency.
 | `capacitance_farad` | F | The Maxwell capacitance matrix, as solved |
 | `surface_correction` | | The Surface-EPR correction; `null` when none was applied |
 
+: {tbl-colwidths="[36,10,54]"}
+
 `surface_correction` gives each surface before and after the
 [correction](palace-electrostatic-sgb.qmd#electrostatic-surface-correction).
 `record_sha256` names the correction record that was applied. Each entry of
@@ -291,6 +320,8 @@ sweep, and `measured` the largest change at any frequency.
 | `factor` | 1 | The correction factor; `null` for `kept_raw`, with the reason |
 | `solved_energy_matrix_farad` | F | The energy matrix of the surface, as solved |
 | `corrected_energy_matrix_farad` | F | The same after the correction; `null` for `replaced`. For `kept_raw` it is the solved one. |
+
+: {tbl-colwidths="[48,10,42]"}
 
 With the terminal voltages as the vector $v$, a matrix $M$ of a surface gives
 the electric energy in it, $\tfrac12 v^\mathsf{T} M v$. Divided by
@@ -309,6 +340,8 @@ surface's participation.
 | `junctions` | | For each junction or other inductive sheet, its `name` and its `participation`: the energy in its inductance over the mode's electric energy. The sign is Palace's. |
 | `interfaces` | | The participation of each surface, when the plan has Surface EPR |
 
+: {tbl-colwidths="[29,10,61]"}
+
 Each entry of `interfaces` has:
 
 | Field | Unit | Meaning |
@@ -319,6 +352,8 @@ Each entry of `interfaces` has:
 | `film_thickness_meter` | m | The thickness of the film that was assumed |
 | `film_relative_permittivity` | 1 | Its relative permittivity |
 | `film_loss_tangent` | 1 | Its loss tangent; `null` when none was given |
+
+: {tbl-colwidths="[44,10,46]"}
 
 ## `physics` of a Driven run {#driven}
 
@@ -331,6 +366,8 @@ page can show the S-parameters of both.
 | `ports` | Ω | The `id` of each port and its `reference_impedance_ohm`, in the order of the rows and columns. The impedance is `null` for a port without a single one, such as a wave port; the ports SCGSim solves today all have one. |
 | `frequencies_hertz` | Hz | The frequencies of the sweep |
 | `s_real`, `s_imag` | 1 | The S-matrix. `s_real[f][i][j]` is the real part at frequency `f` of the wave out of port `i` for a wave into port `j`, counted from 0. |
+
+: {tbl-colwidths="[32,10,58]"}
 
 ### The sign of the phase {#phase}
 
@@ -352,6 +389,8 @@ every `s_imag` of one of them.
 | `peak_process_memory_byte` | B | The peak memory of one Palace process, of the one where it was highest |
 | `process_count` | | The MPI processes |
 | `threads_per_process` | | The OpenMP threads of each process |
+
+: {tbl-colwidths="[42,10,48]"}
 
 ## Fields that are often null {#often-null}
 

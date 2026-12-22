@@ -82,10 +82,8 @@ def test_the_source_and_the_palace_are_the_run_s(solved):
     assert summary["palace"]["executable_sha256"] == observed["executable_sha256"]
     assert summary["run"] == {
         "status": "completed",
-        "exit_code": 0,
         "stage": "solver",
         "solve_started": True,
-        "solver_exit_code": receipt["solver_exit_code"],
         "failure": None,
         "null_reasons": {"failure": "the run completed"},
     }
