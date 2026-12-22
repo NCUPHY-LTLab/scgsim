@@ -357,7 +357,7 @@ except InputPackageError as error:
 ```
 
 The [reference](../reference/specs/execution-profiles.qmd#package-problems)
-explains every code. The second step also refuses a folder that is not empty,
+explains every code. The second step also refuses a folder that exists already,
 or one whose archive would replace a file: choose another name.
 
 ### Name the Palace that may solve {#pin-palace}

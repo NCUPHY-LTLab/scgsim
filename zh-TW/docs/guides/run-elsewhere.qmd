@@ -239,7 +239,7 @@ except InputPackageError as error:
         print(problem["path"], problem["code"], problem["message"])
 ```
 
-每個代碼的意義列在[參考](../reference/specs/execution-profiles.qmd#package-problems)。第二步也會拒絕不是空的資料夾，或封存檔會覆寫既有檔案的資料夾：請換一個名稱。
+每個代碼的意義列在[參考](../reference/specs/execution-profiles.qmd#package-problems)。第二步也會拒絕已經存在的資料夾，或封存檔會覆寫既有檔案的資料夾：請換一個名稱。
 
 ### 指定可以求解的 Palace {#pin-palace}
 

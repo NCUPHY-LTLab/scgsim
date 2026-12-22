@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import os
 import shutil
-import stat
-from functools import partial
 from pathlib import Path
 
 
 def publish(staged: Path, target: Path) -> os.stat_result:
-    """Give the finished file ``staged`` the new name ``target`` in the same file system, with its permissions.
+    """Give the finished file ``staged`` the new name ``target`` in the same file system.
 
     What it returns tells the file at ``target`` from any other (``remove_published``).
 
@@ -37,15 +35,11 @@ def publish(staged: Path, target: Path) -> os.stat_result:
 def _copy_to_new_file(source: Path, target: Path) -> os.stat_result:
     # The source first: when it cannot be opened, nothing was created.
     with source.open("rb") as content:
-        mode = stat.S_IMODE(os.fstat(content.fileno()).st_mode)
-        # Created with the mode, so nobody the source is closed to can open the copy before it is finished.
-        copy = open(target, "xb", opener=partial(os.open, mode=mode))
+        copy = target.open("xb")
         created = None
         try:
             with copy:
                 created = os.fstat(copy.fileno())
-                if stat.S_IMODE(created.st_mode) != mode:  # The umask took some of it.
-                    os.chmod(copy.fileno(), mode)
                 shutil.copyfileobj(content, copy)
         except BaseException:
             if created is None:

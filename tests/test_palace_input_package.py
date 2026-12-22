@@ -446,8 +446,12 @@ def test_an_output_folder_that_is_not_free_is_refused(packages, tmp_path):
     package = original.check()
     first = package.prepare_handoff(tmp_path / "job", **SETTINGS)
     before = {path: path.stat().st_mtime_ns for path in tmp_path.rglob("*")}
-    with pytest.raises(ValueError, match="must be a new or an empty folder"):
+    with pytest.raises(ValueError, match="exists already"):
         package.prepare_handoff(tmp_path / "job", **SETTINGS)
+    (tmp_path / "submitted").mkdir()
+    with pytest.raises(ValueError, match="exists already"):
+        package.prepare_handoff(tmp_path / "submitted", **SETTINGS)
+    (tmp_path / "submitted").rmdir()
     with pytest.raises(ValueError, match="lies inside the run folder"):
         package.prepare_handoff(first.run_dir / "results" / "again", **SETTINGS)
     assert {path: path.stat().st_mtime_ns for path in tmp_path.rglob("*")} == before
@@ -501,16 +505,12 @@ FAILURES = {
 
 
 @pytest.mark.parametrize(("step", "message"), FAILURES.items())
-@pytest.mark.parametrize("existing", [False, True])
-def test_a_handoff_that_fails_leaves_nothing_behind(  # noqa: PLR0913 -- two fixtures of pytest's own
-    packages, tmp_path, monkeypatch, step, message, existing
+def test_a_handoff_that_fails_leaves_nothing_behind(
+    packages, tmp_path, monkeypatch, step, message
 ):
-    """No folder, archive or temporary file, whichever step fails, an empty folder stays, and a new try works."""
+    """No folder, archive or temporary file, whichever step fails, and a new try works."""
     package = packages["Driven"].check()
     target = tmp_path / "jobs" / "job"
-    if existing:
-        target.mkdir(parents=True)
-    before = sorted(tmp_path.rglob("*"))
     with monkeypatch.context() as patch:
         if step in ("_extract", "write_handoff"):
             original = getattr(run_folder, step)
@@ -524,7 +524,7 @@ def test_a_handoff_that_fails_leaves_nothing_behind(  # noqa: PLR0913 -- two fix
             fail_to_publish(patch, step, tmp_path / "jobs" / "job.tar.gz")
         with pytest.raises(OSError, match=message):
             package.prepare_handoff(target, **SETTINGS)
-    assert sorted(tmp_path.rglob("*")) == before
+    assert list(tmp_path.iterdir()) == []
     assert package.prepare_handoff(target, **SETTINGS).archive_path.is_file()
 
 
@@ -624,15 +624,9 @@ def test_what_has_its_name_is_not_failed_by_what_comes_after(
 def test_a_file_that_appears_at_the_last_moment_is_kept(
     packages, simulations, tmp_path, monkeypatch, hard_links
 ):
-    """Another process takes the name right before the finished file gets it: its file stays, ours goes.
-
-    The empty folder of the caller is not touched: it is the same one, with the mode it had.
-    """
+    """Another process takes the name right before the finished file gets it: its file stays, ours goes."""
     package = packages["Driven"].check()
-    folder, taken = tmp_path / "job", tmp_path / "job.tar.gz"
-    folder.mkdir()
-    folder.chmod(0o700)
-    before = folder.stat()
+    taken = tmp_path / "job.tar.gz"
     link = os.link if hard_links else no_hard_links
 
     def someone_writes_first(source, target) -> None:
@@ -641,15 +635,10 @@ def test_a_file_that_appears_at_the_last_moment_is_kept(
 
     monkeypatch.setattr(os, "link", someone_writes_first)
     with pytest.raises(FileExistsError, match="would write its archive over"):
-        package.prepare_handoff(folder, **SETTINGS)
+        package.prepare_handoff(tmp_path / "job", **SETTINGS)
     assert taken.read_text() == "someone's"
-    assert (folder.stat().st_ino, folder.stat().st_mode) == (
-        before.st_ino,
-        before.st_mode,
-    )
-    assert sorted(tmp_path.rglob("*")) == [folder, taken]
+    assert list(tmp_path.iterdir()) == [taken]
     taken.unlink()
-    folder.rmdir()
 
     with pytest.raises(FileExistsError, match="is not replaced"):
         simulations["Driven"].write_input_package(taken)
@@ -658,15 +647,15 @@ def test_a_file_that_appears_at_the_last_moment_is_kept(
 
 
 @pytest.mark.parametrize("hard_links", [True, False])
-def test_a_folder_that_fills_at_the_last_moment_is_kept(
+def test_a_folder_that_appears_at_the_last_moment_is_kept(
     packages, tmp_path, monkeypatch, hard_links
 ):
-    """Another process writes into the empty folder once the archive has its name: its file stays, ours go."""
+    """Another process makes the folder once the archive has its name: its file stays, ours go."""
     folder = tmp_path / "job"
-    folder.mkdir()
     replace = Path.replace
 
     def someone_writes_first(path, target):
+        folder.mkdir()
         (folder / "notes.txt").write_text("someone's")
         assert (tmp_path / "job.tar.gz").is_file()
         return replace(path, target)
@@ -677,39 +666,6 @@ def test_a_folder_that_fills_at_the_last_moment_is_kept(
     with pytest.raises(OSError, match="not empty"):
         packages["Driven"].check().prepare_handoff(folder, **SETTINGS)
     assert sorted(tmp_path.rglob("*")) == [folder, folder / "notes.txt"]
-
-
-@pytest.mark.parametrize("hard_links", [True, False])
-@pytest.mark.parametrize(
-    ("mode", "of_the_archive"), [(0o700, 0o600), (0o750, 0o640), (0o770, 0o660)]
-)
-def test_an_empty_folder_keeps_its_mode(  # noqa: PLR0913 -- two fixtures of pytest's own
-    packages, tmp_path, monkeypatch, mode, of_the_archive, hard_links
-):
-    """Whoever could not look into the folder of the caller cannot read the run, nor its archive at any moment."""
-    folder, archive = tmp_path / "job", tmp_path / "job.tar.gz"
-    folder.mkdir()
-    folder.chmod(mode)
-    package = packages["Driven"].check()
-    link, copy = os.link if hard_links else no_hard_links, shutil.copyfileobj
-    seen = []
-
-    def link_and_look(source, target) -> None:
-        link(source, target)
-        seen.append(mode_of(target))
-
-    def look_and_copy(source, target, *length) -> None:
-        if archive.exists():
-            seen.append(mode_of(archive))
-        copy(source, target, *length)
-
-    monkeypatch.setattr(os, "link", link_and_look)
-    monkeypatch.setattr(shutil, "copyfileobj", look_and_copy)
-    assert package.prepare_handoff(folder, **SETTINGS).archive_path == archive
-    assert seen == [of_the_archive]
-    assert mode_of(folder) == mode
-    assert mode_of(archive) == of_the_archive
-    assert (folder / CONFIG).is_file()
 
 
 @pytest.mark.parametrize("hard_links", [True, False])

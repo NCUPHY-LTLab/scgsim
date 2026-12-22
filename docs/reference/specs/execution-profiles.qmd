@@ -606,16 +606,14 @@ of its own. The script of `sim.prepare_handoff()` does none of this.
 | Run script, recorder, convergence runner, node check | The SCGSim installed here |
 | Profile, executable, resources, setup commands, node check, Palace pin | This call |
 
-`output_dir` is a new or an empty folder, outside any other run folder, and
-the `.tar.gz` beside it must not exist yet. The folder is moved into place
-only when it is finished, so a refused or failed call leaves nothing behind.
-If the package changed since it was checked, the call refuses it.
+`output_dir` and the `.tar.gz` beside it must not exist yet, and `output_dir`
+must be outside any other run folder. The folder is moved into place only when
+it is finished, so a refused or failed call leaves nothing behind. If the
+package changed since it was checked, the call refuses it.
 
-An empty folder that was there keeps its mode, and the `.tar.gz` beside it gets
-the same mode without the execute bits: a folder with mode 0700 gives an archive
-with mode 0600, so whoever cannot open your folder cannot read the archive
-either. Without such a folder, your umask decides both. The folder's group and
-access-control list are not kept.
+Your umask decides who may read the folder and the `.tar.gz`, as for any file
+you make. On a computer you share, name a folder inside one that only the right
+people can open.
 
 The new folder is a handoff of its own, with its own handoff ID, archive and
 resource record. The ID is computed from the inputs, your settings and the

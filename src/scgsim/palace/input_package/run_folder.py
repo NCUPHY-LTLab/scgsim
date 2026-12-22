@@ -8,7 +8,6 @@ the last step that can fail.
 
 from __future__ import annotations
 
-import stat
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -44,7 +43,7 @@ def write_run_folder(
 
     Raises:
         InputPackageError: the package is not the one ``source`` names any more.
-        ValueError: ``output_dir`` is not empty, lies inside another run folder or has an archive beside it
+        ValueError: ``output_dir`` exists, lies inside another run folder or has an archive beside it
             already.
         FileExistsError: the archive appeared while the handoff was prepared.
     """
@@ -62,8 +61,10 @@ def _new_folder(output_dir: str | Path) -> Path:
     """The resolved ``output_dir``, refused before anything is created when a file is or would be in the way."""
     target = Path(output_dir).expanduser().resolve()
     declared = _output_dir(target)
-    if target.exists() and (not target.is_dir() or any(target.iterdir())):
-        raise ValueError(declared.refusal("must be a new or an empty folder"))
+    if target.exists():
+        raise ValueError(
+            declared.refusal("exists already; name a folder that does not")
+        )
     for parent in target.parents:
         if any((parent / record).is_file() for record in _RUN_FOLDER_RECORDS):
             raise ValueError(
@@ -141,18 +142,12 @@ def _extract(archive: Path, input_id: str, folder: Path) -> None:
 def _move_into_place(staged: Path, target: Path) -> None:
     """Give the archive its name, then the finished folder; neither replaces a file someone else made meanwhile.
 
-    A name that is taken by then is found before the folder of the caller is touched.  The folder can be moved only
-    while ``target`` is empty; when it cannot, the archive is removed, so the call leaves nothing behind.  An empty
-    ``target`` that was there keeps its mode, which says who may read the run: the archive holds the same files, so
-    it has that mode too before it gets its name, without the bits that let a folder be entered.
+    When the folder cannot be moved, since a file has its name or a folder that holds something, the archive is
+    removed, so the call leaves nothing behind.
     """
-    archive, staged_archive = map(sibling_run_archive_path, (target, staged))
-    if target.exists():
-        mode = stat.S_IMODE(target.stat().st_mode)
-        staged_archive.chmod(mode & 0o666)
-        staged.chmod(mode)
+    archive = sibling_run_archive_path(target)
     try:
-        published = publish(staged_archive, archive)
+        published = publish(sibling_run_archive_path(staged), archive)
     except FileExistsError as error:
         raise FileExistsError(_archive_in_the_way(target, archive)) from error
     try:
