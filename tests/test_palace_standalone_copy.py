@@ -248,12 +248,16 @@ def test_a_carried_run_without_its_resource_record_stops_before_palace_starts(
 @pytest.mark.skipif(
     sys.platform == "win32", reason="the run script is a POSIX shell script"
 )
-@pytest.mark.parametrize("change", ["edited", "missing"])
-@pytest.mark.parametrize("program", ["the script", layout.RECORDER])
+@pytest.mark.parametrize(
+    ("program", "change"),
+    [
+        ("the script", "edited"),
+        (layout.RECORDER, "edited"),
+        (layout.RECORDER, "missing"),
+    ],
+)
 def test_a_run_with_another_program_starts_nothing(tmp_path, program, change):
     """The script stops before its setup commands when it or a file it starts is not the one the handoff wrote."""
-    if (program, change) == ("the script", "missing"):
-        pytest.skip("there would be nothing to run")
     setup_ran = tmp_path / "setup-ran"
     plan = _prepared_run(tmp_path, setup_commands=(f"touch {setup_ran}",))
     path = plan.script_path if program == "the script" else plan.run_dir / program
