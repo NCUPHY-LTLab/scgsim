@@ -63,16 +63,13 @@ STATED_ONCE = {
         "build_input.stack_sha256",
         "meshing.budgets.*",
         "meshing.gmsh_version",
-        "meshing.linear_mesh.bad_before_moves",
         "meshing.linear_mesh.min_gamma",
         "meshing.linear_mesh.min_quality",
-        "meshing.linear_mesh.moved_nodes",
         "meshing.linear_mesh.sized_curves",
-        "meshing.mesher.algorithm_2d",
         "meshing.mesher.high_order_optimize",
         "meshing.quality_report.sha256",
-        "meshing.recipe.*",
-        "meshing.repair.*",
+        "meshing.recipe.parameters.*",
+        "meshing.recipe.version",
         "meshing.threshold",
     ),
     PROVENANCE: ("scgsim_version",),
@@ -185,10 +182,7 @@ def objects(record: Any, place: tuple = ()) -> Iterator[tuple]:
 
 @pytest.mark.parametrize("name", PACKAGES)
 def test_a_field_scgsim_does_not_write_is_refused(tmp_path, name):
-    """Nothing reads such a field, so it could carry anything, such as a folder of the computer it was written on.
-
-    Only the parameters of a recipe have names the check cannot know: a sizing recipe can be the user's own.
-    """
+    """Nothing reads such a field, so it could carry anything, such as a folder of the computer it was written on."""
     write, records = PACKAGES[name]
     package = write(tmp_path)
     files = files_of(package)
@@ -211,5 +205,4 @@ def test_a_field_scgsim_does_not_write_is_refused(tmp_path, name):
                 )
             )
         }
-        free = {"meshing.recipe.parameters"} if path == MESH_MANIFEST else set()
-        assert accepted == free, path
+        assert not accepted, path
