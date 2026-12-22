@@ -52,9 +52,14 @@ The copy in `_extensions/` is an Askr release, unchanged; its `_extension.yml`
 states its version and the Quarto range it supports. The Quarto version of the
 Pages build is `QUARTO_VERSION` of `scripts/build_docs_site.py`. To move to
 another release, run `quarto add arfiligol/askr@v<version> --no-prompt` at the
-repository root. `docs-smoke` renders the site with it before the merge; look at
-the built site in both languages: navigation, the language menu and the version
-menu.
+repository root, then look at the built site in both languages: navigation, the
+language menu and the version menu.
+
+A pull request into `develop` that changes Askr or how the site is built is
+rendered by `docs-smoke` before the merge, as Pages will publish it: the change
+at `preview/`, beside the latest release. A promotion into `main` is not
+rendered again. Pages renders the new release at its own `v<version>/` for the
+first time after the promotion, so open that version when the workflow ends.
 
 Use native Quarto structures for tables, callouts and navigation; keep source
 identity separate from generated presentation identity.

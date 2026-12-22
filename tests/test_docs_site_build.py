@@ -538,3 +538,27 @@ def test_build_metadata_records_the_askr_of_each_version(publisher):
         "preview": "0.23.1",
         "v2.0.0": "0.14.0",
     }
+
+
+def test_every_workflow_installs_the_quarto_the_publisher_requires():
+    """One action installs it, at the publisher's version, so a render before a merge and Pages cannot differ."""
+    github = ROOT / ".github"
+    installers = {
+        path.relative_to(github).as_posix()
+        for path in github.rglob("*.yml")
+        if "quarto-dev/quarto-actions" in path.read_text()
+    }
+    assert installers == {"actions/quarto/action.yml"}
+
+    action = (github / "actions/quarto/action.yml").read_text()
+    read_version = re.search(r'version="\$\((sed .*)\)"$', action, re.MULTILINE)
+    assert read_version is not None
+    found = subprocess.run(
+        ["bash", "-c", read_version[1]],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    publisher = runpy.run_path(str(ROOT / "scripts/build_docs_site.py"))
+    assert found.strip() == publisher["QUARTO_VERSION"]

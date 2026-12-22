@@ -37,7 +37,9 @@ SCGSim 的來源、封裝欄位、撰寫規則與術語，依照 [DOCS_STYLE.md]
 
 ## 原生呈現
 
-網站使用完整的上游 Askr 擴充功能，不加本機 CSS 或 JS。`_extensions/` 中的副本是未經修改的 Askr 發行版；它的版本與支援的 Quarto 範圍寫在 `_extension.yml`。Pages 建置使用的 Quarto 版本，是 `scripts/build_docs_site.py` 中的 `QUARTO_VERSION`。要換成另一個發行版時，在儲存庫根目錄執行 `quarto add arfiligol/askr@v<version> --no-prompt`。合併前，`docs-smoke` 會用它渲染網站；請看過兩種語言的網站：導覽、語言選單與版本選單。表格、提示框與導覽使用原生 Quarto 結構；來源識別與產生的呈現識別分開保存。
+網站使用完整的上游 Askr 擴充功能，不加本機 CSS 或 JS。`_extensions/` 中的副本是未經修改的 Askr 發行版；它的版本與支援的 Quarto 範圍寫在 `_extension.yml`。Pages 建置使用的 Quarto 版本，是 `scripts/build_docs_site.py` 中的 `QUARTO_VERSION`。要換成另一個發行版時，在儲存庫根目錄執行 `quarto add arfiligol/askr@v<version> --no-prompt`，再看過兩種語言的網站：導覽、語言選單與版本選單。表格、提示框與導覽使用原生 Quarto 結構；來源識別與產生的呈現識別分開保存。
+
+合併到 `develop` 的 pull request 若改動 Askr 或網站的建置方式，`docs-smoke` 會在合併前照 Pages 發布的樣子渲染網站：改動放在 `preview/`，旁邊是最新發行版。推進到 `main` 時不會再渲染一次。新發行版自己的 `v<version>/`，要到推進之後才由 Pages 第一次渲染，所以工作流程結束後請開啟那個版本看一次。
 
 <a id="documentation-builds"></a>
 

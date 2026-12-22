@@ -347,15 +347,14 @@ jobs:
         if: github.event_name == 'pull_request' && github.base_ref == 'develop'
         run: |
           if git diff --quiet HEAD^1 HEAD -- _extensions '*_quarto*.yml' .github/pages-assets \
+            .github/actions/quarto .github/workflows/docs.yml \
             scripts/build_docs_site.py scripts/build_bilingual_docs.py; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: quarto-dev/quarto-actions/setup@8a96df13519ee81fd526f2dfca5962811136661b # v2.2.0
+      - uses: ./.github/actions/quarto
         if: steps.site.outputs.changed == 'true'
-        with:
-          version: "1.10.18"
       - name: Render the latest release and this change as Pages would after the merge
         if: steps.site.outputs.changed == 'true'
         run: |

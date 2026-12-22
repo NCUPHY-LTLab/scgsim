@@ -1,0 +1,20 @@
+name: Quarto of the documentation site
+description: >-
+  Install the Quarto the site is published with. Its version is QUARTO_VERSION
+  of scripts/build_docs_site.py and is written nowhere else, so Pages, the
+  Nightly render and the render before a merge use the same one. Run it after
+  checking out SCGSim.
+
+runs:
+  using: composite
+  steps:
+    - name: Read the version the publisher requires
+      id: publisher
+      shell: bash
+      run: |
+        version="$(sed -n 's/^QUARTO_VERSION = "\([0-9.]*\)"$/\1/p' scripts/build_docs_site.py)"
+        [[ -n "$version" ]] || { echo "scripts/build_docs_site.py states no QUARTO_VERSION" >&2; exit 1; }
+        echo "quarto=$version" >> "$GITHUB_OUTPUT"
+    - uses: quarto-dev/quarto-actions/setup@8a96df13519ee81fd526f2dfca5962811136661b # v2.2.0
+      with:
+        version: ${{ steps.publisher.outputs.quarto }}
