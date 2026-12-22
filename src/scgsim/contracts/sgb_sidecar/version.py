@@ -2,7 +2,7 @@
 
 Owns the one place the version is written: the writer stamps it into every sidecar and every reader accepts
 exactly this version.  ``SCHEMA_DIGEST`` is the SHA-256 of the JSON Schema derived from :mod:`.records`
-(:func:`.schema.schema_digest`).  A test derives the schema again and compares, so a change to any record,
+(``record_schema.schema_digest``).  A test derives the schema again and compares, so a change to any record,
 field, enum or bound fails until the version is raised here and the new digest pinned beside it (#170).
 """
 

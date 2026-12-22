@@ -11,6 +11,7 @@ import jsonschema
 import pytest
 from sgb_emit_cases import CASES
 
+from scgsim.contracts.record_schema import schema_text
 from scgsim.contracts.sgb_sidecar import (
     SCHEMA_DIGEST,
     SIDECAR_SCHEMA,
@@ -20,7 +21,6 @@ from scgsim.contracts.sgb_sidecar import (
     schema_digest,
     sidecar_schema,
 )
-from scgsim.contracts.sgb_sidecar.schema import schema_text
 from scgsim.contracts.sgb_sidecar.structure import (
     require_known_keywords,
     require_structure,

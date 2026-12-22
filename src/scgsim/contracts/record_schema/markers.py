@@ -1,9 +1,9 @@
-"""The markers the sidecar records attach to their types, each with the JSON Schema keyword it stands for.
+"""The markers a file's records attach to their types, each with the JSON Schema keyword it stands for.
 
-Owns the small vocabulary :mod:`.records` needs beyond plain Python types: a description, the numeric and
+Owns the small vocabulary the records need beyond plain Python types: a description, the numeric and
 length bounds the format states, a string pattern, the table an id names, and the mark of a record that
 accepts keys beyond its fields.  A marker goes inside ``Annotated[...]`` (``Annotated[float, ExclusiveMinimum(0)]``) and only
-:mod:`.schema` interprets it, through :meth:`keywords`; Python's type checker sees the plain type.
+:mod:`.derive` interprets it, through :meth:`keywords`; Python's type checker sees the plain type.
 """
 
 from collections.abc import Callable
@@ -83,8 +83,8 @@ class Ref:
     """The value is the id of a record of the table ``table`` (a reference); for a group, of a group of
     ``dimension``.
 
-    :mod:`.references` checks that it is a key of that table.  In the schema it is an annotation, which no
-    JSON Schema validator enforces: ``x-references`` names the table and ``x-dimension`` the group dimension.
+    The sidecar's reader checks that it is a key of that table (``scgsim.contracts.sgb_sidecar.references``).
+    In the schema it is an annotation, which no JSON Schema validator enforces: ``x-references`` names the table and ``x-dimension`` the group dimension.
     """
 
     __slots__ = ("dimension", "table")
@@ -103,13 +103,13 @@ class Ref:
 
 Marker = Doc | Minimum | ExclusiveMinimum | Pattern | Length | MinProperties | Ref
 
-_EXTRA_KEYS = "__sidecar_extra_keys__"
+_EXTRA_KEYS = "__record_extra_keys__"
 
 
 def open_record[Record](extra: object = Any) -> Callable[[Record], Record]:
     """Mark a ``TypedDict`` as accepting keys beyond its fields, each of type ``extra`` (any value by default).
 
-    Every record without this mark is closed: a key it does not declare makes the sidecar invalid.
+    Every record without this mark is closed: a key it does not declare makes the file invalid.
     """
 
     def mark(record: Record) -> Record:
