@@ -59,6 +59,8 @@ another release:
    missing file can go unnoticed, because the site does not use every format.
 3. Look at the built site in both languages: navigation, the language menu and
    the version menu.
+4. Write in the pull request which release it is, that the files are the same,
+   and the `docs-smoke` run that built the site.
 
 Use native Quarto structures for tables, callouts and navigation; keep source
 identity separate from generated presentation identity.
@@ -84,10 +86,12 @@ relative to that project's folder, as Askr reads it. The committed
 revision, presentation revision, Askr version and branch are separate fields
 in the generated build records.
 
-`docs-smoke` builds each pull request into `develop` before the merge, with the
+`docs-smoke` builds a pull request into `develop` before the merge, with the
 action Pages uses (`.github/actions/documentation-site`): the change at
-`preview/`, beside the latest release. A promotion into `main` is not built
-again. Pages builds the new release at its own `v<version>/` for the first time
+`preview/`, beside the latest release. It does so wherever [the product
+jobs](#ci-jobs) run, so not for a Draft or a change of prose only. Changing the
+base of a pull request starts no check: push to it afterwards. A promotion into
+`main` is not built again. Pages builds the new release at its own `v<version>/` for the first time
 after the promotion, so open that version when the workflow ends.
 
 The Documentation Pages workflow builds on pushes to `develop` and `main` and

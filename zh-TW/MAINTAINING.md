@@ -42,6 +42,7 @@ SCGSim 的來源、封裝欄位、撰寫規則與術語，依照 [DOCS_STYLE.md]
 1. 在儲存庫根目錄執行 `quarto add arfiligol/askr@v<version> --no-prompt`。
 2. 用 `git add --force _extensions` 加入檔案，以免忽略規則漏掉其中幾個，再把加入的檔案和該發行版的 `_extensions/` 逐一比對。網站沒有用到每一種格式，所以少了檔案不一定看得出來。
 3. 看過兩種語言的網站：導覽、語言選單與版本選單。
+4. 在 pull request 寫明是哪一個發行版、檔案比對一致，以及建置網站的那次 `docs-smoke` 執行。
 
 表格、提示框與導覽使用原生 Quarto 結構；來源識別與產生的呈現識別分開保存。
 
@@ -53,7 +54,7 @@ SCGSim 的來源、封裝欄位、撰寫規則與術語，依照 [DOCS_STYLE.md]
 
 根目錄與 `/main/` 導向最新正式版，`/develop/` 導向預覽。找不到頁面時，任何其他版本根目錄之下的路徑（例如已安裝的較早版本或尚未發版的版本所產生的連結），會被導向最新正式版之下的同一路徑。切換版本時，若目前頁面存在就留在該頁，否則開啟該版本的首頁。兩個版本的選單相同：發布腳本會為每個語言專案寫入選單（`askr-versions.json`），渲染前寫一次、渲染後在頁面旁再寫一次；其中每個根目錄都相對於該專案的資料夾，這是 Askr 讀取它的方式。儲存庫中提交的 `askr-versions.json` 只供本機預覽使用。套件版本、內容修訂版本、呈現修訂版本、Askr 版本與分支，在產生的建置紀錄中是分開的欄位。
 
-每個進入 `develop` 的 pull request，在合併前都由 `docs-smoke` 建置一次網站，使用的動作和 Pages 相同（`.github/actions/documentation-site`）：改動放在 `preview/`，旁邊是最新正式版。推進到 `main` 時不會再建置一次。新版本自己的 `v<version>/`，要到推進之後才由 Pages 第一次建置，所以工作流程結束後請開啟那個版本看一次。
+進入 `develop` 的 pull request，在合併前由 `docs-smoke` 建置一次網站，使用的動作和 Pages 相同（`.github/actions/documentation-site`）：改動放在 `preview/`，旁邊是最新正式版。只在[產品工作](#ci-jobs)會執行時建置，所以草稿或只改文字的變更不會。更換 pull request 的 base 不會啟動任何檢查，換過之後請再推送一次。推進到 `main` 時不會再建置一次。新版本自己的 `v<version>/`，要到推進之後才由 Pages 第一次建置，所以工作流程結束後請開啟那個版本看一次。
 
 Documentation Pages 工作流程在推送到 `develop` 與 `main`、以及手動派送時建置；pull request 不會發布。每次部署都會取代整個網站。必要的渲染失敗時不會發布，上一次部署的網站保持不變。發布腳本的變更，以 `tests/test_docs_site_build.py` 與 `tests/test_documentation_links.py` 檢查。
 

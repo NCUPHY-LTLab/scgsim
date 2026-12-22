@@ -341,8 +341,6 @@ jobs:
       - name: Build the site as Pages would after the merge
         if: github.event_name == 'pull_request' && github.base_ref == 'develop'
         uses: ./.github/actions/documentation-site
-        with:
-          preview: checkout
 
   # Tests marked `pdk` import the public OrcaPen SC PDK (`orcapen_sc_pdk`). They
   # run against the PDK's own frozen lock at the commit README.md installs, with
