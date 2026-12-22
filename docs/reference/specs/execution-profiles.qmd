@@ -435,7 +435,8 @@ The layout (GDS), the CAD files of the geometry (BREP, XAO, STEP), the mesh
 quality report and all logs stay with the preparer. The results, fields and
 reports of a run prepared from a package are those of one prepared directly.
 
-The archive holds plain files only, without an owner, a group or a time, it ends
+The archive holds plain files only, without an owner, a group or a time:
+`input_package.json`, then the others in the order of their names. It ends
 with two empty blocks, and its gzip header has no file name and no time either,
 so the same files give the same bytes. SCGSim takes an archive only in this form,
 with nothing after it: one that was unpacked and packed again with another

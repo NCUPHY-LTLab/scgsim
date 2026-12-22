@@ -17,8 +17,8 @@ from scgsim.refusal import found_text
 from .problems import Problems
 
 _STARTS = (
-    r"/[^\s/+-]",  # /data/x, and not the slash of +/-
-    r"\\\\?[^\s\\]",  # \data\x and \\server\x
+    r"(?!(?:(?<=\+)/-|(?<=-)/\+)(?![^\s\d.]))/[^\s/]",  # /data/x, and not the slash of +/-5
+    r"\\+[^\s\\]",  # \data\x and \\server\x
     r"(?<!http:)(?<!https:)//+[^\s/]",  # //server/x, which is no web address
     r"~[^/\\\s]*[/\\]",  # ~/x and ~me/x
     r"[$%][^/\\\s]+[/\\]",  # $HOME/x and %TEMP%\x

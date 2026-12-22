@@ -256,11 +256,15 @@ def listed_files(
 ) -> Iterator[ArchiveEntry]:
     """The entries after ``record`` that it lists, each compared with its line there once it is read.
 
-    An entry that is not listed, is there twice or is not a plain file is a problem and is skipped; so is a listed
-    file that is missing or whose bytes are others.
+    An entry that is not listed, is there twice, is not a plain file or has another size is a problem and is skipped,
+    so whoever writes the files to a disk writes no more than the record lists.  A listed file that is missing or
+    whose bytes are others is a problem too.
+
+    Raises:
+        _UnreadableArchiveError: the files are not in the order of the record, as SCGSim writes them.
     """
     listed = {file["path"]: file for file in record["files"]}
-    left = dict(listed)
+    left, last = dict(listed), ""
     for entry in entries:
         file = left.pop(entry.name, None)
         if not entry.is_plain:
@@ -279,17 +283,27 @@ def listed_files(
                 if twice
                 else f"is not a file {PACKAGE_RECORD} lists",
             )
+        elif entry.size != file["bytes"]:
+            problems.add(
+                entry.name,
+                "changed_file",
+                f"has {entry.size} bytes, and {PACKAGE_RECORD} lists {file['bytes']}",
+            )
+        elif entry.name < last:
+            raise _UnreadableArchiveError(
+                f"{entry.name} comes after {last}, and the files are in the order of their names"
+            )
         else:
+            last = entry.name
             digest = hashlib.sha256()
             yield replace(entry, blocks=_hashed(entry.blocks, digest))
             for block in entry.blocks:
                 digest.update(block)  # What the reader of this entry left.
-            if (entry.size, digest.hexdigest()) != (file["bytes"], file["sha256"]):
+            if digest.hexdigest() != file["sha256"]:
                 problems.add(
                     entry.name,
                     "changed_file",
-                    f"has {entry.size} bytes with SHA-256 {digest.hexdigest()}, and {PACKAGE_RECORD} lists "
-                    f"{file['bytes']} bytes with {file['sha256']}",
+                    f"has the SHA-256 {digest.hexdigest()}, and {PACKAGE_RECORD} lists {file['sha256']}",
                 )
     for path in left:
         problems.add(

@@ -162,6 +162,25 @@ def test_a_file_that_is_not_as_listed_is_refused_by_name(packages, tmp_path):
     ]
 
 
+def test_the_files_in_another_order_are_refused(packages, tmp_path):
+    """So one input package is one sequence of bytes; another program that packs the files has its own order."""
+    original = packages["Driven"]
+    files = files_of(original)
+    archive = tmp_path / "changed.tar.gz"
+    moved = tarfile.TarInfo("palace.msh")
+    moved.size = len(files["palace.msh"])
+    del files["palace.msh"]
+    tarred(archive, files)
+    content = gzip.decompress(archive.read_bytes())
+    first = 512 + -(-len(files[RECORD]) // 512) * 512  # The record and its header.
+    mesh = files_of(original)["palace.msh"]
+    entry = moved.tobuf(tarfile.GNU_FORMAT) + mesh + bytes(-len(mesh) % 512)
+    archive.write_bytes(gzipped(content[:first] + entry + content[first:]))
+    changed = Packed(archive, original.input_id)
+    assert changed.problems() == [("", "unreadable_archive")]
+    assert "in the order of their names" in str(changed.refusal())
+
+
 def test_another_package_than_the_expected_one_is_refused(packages):
     """Two whole packages given with each other's id, and an id that is none, which is the caller's mistake."""
     swapped = Packed(packages["Driven"].archive, packages["Eigenmode"].input_id)

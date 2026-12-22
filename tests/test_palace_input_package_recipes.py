@@ -140,6 +140,19 @@ def test_a_recipe_that_only_reports_repairs_nothing_under_another_name(
         assert changed.problems() == [(MESH_MANIFEST, "inconsistent_records")]
 
 
+def test_the_parameters_are_a_table(tmp_path):
+    """Also those of a recipe that has none, or whose names SCGSim cannot know."""
+    sim = with_recipe(tmp_path / "model", PlainSizes(), 0.01)
+    package = packed(sim, tmp_path / "input.tar.gz")
+    for parameters in (3.0, "sizes", [], None):
+
+        def change(manifest: Any, parameters: object = parameters) -> None:
+            manifest["meshing"]["recipe"]["parameters"] = parameters
+
+        changed = repacked(package, tmp_path, change_json(MESH_MANIFEST, change))
+        assert changed.problems() == [(MESH_MANIFEST, "inconsistent_records")]
+
+
 def test_other_parameters_need_a_name_or_a_version_of_their_own(tmp_path):
     """Whoever reads the record would take the mesh for one of the recipe of SCGSim's."""
     sim = with_recipe(tmp_path / "model", UnnamedSizes(5.0), 0.01)

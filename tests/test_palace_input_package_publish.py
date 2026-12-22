@@ -11,6 +11,7 @@ import shutil
 import stat
 import sys
 import tarfile
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from palace_input_package_support import (
     tarred,
 )
 
-from scgsim.contracts.palace_run_folder import sha256
+from scgsim.contracts.palace_run_folder import CONFIG, sha256
 from scgsim.palace import InputPackageError
 from scgsim.palace.input_package import run_folder, write
 from scgsim.palace.input_package.publish import is_taken, publish
@@ -86,6 +87,42 @@ def test_a_package_that_changed_after_the_check_is_refused(packages, tmp_path):
     with pytest.raises(InputPackageError, match=r"palace\.msh"):
         package.prepare_handoff(tmp_path / "new" / "job", **SETTINGS)
     assert list((tmp_path / "new").iterdir()) == []
+
+
+def test_a_file_larger_than_the_checked_one_is_not_written(
+    packages, tmp_path, monkeypatch
+):
+    """The caller compared the free space with the size the check found, so no more than that is written."""
+    archive = tmp_path / "package.tar.gz"
+    shutil.copyfile(packages["Driven"].archive, archive)
+    package = Packed(archive, packages["Driven"].input_id).check()
+    files = files_of(packages["Driven"])
+    checked = {path: len(data) for path, data in files.items()}
+    files["palace.msh"] += bytes(1 << 22)
+    files[CONFIG] += b"\n"
+    tarred(archive, files)
+    written = {}
+
+    class Seen(tempfile.TemporaryDirectory):
+        """The temporary folder of the call; what is in it at the end is noted."""
+
+        def cleanup(self) -> None:
+            root = Path(self.name) / "job"
+            for path in root.rglob("*"):
+                if path.is_file():
+                    written[str(path.relative_to(root))] = path.stat().st_size
+            super().cleanup()
+
+    monkeypatch.setattr(run_folder.tempfile, "TemporaryDirectory", Seen)
+    with pytest.raises(InputPackageError) as refusal:
+        package.prepare_handoff(tmp_path / "job", **SETTINGS)
+    assert [(item["path"], item["code"]) for item in refusal.value.problems] == [
+        (CONFIG, "changed_file"),
+        ("palace.msh", "changed_file"),
+    ]
+    assert written
+    assert not {CONFIG, "palace.msh"} & written.keys()
+    assert all(size == checked[path] for path, size in written.items())
 
 
 def test_a_refused_setting_leaves_nothing_behind(packages, tmp_path):
