@@ -535,7 +535,9 @@ took.
   `/data/chip.gds`, `~/`, `$HOME/`, `./` and `\\server\`, a drive letter, `../`, `file:`,
   and the folder of a user, `/home/` or `\Users\`. A slash inside a word is part of
   a name, so `chip/pad` is accepted, and so is `sizes/fine.json`. A web address is
-  accepted when it starts with `http://` or `https://`.
+  accepted when it starts with `http://` or `https://`. These are the usual forms of
+  a path. The check cannot tell every path from a name or a note, so leave paths
+  out of the texts you write, such as a parameter of your own mesh recipe.
 - **Its records describe one model,** as [reading a result](#handoff-lifecycle)
   requires of a returned run: the mesh manifest and the geometry sidecar name
   the same model and groups, the surfaces the result is read with are in both,

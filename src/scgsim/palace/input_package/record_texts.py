@@ -2,8 +2,9 @@
 
 A package goes to other people and computers, so it names no folder of the one it was written on.  SCGSim writes the
 files of a run folder by their place in it.  What the user chose, such as the name of a terminal or a parameter of
-a recipe, is looked at too.  There ``chip/pad`` is a name as often as a file, so a slash inside a word is accepted,
-and one that starts a word is not.
+a recipe or the note of a correction, is looked at too.  Such a text can have a slash for other reasons, so this
+finds the usual forms of a path and not every one: a slash inside a word, as in ``chip/pad``, is accepted, and one
+that starts a word is not.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from scgsim.refusal import found_text
 from .problems import Problems
 
 _STARTS = (
-    r"(?!(?:(?<=\+)/-|(?<=-)/\+)(?![^\s\d.]))/[^\s/]",  # /data/x, and not the slash of +/-5
+    r"(?!(?<=\+)/-|(?<=-)/\+)/[^\s/\"'`]",  # /data/x, and not the slash of +/- or "/"
     r"\\+[^\s\\]",  # \data\x and \\server\x
     r"(?<!http:)(?<!https:)//+[^\s/]",  # //server/x, which is no web address
     r"~[^/\\\s]*[/\\]",  # ~/x and ~me/x
@@ -31,6 +32,7 @@ _NOT_IN_A_NAME = r"""(?<![\w.%$°/\\])(?<![\w)\]}][)\]}>|'"+*-])"""
 _PATH = re.compile(
     r"^\s*/"
     rf"|{_NOT_IN_A_NAME}(?:{'|'.join(_STARTS)})"
+    r"""|(?:(?<![\w)\]}>])|(?<!\w)[rbfuRBFU]{1,2})["'`][/\\](?!["'`])"""  # "/x", r"/x" and "/ x"
     r"|:[/\\](?!/)"  # C:\x, and not https://
     r"|[/\\]\.\.(?:[/\\]|$)|(?<![\w.])\.\.[/\\]"  # Up a folder.
     r"|[/\\](?i:home|users)[/\\]"  # The next word is the name of a user.

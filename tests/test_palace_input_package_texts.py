@@ -66,7 +66,8 @@ def with_own_sizes(directory: Path, note: str) -> EigenmodeSim:
 def own_sizes(tmp_path_factory):
     """The package of such a simulation."""
     directory = tmp_path_factory.mktemp("own")
-    sim = with_own_sizes(directory / "model", "sizes/fine")
+    note = "sizes/fine, with a tolerance of +/-sigma"
+    sim = with_own_sizes(directory / "model", note)
     return packed(sim, directory / "input.tar.gz")
 
 
@@ -153,7 +154,15 @@ def with_texts(package: Packed, directory: Path, texts: list[str]) -> Packed:
 
 def test_a_path_of_a_computer_is_refused_wherever_it_is(own_sizes, tmp_path):
     """Every form of a path, after everything that can stand before it; the place of each is named."""
-    texts = [before + path for before in BEFORE for path in PATHS]
+    signs = {"+/-", "-/+"}  # Of a tolerance.
+    texts = [
+        before + path
+        for before in BEFORE
+        for path in PATHS
+        if before[-1:] + path[:2] not in signs
+    ]
+    texts += ['sizes from r"/data/chip.gds"', "Path(b'/data')", 'r"\\data\\chip.gds"']
+    texts += ['sizes from "/ data/chip.gds"', "'/ data/chip.gds'"]
     texts += ["sizes/../../chip.gds", "chips\\..\\..\\chip.gds", "chips/.."]
     texts += ["-I/home/me/chips", "chips/Users/me/chip.gds"]
     refusal = with_texts(own_sizes, tmp_path, texts).refusal(max_problems=len(texts))
@@ -206,6 +215,10 @@ def test_a_text_that_is_no_path_of_a_computer_is_accepted(own_sizes, tmp_path):
             "+/- 0.1",
             "-/+",
             "x +/-.5",
+            "tolerance +/-sigma",
+            # As the record of a Surface-EPR correction has them.
+            "near [0, x0/2), middle [x0/2, x0), where MA/MS end",
+            'joined by "/"',
             "C'/C",
             "f(x))/2",
         ),
@@ -214,9 +227,18 @@ def test_a_text_that_is_no_path_of_a_computer_is_accepted(own_sizes, tmp_path):
     with_texts(own_sizes, tmp_path, texts).check()
 
 
-def test_a_simulation_whose_recipe_names_a_file_writes_no_package(tmp_path):
+@pytest.mark.parametrize(
+    "note",
+    [
+        "../local/mesh-sizing.json",
+        'sizes from r"/data/mesh-sizing.json"',
+        'sizes from "/ data/mesh-sizing.json"',
+        "sizes from /-data/mesh-sizing.json",
+    ],
+)
+def test_a_simulation_whose_recipe_names_a_file_writes_no_package(tmp_path, note):
     """The manifest has every parameter of the recipe; the message says which one to change."""
-    sim = with_own_sizes(tmp_path / "model", "../local/mesh-sizing.json")
+    sim = with_own_sizes(tmp_path / "model", note)
     with pytest.raises(InputPackageError, match="path of a computer") as refusal:
         sim.write_input_package(tmp_path / "input.tar.gz")
     (problem,) = refusal.value.problems
