@@ -15,17 +15,23 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from scgsim.contracts.palace_run_folder import (
+    ADAPTED_MESH_SUFFIXES,
     EIGENMODE,
     MESH,
     MESH_MANIFEST,
+    OUTPUT_DIR,
     REUSED_MESH_RECORD,
+    iteration_number,
     mesh_input,
 )
+from scgsim.meshing.findings import QUALITY_MEASURE
+from scgsim.meshing.repair import STOP_CLEAN, STOP_REPORT_ONLY
+from scgsim.meshing.report import MEASURED_ON
 from scgsim.palace.mesh.summary import mesh_summary
 from scgsim.palace.reports.plotting import card_html, mesh_summary_html
 from scgsim.refusal import found_text
 
-from .contents import PackagedFile
+from .contents import PackagedFile, is_sha256
 from .mesh_file import MeshContents, MeshGroup
 from .problems import Problems, differences, require_equal
 
@@ -45,6 +51,7 @@ def note_mesh_records(
         stated_order = manifest["meshing"]["mesher"]["geometry_order"]
         require_equal("meshing.mesher.geometry_order", stated_order, contents.order)
         _require_linear_mesh(manifest["meshing"])
+        _require_delivered_mesh(manifest["meshing"])
         if mesh == MESH:
             _require_built_mesh(manifest, contents)
             _require_report_of_mesh(manifest)
@@ -55,12 +62,21 @@ def note_mesh_records(
         require_equal("the mesh to solve", mesh, mesh_input(reused))
         if reused is not None:
             require_equal("mesh", reused["mesh"], dict(file))
+            _require_returned_run(reused["source"])
             _require_copied_mesh(reused["source"], file)
-            stated = reused["source"]["mesh_elements"]
-            # It is None when the returned run kept no record of the pass.  For palace.msh it is what Palace
-            # solved on, more than the file holds when Palace refined it at a conductor sheet as it read it.
-            if stated is not None and mesh != MESH:
-                require_equal("source.mesh_elements", stated, contents.tetrahedra)
+            _require_pass_of_mesh(reused["source"], contents.tetrahedra)
+
+
+def _require_returned_run(source: Mapping[str, Any]) -> None:
+    """The returned run and its Palace have the form ``reuse_mesh`` states them in; None is a Palace it did not record."""
+    if not is_sha256(source["handoff_id"]):
+        found = found_text(source["handoff_id"], "a SHA-256")
+        raise ValueError(f"source.handoff_id: {found}")
+    for field in ("git_tag", "release"):
+        stated = source["palace"][field]
+        if not (stated is None or isinstance(stated, str)):
+            found = found_text(stated, "a text or null")
+            raise ValueError(f"source.palace.{field}: {found}")
 
 
 def _require_copied_mesh(source: Mapping[str, Any], file: PackagedFile) -> None:
@@ -72,6 +88,40 @@ def _require_copied_mesh(source: Mapping[str, Any], file: PackagedFile) -> None:
         {**copied, "path": PurePosixPath(copied["path"]).name},
         dict(file),
     )
+
+
+def _require_pass_of_mesh(source: Mapping[str, Any], tetrahedra: int) -> None:
+    """The returned run solved a mesh at that path, of so many elements, at the pass the record states.
+
+    Pass 1 solves the run's own mesh input, at the top of its folder.  Palace saves the mesh of a later pass beside
+    the tables of that pass: in ``iteration<pass>/``, or at the top of the results when it was the last.
+    """
+    number, path = source["pass"], PurePosixPath(source["mesh"]["path"])
+    folder, results = path.parent, PurePosixPath(OUTPUT_DIR)
+    first = type(number) is int and number == 1 and folder == PurePosixPath()
+    later = (
+        type(number) is int
+        and number > 1
+        and path.suffix in ADAPTED_MESH_SUFFIXES
+        and (
+            folder == results
+            or (folder.parent == results and iteration_number(folder.name) == number)
+        )
+    )
+    if not (first or later):
+        raise ValueError(
+            f"source.pass and source.mesh.path: no run solves the mesh {str(path)!r} at pass {number!r}"
+        )
+    solved = source["mesh_elements"]
+    if first and solved is None:  # The run kept no record of its first pass.
+        return
+    if path.name == MESH:  # Palace may refine it as it reads it, at a conductor sheet.
+        if type(solved) is not int or solved < tetrahedra:
+            raise ValueError(
+                f"source.mesh_elements: {found_text(solved, f'at least {tetrahedra}')}"
+            )
+    else:
+        require_equal("source.mesh_elements", solved, tetrahedra)
 
 
 def _require_built_mesh(manifest: Mapping[str, Any], contents: MeshContents) -> None:
@@ -114,6 +164,35 @@ def _require_linear_mesh(meshing: Mapping[str, Any]) -> None:
         ("geometry_order", meshing["mesher"]["geometry_order"]),
     ):
         require_equal(f"meshing.linear_mesh.{field}", stated[field], expected)
+
+
+def _require_delivered_mesh(meshing: Mapping[str, Any]) -> None:
+    """What the manifest states of the meshing is what ``mesh()`` records of a mesh it delivers.
+
+    It delivers a mesh within the budgets whose elements all reach the threshold; only a recipe that reports the
+    quality without requiring it (``GmshDefaultRecipe``) has one with elements below.
+    """
+    stated, budgets = meshing["linear_mesh"], meshing["budgets"]
+    clean = stated["min_quality"] >= meshing["threshold"]
+    same_algorithm = stated["algorithm_3d"] == meshing["mesher"]["algorithm_3d"]
+    for field, found, expected in (
+        ("quality_measure", meshing["quality_measure"], QUALITY_MEASURE),
+        ("linear_mesh.measured_on", stated["measured_on"], MEASURED_ON),
+        ("stop", meshing["stop"], STOP_CLEAN if clean else STOP_REPORT_ONLY),
+        ("whether linear_mesh.bad_count is 0", stated["bad_count"] == 0, clean),
+        (
+            "whether linear_mesh.fallback is None",
+            stated["fallback"] is None,
+            same_algorithm,
+        ),
+    ):
+        require_equal(f"meshing.{field}", found, expected)
+    for field, found, most in (
+        ("rounds", meshing["rounds"], budgets["max_rounds"]),
+        ("linear_mesh.tetrahedra", stated["tetrahedra"], budgets["max_tetrahedra"]),
+    ):
+        if not 0 <= found <= most:
+            raise ValueError(f"meshing.{field}: {found_text(found, f'at most {most}')}")
 
 
 def _require_report_of_mesh(manifest: Mapping[str, Any]) -> None:

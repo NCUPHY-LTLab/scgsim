@@ -21,7 +21,12 @@ from test_simulation_drc import LAYER_STACK, level, two_pads
 
 from scgsim.contracts.palace_run_folder import CONFIG, read_json
 from scgsim.geometry import GeometryPlan, LumpedElement, LumpedPort
-from scgsim.meshing import FeatureRecipe, GlobalSizeRecipe, MesherOptions
+from scgsim.meshing import (
+    FeatureRecipe,
+    GlobalSizeRecipe,
+    GmshDefaultRecipe,
+    MesherOptions,
+)
 from scgsim.palace import (
     Capacitance,
     DrivenSim,
@@ -118,6 +123,9 @@ FILMS_AND_MESHES = {
     ),
     "a finer mesh": Model(mesh={"recipe": FeatureRecipe(max_size_divisor=15.0)}),
     "a mesh of one size": Model(mesh={"recipe": GlobalSizeRecipe(5.0)}),
+    "a mesh of any quality": Model(
+        mesh={"recipe": GmshDefaultRecipe(), "quality_threshold": 0.3}
+    ),
     "curved elements": Model(mesh={"mesher": MesherOptions(geometry_order=2)}),
 }
 MODELS["Eigenmode"] |= FILMS_AND_MESHES

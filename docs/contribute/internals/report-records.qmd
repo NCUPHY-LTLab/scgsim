@@ -257,7 +257,8 @@ The last row is the exception in how it is done. Gmsh made these numbers
 no Gmsh, so `mesh_statistics.py` counts them again without it. A new field of the
 statistics is added to both; the check refuses every package until it is. How
 the mesh was made cannot be found in the mesh, so of the rest of `meshing` the
-check only requires what a report reads, by writing that part of the report.
+check requires what a report reads, by writing that part of the report, and that
+the numbers are those of a mesh `mesh()` delivers.
 
 `write_config()` and the check share the rules of what may be written.
 `check_controls_fit` in `palace/config/controls_fit.py` holds the ones between
@@ -268,7 +269,11 @@ other file states; the builders themselves refuse the rest. A new precondition o
 `tests/test_palace_input_package_settings.py` changes each value of a config and
 lists the ones that only the config has, and
 `tests/test_palace_input_package_every_value.py` does the same with every other
-record. A value the check leaves out fails there.
+record. A value the check leaves out fails there. Values that are stated once can
+still belong together, because SCGSim takes them from one source, such as the
+permittivity a volume and a film of one material share.
+`tests/test_palace_input_package_related_values.py` has those, and a new pair
+gets its case there.
 
 `tests/test_palace_input_package_pairing.py` puts each file of one package into
 another that differs in one choice of the user; a pair that passes is listed

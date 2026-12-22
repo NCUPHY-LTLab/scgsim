@@ -1,0 +1,294 @@
+"""A package is refused when values that only one record states contradict each other.
+
+``test_palace_input_package_every_value`` lists what no other file tells.  Some of those values still belong
+together, because ``mesh()``, ``reuse_mesh()`` and ``write_config()`` take them from one source: the constants of a
+material that a volume and a film share, the outcome of the meshing, the pass a reused mesh was solved at.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from palace_input_package_support import (
+    Files,
+    Packed,
+    change_json,
+    packed,
+    repacked,
+    simulation,
+)
+from palace_sgb_support import FILM
+from test_palace_input_package_variants import Model, meshed
+from test_palace_reuse_mesh import returned_run, reused_package
+
+from scgsim.contracts.palace_run_folder import (
+    CONFIG,
+    INDEX_MAP,
+    MESH_MANIFEST,
+    REUSED_MESH_RECORD,
+)
+
+OF_SILICON = {"film_thickness_m": 3e-9, "material_id": "Si"}
+
+# ---- One material ------------------------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def silicon(tmp_path_factory):
+    """The mesh of a model whose substrate and ``MA`` film are both of silicon."""
+    films = {"MA": {**OF_SILICON, "loss_tangent": 0.002}, "SA": FILM}
+    directory = tmp_path_factory.mktemp("silicon")
+    sim = meshed("Eigenmode", "B", Model(surfaces=films), directory)
+    sim.write_config()
+    return packed(sim, directory / "input.tar.gz")
+
+
+def set_volumes(permittivity: float) -> Callable[[Files], None]:
+    """The change of the constant of the silicon substrate."""
+
+    def change(config: Any) -> None:
+        (row,) = (
+            row
+            for row in config["Domains"]["Materials"]
+            if row["Permittivity"] == 11.45
+        )
+        row["Permittivity"] = permittivity
+
+    return change_json(CONFIG, change)
+
+
+def set_films(permittivity: float) -> Callable[[Files], None]:
+    """The change of the constant of the silicon films, in both files that state it."""
+
+    def in_config(config: Any) -> None:
+        for row in config["Boundaries"]["Postprocessing"]["Dielectric"]:
+            if row["Permittivity"] == 11.45:
+                row["Permittivity"] = permittivity
+
+    def in_index_map(index_map: Any) -> None:
+        for entry in index_map["entries"]:
+            if (entry.get("epr_spec") or {}).get("material_id") == "Si":
+                entry["epr_spec"]["permittivity"] = permittivity
+
+    def change(files: Files) -> None:
+        change_json(CONFIG, in_config)(files)
+        change_json(INDEX_MAP, in_index_map)(files)
+
+    return change
+
+
+def test_a_volume_and_a_film_of_one_material_have_one_permittivity(silicon, tmp_path):
+    """The plan gives the material one constant; the loss of a film may be another than the material's."""
+    silicon.check()
+    for change in (set_volumes(9.0), set_films(9.0)):
+        problems = repacked(silicon, tmp_path, change).problems()
+        assert problems
+        assert {code for _, code in problems} == {"inconsistent_records"}
+
+    def both(files: Files) -> None:
+        set_volumes(9.0)(files)
+        set_films(9.0)(files)
+
+    repacked(silicon, tmp_path, both).check()
+
+
+# ---- The outcome of the meshing ----------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def package(tmp_path_factory):
+    """An Electrostatic package, whose mesh has no element below the threshold."""
+    directory = tmp_path_factory.mktemp("electrostatic")
+    sim = simulation("Electrostatic", directory / "model")
+    sim.write_config()
+    return packed(sim, directory / "input.tar.gz")
+
+
+def with_meshing(package: Packed, directory, changed: dict[str, object]) -> Packed:
+    """``package`` with the values of ``meshing`` named in ``changed``."""
+
+    def change(manifest: Any) -> None:
+        for name, value in changed.items():
+            *path, field = name.split(".")
+            inside = manifest["meshing"]
+            for step in path:
+                inside = inside[step]
+            assert field in inside
+            inside[field] = value
+
+    return repacked(package, directory, change_json(MESH_MANIFEST, change))
+
+
+BELOW = {"linear_mesh.min_quality": 0.001, "linear_mesh.bad_count": 3}
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {**BELOW, "stop": "report_only"},
+        {"linear_mesh.algorithm_3d": 10, "linear_mesh.fallback": "it crashed"},
+        {"rounds": 0, "budgets.max_rounds": 0},
+    ],
+    ids=["a recipe that only reports", "the other algorithm", "no repair"],
+)
+def test_the_record_of_a_mesh_that_is_delivered_is_accepted(package, tmp_path, changed):
+    """``mesh()`` can record each of these."""
+    with_meshing(package, tmp_path, changed).check()
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        BELOW,
+        {"stop": "report_only"},
+        {"stop": "rounds"},
+        {"linear_mesh.bad_count": 3},
+        {"linear_mesh.min_quality": 0.001},
+        {"threshold": 0.9},
+        {"linear_mesh.algorithm_3d": 10},
+        {"linear_mesh.fallback": "it crashed"},
+        {"budgets.max_rounds": 0},
+        {"budgets.max_tetrahedra": 1},
+        {"rounds": -1},
+        {"quality_measure": "gamma"},
+    ],
+    ids=lambda changed: ", ".join(changed),
+)
+def test_the_record_of_a_mesh_that_is_not_delivered_is_refused(
+    package, tmp_path, changed
+):
+    """``mesh()`` stops with an error then, or records it otherwise; a report would show the numbers."""
+    problems = with_meshing(package, tmp_path, changed).problems()
+    assert problems == [(MESH_MANIFEST, "inconsistent_records")]
+
+
+# ---- The pass of a reused mesh -----------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def reused(tmp_path_factory):
+    """The packages that solve the mesh of pass 1 and of pass 2 of one returned run again."""
+    directory = tmp_path_factory.mktemp("reused")
+    with pytest.MonkeyPatch.context() as patch:
+        returned = returned_run(patch, directory)
+        return {
+            number: reused_package(
+                returned, patch, directory / str(number), pass_number=number
+            )
+            for number in (1, 2)
+        }
+
+
+def with_source(
+    package: Packed, directory, number: object, path: str, **other
+) -> Packed:
+    """``package`` with a reused mesh of pass ``number`` that was at ``path`` in the returned run."""
+
+    def change(record: Any) -> None:
+        source = record["source"]
+        source["mesh"]["path"] = path
+        source.update({"pass": number, **other})
+
+    return repacked(package, directory, change_json(REUSED_MESH_RECORD, change))
+
+
+@pytest.mark.parametrize(
+    ("of_pass", "number", "path"),
+    [
+        (1, 1, "palace.msh"),
+        (2, 2, "results/palace/iteration2/palace.meshgz"),
+        (2, 12, "results/palace/iteration12/palace.meshgz"),
+        # The last pass is at the top of the results.
+        (2, 3, "results/palace/palace.meshgz"),
+        # The returned run solved a reused mesh itself.
+        (2, 1, "palace.meshgz"),
+    ],
+)
+def test_the_mesh_of_a_pass_is_where_a_run_has_it(
+    reused, tmp_path, of_pass, number, path
+):
+    """The mesh here is of pass ``of_pass``, and the record states another pass that has such a mesh."""
+    with_source(reused[of_pass], tmp_path, number, path).check()
+
+
+@pytest.mark.parametrize(
+    ("of_pass", "number", "path"),
+    [
+        *((1, number, "palace.msh") for number in (2, 0, -1, True, 1.0, "1", None)),
+        (1, 2, "results/palace/iteration2/palace.msh"),
+        (2, 2, "palace.meshgz"),
+        (2, 3, "results/palace/iteration2/palace.meshgz"),
+        (2, 1, "results/palace/iteration1/palace.meshgz"),
+        (2, 1, "results/palace/palace.meshgz"),
+        (2, 2, "elsewhere/iteration2/palace.meshgz"),
+        (2, 2, "/results/palace/iteration2/palace.meshgz"),
+    ],
+)
+def test_a_pass_no_run_has_that_mesh_of_is_refused(
+    reused, tmp_path, of_pass, number, path
+):
+    """The returned run is not in the package, but no run could have given these."""
+    package = with_source(reused[of_pass], tmp_path, number, path)
+    assert package.problems() == [(REUSED_MESH_RECORD, "inconsistent_records")]
+
+
+def test_the_elements_a_pass_solved_are_those_of_its_mesh(reused, tmp_path):
+    """Only the first pass may have no record, and only ``palace.msh`` may be refined as Palace reads it."""
+
+    def solved(of_pass: int, path: str, elements: object) -> Packed:
+        number = 2 if path.startswith("results") else 1
+        package = reused[of_pass]
+        return with_source(package, tmp_path, number, path, mesh_elements=elements)
+
+    saved = "results/palace/iteration2/palace.meshgz"
+    for accepted in (
+        (1, "palace.msh", None),
+        (1, "palace.msh", 10**6),
+        (2, "palace.meshgz", None),
+    ):
+        solved(*accepted).check()
+    for refused in (
+        (1, "palace.msh", 1),
+        (1, "palace.msh", "many"),
+        (2, "palace.meshgz", 10**6),
+        (2, saved, 10**6),
+        (2, saved, None),
+    ):
+        assert solved(*refused).problems() == [
+            (REUSED_MESH_RECORD, "inconsistent_records")
+        ]
+
+
+def set_before(value: object) -> Callable[[Any], None]:
+    """The change of the inductance the returned run had."""
+    return lambda record: record["changed_values"][0].update({"from": value})
+
+
+def set_palace(**stated: object) -> Callable[[Any], None]:
+    """The change of the Palace that wrote the mesh."""
+    return lambda record: record["source"]["palace"].update(stated)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        *(set_before(value) for value in ("1e-9", -1e-9, 0.0, True, [1e-9])),
+        set_palace(git_tag=18),
+        set_palace(release=["0.18.1"]),
+        lambda record: record["source"].pop("palace"),
+        lambda record: record["source"].update(handoff_id="none"),
+        lambda record: record["source"].pop("handoff_id"),
+    ],
+)
+def test_a_returned_run_that_is_not_stated_as_one_is_refused(reused, tmp_path, change):
+    """No other file has these values, but each has a form."""
+    package = repacked(reused[2], tmp_path, change_json(REUSED_MESH_RECORD, change))
+    assert package.problems() == [(REUSED_MESH_RECORD, "inconsistent_records")]
+
+
+def test_what_a_returned_run_did_not_have_is_none(reused, tmp_path):
+    """An element without that value before, and a Palace that did not say which it is."""
+    for change in (set_before(None), set_palace(git_tag=None, release=None)):
+        repacked(reused[2], tmp_path, change_json(REUSED_MESH_RECORD, change)).check()

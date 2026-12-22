@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from scgsim.contracts.palace_run_folder import (
+    BUILD_INPUT_SCHEMA,
     MESH,
     MESH_DIR,
     MESH_MANIFEST,
@@ -24,6 +25,7 @@ from scgsim.palace.mesh.manifest import SGB_RUNTIME_AUTHORITY, build_mesh_manife
 from scgsim.palace.mesh.physical_groups import Groups, groups_from_sidecar
 from scgsim.refusal import found_text
 
+from .contents import is_sha256
 from .problems import Problems, differences, require_equal
 
 
@@ -71,9 +73,12 @@ def _require_manifest(
     """The manifest is the one ``mesh()`` writes with this sidecar.
 
     The sidecar does not tell three things.  The thin film is in the provenance too, which ``mesh_route`` compares.
-    How the mesh was made is compared with the mesh as far as that tells it (``mesh_records``).  The input of the
-    build, which manifests from before 4.1.0 do not have, only ``reuse_mesh`` reads: it compares it with a new plan.
+    How the mesh was made is compared with the mesh as far as that tells it (``mesh_records``).  Of the input of the
+    build, which manifests from before 4.1.0 do not have, the two SHA-256 are stated here alone: only ``reuse_mesh``
+    reads them, and compares them with a new plan.
     """
+    if (build_input := manifest.get("build_input")) is not None:
+        _require_build_input(build_input, manifest["route"])
     report = Path(sidecar_file["path"]).name.replace(".sidecar.json", ".quality.json")
     require_equal(
         "meshing.quality_report.path",
@@ -95,6 +100,18 @@ def _require_manifest(
         raise ValueError(
             f"the geometry sidecar does not give its {name}: {found_text(here, there)}"
         )
+
+
+def _require_build_input(build_input: Mapping[str, Any], route: str) -> None:
+    """The input of the build has the form ``GeometryBuildRequest.identity`` gives it, for this ``route``."""
+    stack, films = "stack_sha256", "surface_epr_specs_sha256"
+    require_equal("build_input", sorted(build_input), ["route", "schema", stack, films])
+    require_equal("build_input.schema", build_input["schema"], BUILD_INPUT_SCHEMA)
+    require_equal("build_input.route", build_input["route"], route)
+    for field in (stack, films):
+        value = build_input[field]
+        if not (is_sha256(value) or (field == films and value is None)):
+            raise ValueError(f"build_input.{field}: {found_text(value, 'a SHA-256')}")
 
 
 __all__ = ["note_geometry_records"]

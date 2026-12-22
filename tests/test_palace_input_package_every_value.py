@@ -40,6 +40,7 @@ from scgsim.contracts.palace_run_folder import (
     route_provenance,
 )
 from scgsim.palace import ModeFrequency, SMatrix, SurfaceEpr
+from scgsim.palace.input_package.contents import is_sha256
 
 PROVENANCE = route_provenance("B")
 CRITERIA = {
@@ -59,19 +60,22 @@ RECORDS = {
 STATED_ONCE = {
     # What the geometry was built from, and how Gmsh made the mesh: the mesh does not tell.
     MESH_MANIFEST: (
-        "build_input.*",
+        "build_input.stack_sha256",
         "meshing.budgets.*",
         "meshing.gmsh_version",
-        "meshing.linear_mesh.*",
-        "meshing.mesher.algorithm_?d",
+        "meshing.linear_mesh.bad_before_moves",
+        "meshing.linear_mesh.local_sizes",
+        "meshing.linear_mesh.min_gamma",
+        "meshing.linear_mesh.min_quality",
+        "meshing.linear_mesh.moved_nodes",
+        "meshing.linear_mesh.sized_curves",
+        "meshing.linear_mesh.smallest_local_size_um",
+        "meshing.mesher.algorithm_2d",
         "meshing.mesher.high_order_optimize",
-        "meshing.quality_measure",
         "meshing.quality_report.sha256",
         "meshing.recipe.*",
         "meshing.repair.*",
         "meshing.rounds",
-        "meshing.stop",
-        "meshing.threshold",
     ),
     PROVENANCE: ("component_top_cell", "scgsim_version"),
     # The returned run the mesh was copied from, which is not in the package.
@@ -79,14 +83,9 @@ STATED_ONCE = {
         "changed_values.*.from",
         "source.handoff_id",
         "source.palace.*",
-        "source.pass",
     ),
 }
-OF_THE_MESH = {
-    f"meshing.linear_mesh.{field}"
-    for field in ("geometry_order", "nodes", "tetrahedra")
-}
-"""The values of ``linear_mesh`` that the mesh does tell."""
+"""Some of them bound each other: ``test_palace_input_package_related_values`` has those."""
 
 
 def values(record: Any, place: tuple = ()) -> Iterator[tuple]:
@@ -110,6 +109,8 @@ def another(value: object) -> object:
         return not value
     if isinstance(value, int | float):
         return value + 1
+    if is_sha256(value):
+        return value[::-1]
     return f"{value}x" if isinstance(value, str) else "x"
 
 
@@ -161,7 +162,7 @@ def test_no_other_value_is_accepted_than_the_stated_ones(tmp_path, name):
         last = {name_of(place): place for place in values(json.loads(files[path]))}
         stated_once = {
             name
-            for name in last.keys() - OF_THE_MESH
+            for name in last
             if any(fnmatchcase(name, known) for known in STATED_ONCE.get(path, ()))
         }
         accepted = {

@@ -555,6 +555,12 @@ version of Gmsh. So is where a reused mesh came from in its own record: the
 returned run, the pass, the Palace that wrote it and the element values before
 the change. A result shows them as stated.
 
+Such values must still fit together. A Surface-EPR film that names a material
+has the permittivity of the volumes of that material. The mesh manifest states a
+mesh that `mesh()` delivers: within its budgets, and with no element below the
+quality threshold unless the recipe only reports the quality. The mesh of a
+returned run is where a run folder has the mesh of the pass it states.
+
 `write_input_package` makes the same check, so it can refuse a simulation that
 `write_config()` accepts. It does in these two cases:
 

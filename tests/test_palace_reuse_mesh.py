@@ -546,10 +546,10 @@ def test_a_reused_mesh_with_anything_palace_did_not_write_is_refused(
             assert with_mesh(pack=pack).problems() == [(name, "not_a_mesh")]
 
 
-def reused_package(parent, monkeypatch, tmp_path: Path) -> Packed:
-    """The package of a simulation on the mesh of the returned run's second pass."""
+def reused_package(parent, monkeypatch, tmp_path: Path, pass_number=2) -> Packed:
+    """The package of a simulation on the mesh of a pass of the returned run."""
     sim = _child(monkeypatch, tmp_path / "child")
-    sim.reuse_mesh(parent.result, pass_number=2)
+    sim.reuse_mesh(parent.result, pass_number=pass_number)
     sim.write_config()
     package = packed(sim, tmp_path / "child.tar.gz")
     package.check()
@@ -564,7 +564,8 @@ def _state_mesh(files: dict, name: str) -> None:
 
     def of_this_mesh(record: dict) -> None:
         record["mesh"].update(stated)
-        record["source"]["mesh"].update(stated)
+        saved = f"results/palace/iteration2/{name}"
+        record["source"]["mesh"].update(stated, path=saved)
 
     change_json(REUSED_MESH_RECORD, of_this_mesh)(files)
 

@@ -51,6 +51,7 @@ from scgsim.palace.results.surface_contract import entry_rows, surface_epr_entri
 from scgsim.palace.source.lumped_elements import CIRCUIT_UNITS, PALACE_CIRCUIT_KEYS
 from scgsim.palace.source.ports import LayoutPortBinding
 from scgsim.palace.source.surface_epr import SurfaceEprSpecs
+from scgsim.palace.source.transforms import validate_positive_number
 from scgsim.refusal import found_text
 
 from .problems import Problems, differences, require_equal
@@ -87,12 +88,13 @@ def note_config_records(
         return
     written = None
     with problems.noted(INDEX_MAP):
+        materials = _materials(config, index_map)
         common = ConfigInput(
             problem=problem,
             groups=groups,
             mesh_path=Path(config["Model"]["Mesh"]),
-            materials=_materials(config, index_map),
-            surface_epr_specs=_surface_epr_specs(index_map),
+            materials=materials,
+            surface_epr_specs=_surface_epr_specs(index_map, materials),
             numerical=controls,
             convergence_declared=plan is not None,
         )
@@ -207,6 +209,9 @@ def _require_changed_values(
 ) -> None:
     """Each changed value is one ``reuse_mesh`` writes for these ports; only the value before is stated here alone."""
     before = {(value["index"], value["key"]): value["from"] for value in changed}
+    for value in before.values():
+        if value is not None:  # The element did not have it.
+            validate_positive_number(value, "changed_values.from")
     expected = [
         {
             "element": port.name,
@@ -256,24 +261,30 @@ def _materials(
     return materials
 
 
-def _surface_epr_specs(index_map: Mapping[str, Any]) -> SurfaceEprSpecs | None:
-    """The films and margins the rows of each interface type were written with, by the rules of ``set_surface_epr``."""
+def _surface_epr_specs(
+    index_map: Mapping[str, Any], materials: Mapping[str, Mapping[str, Any]]
+) -> SurfaceEprSpecs | None:
+    """The films and margins the rows of each interface type were written with, by the rules of ``set_surface_epr``.
+
+    A film that names a material has the constants of that material, so of the volumes with it in ``materials``.
+    """
     specs: dict[str, dict[str, Any]] = {}
-    films: dict[str, dict[str, Any]] = {}
+    films: dict[str, Mapping[str, Any]] = {}
     for entry in surface_epr_entries(index_map):
         spec = dict(entry["epr_spec"])
         for field in _SPEC_FIELDS_OF_THE_ROWS:
             del spec[field]
         if "material_id" in spec:
-            films[spec["material_id"]] = {
+            constants = {
                 "kind": "dielectric",
                 "permittivity": spec.pop("permittivity"),
             }
+            films.setdefault(spec["material_id"], constants)
         specs.setdefault(entry_rows(entry)[0]["interface_type"], spec)
     if not specs:
         return None
     return SurfaceEprSpecs.of_normalized(
-        normalize_surface_epr_specs(specs, materials=films)
+        normalize_surface_epr_specs(specs, materials={**films, **materials})
     )
 
 
