@@ -64,7 +64,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
     "passes_in_a_row": null,
     "criteria": [],
     "passes": [
-      {"number": 1, "element_count": 204000, "unknown_count": 280541, "tracked": []}
+      {"number": 1, "mesh_elements": 204000, "degrees_of_freedom": 280541, "tracked": []}
     ],
     "null_reasons": {
       "converged_at_pass": "no convergence was declared for the run",
@@ -96,7 +96,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
        [-0.3908188036540708, -0.0329338334473777]]
     ]
   },
-  "resources": {
+  "benchmark": {
     "solve_time_second": 28.246844728,
     "peak_node_memory_byte": 6251466752.0,
     "peak_process_memory_byte": 834723840.0,
@@ -118,6 +118,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 ## 最上層 {#top-level}
 
+`convergence`、`physics` 與 `benchmark` 依序對應報表上的 *Convergence*、*Physics Quantities* 與 *Simulation Benchmark*。
+
 | 欄位 | 意義 |
 |---|---|
 | `schema` | `scgsim.palace.result-summary.v1` |
@@ -127,7 +129,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `run` | 計算如何結束（[見下](#run)） |
 | `convergence` | 判定、停止的原因，以及每個回合（pass）（[見下](#convergence)） |
 | `physics` | 結果：[Electrostatic](#electrostatic)、[Eigenmode](#eigenmode) 或 [Driven](#driven)；沒有完成的計算，以及自適應掃頻沒有收斂的 Driven 計算，是 `null` |
-| `resources` | 時間、記憶體與行程（[見下](#resources)）；沒有完成的計算是 `null` |
+| `benchmark` | 時間、記憶體與行程（[見下](#benchmark)）；沒有完成的計算是 `null` |
 
 : {tbl-colwidths="[26,74]"}
 
@@ -246,8 +248,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | 欄位 | 意義 |
 |---|---|
 | `number` | 1 是在準備好的網格上求解；之後每個回合的網格更細 |
-| `element_count` | 網格元素的數量 |
-| `unknown_count` | Palace 求解的未知數數量（自由度） |
+| `mesh_elements` | 網格元素的數量 |
+| `degrees_of_freedom` | Palace 求解的未知數數量，也就是報表上的 DOFs |
 | `tracked` | 每個條件一筆，所以沒有宣告條件時是空的；失敗的計算是 `null` |
 
 : {tbl-colwidths="[26,74]"}
@@ -327,7 +329,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 SCNSim 寫的是 `exp(-i*omega*t)`。要把兩者畫在同一張圖，請把其中一方的每個 `s_imag` 變號。
 
-## `resources` {#resources}
+## `benchmark` {#benchmark}
 
 | 欄位 | 單位 | 意義 |
 |---|---|---|

@@ -65,9 +65,9 @@ def summary_of(run, tmp_path: Path, *hidden: Path) -> dict:
 
 
 def no_results(summary: dict, reason: str) -> None:
-    """Neither physics nor resources, for one reason."""
-    assert summary["physics"] is None and summary["resources"] is None
-    assert summary["null_reasons"] == {"physics": reason, "resources": reason}
+    """Neither physics nor benchmark, for one reason."""
+    assert summary["physics"] is None and summary["benchmark"] is None
+    assert summary["null_reasons"] == {"physics": reason, "benchmark": reason}
 
 
 def outcome(summary: dict) -> tuple:
@@ -163,7 +163,7 @@ def test_a_solver_that_fails_gives_its_exit_code_and_no_results(tmp_path, proble
         (1, None),
         (2, None),
     ]
-    assert passes[0]["element_count"] == 500
+    assert passes[0]["mesh_elements"] == 500
 
 
 def test_a_solver_killed_from_outside_is_failed(tmp_path):

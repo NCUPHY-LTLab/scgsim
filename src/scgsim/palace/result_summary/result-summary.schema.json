@@ -5,7 +5,7 @@
   "description": "What one Palace run gave, for a reader without SCGSim.\n\nQuantities are in SI units, named in the field. A null field has its reason in null_reasons of the same record.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "scgsim_version", "source", "palace", "run", "convergence", "physics", "resources"],
+  "required": ["schema", "scgsim_version", "source", "palace", "run", "convergence", "physics", "benchmark"],
   "properties": {
     "null_reasons": {
       "description": "Why each null field of this record is null, by the field's name.",
@@ -28,10 +28,10 @@
         {"type": "null"}
       ]
     },
-    "resources": {
+    "benchmark": {
       "description": "What the run cost; null for a run that did not complete.",
       "oneOf": [
-        {"$ref": "#/$defs/SummaryResources"},
+        {"$ref": "#/$defs/SummaryBenchmark"},
         {"type": "null"}
       ]
     }
@@ -250,6 +250,19 @@
         "reference_impedance_ohm": {"description": "Null for a port that has no single reference impedance (a wave port).", "type": ["number", "null"], "exclusiveMinimum": 0}
       }
     },
+    "SummaryBenchmark": {
+      "description": "What the run cost.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["solve_time_second", "peak_node_memory_byte", "peak_process_memory_byte", "process_count", "threads_per_process"],
+      "properties": {
+        "solve_time_second": {"description": "From the start of Palace to the end of the last pass, all passes together.", "type": "number", "minimum": 0},
+        "peak_node_memory_byte": {"description": "The peak memory of one computer, of the one where it was highest.", "type": "number", "minimum": 0},
+        "peak_process_memory_byte": {"description": "The peak memory of one process, of the one where it was highest.", "type": "number", "minimum": 0},
+        "process_count": {"type": "integer", "minimum": 1},
+        "threads_per_process": {"type": "integer", "minimum": 1}
+      }
+    },
     "SummaryConvergence": {
       "description": "The convergence the user declared, what each pass gave, and why the run stopped.",
       "type": "object",
@@ -339,7 +352,7 @@
       "description": "One pass: a solve on one mesh. Each later pass has a finer mesh.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["number", "element_count", "unknown_count", "tracked"],
+      "required": ["number", "mesh_elements", "degrees_of_freedom", "tracked"],
       "properties": {
         "null_reasons": {
           "description": "Why each null field of this record is null, by the field's name.",
@@ -348,26 +361,13 @@
           "minProperties": 1
         },
         "number": {"description": "1 is the solve on the prepared mesh.", "type": "integer", "minimum": 1},
-        "element_count": {"description": "The mesh elements.", "type": ["integer", "null"], "minimum": 0},
-        "unknown_count": {"description": "The unknowns Palace solved for.", "type": ["integer", "null"], "minimum": 0},
+        "mesh_elements": {"description": "The mesh elements.", "type": ["integer", "null"], "minimum": 0},
+        "degrees_of_freedom": {"description": "The unknowns Palace solved for.", "type": ["integer", "null"], "minimum": 0},
         "tracked": {
           "description": "What each declared criterion read, in the order of criteria; null for a failed run.",
           "type": ["array", "null"],
           "items": {"$ref": "#/$defs/TrackedCriterion"}
         }
-      }
-    },
-    "SummaryResources": {
-      "description": "What the run cost.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["solve_time_second", "peak_node_memory_byte", "peak_process_memory_byte", "process_count", "threads_per_process"],
-      "properties": {
-        "solve_time_second": {"description": "From the start of Palace to the end of the last pass, all passes together.", "type": "number", "minimum": 0},
-        "peak_node_memory_byte": {"description": "The peak memory of one computer, of the one where it was highest.", "type": "number", "minimum": 0},
-        "peak_process_memory_byte": {"description": "The peak memory of one process, of the one where it was highest.", "type": "number", "minimum": 0},
-        "process_count": {"type": "integer", "minimum": 1},
-        "threads_per_process": {"type": "integer", "minimum": 1}
       }
     },
     "SummaryRun": {

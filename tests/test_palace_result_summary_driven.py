@@ -141,7 +141,7 @@ def test_a_sweep_that_did_not_converge_gives_no_s_parameters_and_says_which_port
     assert summary["physics"] is None
     assert summary["null_reasons"] == {"physics": str(refusal.value)}
     assert "chip/o_lumped_left" in summary["null_reasons"]["physics"]
-    assert summary["resources"]["solve_time_second"] > 0
+    assert summary["benchmark"]["solve_time_second"] > 0
 
 
 def test_a_sweep_of_4_ports_and_10001_points_has_the_size_the_docs_state(tmp_path):

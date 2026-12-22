@@ -264,10 +264,10 @@ def _pass(
     unknowns = None if size is None else size.degrees_of_freedom
     summary: SummaryPass = {
         "number": folder.number,
-        "element_count": why.null("element_count", unread)
+        "mesh_elements": why.null("mesh_elements", unread)
         if elements is None
         else elements,
-        "unknown_count": why.null("unknown_count", unread)
+        "degrees_of_freedom": why.null("degrees_of_freedom", unread)
         if unknowns is None
         else unknowns,
         "tracked": why.null("tracked", _FAILED)

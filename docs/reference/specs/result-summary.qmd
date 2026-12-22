@@ -76,7 +76,7 @@ file without spaces and line breaks.
     "passes_in_a_row": null,
     "criteria": [],
     "passes": [
-      {"number": 1, "element_count": 204000, "unknown_count": 280541, "tracked": []}
+      {"number": 1, "mesh_elements": 204000, "degrees_of_freedom": 280541, "tracked": []}
     ],
     "null_reasons": {
       "converged_at_pass": "no convergence was declared for the run",
@@ -108,7 +108,7 @@ file without spaces and line breaks.
        [-0.3908188036540708, -0.0329338334473777]]
     ]
   },
-  "resources": {
+  "benchmark": {
     "solve_time_second": 28.246844728,
     "peak_node_memory_byte": 6251466752.0,
     "peak_process_memory_byte": 834723840.0,
@@ -143,6 +143,9 @@ A website can check a file with it before showing it.
 
 ## The top level {#top-level}
 
+`convergence`, `physics` and `benchmark` hold what the report shows under
+*Convergence*, *Physics Quantities* and *Simulation Benchmark*.
+
 | Field | Meaning |
 |---|---|
 | `schema` | `scgsim.palace.result-summary.v1` |
@@ -152,7 +155,7 @@ A website can check a file with it before showing it.
 | `run` | How the run ended ([below](#run)) |
 | `convergence` | The verdict, the reason it stopped, and every pass ([below](#convergence)) |
 | `physics` | The results: [Electrostatic](#electrostatic), [Eigenmode](#eigenmode) or [Driven](#driven); `null` for a run that did not complete, and for a Driven run whose adaptive sweep did not converge |
-| `resources` | Time, memory and processes ([below](#resources)); `null` for a run that did not complete |
+| `benchmark` | Time, memory and processes ([below](#benchmark)); `null` for a run that did not complete |
 
 : {tbl-colwidths="[26,74]"}
 
@@ -282,8 +285,8 @@ the folder are the run's.
 | Field | Meaning |
 |---|---|
 | `number` | 1 is the solve on the prepared mesh; each later pass has a finer one |
-| `element_count` | The mesh elements |
-| `unknown_count` | The unknowns Palace solved for (degrees of freedom) |
+| `mesh_elements` | The mesh elements |
+| `degrees_of_freedom` | The unknowns Palace solved for, the DOFs of the report |
 | `tracked` | One entry per criterion, so none when you declared none; `null` for a run that failed |
 
 : {tbl-colwidths="[26,74]"}
@@ -380,7 +383,7 @@ launchers and 0.9 mm of line.
 SCNSim writes `exp(-i*omega*t)`. To put the two in one plot, change the sign of
 every `s_imag` of one of them.
 
-## `resources` {#resources}
+## `benchmark` {#benchmark}
 
 | Field | Unit | Meaning |
 |---|---|---|

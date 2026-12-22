@@ -92,7 +92,7 @@ def test_the_source_and_the_palace_are_the_run_s(solved):
 def test_the_resources_are_palace_s_own_in_si_units(solved):
     """Seconds as Palace counted them, and its megabytes of 2**20 bytes as bytes."""
     result = solved.result
-    assert solved.summary["resources"] == {
+    assert solved.summary["benchmark"] == {
         "solve_time_second": result.performance.durations["Total"],
         "peak_node_memory_byte": result.cost.peak_node_memory_megabytes["Max"] * 2**20,
         "peak_process_memory_byte": result.cost.peak_memory_megabytes["Max"] * 2**20,
@@ -218,7 +218,8 @@ def test_the_passes_are_the_report_s_and_the_criteria_the_check_s(solved):
         ]
     )
     assert [
-        (item["element_count"], item["unknown_count"]) for item in convergence["passes"]
+        (item["mesh_elements"], item["degrees_of_freedom"])
+        for item in convergence["passes"]
     ] == [(p["MeshElements"], p["DegreesOfFreedom"]) for p in problems]
     if check.plan is None:
         assert convergence["criteria"] == []

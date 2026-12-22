@@ -108,7 +108,7 @@ def _with(value: object, *path: str):
         _without("physics", "conventions", "time_dependence"),
         _with("exp(-i*omega*t)", "physics", "conventions", "time_dependence"),
         _with([50.0], "physics", "frequencies_ghz"),
-        _with("6.0", "resources", "solve_time_second"),
+        _with("6.0", "benchmark", "solve_time_second"),
         _with("/runs/job-17", "source", "input_id"),
     ],
 )

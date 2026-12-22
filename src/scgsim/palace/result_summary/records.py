@@ -89,8 +89,8 @@ class ResultSummary(_Nullable):
             "a Driven run whose adaptive sweep did not converge."
         ),
     ]
-    resources: Annotated[
-        SummaryResources | None,
+    benchmark: Annotated[
+        SummaryBenchmark | None,
         Doc("What the run cost; null for a run that did not complete."),
     ]
 
@@ -236,8 +236,8 @@ class SummaryPass(_Nullable):
     """One pass: a solve on one mesh. Each later pass has a finer mesh."""
 
     number: Annotated[int, Minimum(1), Doc("1 is the solve on the prepared mesh.")]
-    element_count: Annotated[Count | None, Doc("The mesh elements.")]
-    unknown_count: Annotated[Count | None, Doc("The unknowns Palace solved for.")]
+    mesh_elements: Annotated[Count | None, Doc("The mesh elements.")]
+    degrees_of_freedom: Annotated[Count | None, Doc("The unknowns Palace solved for.")]
     tracked: Annotated[
         list[TrackedCriterion] | None,
         Doc(
@@ -432,7 +432,7 @@ class ScatteringPort(_Nullable):
 # ---- Cost -------------------------------------------------------------------------------------------------
 
 
-class SummaryResources(TypedDict):
+class SummaryBenchmark(TypedDict):
     """What the run cost."""
 
     solve_time_second: Annotated[

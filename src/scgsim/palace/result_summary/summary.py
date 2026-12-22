@@ -26,8 +26,8 @@ from .records import (
     ResultSummary,
     Route,
     RunFailure,
+    SummaryBenchmark,
     SummaryPalace,
-    SummaryResources,
     SummaryRun,
     SummarySource,
 )
@@ -53,7 +53,7 @@ _PALACE_ENDED_WELL = "Palace ended with exit code 0, which is no error"
 
 
 def result_summary(run: ResolvedRunData | UnfinishedRunData) -> ResultSummary:
-    """The summary of ``run``; a run that did not complete has no physics and no resources in it."""
+    """The summary of ``run``; a run that did not complete has no physics and no benchmark in it."""
     why = NullReasons()
     completed = isinstance(run, ResolvedRunData)
     no_result = _no_result(run)
@@ -67,7 +67,7 @@ def result_summary(run: ResolvedRunData | UnfinishedRunData) -> ResultSummary:
         "physics": run_physics(run, why)
         if completed
         else why.null("physics", no_result),
-        "resources": _resources(run) if completed else why.null("resources", no_result),
+        "benchmark": _benchmark(run) if completed else why.null("benchmark", no_result),
     }
     return why.attached(summary)
 
@@ -202,7 +202,7 @@ def _failed_step_exit_code(
             assert_never(failure.category)
 
 
-def _resources(run: ResolvedRunData) -> SummaryResources:
+def _benchmark(run: ResolvedRunData) -> SummaryBenchmark:
     """The time, memory and processes of the run's solve, as Palace recorded them."""
     cost = run.cost
     return {
