@@ -162,8 +162,7 @@ for _settings in SETTINGS.values():
 ONLY_SOURCE = "no other file of the package says it"
 ACCEPTED: dict[str, dict[str, str]] = {
     CONFIG: {
-        # The package has the name of a material, and only here its constants.
-        "substrate": ONLY_SOURCE,
+        # The other files have the name of each material, and only the config its constants.
         "permittivity": ONLY_SOURCE,
         "element values": ONLY_SOURCE,
         "saved fields": ONLY_SOURCE,
@@ -365,15 +364,16 @@ def surface_epr(model: Model) -> dict:
         "permittivity": model.film_permittivity,
         "loss_tangent": 0.0,
     }
-    banded = {
-        kind: {**film, "inset_margins_by_entity_um": model.own_margins_um[kind]}
-        if model.own_margins_um.get(kind)
-        else film
-        if kind in model.own_margins_um
-        else {**film, "inset_margins_um": list(model.margins_um)}
-        for kind in ("MA", "MS")
-    }
-    return normalize_surface_epr_specs({**banded, "SA": film}, materials={})
+
+    def banded(kind: str) -> dict:
+        own = model.own_margins_um.get(kind)
+        if own is None:
+            return {**film, "inset_margins_um": list(model.margins_um)}
+        return {**film, "inset_margins_by_entity_um": own} if own else film
+
+    return normalize_surface_epr_specs(
+        {"MA": banded("MA"), "MS": banded("MS"), "SA": film}, materials={}
+    )
 
 
 def correction(model: Model):
