@@ -21,6 +21,7 @@ from scgsim.contracts.palace_run_folder import (
 )
 from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 from scgsim.palace.reports.resolved_result import ResolvedPalaceResult
+from scgsim.refusal import Declared
 
 from ..config.config import build_eigenmode_config
 from ..config.config_records import EigenmodeSettings, PortConfigBuildResult
@@ -104,6 +105,8 @@ class EigenmodeSim(PalaceSimulation):
         save: int = 0,
     ) -> None:
         """Set the number of modes, the target frequency (Hz), the solver tolerance and the saved fields.
+
+        ``write_config()`` needs a ``target``: Palace finds the modes whose frequency is above it.
 
         All values are checked (``EigenmodeSettings``) before any is stored.
 
@@ -224,11 +227,19 @@ class EigenmodeSim(PalaceSimulation):
 
         Raises:
             ValueError: ``mesh()`` has not built the current mesh, AMR is left open (or, on a reused mesh, set
-                to refine), the config refuses the bindings, or the EPR request names a binding the config does
-                not have.
+                to refine), ``set_eigenmode(target=...)`` was not called, the config refuses the bindings, or the
+                EPR request names a binding the config does not have.
             FileNotFoundError: a file of the current mesh is gone from the run folder.
         """
         common = self._start_config()
+        # Palace requires a target, and which modes it finds depends on it: SCGSim has none to assume.
+        if self.target_hz is None:
+            raise ValueError(
+                Declared(
+                    "the simulation",
+                    "the call order: call set_eigenmode(target=...), in hertz, before write_config()",
+                ).refusal("has no target frequency to search for modes from")
+            )
         result = build_eigenmode_config(
             common, ports=self._resolved_ports, eigenmode=self._eigenmode_settings()
         )

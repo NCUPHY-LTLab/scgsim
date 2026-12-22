@@ -36,7 +36,7 @@ config_path = sim.write_config()
 |---|---|
 | `set_plan(snapshot)` | The prepared `GeometryPlan`, with its vacuum, Surface-EPR films and lumped elements. |
 | `set_output_dir(path)` | The run folder. |
-| `set_eigenmode(*, num_modes=10, target=None, tolerance=1e-6, save=0)` | How many modes, the frequency to search from (`target`, in hertz), the eigensolver tolerance and how many modes' fields to save. |
+| `set_eigenmode(*, num_modes=10, target=None, tolerance=1e-6, save=0)` | How many modes, the frequency to search from (`target`, in hertz), the eigensolver tolerance and how many modes' fields to save. `target` is required: SCGSim cannot know where your modes are, so `write_config()` refuses a simulation without one. |
 | `set_epr_request(*, surface_interfaces=None, bulk_domain_ids=None, port_names=None)` | Which participations are reported; see [Selections](#selection-and-physical-meaning). |
 | `set_route`, `set_mesh`, `set_numerical`, `set_convergence` | As for Electrostatic: [the calls](palace-electrostatic-sgb.qmd#electrostatic-calls), [mesh settings](palace-electrostatic-sgb.qmd#palace-mesh-controls), [convergence](palace-electrostatic-sgb.qmd#convergence-declaration). |
 | `input_summary()`, `mesh()`, `write_config()`, `prepare_handoff(...)`, `write_input_package(path)` | As for Electrostatic. |

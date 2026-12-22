@@ -16,6 +16,15 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.3.1
+
+### Fixed
+
+- Palace Eigenmode: `write_config()` refuses a simulation without a target
+  frequency and names the call that sets it, `set_eigenmode(target=...)` in
+  hertz. Palace requires the target, so such a model was refused only on the
+  computer that was to solve it.
+
 ## 4.3.0
 
 ### Added
