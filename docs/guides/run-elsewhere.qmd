@@ -109,7 +109,8 @@ The rules behind the table:
   process. Use `"wrapper"` to run several processes on one computer.
 - Under Slurm, `srun` starts the Palace program inside the job. The Slurm
   profiles take only `"binary"`; `resources={"launcher": ...}` replaces `srun`;
-  write one with options as a list, `["srun", "--mpi=pmix"]`.
+  always write one with options as a list, `["srun", "--mpi=pmix"]`: a string
+  is taken as one program.
   `slurm-single-node` needs `nodes=1`; `slurm-multi-node` needs at least two
   nodes and a `mem` or `mem_per_cpu` request. Other keys, such as `partition`
   or `account`, become `#SBATCH` lines as well.
