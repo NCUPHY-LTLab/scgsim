@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
 
@@ -13,14 +13,16 @@ from scgsim.contracts.palace_run_folder import (
     ExecutionStage,
     confined_path,
     palace_problem,
-    read_json,
     table_name,
 )
 from scgsim.palace.results.artifacts import (
     FileHash,
     compute_hash_entry,
     extract_hash_map,
+    read_run_record,
+    require_receipt_file,
 )
+from scgsim.palace.results.convergence import recorded_decision
 from scgsim.palace.results.inspection_records import (
     CollectedSnapshots,
     FailureCategory,
@@ -78,6 +80,7 @@ def _validate_receipt_inputs(
             ).refusal(found_text(receipt_inputs, handoff_inputs))
         )
     for relative, expected in receipt_inputs.items():
+        require_receipt_file(root, relative)
         observed = compute_hash_entry(confined_path(root, relative))
         if observed != expected:
             raise ValueError(
@@ -99,7 +102,7 @@ def _verified_receipt_files(root: Path, receipt: dict[str, Any]) -> frozenset[st
     verified: set[str] = set()
     seen: set[str] = set()
     for index, entry in enumerate(output_entries):
-        relative = _verify_receipt_file_record(root, entry, f"output_files[{index}]")
+        relative = verify_receipt_file_record(root, entry, f"output_files[{index}]")
         if relative in seen:
             raise ValueError(
                 Declared("returned receipt", RETURNED_RUN_FOLDER).refusal(
@@ -117,13 +120,13 @@ def _verified_receipt_files(root: Path, receipt: dict[str, Any]) -> frozenset[st
                 "returned receipt log must be a mapping", RETURNED_RUN_FOLDER
             ).refusal(found_text(log))
         )
-    log_relative = _verify_receipt_file_record(root, log, "log")
+    log_relative = verify_receipt_file_record(root, log, "log")
     if log["present"] is True:
         verified.add(log_relative)
     return frozenset(verified)
 
 
-def _verify_receipt_file_record(root: Path, entry: Any, label: str) -> str:
+def verify_receipt_file_record(root: Path, entry: Any, label: str) -> str:
     """Check one recorded artifact, keeping absent and present files distinct."""
     if not isinstance(entry, dict):
         raise TypeError(
@@ -161,6 +164,7 @@ def _verify_receipt_file_record(root: Path, entry: Any, label: str) -> str:
                     f"returned receipt {label} sha256", RETURNED_RUN_FOLDER
                 ).refusal("must have 64 digits")
             )
+        require_receipt_file(root, relative)
         if observed != FileHash(size, sha256):
             raise ValueError(
                 Declared("returned receipt output hash", RETURNED_RUN_FOLDER).refusal(
@@ -348,7 +352,14 @@ def failure_diagnosis(
         if state.stage in ("solver", None)
         else None
     )
-    cause = _failure_cause(state, oom_evidence is not None, receipt.get("ending"))
+    # With a declared convergence the script sees the runner's exit code; the runner recorded Palace's own.
+    script_saw = state.solver_exit_code
+    decision = recorded_decision(root, receipt)
+    if decision is not None and decision.solver is not None:
+        state = replace(state, solver_exit_code=decision.solver.exit_code)
+    cause = _failure_cause(
+        state, oom_evidence is not None, receipt.get("ending"), script_saw
+    )
     if cause.category == "out_of_memory" and oom_evidence is not None:
         evidence.append(oom_evidence)
     if cause.category == "node_check":
@@ -385,9 +396,16 @@ _STOP_FAILURES = {
 
 
 def _failure_cause(
-    state: _ExecutionState, scheduler_oom: bool, ending: Any = None
+    state: _ExecutionState,
+    scheduler_oom: bool,
+    ending: Any,
+    script_saw: int | None,
 ) -> _FailureCause:
-    """Classify a failure: the checks before the solve, scheduler memory, the convergence runner, a kill, the solver, the capture."""
+    """Classify a failure: the checks before the solve, scheduler memory, a stop, a kill, the solver, the runner, the capture.
+
+    ``script_saw`` is the exit code of the solver step in the run script, which is Palace's own unless the
+    convergence runner failed after it had recorded how Palace ended.
+    """
     if state.stage == "node_check":
         return _FailureCause(
             "node_check",
@@ -426,16 +444,26 @@ def _failure_cause(
         return _FailureCause("out_of_memory", "Slurm reported an out-of-memory event.")
     if ending in _STOP_FAILURES:
         return _FailureCause("convergence_stop", _STOP_FAILURES[ending])
-    if state.solver_exit_code == 137 or state.exit_code == 137:
+    # The code of a Palace stopped at convergence is the stop's, not an error of Palace.
+    solver_exit_code = (
+        0 if ending == "stopped_at_convergence" else state.solver_exit_code
+    )
+    if solver_exit_code == 137:
         return _FailureCause(
             "signal_killed",
             "The solver was killed with exit 137; out of memory is possible but "
             "not confirmed by scheduler evidence.",
         )
-    if state.solver_exit_code != 0:
+    if solver_exit_code != 0:
         return _FailureCause(
             "solver_error",
-            f"The Palace solver exited with status {state.solver_exit_code}.",
+            f"The Palace solver exited with status {solver_exit_code}.",
+        )
+    if script_saw != state.solver_exit_code:
+        return _FailureCause(
+            "convergence_stop",
+            "The convergence runner recorded that Palace ended with status "
+            f"{state.solver_exit_code}, and then failed itself with status {script_saw}.",
         )
     if state.tee_exit_code != 0:
         return _FailureCause(
@@ -457,7 +485,7 @@ def _node_check_evidence(
     """
     if NODE_CHECK_RECORD not in receipt_paths:
         return []
-    record = read_json(confined_path(root, NODE_CHECK_RECORD))
+    record = read_run_record(confined_path(root, NODE_CHECK_RECORD))
     bound = next(
         entry
         for entry in receipt["output_files"]

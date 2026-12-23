@@ -11,7 +11,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from scgsim.contracts.sgb_sidecar.schema import schema_text, sidecar_schema
+from scgsim.contracts.record_schema import schema_text
+from scgsim.contracts.sgb_sidecar import sidecar_schema
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = Path("src/scgsim/geometry/sgb/output/sidecar/sidecar.schema.json")

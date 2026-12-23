@@ -14,6 +14,7 @@ reached its maximum number of samples in the pass of the result is refused, nami
 
 from __future__ import annotations
 
+import io
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -25,10 +26,14 @@ from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA_NAME,
     PORT_S_MAGNITUDE_COLUMN,
     PORT_S_PHASE_COLUMN,
-    confined_path,
 )
 from scgsim.palace.config.driven_sweep import DrivenSweep
-from scgsim.palace.results.artifacts import checked_number, expect_mapping
+from scgsim.palace.results.artifacts import (
+    FileHash,
+    checked_number,
+    expect_mapping,
+    recorded_bytes,
+)
 from scgsim.palace.results.driven_records import (
     AdaptiveSampling,
     DrivenSurfaceEpr,
@@ -57,13 +62,17 @@ _WHERE_DRIVEN_RESULT_CALL = "the call to driven_result"
 _WHERE_SWEEP = "the call to DrivenSim.set_driven"
 
 
+class SweepNotConvergedError(ValueError):
+    """The adaptive sweep of a run ended at its maximum number of samples, so its S-parameters are not a result."""
+
+
 def driven_result(run: ResolvedRunData) -> PalaceDrivenResult:
     """The S-parameters, Surface EPR and adaptive sampling of a resolved Driven run, detached from its folder.
 
     Raises:
         TypeError: ``run`` is not a resolved Palace Driven run.
-        ValueError: the adaptive sweep reached its maximum number of samples for a port, or the log does not
-            record the adaptive sampling of every port.
+        SweepNotConvergedError: the adaptive sweep reached its maximum number of samples for a port.
+        ValueError: the log does not record the adaptive sampling of every port.
     """
     _require_driven(run)
     config = run.provenance.config
@@ -274,15 +283,18 @@ def _adaptive_sampling(
     log = run.returned_receipt.log
     if log is None:
         raise ValueError(internal("a resolved run has no returned log record"))
+    content = recorded_bytes(
+        run.run_dir, log["path"], FileHash(log["bytes"], log["sha256"])
+    )
     result_pass = _result_pass(run)
     logged = _logged_sampling(
-        confined_path(run.run_dir, log["path"]).read_text(encoding="utf-8"), excitations
+        io.TextIOWrapper(io.BytesIO(content), encoding="utf-8").read(), excitations
     ).get(result_pass, {})
     sampling = []
     for number, port in zip(excitations, ports, strict=True):
         status = logged.get(number)
         if status is not None and status.reached_maximum:
-            raise ValueError(_not_converged(number, port, status, sweep))
+            raise SweepNotConvergedError(_not_converged(number, port, status, sweep))
         if (
             status is None
             or status.error is None

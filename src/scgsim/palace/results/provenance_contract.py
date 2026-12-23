@@ -10,6 +10,7 @@ from typing import Any, NamedTuple
 from scgsim.contracts.palace_run_folder import (
     EXPECTED_PALACE,
     HANDOFF_METADATA,
+    RESOURCE_RECORD,
     RUN_METADATA,
     RUN_RECORD_SCHEMA_VERSION,
     HandoffIdentity,
@@ -280,7 +281,7 @@ def _validate_execution_file(
 def validate_resource_identity(
     resource_record: dict[str, Any], handoff_metadata: dict[str, Any]
 ) -> None:
-    """Require completed resource metadata to describe the same handoff and route."""
+    """Require the resource record to describe the same handoff and route, whatever became of the run."""
     for field in (
         "profile",
         "route",
@@ -302,11 +303,15 @@ def validate_resource_identity(
                     found_text(resource_record.get(field), handoff_metadata.get(field))
                 )
             )
+
+
+def require_completed(resource_record: dict[str, Any]) -> None:
+    """Require the resource record to say the run completed, as a result is read only from such a run."""
     status = expect_scalar(resource_record, "status", str)
     if status != "completed":
         raise ValueError(
             Declared(
-                "resource record status must be completed for a returned run",
+                f"{RESOURCE_RECORD} status must be completed for a returned run",
                 RETURNED_RUN_FOLDER,
             ).refusal(found_text(status, "completed"))
         )

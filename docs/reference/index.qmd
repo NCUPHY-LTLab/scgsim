@@ -46,6 +46,7 @@ and the Guides.
 | Is my mesh good enough? | [Tetrahedral mesh quality](specs/mesh-quality.qmd) |
 | Which resources do I give Palace, and what command runs? | [Execution profiles](specs/execution-profiles.qmd) |
 | What do the run, physics and cost views of a result show? | [Reading a run: the three views](specs/report-model.qmd) |
+| What is in the JSON file a website can read, and in which units? | [Result summary](specs/result-summary.qmd) |
 
 []{#saved-fields-offline-loss}[]{#native-and-offline-epr-steps}
 

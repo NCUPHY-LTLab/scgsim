@@ -94,9 +94,19 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 
 index map 的表面列必須和 sidecar 涵蓋相同的面，不只是名稱相同：同一項研究的兩個版圖常常每個名稱都一樣，而面的 ID 是由幾何產生的。產生函式也會寫出這些 ID，所以整份比較已經包含它們。
 
-完成的套件，以及新執行資料夾的封存檔，都由 `publish.py` 以硬連結（hard link）取得名稱；名稱已被使用時，這一步會失敗。改用重新命名會取代別人的檔案，先檢查再寫則會留下一段別人的檔案可能出現的時間。檔案系統沒有硬連結時，內容會複製到一個只有在名稱未被使用時才建立的檔案。執行資料夾的封存檔先取得名稱，之後才移動資料夾，所以發現名稱已被使用時，呼叫端的資料夾還沒有被動過。
+完成的套件、結果摘要，以及新執行資料夾的封存檔，都由 `scgsim/publish.py` 以硬連結（hard link）取得名稱；名稱已被使用時，這一步會失敗。改用重新命名會取代別人的檔案，先檢查再寫則會留下一段別人的檔案可能出現的時間。檔案系統沒有硬連結時，內容會複製到一個只有在名稱未被使用時才建立的檔案。執行資料夾的封存檔先取得名稱，之後才移動資料夾，所以發現名稱已被使用時，呼叫端的資料夾還沒有被動過。
 
 `metadata/source_input.json`（`SourceInput`）是只有這種執行資料夾才有的封存輸入，就像重用網格時的 `reused_mesh.json`。因此交接 ID、憑證與 `resolve_palace_result()` 都會綁定它，不需要更改其他紀錄。
+
+### 結果摘要 {#palace-result-summary}
+
+`scgsim.palace.result_summary` 寫出[欄位參考](../../reference/specs/result-summary.qmd)所列的檔案。格式只有一份定義：`records.py` 裡的 `TypedDict` 類別。寫入端的紀錄就是這些型別，由 Pyright 檢查；`schema.py` 用 `scgsim.contracts.record_schema` 從它們推導 JSON Schema，sidecar 的結構描述也由同一段程式推導。定義一有變動，比對 `schema.py` 中固定摘要值的測試就會失敗；欄位的名稱、型別或意義改變時要提高版本，再執行 `scripts/generate_result_summary_schema.py`。`tests/fixtures/palace_result_summary/` 中的檔案由第 1 版格式的第一個發行版寫出，必須一直符合該版的結構描述，所以不重新產生。
+
+這個套件不計算任何東西。它讀取獨立的結果（`electrostatic_result`、`epr_result`、`driven_result`）、收斂檢查與收據，並用結果所用的同一個倍率換算單位。空值一律經過 `NullReasons`；紀錄裡若有沒說明理由的空值，它會拒絕完成這筆紀錄。新增可以放任意文字的欄位時，`tests/test_palace_result_summary_schema.py` 會失敗，直到查清文字的來源為止：失敗診斷的證據、收據中的命令，以及所找到的 Palace 的路徑，都會寫出電腦或資料夾的名稱，因此不寫入。
+
+`results.unfinished_run` 用讀取已完成執行的同一組檢查（`results.handoff_records`）讀取未完成的執行：交接的身分、每個封存的輸入、封存檔，以及收據記錄的每個檔案。沒有收據時，沒有東西能證明資料夾中的回合屬於這次執行，所以摘要一個回合都不列，並把這次執行標為 `not_recorded`。但如果執行紀錄或資源紀錄顯示這個資料夾裡曾有執行結束，就會因為缺少收據而拒絕：可能是收據沒有帶回來，也可能是寫完這兩份紀錄、還沒寫收據時被強制終止，或是重新執行後被強制終止，從資料夾分不出是哪一種。
+
+每個公開呼叫都用一次 `results.folder_at_rest` 包住它讀取的所有內容，裡面的讀取程式不再重複檢查資料夾。
 
 ### 節點檢查 {#palace-node-check}
 

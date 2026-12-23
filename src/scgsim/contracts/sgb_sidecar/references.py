@@ -2,7 +2,7 @@
 it needs, and the binding names exactly the written shapes.
 
 Owns two kinds of rule.  *Typed references* come from the definition itself: a field whose type carries a
-``Ref`` (:mod:`.markers`) holds the id of a record of that table, or for a group of that dimension, and
+``Ref`` (``record_schema.markers``) holds the id of a record of that table, or for a group of that dimension, and
 :func:`require_references` walks every record with the types of :mod:`.records` and checks each one, keys of
 an object included.  *Table rules* are the facts that tie tables together:
 
@@ -33,8 +33,9 @@ from typing import (
     is_typeddict,
 )
 
+from scgsim.contracts.record_schema.markers import Ref
+
 from .errors import SidecarError
-from .markers import Ref
 from .records import Sidecar
 
 _DIMENSIONS = ("vertex", "edge", "face", "volume")

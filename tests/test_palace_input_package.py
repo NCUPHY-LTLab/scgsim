@@ -287,10 +287,12 @@ def test_a_package_of_each_problem_runs_and_traces_back_to_its_input(tmp_path, p
 
     # The record is a sealed input: edited or removed, the run folder does not resolve.
     record = plan.run_dir / SOURCE_INPUT_RECORD
-    for change in (lambda: record.write_text("{}"), record.unlink):
-        change()
-        with pytest.raises(ValueError, match=r"source_input\.json .* is not the rec"):
-            resolve_palace_result(plan.run_dir, expected_handoff_id=plan.handoff_id)
+    record.write_text("{}")
+    with pytest.raises(ValueError, match=r"source_input\.json .* is not the record"):
+        resolve_palace_result(plan.run_dir, expected_handoff_id=plan.handoff_id)
+    record.unlink()
+    with pytest.raises(FileNotFoundError, match=r"missing: .*source_input\.json"):
+        resolve_palace_result(plan.run_dir, expected_handoff_id=plan.handoff_id)
 
 
 def test_the_job_of_one_package_does_not_solve_the_input_of_another(tmp_path):

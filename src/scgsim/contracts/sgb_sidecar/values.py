@@ -1,12 +1,17 @@
 """The values the sidecar records are made of: bounded numbers, points, the enums, and the ids of each table.
 
 Owns the type aliases :mod:`.records` and :mod:`.features` share: a ``Ref`` alias says which table an id names
-(:mod:`.markers`), and a ``Literal`` lists the values a field may take.
+(``record_schema.markers``), and a ``Literal`` lists the values a field may take.
 """
 
 from typing import Annotated, Literal
 
-from .markers import ExclusiveMinimum, Length, Minimum, Ref
+from scgsim.contracts.record_schema.markers import (
+    ExclusiveMinimum,
+    Length,
+    Minimum,
+    Ref,
+)
 
 IdList = list[
     str

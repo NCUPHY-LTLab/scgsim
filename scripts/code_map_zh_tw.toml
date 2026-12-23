@@ -279,10 +279,20 @@ summary.en = "From a returned run folder to the checked records of the run."
 summary.zh = "從回傳的執行資料夾到這次執行經過檢查的紀錄。"
 In.en = "the folder and the handoff it must match; for the trust report, also a folder an incomplete run returned."
 In.zh = "資料夾，以及它必須相符的交接紀錄；可信度報告也接受未完成的執行所回傳的資料夾。"
-Out.en = "``ResolvedRunData`` with its tables and convergence check, the detached result it yields (an Eigenmode run's EPR, a Driven run's S-parameters), and the AMR snapshots, result selection, failure diagnosis and convergence check of an inspection."
-Out.zh = "含表格與收斂檢查的 ``ResolvedRunData``、它產生的獨立結果（Eigenmode 執行的 EPR、Driven 執行的 S 參數），以及檢視所得的 AMR 快照、結果選擇、失敗診斷與收斂檢查。"
-Next.en = "``reports``."
-Next.zh = "``reports``。"
+Out.en = "``ResolvedRunData`` with its tables and convergence check, the detached result it yields (an Eigenmode run's EPR, a Driven run's S-parameters), ``UnfinishedRunData`` for a run that did not complete, and the AMR snapshots, result selection, failure diagnosis and convergence check of an inspection."
+Out.zh = "含表格與收斂檢查的 ``ResolvedRunData``、它產生的獨立結果（Eigenmode 執行的 EPR、Driven 執行的 S 參數）、未完成的執行所得的 ``UnfinishedRunData``，以及檢視所得的 AMR 快照、結果選擇、失敗診斷與收斂檢查。"
+Next.en = "``reports``, and ``result_summary`` for the file a program reads."
+Next.zh = "``reports``；給程式讀取的檔案則由 ``result_summary`` 寫出。"
+
+["palace/result_summary"]
+summary.en = "One run's outcome as one JSON file that a program without SCGSim can read and show."
+summary.zh = "把一次執行的結果寫成一個 JSON 檔，讓沒有 SCGSim 的程式也能讀取與顯示。"
+In.en = "a completed run (``ResolvedRunData``) or one that did not complete (``UnfinishedRunData``), from ``results``."
+In.zh = "來自 ``results`` 的已完成執行（``ResolvedRunData``）或未完成執行（``UnfinishedRunData``）。"
+Out.en = "a file of the format ``scgsim.palace.result-summary.v1``: where the run came from, how it ended, whether it converged, its results and what it cost."
+Out.zh = "一個 ``scgsim.palace.result-summary.v1`` 格式的檔案：執行的來源、如何結束、是否收斂、結果，以及花費的資源。"
+Next.en = "``reports`` offers it on the result a user holds; a program outside SCGSim reads it."
+Next.zh = "``reports`` 在使用者拿到的結果上提供它；SCGSim 之外的程式讀取它。"
 
 ["palace/reports"]
 summary.en = "The result a user holds and the notebook views of it."
@@ -407,6 +417,10 @@ Next.zh = "筆記本讀者；``ResolvedRun`` 的顯示方法與 ``scgsim.aedt`` 
 ["contracts"]
 summary.en = "Neutral contracts between SCGSim stages: the definitions of the files one stage writes and another reads."
 summary.zh = "SCGSim 各階段之間的中立契約：一個階段寫出、另一個階段讀取的檔案定義。"
+
+["contracts/record_schema"]
+summary.en = "One definition of a file for its writer, its readers and its JSON Schema: the file's records as ``TypedDict`` classes."
+summary.zh = "一個檔案的單一定義，供寫入端、讀取端與 JSON Schema 共用：以 ``TypedDict`` 類別寫成的檔案紀錄。"
 
 ["contracts/sgb_sidecar"]
 summary.en = "The SGB sidecar contract: one definition shared by the writer, every reader and the JSON Schema."

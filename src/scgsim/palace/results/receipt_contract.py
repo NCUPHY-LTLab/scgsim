@@ -21,7 +21,6 @@ from scgsim.contracts.palace_run_folder import (
     confined_path,
     node_check_outputs,
     output_table,
-    read_json,
 )
 from scgsim.palace.results.artifacts import (
     FileHash,
@@ -32,6 +31,8 @@ from scgsim.palace.results.artifacts import (
     expect_mapping,
     expect_scalar,
     extract_hash_map,
+    read_run_record,
+    require_receipt_file,
     validate_timestamp,
 )
 from scgsim.palace.results.resolved_records import PalaceReturnedReceipt
@@ -307,6 +308,7 @@ def _validate_log_and_solver_identity(receipt_payload: Any, root: Path) -> None:
     log_expected = FileHash(
         expect_scalar(log, "bytes", int), expect_scalar(log, "sha256", str)
     )
+    require_receipt_file(root, log_path)
     log_observed = compute_hash_entry(confined_path(root, log_path))
     if log_expected != log_observed:
         raise ValueError(
@@ -332,7 +334,7 @@ def _validate_log_and_solver_identity(receipt_payload: Any, root: Path) -> None:
     receipt_identity = expect_mapping(
         receipt_payload.get("solver_identity"), "receipt.solver_identity"
     )
-    palace_identity = read_json(root / NATIVE_METADATA)
+    palace_identity = read_run_record(root / NATIVE_METADATA)
     expected_identity = {
         key: palace_identity[key]
         for key in ("GitTag", "PeakMemoryMegabytes", "PeakNodeMemoryMegabytes")
@@ -357,7 +359,7 @@ def _validate_completed_runtime(
     if declared_palace_identity.get("config_compatibility_probe") is None:
         return
     _validate_solver_stage(receipt_payload, output_map)
-    runtime_compatibility = _recorded_runtime_compatibility(receipt_payload, root)
+    runtime_compatibility = recorded_runtime_compatibility(receipt_payload, root)
     validate_runtime_compatibility(
         runtime_compatibility, declared_palace_identity, root=root
     )
@@ -405,13 +407,13 @@ def _validate_solver_stage(receipt_payload: Any, output_map: Any) -> None:
         )
 
 
-def _recorded_runtime_compatibility(receipt_payload: Any, root: Path) -> dict[str, Any]:
+def recorded_runtime_compatibility(receipt_payload: Any, root: Path) -> dict[str, Any]:
     """The receipt's runtime-compatibility record, which must equal the artifact in the run folder."""
     runtime_compatibility = expect_mapping(
         receipt_payload.get("runtime_compatibility"),
         "receipt.runtime_compatibility",
     )
-    runtime_artifact = read_json(confined_path(root, RUNTIME_COMPATIBILITY))
+    runtime_artifact = read_run_record(confined_path(root, RUNTIME_COMPATIBILITY))
     if runtime_compatibility != runtime_artifact:
         raise ValueError(
             Declared(
@@ -511,8 +513,11 @@ def _validate_returned_outputs(
     """
     output_files = expect_list(receipt_payload.get("output_files"), "output_files")
     output_map = extract_hash_map(output_files)
-    index_map = read_json(root / INDEX_MAP)
-    config = read_json(root / CONFIG)
+    # Before the required outputs: which adapted mesh is required is read from the files that are there.
+    for relative in output_map:
+        require_receipt_file(root, relative)
+    index_map = read_run_record(root / INDEX_MAP)
+    config = read_run_record(root / CONFIG)
     required_outputs = _required_output_records(
         problem,
         config=config,
@@ -579,6 +584,7 @@ def _validate_returned_inputs(
             ).refusal(found_text(expected_input_map, configured_input_map))
         )
     for name, expected in expected_input_map.items():
+        require_receipt_file(root, name)
         observed = compute_input_hash_entry(root, name)
         if expected != observed:
             raise ValueError(

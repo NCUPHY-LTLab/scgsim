@@ -161,8 +161,11 @@ need only a Python interpreter on the solver host.
 After the run, `palace/results` reads the returned folder into checked
 records (`ResolvedRunData`), and `palace/reports` builds what a person reads
 (`resolve_palace_result` returns `ResolvedPalaceResult`, with its trust,
-physics and benchmark views). Every public name is imported from
-`scgsim.palace`.
+physics and benchmark views). `palace/result_summary` writes the same run as
+one JSON file for a program without SCGSim (`result.write_summary`), also from
+a run that failed (`write_result_summary`;
+[how](internals/report-records.qmd#palace-result-summary)). Every public name
+is imported from `scgsim.palace`.
 
 A model can also be handed to another computer without a script.
 `palace/input_package` writes the inputs of a configured run to one file of

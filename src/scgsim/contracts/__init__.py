@@ -14,6 +14,9 @@ reader can import it whatever their own layer (``.importlinter``: ``contracts-im
 ``palace_index_map``
     the sections of the Palace index map, which ``palace/config`` writes and ``palace/results`` and the
     Palace preview loader read.
+``record_schema``
+    how a file's records, written as ``TypedDict`` classes, give the JSON Schema of the file; the SGB sidecar and
+    the Palace result summary are defined this way.
 ``sgb_sidecar``
     the SGB sidecar: its record definitions, the JSON Schema derived from them, its version and the shared
     reader.

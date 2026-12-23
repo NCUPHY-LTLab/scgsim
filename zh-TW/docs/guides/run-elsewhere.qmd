@@ -135,9 +135,46 @@ handoff = sim.prepare_handoff(
 
    腳本會先檢查這份紀錄。如果紀錄不在，或是別次執行的紀錄，腳本會在 Palace 啟動前停下，並說明紀錄在哪裡、要放到哪裡（在 Slurm 下，這段訊息寫在 `logs/` 裡的作業記錄檔）。這時什麼都還沒執行，把紀錄複製過去後再執行一次腳本即可。
 3. 等執行結束。在 Slurm 下，`sbatch` 在作業排入佇列時就返回；作業結束時執行才結束，屆時 `metadata/palace_returned_run_receipt.json` 會記錄執行如何結束。
-4. 把整個執行資料夾連同 `results/`、`logs/`、`metadata/` 一起複製回來，並以準備時的名稱放在它的 `.tar.gz` 封存檔旁邊。讀取結果時會確認資料夾旁的封存檔就是和它一起準備的那一份，所以改過名的資料夾、旁邊沒有封存檔的資料夾，以及只複製結果表格的副本，都會被拒絕。
+4. [把結果帶回來](#bring-back)，放進當初準備的資料夾。
 
 如果求解器在第一步檢查（Palace 對 `config.json` 的 `--dry-run`）就拒絕輸入，Palace 不會開始求解，收據會記載執行停在這一步檢查，因此不會把被拒絕的輸入誤認為求解失敗。
+
+### 要帶回什麼 {#bring-back}
+
+請把準備好的執行資料夾和旁邊的 `.tar.gz` 留在你的電腦上。執行只會改變其中三個資料夾：`metadata/`、`logs/` 與 `results/`，所以把這三個複製回來，蓋在準備好的資料夾上：
+
+```bash
+# 在準備的電腦上，於包含 4de138d3f97d/ 的資料夾中：
+rsync -a --exclude='paraview/' \
+  solver:runs/4de138d3f97d/{metadata,logs,results} 4de138d3f97d/
+```
+
+`paraview/` 存放儲存的場，可能比其他檔案大很多倍。沒有它，除了場本身以外都能讀取；不能用的是 `electrostatic_field_basis()`、`eigenmode_fields()`，以及由它們得到的結果。也要場的話，拿掉 `--exclude` 即可。
+
+Electrostatic、Eigenmode 與 Driven 計算都只需要這些檔案。三個資料夾裡的其他檔案全部都需要，因為執行記錄了它們的 SHA-256，SCGSim 會逐一核對：
+
+| 資料夾 | 裡面有什麼 | 要複製什麼 |
+|---|---|---|
+| `metadata/` | 計算如何結束，以及用來核對的紀錄 | 全部，也要蓋過已經存在的檔案：執行改變了其中幾個 |
+| `logs/` | Palace 的輸出 | 全部，計算順利完成時也需要 |
+| `results/` | 每個回合的結果表格 | 除了 `paraview/` 以外的全部。設定了 `save_adapt_mesh=True` 時，裡面還有細化後的網格（`palace.meshgz`），也需要。 |
+
+網格、`config.json` 與封存檔用你準備的那一份就好。如果準備好的資料夾已經不在，請把整個執行資料夾和它的封存檔一起複製回來，並保留原本的名稱。
+
+缺少檔案時，`resolve_palace_result` 會說出是哪一個：
+
+```text
+FileNotFoundError: returned file logs/palace-manual.log: is missing, and
+metadata/palace_returned_run_receipt.json records it: bring it back from the
+computer that ran Palace. Change it in the run folder Palace returned: fetch
+it again, or run the handoff again.
+```
+
+請複製到剛準備好的資料夾。如果同一份交接執行了第二次，而第一次的結果已經帶回來過，請先刪掉那個資料夾，重新解開封存檔，再複製：第二次沒有寫出的檔案，會留著第一次的內容。
+
+請等複製完成後再讀取：讀取期間有檔案改變時，會拒絕這個資料夾。也請不要把自己的表格放進 `results/palace/`：那裡只有表頭的表格，看起來就像還沒結束的求解，計算會因此被拒絕。
+
+改過名的執行資料夾，以及旁邊沒有封存檔的資料夾，也會被拒絕。
 
 ## 讓別人執行你的模型 {#input-package}
 
@@ -216,7 +253,7 @@ result = resolve_palace_result("runs/job-17", expected_handoff_id=handoff.handof
 result.source_input["input_id"]  # 你當初拿到的輸入 ID
 ```
 
-要把結果交回去，請交出整個執行資料夾、旁邊的 `.tar.gz`，以及 `handoff.handoff_id`；對方用同一個呼叫讀取。
+要把結果交回去，請交出整個執行資料夾、旁邊的 `.tar.gz`，以及 `handoff.handoff_id`；對方用同一個呼叫讀取。如果對方只需要看數字，給一個檔案就夠了：[結果摘要](convergence-and-reports.qmd#result-summary)。
 
 ### SCGSim 拒絕時 {#package-refused}
 

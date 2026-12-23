@@ -16,6 +16,7 @@ result is: the top level, or the last pass of a run stopped at convergence.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,9 +39,9 @@ from scgsim.contracts.palace_run_folder import (
     OUTPUT_DIR,
     RETURNED_RECEIPT,
     RunEnding,
-    read_json,
     sha256,
 )
+from scgsim.palace.results.artifacts import read_run_record
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared
 
@@ -87,7 +88,7 @@ def read_plan(
     if sealed is None and not plan_path.is_file():
         return None
     _check_sealed(plan_path, sealed)
-    plan = ConvergencePlan.from_payload(read_json(plan_path))
+    plan = ConvergencePlan.from_payload(read_run_record(plan_path))
     if plan.problem != problem:
         raise ValueError(
             Declared(f"{CONVERGENCE_PLAN} in {root}", RETURNED_RUN_FOLDER).refusal(
@@ -134,14 +135,7 @@ def returned_convergence(
     decision = _bound_decision(root, receipt, handoff)
     returned = returned_passes(root / OUTPUT_DIR)
     check = check_convergence(plan, returned.passes, returned.set_aside)
-    disagreement = check_disagreement(decision.checked, recorded_check(check, root))
-    if disagreement is not None:
-        raise ValueError(
-            Declared(f"{CONVERGENCE_DECISION} in {root}", RETURNED_RUN_FOLDER).refusal(
-                f"does not match the passes read again from {OUTPUT_DIR}: {disagreement}. The runner "
-                "recorded what it read during the solve; the returned files or the record changed since"
-            )
-        )
+    _check_same(root, decision.checked, recorded_check(check, root))
     if decision.ending != ending:
         raise ValueError(
             Declared(f"{CONVERGENCE_DECISION} in {root}", RETURNED_RUN_FOLDER).refusal(
@@ -191,34 +185,106 @@ def passes_allowed(config: dict[str, Any] | None) -> int | None:
     return limit + 1 if type(limit) is int and limit >= 0 else None
 
 
+def ended_at_pass_limit(end: SolverEnd, last_pass: int | None) -> bool | None:
+    """Whether a solver that ended by itself had solved every pass its limit allows; ``last_pass`` is its last.
+
+    False when it ended before its limit, as Palace does once its own error tolerance is met.  None when the
+    solver was ended by something else, or the limit or the last pass is not known.
+    """
+    if end.ending != "solver_ended" or end.passes_allowed is None or last_pass is None:
+        return None
+    return last_pass == end.passes_allowed
+
+
+def check_recorded_passes(
+    root: Path, receipt: Mapping[str, Any], check: ConvergenceCheck, read_in: Path
+) -> None:
+    """Refuse passes that are not those the runner recorded once the solver had ended, also of a run that failed.
+
+    ``check`` was made on the passes in ``read_in``, which holds the files the receipt records and no other.  So
+    the folders set aside are not compared: a file the receipt does not record may be why.
+    """
+    decision = recorded_decision(root, receipt)
+    if decision is None or decision.solver is None:
+        return
+    read = recorded_check(check, read_in)
+    _check_same(
+        root, {"passes": decision.checked["passes"]}, {"passes": read["passes"]}
+    )
+
+
+def _check_same(root: Path, recorded: dict[str, Any], read: dict[str, Any]) -> None:
+    """Refuse a decision record of the run folder ``root`` whose check is not the one read from the files again."""
+    disagreement = check_disagreement(recorded, read)
+    if disagreement is not None:
+        raise ValueError(
+            Declared(f"{CONVERGENCE_DECISION} in {root}", RETURNED_RUN_FOLDER).refusal(
+                f"does not match the passes read again from {OUTPUT_DIR}: {disagreement}. The runner "
+                "recorded what it read during the solve; the returned files or the record changed since"
+            )
+        )
+
+
+def recorded_decision(
+    root: Path, receipt: Mapping[str, Any] | None
+) -> ConvergenceDecision | None:
+    """The runner's decision record, when the receipt binds it, its hash still matches and it can be read."""
+    record = receipt.get("convergence_decision") if receipt is not None else None
+    path = root / CONVERGENCE_DECISION
+    if (
+        not isinstance(record, dict)
+        or not path.is_file()
+        or record.get("sha256") != sha256(path)
+    ):
+        return None
+    try:
+        return ConvergenceDecision.from_payload(read_run_record(path))
+    except (TypeError, ValueError):
+        return None
+
+
 def inspected_end(
     root: Path, receipt: dict[str, Any] | None, passes_allowed: int | None
 ) -> SolverEnd:
     """How the solver of a returned folder ended, for the trust report of a folder that may be partial.
 
-    The ending is the receipt's; the pass the runner stopped after is the decision record's, read only when
-    the receipt binds it and its hash still matches.  Nothing is refused here: ``resolve_palace_result``
-    checks the record.
+    The ending is the receipt's; the pass the runner stopped after is the decision record's.  Nothing is
+    refused here: ``resolve_palace_result`` checks the record.
     """
     ending = receipt.get("ending") if receipt is not None else None
-    record = receipt.get("convergence_decision") if receipt is not None else None
-    path = root / CONVERGENCE_DECISION
-    stopped_after = None
-    if (
-        isinstance(record, dict)
-        and path.is_file()
-        and record.get("sha256") == sha256(path)
-    ):
-        try:
-            stop = ConvergenceDecision.from_payload(read_json(path)).stop
-        except (TypeError, ValueError):
-            stop = None
-        stopped_after = stop.after_pass if stop is not None else None
+    decision = recorded_decision(root, receipt)
+    stop = None if decision is None else decision.stop
+    stopped_after = None if stop is None else stop.after_pass
     return SolverEnd(
         ending if isinstance(ending, str) else None,  # type: ignore[arg-type]
         stopped_after,
         passes_allowed,
     )
+
+
+def check_recorded_ending(
+    root: Path, receipt: dict[str, Any], *, declared: bool
+) -> None:
+    """Refuse a receipt of a failed run whose ending is not the one the recorder gives such a run.
+
+    A run that did not reach the solve has not started, and without a convergence plan nothing but the solver
+    itself ends a solve.  With one, the ending is the one the runner's decision record states; a record that was
+    not completed, or cannot be read, gives ``not_recorded``.
+    """
+    if receipt.get("execution_stage") != "solver":
+        expected = "not_started"
+    elif not declared:
+        expected = "solver_ended"
+    else:
+        decision = recorded_decision(root, receipt)
+        expected = (decision and decision.ending) or "not_recorded"
+    if receipt.get("ending") != expected:
+        raise ValueError(
+            Declared(f"ending in {RETURNED_RECEIPT}", RETURNED_RUN_FOLDER).refusal(
+                f"is {receipt.get('ending')!r}, and the stage it states, {CONVERGENCE_PLAN} and "
+                f"{CONVERGENCE_DECISION} give {expected!r}"
+            )
+        )
 
 
 def _check_top_level(root: Path, ending: Any) -> None:
@@ -281,7 +347,7 @@ def _bound_decision(
                 "receipt binds"
             )
         )
-    decision = ConvergenceDecision.from_payload(read_json(path))
+    decision = ConvergenceDecision.from_payload(read_run_record(path))
     sealed = _sealed_plan(handoff)
     if sealed is None or decision.plan_sha256 != sealed.get("sha256"):
         raise ValueError(
@@ -333,8 +399,12 @@ __all__ = [
     "ReturnedConvergence",
     "SolverEnd",
     "check_passes",
+    "check_recorded_ending",
+    "check_recorded_passes",
+    "ended_at_pass_limit",
     "inspected_end",
     "passes_allowed",
     "read_plan",
+    "recorded_decision",
     "returned_convergence",
 ]

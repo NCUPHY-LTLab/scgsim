@@ -162,6 +162,7 @@ website:
       - docs/reference/specs/execution-profiles.qmd
       - docs/reference/specs/mesh-quality.qmd
       - docs/reference/specs/report-model.qmd
+      - docs/reference/specs/result-summary.qmd
       - docs/reference/specs/layout-check.qmd
   - id: contribute
     title: 頁面

@@ -115,6 +115,7 @@ AREAS = (
             Folder("palace/config"),
             Folder("palace/run"),
             Folder("palace/results"),
+            Folder("palace/result_summary"),
             Folder("palace/reports"),
             Folder("palace/input_package"),
         ),
@@ -136,7 +137,10 @@ AREAS = (
     ),
     Area(
         "contracts",
-        (Folder("contracts", Role.AREA), *_parts("contracts", "sgb_sidecar")),
+        (
+            Folder("contracts", Role.AREA),
+            *_parts("contracts", "record_schema", "sgb_sidecar"),
+        ),
     ),
     Area(
         "visualization",

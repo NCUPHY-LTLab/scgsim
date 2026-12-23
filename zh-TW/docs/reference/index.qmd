@@ -45,6 +45,7 @@ aliases:
 | 我的網格夠好嗎？ | [四面體網格品質](specs/mesh-quality.qmd) |
 | 要給 Palace 哪些資源？會執行什麼命令？ | [執行設定檔](specs/execution-profiles.qmd) |
 | 結果的執行、物理量與成本視圖顯示什麼？ | [讀取一次計算：三個視圖](specs/report-model.qmd) |
+| 網站能讀的 JSON 檔裡有什麼、用什麼單位？ | [結果摘要](specs/result-summary.qmd) |
 
 []{#saved-fields-offline-loss}[]{#native-and-offline-epr-steps}
 

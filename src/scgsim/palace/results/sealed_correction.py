@@ -14,9 +14,9 @@ from typing import Any
 from scgsim.contracts.palace_run_folder import (
     HANDOFF_METADATA,
     SURFACE_EPR_CORRECTION,
-    read_json,
     sha256,
 )
+from scgsim.palace.results.artifacts import read_run_record
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared
@@ -54,7 +54,7 @@ def sealed_correction(run: ResolvedRunData) -> SealedSurfaceCorrection | None:
                 f"changed after the handoff: its SHA-256 is not the one {HANDOFF_METADATA} sealed"
             )
         )
-    return SealedSurfaceCorrection.from_payload(read_json(path))
+    return SealedSurfaceCorrection.from_payload(read_run_record(path))
 
 
 def _sealed_entry(handoff: Mapping[str, Any]) -> Mapping[str, Any] | None:

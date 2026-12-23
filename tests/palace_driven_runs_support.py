@@ -132,10 +132,7 @@ def fixture_result(root: Path) -> ResolvedPalaceResult:
         NATIVE_METADATA,
         LOG,
     ]
-    output_files = tuple(
-        {"path": path, "sha256": sha256(root / path), "present": True}
-        for path in returned
-    )
+    output_files = tuple(file_record(root, path) for path in returned)
     problem = palace_json["Problem"]
     elapsed = palace_json["ElapsedTime"]
     return ResolvedPalaceResult(
@@ -174,7 +171,7 @@ def fixture_result(root: Path) -> ResolvedPalaceResult:
             job_identity={"job_id": "manual", "job_name": "manual"},
             input_hashes=(),
             output_files=output_files,
-            log={"path": LOG, "present": True},
+            log=file_record(root, LOG),
             convergence_decision=None,
             solver_identity={"GitTag": palace_json["GitTag"]},
         ),

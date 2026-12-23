@@ -10,51 +10,37 @@ from pathlib import Path
 from typing import Any
 
 from scgsim.contracts.palace_run_folder import (
-    ARCHIVE_MANIFEST,
-    CONFIG,
-    HANDOFF_METADATA,
-    INDEX_MAP,
-    MESH_MANIFEST,
     NATIVE_METADATA,
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
-    RESOURCE_RECORD,
     RETURNED_RECEIPT,
-    REUSED_MESH_RECORD,
-    RUN_METADATA,
-    SOURCE_INPUT_RECORD,
-    SOURCE_INPUT_SCHEMA,
-    SourceInput,
     mesh_input,
     output_table,
     palace_problem,
-    read_json,
-    sha256,
 )
 from scgsim.palace.results.artifacts import (
     as_float_map,
     expect_int,
     expect_scalar,
+    read_run_record,
     to_float,
-    validate_contract_schema,
 )
 from scgsim.palace.results.convergence import passes_allowed, returned_convergence
+from scgsim.palace.results.handoff_records import (
+    HandoffRecords,
+    check_handoff_files,
+    check_handoff_identity,
+    read_handoff_records,
+    require_file,
+    require_handoff_id,
+    require_returned_records,
+)
 from scgsim.palace.results.index_contract import (
     RouteConsistency,
-    require_index_map_schema,
-    require_manifest_schema,
     validate_config_index_correspondence,
     validate_config_problem,
 )
-from scgsim.palace.results.provenance_contract import (
-    validate_archive_manifest,
-    validate_archive_record,
-    validate_execution_identity,
-    validate_handoff_id,
-    validate_hashes,
-    validate_resource_identity,
-    validate_scalar_identity,
-)
+from scgsim.palace.results.provenance_contract import require_completed
 from scgsim.palace.results.receipt_contract import (
     ReceiptValidation,
     build_returned_receipt,
@@ -70,52 +56,22 @@ from scgsim.palace.results.resolved_records import (
 from scgsim.palace.results.tables import (
     count_index_entries,
     output_families,
-    read_problem,
     read_result_table,
 )
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
-from scgsim.refusal import Declared, found_text
+from scgsim.refusal import Declared
 
 _WHERE_RESOLVE_CALL = "the call to resolve_palace_result"
-
-_REQUIRED_FILES = (
-    HANDOFF_METADATA,
-    RUN_METADATA,
-    RESOURCE_RECORD,
-    ARCHIVE_MANIFEST,
-    INDEX_MAP,
-    MESH_MANIFEST,
-    RETURNED_RECEIPT,
-    CONFIG,
-    NATIVE_METADATA,
-)
-"""The records every returned run folder holds; its mesh input is named by ``mesh_input`` and checked apart."""
-
-
-_SCHEMA_FILES = (INDEX_MAP, MESH_MANIFEST)
-
-
-def _require_file(path: Path) -> None:
-    """Raise when a required artifact of the run folder is missing."""
-    if not path.exists():
-        raise FileNotFoundError(
-            Declared("required artifact", RETURNED_RUN_FOLDER).refusal(
-                f"missing: {path}"
-            )
-        )
 
 
 def read_resolved_run(
     run_dir: str | Path, *, expected_handoff_id: str
 ) -> ResolvedRunData:
-    """Read a completed Palace run folder and check every record in it against the handoff it must match."""
+    """Read a completed Palace run folder and check every record in it against the handoff it must match.
 
-    if not isinstance(expected_handoff_id, str) or not expected_handoff_id:
-        raise ValueError(
-            Declared("expected_handoff_id", _WHERE_RESOLVE_CALL).refusal(
-                f"must be a non-empty string; got {expected_handoff_id!r}. Pass the handoff_id that prepare_handoff() returned"
-            )
-        )
+    That the folder stays as it is meanwhile is the caller's to hold (``folder_at_rest``).
+    """
+    require_handoff_id(expected_handoff_id, _WHERE_RESOLVE_CALL)
     root = Path(run_dir).expanduser().resolve()
     try:
         return _checked_run(root, expected_handoff_id)
@@ -131,38 +87,23 @@ def read_resolved_run(
 
 def _checked_run(root: Path, expected_handoff_id: str) -> ResolvedRunData:
     """Read the run folder's records, check them in the recorded order and read the result tables."""
-    records = _read_records(root)
-    handoff = records.handoff_metadata
-    route = expect_scalar(handoff, "route", str)
-    problem = expect_scalar(handoff, "problem", str)
-    if route not in {"A", "B"}:
-        raise ValueError(
-            Declared(
-                f"route {route!r} of {HANDOFF_METADATA}", RETURNED_RUN_FOLDER
-            ).refusal("must be 'A' or 'B'")
-        )
-    # Refuses a problem SCGSim does not write, naming those it does, and a Driven run, which it does not read.
-    read_problem(problem, str(root))
-    _check_identity(
-        root,
-        records,
-        expected_handoff_id=expected_handoff_id,
-        route=route,
-        problem=problem,
-    )
+    prepared = read_handoff_records(root)
+    problem, route = prepared.problem, prepared.route
+    records = _with_returned_records(root, prepared)
+    _check_identity(root, prepared, records, expected_handoff_id)
     index_counts = count_index_entries(records.index_map)
     _check_index_and_config(records, index_counts, route=route, problem=problem)
     returned_receipt = build_returned_receipt(records.returned_receipt)
     # The passes are read only for a declared run, so one without a plan costs what it did before.
     convergence = returned_convergence(
         root,
-        handoff,
+        records.handoff_metadata,
         problem,
         records.returned_receipt,
         passes_allowed(records.config),
     )
     records = _with_result_metadata(root, records, convergence.result_folder)
-    tables = _discover_results(
+    tables = read_result_tables(
         root,
         problem,
         index_counts,
@@ -188,143 +129,50 @@ def _checked_run(root: Path, expected_handoff_id: str) -> ResolvedRunData:
     )
 
 
-def _read_records(root: Path) -> PalaceProvenance:
-    """Read every record of the run folder, the two schema records first.
-
-    A run folder of another schema is refused with its recorded version, whatever solver output it lacks.
-    """
-    for relative in _SCHEMA_FILES:
-        _require_file(root / relative)
-    index_map = read_json(root / INDEX_MAP)
-    mesh_manifest = read_json(root / MESH_MANIFEST)
-    require_manifest_schema(mesh_manifest)
-    require_index_map_schema(index_map)
-    for relative in _REQUIRED_FILES:
-        _require_file(root / relative)
-    handoff_metadata = read_json(root / HANDOFF_METADATA)
-    reused_mesh = _sealed_reused_mesh(root, handoff_metadata)
-    _require_file(root / mesh_input(reused_mesh))
+def _with_returned_records(root: Path, prepared: HandoffRecords) -> PalaceProvenance:
+    """The handoff's records with the two every completed run returns: the receipt and Palace's ``palace.json``."""
+    for relative in (RETURNED_RECEIPT, NATIVE_METADATA):
+        require_file(root / relative)
     return PalaceProvenance(
-        handoff_metadata=handoff_metadata,
-        run_metadata=read_json(root / RUN_METADATA),
-        resource_record=read_json(root / RESOURCE_RECORD),
-        handoff_archive_manifest=read_json(root / ARCHIVE_MANIFEST),
-        index_map=index_map,
-        mesh_manifest=mesh_manifest,
-        config=read_json(root / CONFIG),
-        palace_json=read_json(root / NATIVE_METADATA),
-        returned_receipt=read_json(root / RETURNED_RECEIPT),
-        reused_mesh=reused_mesh,
-        source_input=_sealed_source_input(root, handoff_metadata),
+        handoff_metadata=prepared.handoff_metadata,
+        run_metadata=prepared.run_metadata,
+        resource_record=prepared.resource_record,
+        handoff_archive_manifest=prepared.archive_manifest,
+        index_map=prepared.index_map,
+        mesh_manifest=prepared.mesh_manifest,
+        config=prepared.config,
+        palace_json=read_run_record(root / NATIVE_METADATA),
+        returned_receipt=read_run_record(root / RETURNED_RECEIPT),
+        reused_mesh=prepared.reused_mesh,
+        source_input=prepared.source_input,
     )
-
-
-def _sealed_reused_mesh(root: Path, handoff: dict[str, Any]) -> dict[str, Any] | None:
-    """The reused-mesh record of the run folder, None for a run that meshed its own.
-
-    The record names the run's mesh input, so its mesh must be the mesh input the handoff sealed.
-    """
-    record = _sealed_record(root, handoff, REUSED_MESH_RECORD)
-    if record is None:
-        return None
-    mesh = mesh_input(record)
-    if record["mesh"].get("sha256") != _sealed_hashes(handoff).get(mesh):
-        raise ValueError(
-            Declared(f"{REUSED_MESH_RECORD} in {root}", RETURNED_RUN_FOLDER).refusal(
-                f"names a mesh {mesh} whose SHA-256 is not the mesh input {HANDOFF_METADATA} sealed"
-            )
-        )
-    return record
-
-
-def _sealed_source_input(root: Path, handoff: dict[str, Any]) -> SourceInput | None:
-    """The input package the run folder was prepared from, None for a run prepared where it was meshed."""
-    record = _sealed_record(root, handoff, SOURCE_INPUT_RECORD)
-    if record is None:
-        return None
-    if record.get("schema") != SOURCE_INPUT_SCHEMA:
-        raise ValueError(
-            Declared(f"{SOURCE_INPUT_RECORD} in {root}", RETURNED_RUN_FOLDER).expected(
-                "schema", repr(SOURCE_INPUT_SCHEMA), record.get("schema")
-            )
-        )
-    return SourceInput(
-        schema=SOURCE_INPUT_SCHEMA,
-        input_id=expect_scalar(record, "input_id", str),
-        scgsim_version=expect_scalar(record, "scgsim_version", str),
-    )
-
-
-def _sealed_record(
-    root: Path, handoff: dict[str, Any], relative: str
-) -> dict[str, Any] | None:
-    """The record at ``relative``, which only some run folders have, as the handoff sealed it; None without one.
-
-    It says where the run's inputs come from, so it is read only with the hash the handoff sealed.
-    """
-    path = root / relative
-    sealed = _sealed_hashes(handoff).get(relative)
-    if sealed is None and not path.is_file():
-        return None
-    if sealed is None or not path.is_file() or sha256(path) != sealed:
-        raise ValueError(
-            Declared(f"{relative} in {root}", RETURNED_RUN_FOLDER).refusal(
-                f"is not the record {HANDOFF_METADATA} sealed (present: {path.is_file()}, sealed: "
-                f"{sealed is not None})"
-            )
-        )
-    return read_json(path)
-
-
-def _sealed_hashes(handoff: dict[str, Any]) -> dict[Any, Any]:
-    """The SHA-256 of each input the handoff sealed, by path."""
-    return {
-        entry.get("path"): entry.get("sha256")
-        for entry in handoff.get("hashes", ())
-        if isinstance(entry, dict)
-    }
 
 
 def _check_identity(
     root: Path,
+    prepared: HandoffRecords,
     records: PalaceProvenance,
-    *,
     expected_handoff_id: str,
-    route: str,
-    problem: str,
 ) -> None:
     """Check that the metadata, the receipt, the hashes and the archive all name the expected handoff."""
-    handoff, run, resource = (
-        records.handoff_metadata,
-        records.run_metadata,
-        records.resource_record,
-    )
-    _validate_metadata_headers(handoff, resource, run)
-    validate_scalar_identity(handoff, run)
-    validate_execution_identity(root, handoff)
-    validate_handoff_id(handoff, expected_handoff_id)
-    validate_resource_identity(resource, handoff)
+    check_handoff_identity(root, prepared, expected_handoff_id)
+    require_returned_records(prepared)
+    require_completed(records.resource_record)
     ReceiptValidation(
         receipt_payload=records.returned_receipt,
         expected_handoff_id=expected_handoff_id,
-        handoff_metadata=handoff,
-        run_metadata=run,
-        problem=problem,
-        route=route,
+        handoff_metadata=records.handoff_metadata,
+        run_metadata=records.run_metadata,
+        problem=prepared.problem,
+        route=prepared.route,
         root=root,
     ).validate()
     validate_returned_state_agreement(
         receipt_payload=records.returned_receipt,
-        run_metadata=run,
-        resource_record=resource,
+        run_metadata=records.run_metadata,
+        resource_record=records.resource_record,
     )
-    mesh = mesh_input(records.reused_mesh)
-    validate_hashes(root, handoff, "handoff", mesh=mesh)
-    validate_hashes(root, run, "run", mesh=mesh)
-    validate_archive_record(root, resource)
-    validate_archive_manifest(
-        root, records.handoff_archive_manifest, resource, handoff, mesh=mesh
-    )
+    check_handoff_files(root, prepared)
 
 
 def _check_index_and_config(
@@ -364,10 +212,10 @@ def _with_result_metadata(
         return records
     relative = f"{result_folder}/{NATIVE_METADATA_NAME}"
     _require_receipt_bound(records.returned_receipt, relative)
-    return replace(records, palace_json=read_json(root / relative))
+    return replace(records, palace_json=read_run_record(root / relative))
 
 
-def _discover_results(  # noqa: PLR0913 -- the tables, where they are, and what binds them
+def read_result_tables(  # noqa: PLR0913 -- the tables, where they are, and what binds them
     root: Path,
     problem: str,
     index_counts: dict[str, int],
@@ -591,40 +439,4 @@ def _check_cost(cost: PalaceCost) -> None:
         )
 
 
-__all__ = ["read_resolved_run"]
-
-
-def _validate_metadata_headers(
-    handoff_metadata: Any, resource_record: Any, run_metadata: Any
-) -> None:
-    """Validate manual-handoff kind, schema and nonempty state before identity checks."""
-    if run_metadata.get("kind") != "manual_handoff":
-        raise ValueError(
-            Declared(
-                "run metadata does not identify manual_handoff kind",
-                RETURNED_RUN_FOLDER,
-            ).refusal(found_text(run_metadata.get("kind"), "manual_handoff"))
-        )
-    if handoff_metadata.get("kind") != "manual_handoff":
-        raise ValueError(
-            Declared(
-                "handoff metadata does not identify manual_handoff kind",
-                RETURNED_RUN_FOLDER,
-            ).refusal(found_text(handoff_metadata.get("kind"), "manual_handoff"))
-        )
-    validate_contract_schema(handoff_metadata, "handoff metadata")
-    validate_contract_schema(run_metadata, "run metadata")
-    validate_contract_schema(resource_record, "resource record")
-
-    if expect_scalar(run_metadata, "status", str, fallback="") == "":
-        raise ValueError(
-            Declared(
-                "run metadata status must be a non-empty string", RETURNED_RUN_FOLDER
-            ).refusal(found_text(run_metadata.get("status")))
-        )
-    if expect_scalar(resource_record, "status", str, fallback="") == "":
-        raise ValueError(
-            Declared(
-                "resource record status must be a non-empty string", RETURNED_RUN_FOLDER
-            ).refusal(found_text(resource_record.get("status")))
-        )
+__all__ = ["read_resolved_run", "read_result_tables"]

@@ -10,6 +10,7 @@ One folder per stage, in the order the work flows:
 - ``results``: from a returned run folder to the checked records of the run and the detached results it yields:
   an Electrostatic run's capacitance matrices and field basis, an Eigenmode run's EPR and mode fields, a Driven
   run's S-parameters, and two fields compared at one sampling.
+- ``result_summary``: a run's outcome as one JSON file (``result.write_summary``), for a program without SCGSim.
 - ``reports``: the result a user holds (``resolve_palace_result``) and the notebook views of it.
 - ``input_package``: the inputs of a run as one file of data only, which another computer checks and solves.
 
@@ -44,6 +45,7 @@ from .reports.reports import inspect_run_trustworthiness
 from .reports.resolved_result import ResolvedPalaceResult, resolve_palace_result
 from .reports.trust import PalaceTrustReport
 from .reports.views import PhysicsQuantitiesReport, SimulationBenchmarkReport
+from .result_summary.write import write_result_summary
 from .results.convergence import SolverEnd
 from .results.driven_records import (
     AdaptiveSampling,
@@ -171,4 +173,5 @@ __all__ = [
     "resolve_epr_result",
     "resolve_palace_result",
     "show_epr",
+    "write_result_summary",
 ]

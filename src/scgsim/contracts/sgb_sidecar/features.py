@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, TypedDict
 
-from .markers import Doc, Length
+from scgsim.contracts.record_schema.markers import Doc, Length
+
 from .values import (
     BandFamilyRef,
     EdgeRef,

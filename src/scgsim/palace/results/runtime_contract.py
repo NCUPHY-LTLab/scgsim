@@ -158,6 +158,26 @@ def _observed_binaries(payload: Mapping[str, Any]) -> _ObservedBinaries:
     )
 
 
+def check_observed_digests(payload: Mapping[str, Any]) -> None:
+    """Refuse a digest of the Palace found that is no SHA-256, in a record whose probe may not have passed."""
+    observed = expect_mapping(
+        payload.get("observed_identity"), "runtime observed identity"
+    )
+    for name in (
+        "executable_sha256",
+        "runtime_binary_sha256",
+        "announced_binary_sha256",
+    ):
+        digest = observed.get(name)
+        if digest is not None and not _is_sha256(digest):
+            raise ValueError(
+                Declared(
+                    f"{name} of {RUNTIME_COMPATIBILITY} is not 64 hex digits",
+                    RETURNED_RUN_FOLDER,
+                ).refusal(found_text(digest))
+            )
+
+
 def _binary_identity(observed: Mapping[str, Any], prefix: str) -> str | None:
     """One binary of the record: ``<prefix>_identity``, a basename, and ``<prefix>_sha256``, both or neither."""
     identity = observed.get(f"{prefix}_identity")

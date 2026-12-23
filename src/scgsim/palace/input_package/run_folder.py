@@ -23,18 +23,18 @@ from scgsim.contracts.palace_run_folder import (
 from scgsim.palace.run.archive import sibling_run_archive_path
 from scgsim.palace.run.handoff import HandoffPlan, handoff_plan, write_handoff
 from scgsim.palace.run.settings import WHERE_HANDOFF_CALL, ExecutionSettings
-from scgsim.refusal import Declared
-
-from .archive import listed_files, open_archive, read_record
-from .contents import package_id
-from .problems import Problems
-from .publish import (
+from scgsim.publish import (
     final_path,
     is_taken,
     publish,
     publish_folder,
     remove_published,
 )
+from scgsim.refusal import Declared
+
+from .archive import listed_files, open_archive, read_record
+from .contents import package_id
+from .problems import Problems
 
 
 def write_run_folder(
