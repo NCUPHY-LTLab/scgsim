@@ -212,7 +212,8 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
 def _launcher_words(launcher: Any) -> list[str]:
     """The program that starts the ranks and its options, one word each; a string is the program alone.
 
-    The program is a name or, with a ``/``, a path.  A path is taken as it is.  A name has no space and no ``=``:
+    A word that begins with ``-`` is an option of some program.  The program is a name or, with a ``/``, a path.
+    A path is taken as it is.  A name has no space and no ``=``:
     such a word is a command with its options, or a variable, and the script would look for a program of that whole
     name only once the job has started.  Whether a program starts one process per rank cannot be read from its
     words (``env`` or ``nohup`` starts one); the node check counts the processes that it did start.
@@ -231,7 +232,9 @@ def _launcher_words(launcher: Any) -> list[str]:
             declared.refusal(f"is empty: leave it out for srun; {found_text(launcher)}")
         )
     program = str(launcher[0])
-    if "/" not in program and re.search(r"\S\s|\s\S", program):
+    if program.startswith("-") or (
+        "/" not in program and re.search(r"\S\s|\s\S", program)
+    ):
         raise ValueError(
             declared.refusal(
                 "must begin with one program: give a program with options as a list, such as "

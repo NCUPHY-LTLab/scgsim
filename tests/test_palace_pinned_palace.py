@@ -444,7 +444,6 @@ def launch_lines(folder: Path, launcher: object) -> tuple[str, str]:
         (["time", "-f", "%e", "srun"], "-f %e srun "),
         (["exec", "srun"], "srun "),
         (["test", "srun"], "srun "),
-        ("-srun", ""),
     ],
 )
 def test_the_node_check_and_the_solve_start_the_same_launcher(
@@ -492,6 +491,8 @@ def test_a_refused_resource_leaves_an_earlier_run_as_it_is(tmp_path, refused):
         ("env MPI=1 srun", "a program with options as a list"),
         ("srun ", "a program with options as a list"),
         ("\tsrun", "a program with options as a list"),
+        (["--mpi=pmix"], "a program with options as a list"),
+        (["-n", "2"], "a program with options as a list"),
         ("MPI_MODE=pmix", r'with env, such as \["env", "NAME=value", "srun"\]; found'),
         (["MPI_MODE=pmix", "srun"], "set a variable for it with env"),
         ("srun\n--mpi=pmix", r'a list, such as \["srun", "--mpi=pmix"\]'),
