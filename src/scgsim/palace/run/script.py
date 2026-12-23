@@ -174,12 +174,12 @@ def _solver_command(execution: ExecutionSettings) -> str:
 def _launcher(execution: ExecutionSettings) -> list[str]:
     """The quoted words that start one process per rank: none for ``direct-local``, ``srun`` by default.
 
-    One word alone is a program, also with a ``=`` in its path.  Bash would set a variable by such a word and start
-    Palace without the launcher, unless it is in quotes.
+    The first is a program, also when its path has a ``=``.  Without quotes Bash would set a variable by it and
+    start the next word, or Palace itself, while the node check starts the program.
     """
     words = [shlex.quote(word) for word in execution.launcher()]
-    if len(words) == 1 and "=" in words[0] and not words[0].startswith("'"):
-        return [f"'{words[0]}'"]
+    if words and "=" in words[0] and not words[0].startswith("'"):
+        words[0] = f"'{words[0]}'"
     return words
 
 

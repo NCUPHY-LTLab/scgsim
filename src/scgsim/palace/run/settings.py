@@ -182,22 +182,15 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
 
 
 def _launcher_words(launcher: Any) -> list[str]:
-    """The program that starts the ranks and its options, one word each.
+    """The program that starts the ranks and its options, one word each; a string is the program alone.
 
-    A string is the program alone, its name or its path.  A path can have a space; a name with one is a command
-    with its options, and is refused: the script would look for a program of that whole name, and only once the job
-    has started.  Whether a program starts one process per rank cannot be read from its words (``env`` or ``nohup``
-    starts one); the node check counts the processes that it did start.
+    The program is a name or, with a ``/``, a path.  A path is taken as it is.  A name has no space and no ``=``:
+    such a word is a command with its options, or a variable, and the script would look for a program of that whole
+    name only once the job has started.  Whether a program starts one process per rank cannot be read from its
+    words (``env`` or ``nohup`` starts one); the node check counts the processes that it did start.
     """
     declared = Declared("resources.launcher", WHERE_HANDOFF_CALL)
     if isinstance(launcher, str):
-        if "/" not in launcher and re.search(r"\s", launcher):
-            raise ValueError(
-                declared.refusal(
-                    "is one string, which names one program: give a program with options as a list, such as "
-                    f'["srun", "--mpi=pmix"]; {found_text(launcher)}'
-                )
-            )
         launcher = [launcher]
     if not isinstance(launcher, Sequence):
         raise TypeError(
@@ -208,6 +201,21 @@ def _launcher_words(launcher: Any) -> list[str]:
     if not launcher:
         raise ValueError(
             declared.refusal(f"is empty: leave it out for srun; {found_text(launcher)}")
+        )
+    program = str(launcher[0])
+    if "/" not in program and re.search(r"\S\s|\s\S", program):
+        raise ValueError(
+            declared.refusal(
+                "must begin with one program: give a program with options as a list, such as "
+                f'["srun", "--mpi=pmix"]; {found_text(program)}'
+            )
+        )
+    if "/" not in program and "=" in program:
+        raise ValueError(
+            declared.refusal(
+                "must begin with one program: set a variable for it with env, such as "
+                f'["env", "NAME=value", "srun"]; {found_text(program)}'
+            )
         )
     return [single_line(word, "a word of resources.launcher") for word in launcher]
 

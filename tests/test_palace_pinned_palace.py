@@ -384,9 +384,20 @@ def test_a_launcher_is_a_program_or_a_list_with_its_options(tmp_path, launcher, 
     assert f'\n{line} "$PALACE_CONFIG"\n' in plan.script_path.read_text()
 
 
-@pytest.mark.parametrize("launcher", ["mpi=pmix/bin/srun", ["mpi=pmix/bin/srun"]])
-def test_a_launcher_whose_path_looks_like_a_variable_is_started(tmp_path, launcher):
-    """Bash would set ``mpi`` and start Palace without it; the solve and the node check both start the launcher."""
+@pytest.mark.parametrize(
+    ("launcher", "options"),
+    [
+        ("mpi=pmix/bin/srun", ""),
+        (["mpi=pmix/bin/srun"], ""),
+        (["mpi=pmix/bin/srun", "--mpi=pmix"], "--mpi=pmix "),
+        (["mpi=pmix/bin/srun", "mode=fast"], "mode=fast "),
+        (["mpi=pmix/bin/srun", "run"], "run "),
+    ],
+)
+def test_a_launcher_whose_path_looks_like_a_variable_is_started(
+    tmp_path, launcher, options
+):
+    """Bash would set ``mpi`` and start the next word; the solve and the node check both start the launcher."""
     sim = electrostatic(tmp_path)
     sim.write_config()
     plan = sim.prepare_handoff(
@@ -412,17 +423,20 @@ def test_a_launcher_whose_path_looks_like_a_variable_is_started(tmp_path, launch
         if "mpi=pmix" in line
     ]
     probe, solve = started
-    assert probe.startswith("the launcher got python3 metadata/node_check.py probe")
-    assert solve == "the launcher got echo c.json\n"
+    assert probe.startswith(f"the launcher got {options}python3 metadata/node_check.py")
+    assert solve == f"the launcher got {options}echo c.json\n"
 
 
 @pytest.mark.parametrize(
     ("launcher", "message"),
     [
         ("srun --mpi=pmix", r'a list, such as \["srun", "--mpi=pmix"\]; found'),
-        ("env MPI=1 srun", "names one program"),
-        ("srun ", "names one program"),
-        ("\tsrun", "names one program"),
+        (["srun --mpi=pmix"], r'a list, such as \["srun", "--mpi=pmix"\]; found'),
+        ("env MPI=1 srun", "a program with options as a list"),
+        ("srun ", "a program with options as a list"),
+        ("\tsrun", "a program with options as a list"),
+        ("MPI_MODE=pmix", r'with env, such as \["env", "NAME=value", "srun"\]; found'),
+        (["MPI_MODE=pmix", "srun"], "set a variable for it with env"),
         ("srun\n--mpi=pmix", r'a list, such as \["srun", "--mpi=pmix"\]'),
         ("/opt/mpi\n/srun", "must be non-empty single-line text"),
         (["srun", "--ntasks=1\0002"], "without a NUL character"),

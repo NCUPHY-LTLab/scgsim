@@ -99,8 +99,9 @@ and `output`, `error` and `open_mode` stay bound to the run's log.
 Submit the script with `sbatch`. `srun` is the launcher, so the Slurm profiles
 take the Palace binary and `command_style="binary"`; the wrapper is refused
 there. Set another launcher with `launcher`: a string for a program alone, or a
-list for one with options, such as `"launcher": ["srun", "--mpi=pmix"]`. A
-string with a `/` is taken as the path of one program, spaces included, so
+list for one with options, such as `"launcher": ["srun", "--mpi=pmix"]`. The
+string, or the first word of the list, is the program: its name or its path. A
+word with a `/` is taken as a path as it is, spaces included, so
 `"/usr/bin/srun --mpi=pmix"` is not refused and fails when the job starts. To
 set a variable for the launcher, begin the list with `env`:
 `["env", "NAME=value", "srun"]`. The launcher has to start `ntasks` processes.
