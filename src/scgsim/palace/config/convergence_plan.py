@@ -477,7 +477,7 @@ def _checked_modes(
                 f"{label} criterion", "the calls to set_convergence and set_eigenmode"
             ).refusal(
                 f"selects modes {beyond}, and the run computes {count}: select modes 1 to {count}, or raise "
-                "set_eigenmode(num_modes=...)"
+                "num_modes in set_eigenmode(num_modes=..., target=...)"
             )
         )
     return modes

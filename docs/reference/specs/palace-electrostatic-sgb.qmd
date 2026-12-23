@@ -943,8 +943,8 @@ comparison.alignment                          # each field's energy, scale and p
 comparison.manifest                           # JSON: both runs, the sampling, the alignment, the versions
 ```
 
-**A mode's field.** A run prepared with `set_eigenmode(save=N)` saves the
-fields of its first N modes. The field manifest records them as it records a
+**A mode's field.** A run prepared with `set_eigenmode(target=..., save=N)`
+saves the fields of its first N modes. The field manifest records them as it records a
 terminal's, each mode as a cycle of kind `mode` numbered m, and
 `eigenmode_fields()` reads them from the folder `eig.csv` is read from: the
 run's result, or adaptive pass k with `palace_iteration=k`.

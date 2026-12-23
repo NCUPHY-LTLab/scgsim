@@ -103,7 +103,8 @@ class EigenmodeSim(PalaceSimulation):
     ) -> None:
         """Set the number of modes, the target frequency (Hz), the solver tolerance and the saved fields.
 
-        ``write_config()`` needs a ``target``: Palace finds the modes whose frequency is above it.
+        ``write_config()`` needs a ``target``: Palace finds the modes whose frequency is above it.  Each call sets all
+        four, so one that changes another setting gives the target again.
 
         All values are checked (``EigenmodeSettings``) before any is stored.
 
@@ -234,7 +235,8 @@ class EigenmodeSim(PalaceSimulation):
             raise ValueError(
                 Declared(
                     "the simulation",
-                    "the call order: call set_eigenmode(target=...), in hertz, before write_config()",
+                    "the call order: call set_eigenmode(target=...), in hertz, before write_config(), and give the "
+                    "target again in each later call, which sets all of its settings",
                 ).refusal("has no target frequency to search for modes from")
             )
         result = build_eigenmode_config(

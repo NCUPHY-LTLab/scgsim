@@ -54,6 +54,12 @@ class ExecutionSettings:
             resources.get("threads", resources.get("cpus_per_task", 1)), "threads"
         )
 
+    def launcher(self) -> list[str]:
+        """The words that start Palace once per rank: none for ``direct-local``, else ``launcher`` or ``srun``."""
+        if self.profile == "direct-local":
+            return []
+        return _launcher_words(self.resources.get("launcher", "srun"))
+
     def processes(self) -> int:
         """The MPI processes: ``processes``, else Slurm's ``ntasks``, else 1."""
         resources = self.resources
@@ -132,6 +138,7 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
         positive_int(result.get("threads", 1), "resources.threads")
         positive_int(result.get("processes", 1), "resources.processes")
     else:
+        _launcher_words(result.get("launcher", "srun"))
         positive_int(result.get("ntasks"), "resources.ntasks")
         positive_int(result.get("cpus_per_task"), "resources.cpus_per_task")
         nodes = positive_int(result.get("nodes"), "resources.nodes")
@@ -172,6 +179,36 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
             )
         )
     return result
+
+
+def _launcher_words(launcher: Any) -> list[str]:
+    """The program that starts the ranks and its options, one word each.
+
+    A string is the program alone.  One with a space is refused and not split: the script would look for a program of
+    that whole name once the job has started, and a path can have a space itself.
+    """
+    declared = Declared("resources.launcher", WHERE_HANDOFF_CALL)
+    if isinstance(launcher, str):
+        if len(launcher.split()) > 1:
+            raise ValueError(
+                declared.refusal(
+                    f"is one string with a space in it, which names one program: give the program and each option as "
+                    f"a word of a list, {launcher.split()}, or a path with a space as a list of one; "
+                    f"{found_text(launcher)}"
+                )
+            )
+        return [single_line(launcher, "resources.launcher")]
+    if not isinstance(launcher, Sequence):
+        raise TypeError(
+            declared.refusal(
+                f"must be a string or a list of strings, {found_text(type(launcher).__name__)}"
+            )
+        )
+    if not launcher:
+        raise ValueError(
+            declared.refusal("is empty: leave it out for srun, or name a launcher")
+        )
+    return [single_line(word, "a word of resources.launcher") for word in launcher]
 
 
 def _node_check_setting(

@@ -110,6 +110,10 @@ def build_eigenmode_config(
 ) -> PortConfigBuildResult:
     """Build one non-Floquet Eigenmode config: the PEC conductors, lumped ports, domains, Surface EPR and solver.
 
+    Palace solves the config only when ``eigenmode`` has a ``target_hz``, which ``EigenmodeSim.write_config()``
+    requires.  Without one the solver block has no ``Target``; the check of an input package builds it so, to
+    compare the rest of the config, and requires the target of the package itself.
+
     Raises:
         ValueError: a port does not match its SGB group, a port is also a Surface-EPR loss group, the mesh has
             no PEC surface, a material is invalid, or a required Surface-EPR spec has no face.

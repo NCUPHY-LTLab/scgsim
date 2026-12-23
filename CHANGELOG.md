@@ -51,6 +51,16 @@ heading decides which number of the version rises:
   killed, it said that Palace had been killed.
   ([#387](https://github.com/NCUPHY-LTLab/scgsim/issues/387))
 
+## 4.3.2
+
+### Fixed
+
+- Palace: `prepare_handoff()` refuses a Slurm `launcher` written as one string
+  with options, such as `"srun --mpi=pmix"`, and shows the list to write,
+  `["srun", "--mpi=pmix"]`. Before, the script looked for a program with that
+  whole name, so the job failed only after it had started on the cluster.
+  ([#413](https://github.com/NCUPHY-LTLab/scgsim/issues/413))
+
 ## 4.3.1
 
 ### Fixed
