@@ -574,8 +574,10 @@ took.
   lengths, is counted again in the file. Of a mesh Palace refined, the elements
   it had before are compared; on Route A there may be more, because Palace splits
   the mesh at the conductor sheets. Either mesh must have a node at every vertex
-  the geometry gives each surface, on that surface, so a mesh of the same layout
-  that was scaled, moved or turned is refused. The records of the materials
+  the geometry gives each surface, on that surface, and none outside the
+  geometry, so a mesh of the same layout that was scaled, moved or turned is
+  refused. Of the nodes between the vertices the geometry says nothing, so a
+  file in which someone moved one of these within the model can pass. The records of the materials
   and the ports are those of `config.json`,
   and a declared convergence reads the numbers this `config.json` gives for each
   name it shows. The record of a mesh Palace refined must state the tetrahedra

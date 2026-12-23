@@ -297,13 +297,16 @@ def _script_start_lines(
 ) -> list[str]:
     """Check the files of the run folder and go there, where the setup commands start.
 
-    ``programs`` are the files of the run folder the script starts beside Palace.
+    ``programs`` are the files of the run folder the script starts beside Palace.  Bash can take options from its
+    environment (``SHELLOPTS``, ``BASHOPTS``), so the ones that would end the script at a failure it records, or
+    change its redirections and file patterns, are turned off first.
     """
     return [
         "#!/usr/bin/env bash",
         *directives,
         "",
-        "set -u",
+        "set +efC -u",
+        "shopt -u failglob nullglob",
         *run_directory_lines,
         *(
             _require_file_line(f"$SCGSIM_RUN_DIR/{name}", f"$SCGSIM_RUN_DIR/{name}")

@@ -48,7 +48,8 @@ heading decides which number of the version rises:
   [The exit codes](https://ncuphy-ltlab.github.io/scgsim/v4.3.0/docs/reference/specs/execution-profiles.html#exit-codes)
   ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
 - Palace: a setup command that changes the folder or a shell option, such as
-  `set -e`, or sets a variable the run script uses, no longer changes which files
+  `set -e`, or sets a variable the run script uses, or a shell option that comes
+  from the environment (`SHELLOPTS`), no longer changes which files
   the script checks and solves, or whether it writes a receipt
   ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
 - Palace: two convergence criteria on different terminals no longer have the

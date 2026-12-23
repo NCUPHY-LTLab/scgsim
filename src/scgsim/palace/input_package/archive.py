@@ -261,8 +261,8 @@ def listed_files(
     whose bytes are others is a problem too.
 
     Raises:
-        _UnreadableArchiveError: the files are not in the order of the record, as SCGSim writes them, or the skipped
-            entries together are larger than the records can be, which is not read through.
+        _UnreadableArchiveError: the files are not in the order of the record, as SCGSim writes them, or what is
+            refused is larger than the records can be, which is not read through.
     """
     listed = {file["path"]: file for file in record["files"]}
     left, last, refused = dict(listed), "", 0
@@ -272,10 +272,7 @@ def listed_files(
         if (refusal := _refusal(entry, file, again=again)) is not None:
             problems.add(entry.name, *refusal)
             refused += entry.size
-            if refused > RECORDS_LIMIT:
-                raise _UnreadableArchiveError(
-                    f"the entries that are refused hold {refused:,} bytes, and nothing after them is read"
-                )
+            _require_little_refused(refused)
             continue
         if entry.name < last:
             raise _UnreadableArchiveError(
@@ -284,8 +281,12 @@ def listed_files(
         last = entry.name
         digest = hashlib.sha256()
         yield replace(entry, blocks=_hashed(entry.blocks, digest))
-        for block in entry.blocks:
-            digest.update(block)  # What the reader of this entry left.
+        for (
+            block
+        ) in entry.blocks:  # What the reader of this entry left, so it is refused.
+            digest.update(block)
+            refused += len(block)
+            _require_little_refused(refused)
         found, stated = digest.hexdigest(), listed[entry.name]["sha256"]
         if found != stated:
             problems.add(
@@ -298,6 +299,13 @@ def listed_files(
             path,
             "missing_file",
             f"is listed in {PACKAGE_RECORD} and is not in the archive",
+        )
+
+
+def _require_little_refused(refused: int) -> None:
+    if refused > RECORDS_LIMIT:
+        raise _UnreadableArchiveError(
+            f"what is refused in it has {refused:,} bytes or more, and nothing after that is read"
         )
 
 

@@ -13,7 +13,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict
 from itertools import cycle, islice
-from math import ceil, sqrt
+from math import ceil
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NamedTuple
@@ -95,21 +95,29 @@ def pairs(count: int, tips: Sequence[Place] = ()) -> Tetrahedra:
 
 
 def _pairs_at(count: int, tips: Sequence[Place]) -> Tetrahedra:
-    """``pairs(count)`` with these ``tips``; the elements that are left have the last two again."""
+    """``pairs(count)`` with these ``tips``; the elements that are left have the last two again.
+
+    No node lies outside the box around the tips, as none of a mesh lies outside its model.
+    """
     if count < len(tips):
         raise ValueError(f"{count} tetrahedra are not enough for {len(tips)} tips")
     _, corners, faces = pairs(count)
     tips = [*tips, *islice(cycle(tips[-2:]), count % 2 + count - len(tips))]
+    centre = (np.min(tips, axis=0) + np.max(tips, axis=0)) / 2
     places: list[Place] = []
     for pair in range(ceil(count / 2)):
-        ends = [np.array(tip) for tip in tips[2 * pair : 2 * pair + 2]]
-        middle, along = sum(ends) / 2, ends[1] - ends[0]
-        across = np.cross(along, np.eye(3)[np.argmin(np.abs(along))])
-        up = np.cross(along, across) / np.linalg.norm(along)
-        # Three points around the middle, seen from the first end against the clock.
+        ends = np.array(tips[2 * pair : 2 * pair + 2])
+        middle, along = ends.mean(axis=0), ends[1] - ends[0]
+        # The shared face lies across the line between the ends and reaches from its middle into the box.
+        inward = centre - middle
+        inward -= along * (inward @ along) / (along @ along)
+        if not np.linalg.norm(inward) > 1e-3 * np.linalg.norm(centre - middle):
+            inward = np.cross(along, np.eye(3)[np.argmin(np.abs(along))])
+        aside = 0.01 * np.cross(along, inward) / np.linalg.norm(along)
         shared = [
-            middle + 0.1 * (x * across + y * up)
-            for x, y in ((1, 0), (-0.5, sqrt(3) / 2), (-0.5, -sqrt(3) / 2))
+            middle,
+            middle + 0.1 * (inward - aside),
+            middle + 0.1 * (inward + aside),
         ]
         single = pair == count // 2
         of_pair = [ends[0], *shared, *([] if single else ends[1:])]

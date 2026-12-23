@@ -205,6 +205,38 @@ def test_a_wrapper_that_announces_a_binary_elsewhere_solves_nothing(tmp_path):
     assert "folder" in refused_run(run)["problem"]
 
 
+@pytest.mark.parametrize("profile", ["direct-local", "slurm-single-node"])
+def test_shell_options_of_the_environment_do_not_hide_the_refusal(
+    host, profile, monkeypatch
+):
+    """Bash takes options from ``SHELLOPTS`` and ``BASHOPTS``; with ``errexit`` it would end before the receipt."""
+    package = host.run.sim.write_input_package(host.folder / "input.tar.gz")
+    slurm = {"nodes": 1, "ntasks": 2, "cpus_per_task": 1}
+    resources = {"processes": 1, "command_style": "binary"}
+    runs = [
+        run_of(
+            host.run,
+            package.prepare_handoff(
+                host.folder / name,
+                profile=profile,
+                executable=str(host.binary),
+                resources=resources if profile == "direct-local" else slurm,
+                node_check=None if profile == "direct-local" else False,
+                expected_palace={"binary_sha256": sha256(palace)},
+            ),
+        )
+        for name, palace in (("other", host.wrapper), ("pinned", host.binary))
+    ]
+    (host.folder / "bin" / "srun").write_text(
+        f'#!/bin/sh\nwhile [ "$1" != "{host.binary}" ]; do shift; done\nexec "$@"\n'
+    )
+    (host.folder / "bin" / "srun").chmod(0o755)
+    monkeypatch.setenv("SHELLOPTS", "errexit:noclobber:noglob:pipefail")
+    monkeypatch.setenv("BASHOPTS", "failglob:nullglob")
+    refused_run(runs[0])
+    assert run_script(runs[1]) == 0, runs[1].log
+
+
 def test_a_launcher_starts_the_file_that_was_compared(host):
     """``srun`` may look a name up on another PATH than the script does, so a pinned file is started by its path.
 

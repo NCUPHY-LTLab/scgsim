@@ -8,7 +8,9 @@ The mesh is one of Gmsh, opened as ``opened_mesh`` says; no test here starts Pal
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 
+import numpy as np
 import pytest
 from palace_input_package_support import files_of, packed
 from palace_saved_mesh_support import opened_mesh
@@ -67,13 +69,39 @@ def test_the_same_model_at_another_scale_is_refused(files, scale):
         assert "its triangles in the mesh have no corner at" in problem
 
 
+def with_places(mesh: bytes, moved: Callable[[np.ndarray], np.ndarray]) -> bytes:
+    """``palace.msh`` with the coordinates of its nodes, a row each, as ``moved`` gives them."""
+    head, start, rest = mesh.partition(b"$Nodes\n")
+    end = rest.index(b"$EndNodes")
+    count, *rows = rest[:end].decode().splitlines()
+    places = moved(np.array([row.split()[1:] for row in rows], dtype=float))
+    nodes = [f"{n} {x!r} {y!r} {z!r}" for n, (x, y, z) in enumerate(places.tolist(), 1)]
+    return head + start + "\n".join([count, *nodes, ""]).encode() + rest[end:]
+
+
 @pytest.mark.parametrize("split", [False, True])
 def test_a_turned_model_is_refused(files, split):
     """Every group has the same elements with the same edges, and its port points another way than the config says."""
-    head, start, rest = files[MESH].partition(b"$Nodes\n")
-    count, *rows = rest[: rest.index(b"$EndNodes")].decode().splitlines()
-    turned = [f"{n} {-float(y)!r} {x} {z}" for n, x, y, z in map(str.split, rows)]
-    nodes = "\n".join([count, *turned, ""]).encode()
-    built = head + start + nodes + rest[rest.index(b"$EndNodes") :]
-    (problem,) = problems_of_mesh(files, opened_mesh(built, split=split))
+    turned = with_places(
+        files[MESH], lambda places: places[:, [1, 0, 2]] * [-1.0, 1.0, 1.0]
+    )
+    (problem,) = problems_of_mesh(files, opened_mesh(turned, split=split))
     assert "its triangles in the mesh have no corner at" in problem
+
+
+@pytest.mark.parametrize("side", [-1.0, 1.0])
+@pytest.mark.parametrize("axis", range(3))
+def test_a_node_outside_the_model_is_refused(files, axis, side):
+    """A node inside an outer face is no vertex of the geometry; moved outward it would add to what is solved."""
+
+    def pull(places: np.ndarray) -> np.ndarray:
+        outward = side * places[:, axis]
+        middle = (places.min(axis=0) + places.max(axis=0)) / 2
+        away = np.abs(places - middle).sum(axis=1)
+        away[outward < outward.max()] = np.inf
+        places[np.argmin(away), axis] += side * 1e-3
+        return places
+
+    saved = opened_mesh(with_places(files[MESH], pull))
+    (problem,) = problems_of_mesh(files, saved)
+    assert "the geometry goes from" in problem

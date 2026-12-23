@@ -5,8 +5,8 @@ elements and the geometry entities of each.  Gmsh numbers the entities in an ord
 layouts of one study that share every name still differ here.  It also states the numbers a report shows of the mesh,
 which are counted again (``mesh_statistics``).  A mesh Palace refined from that ``palace.msh`` has its attributes and,
 before the refinement the file states, as many elements in each.  In both, each surface has a node at every vertex the
-geometry sidecar gives it, and the elements are of the order ``mesh()`` was asked for.  The reused-mesh record names
-this file, and the one it was copied from.
+geometry sidecar gives it, no node lies outside the geometry, and the elements are of the order ``mesh()`` was asked
+for.  The reused-mesh record names this file, and the one it was copied from.
 """
 
 from __future__ import annotations
@@ -66,6 +66,7 @@ def note_mesh_records(
         else:
             _require_refined_mesh(manifest, contents)
         _require_surfaces_of_geometry(manifest, geometry, contents.surfaces)
+        _require_box_of_geometry(geometry, contents.surfaces.places)
     reused = records.get(REUSED_MESH_RECORD)
     with problems.noted(REUSED_MESH_RECORD if reused is not None else mesh):
         require_equal("the mesh to solve", mesh, mesh_input(reused))
@@ -206,6 +207,23 @@ def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -
                 f"does not describe the mesh Palace refined: its physical group {attribute} of dimension "
                 f"{dimension} had {stated} elements before, and the mesh was refined from {found}"
             )
+
+
+def _require_box_of_geometry(geometry: Mapping[str, Any], places: np.ndarray) -> None:
+    """No node lies outside the geometry, whose outer faces are those of a box.
+
+    The corners of a face say nothing of the nodes inside it, and one moved outward would add to what is solved.
+    """
+    corners = np.array(
+        [vertex["position_um"] for vertex in geometry["vertex"].values()], dtype=float
+    )
+    least, greatest = corners.min(axis=0), corners.max(axis=0)
+    outside = np.maximum(least - places.min(axis=0), places.max(axis=0) - greatest)
+    if outside.max() > _ROUNDING * (greatest - least).max():
+        raise ValueError(
+            f"does not describe the mesh: the geometry goes from {least.tolist()} to {greatest.tolist()} um, and "
+            f"the mesh from {places.min(axis=0).tolist()} to {places.max(axis=0).tolist()} um"
+        )
 
 
 def _require_surfaces_of_geometry(

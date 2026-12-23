@@ -143,6 +143,8 @@ handoff's script would bring its own executable, pin and setup commands. The
 setup commands run in the same shell, because Palace needs what they export.
 After them the script restores its folder and its shell options: with a
 `set -e` left on, it would end at a Palace the pin refuses and write no receipt.
+Bash also takes options from the environment, in `SHELLOPTS` and `BASHOPTS`, so
+the script turns these off in its first lines.
 Its first recorder call, after the setup commands (which
 may put a newer `python3` on `PATH`) and before the dry run, is the recorder's
 `check-record-and-inputs`. It requires the record to be in the run folder with the
@@ -223,8 +225,11 @@ vertex the sidecar gives the faces of that surface. Without this, the mesh of a
 layout that was turned would pass with the records of the layout that was not:
 its elements, groups and edge lengths are the same, and only the direction of a
 port in the config is wrong. On Route A one conductor sheet can be several
-physical groups, which are taken together here. The other nodes of `palace.msh`
-are known only by the shortest, longest and mean edge of each group. Of a mesh
+physical groups, which are taken together here. No node may lie outside the box
+of these vertices, which are also the corners of the model: one inside an outer
+face is at no vertex, and moved outward it would add to what is solved. The other
+nodes of `palace.msh` are known only by the shortest, longest and mean edge of
+each group. Of a mesh
 Palace saved more is known: its elements must have had a positive volume before
 the refinement, because MFEM does not turn round one that is inside out in that
 format, and a node the refinement of straight elements made must be in the middle

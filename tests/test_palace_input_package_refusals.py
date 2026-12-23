@@ -305,9 +305,22 @@ def test_what_is_refused_is_not_read_through_when_it_is_large(packages, tmp_path
     code = "changed_file" if name == "palace.msh" else "unexpected_file"
     large = Packed(archive, original.input_id)
     assert large.problems() == [(name, code), ("", "unreadable_archive")]
-    assert "1,099,511,627,776 bytes, and nothing after them is read" in str(
-        large.refusal()
-    )
+    assert "what is refused in it has 1,099,511,627,776 bytes" in str(large.refusal())
+
+
+def test_a_mesh_is_not_read_through_once_it_is_refused(packages, tmp_path):
+    """Its header agrees with the record, and its first line says it is no mesh; what is left is read up to a limit."""
+
+    def no_mesh(files: dict) -> None:
+        files["palace.msh"] = b"no mesh\n" + bytes(
+            archive_module.RECORDS_LIMIT + (1 << 21)
+        )
+
+    refused = repacked(packages["Driven"], tmp_path, no_mesh)
+    assert refused.problems() == [
+        ("palace.msh", "not_a_mesh"),
+        ("", "unreadable_archive"),
+    ]
 
 
 def test_bytes_that_are_no_complete_archive_are_refused(packages, tmp_path):
@@ -647,5 +660,18 @@ def test_records_too_large_to_read_are_refused_by_their_header(
     monkeypatch.setattr(limit, together - 1)
     assert [code for _, code in package.problems()] == ["too_large"]
     assert f"would have {together:,} bytes" in str(package.refusal())
+    monkeypatch.undo()
+
+    # The record and the header agree on the size of the config, and nothing follows them.
+    record = json.loads(files[RECORD])
+    (config,) = (file for file in record["files"] if file["path"] == CONFIG)
+    config["bytes"] = 1 << 40
+    record = canonical_json(record)
+    header = member(CONFIG, size=1 << 40, mode=0o644).tobuf(tarfile.GNU_FORMAT)
+    tarred(tmp_path / "large.tar.gz", {RECORD: record})
+    whole = gzip.decompress((tmp_path / "large.tar.gz").read_bytes())
+    (tmp_path / "large.tar.gz").write_bytes(gzipped(whole[:-1024] + header))
+    large = Packed(tmp_path / "large.tar.gz", input_id_of({RECORD: record}))
+    assert large.problems() == [(CONFIG, "too_large")]
     monkeypatch.setattr(archive_module, "RECORDS_LIMIT", 100)
     assert package.problems() == [(RECORD, "too_large")]
