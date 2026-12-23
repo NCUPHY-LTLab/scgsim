@@ -317,6 +317,40 @@ def test_a_contract_moved_to_another_file_is_not_a_change(repository):
     assert repository.problems() == []
 
 
+@pytest.mark.parametrize(
+    ("line", "named"),
+    [
+        ("- `metadata/node_check.py` counts the nodes too.", True),
+        ("- The node check counts the nodes too.", False),
+        ("- `metadata/node_check.py.bak` is gone.", False),
+    ],
+)
+def test_a_changed_program_of_a_run_folder_is_named(repository, line, named):
+    """Software that admits the program by its SHA-256 learns of the change from this release's section only."""
+    record = "scripts/carried_programs.json"
+    repository.git("checkout", "--quiet", "develop")
+    repository.write({record: '{"metadata/node_check.py": "1"}'})
+    repository.commit("Record the program")
+    repository.git("checkout", "--quiet", "-B", "change")
+    repository.release("4.0.1", "Fixed")
+    assert repository.problems() == []
+    changelog = (repository.root / "CHANGELOG.md").read_text(encoding="utf-8")
+    older = changelog.replace("## 4.0.0", "## 4.0.0 ").rstrip()
+    repository.write(
+        {
+            record: '{"metadata/node_check.py": "2"}',
+            "CHANGELOG.md": older.replace("- ", f"{line}\n- ", 1)
+            + "\n- `metadata/node_check.py`, long ago.\n",
+        }
+    )
+    problems = repository.problems()
+    assert len(problems) == (0 if named else 1)
+    assert named or "4.0.1 changes `metadata/node_check.py`" in problems[0]
+    # Promoted together with the next release, the section that names it is no longer the newest.
+    repository.release("4.1.0", "Added")
+    assert len(repository.problems()) == (0 if named else 1)
+
+
 def test_the_version_must_be_above_the_latest_tag(repository):
     """A tag already made for 4.0.1 elsewhere leaves 4.0.1 taken."""
     repository.git("tag", "v4.0.1", "develop")

@@ -213,11 +213,12 @@ the name, when a release changes one of these:
 
 - a program a run folder carries: `metadata/node_check.py`,
   `metadata/record_palace_return.py` or `metadata/run_palace_until_converged.py`.
-  `tests/test_palace_carried_programs.py` holds the SHA-256 of each and fails
-  until the release's section names the changed one;
+  `scripts/carried_programs.json` holds the SHA-256 of each. A test fails until
+  it has the new one, and `scripts/check_release.py` until the release's section
+  has the changed program's path, in backticks;
 - the fields of an input package's `input_package.json`;
 - the fields of a returned receipt, or what a status or an exit code means;
-- the fields of a result summary, from 4.4.0 on.
+- the fields of a result summary.
 
 **A changed contract is Breaking.** A result or run contract states its version
 in `src/` in one of three forms: a string `<name>.v<N>` (or
