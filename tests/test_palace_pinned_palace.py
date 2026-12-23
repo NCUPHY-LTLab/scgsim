@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 from datetime import timedelta
+from enum import IntEnum
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -482,6 +483,7 @@ def test_the_node_check_and_the_solve_start_the_same_launcher(
         {"time": timedelta(hours=1)},
         {"nice": float("inf")},
         {"open_mode": 10**5000},
+        {"open_mode": IntEnum("Tag", {"PRIOR": 10**5000}).PRIOR},
         {"partition": ["debug", "long"]},
         {"launcher": ["srun", None]},
         {"par\0tition": "debug"},
@@ -508,18 +510,24 @@ def test_a_refused_resource_leaves_an_earlier_run_as_it_is(tmp_path, refused):
     assert after == before
 
 
-def test_a_whole_number_of_any_size_is_written_as_it_is(tmp_path):
-    """One too large for a float is no reason to stop: the script and the record write its digits."""
+def test_the_script_and_the_record_write_a_value_alike(tmp_path):
+    """A whole number too large for a float has its digits in both, and a member of an enum its value."""
     sim = electrostatic(tmp_path)
     sim.write_config()
     plan = sim.prepare_handoff(
         profile="slurm-single-node",
         executable="palace",
-        resources={**SLURM, "comment": 10**400},
+        resources={
+            **SLURM,
+            "comment": 10**400,
+            "nice": IntEnum("Nice", {"LOW": 100}).LOW,
+        },
     )
-    assert f"#SBATCH --comment={10**400}\n" in plan.script_path.read_text()
+    script = plan.script_path.read_text()
     record = (plan.script_path.parent / HANDOFF_METADATA).read_text()
-    assert f'"comment": {10**400}' in record
+    for name, digits in (("comment", 10**400), ("nice", 100)):
+        assert f"#SBATCH --{name}={digits}\n" in script
+        assert f'"{name}": {digits}' in record
 
 
 @pytest.mark.parametrize(

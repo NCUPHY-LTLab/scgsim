@@ -175,8 +175,10 @@ lists everything the check records.
   and `python3` (Python 3.10 or later): the script checks and records the run
   with a small script of its own, which needs only Python's standard library.
   Before anything else it compares its files with `sha256sum` or `shasum`; Linux
-  and macOS come with one of them. A Slurm script also needs the `timeout`
-  of GNU Coreutils, or one that takes `--foreground` as well; Linux comes with it.
+  and macOS come with one of them. A Slurm script also needs `timeout` for
+  the check of the nodes and for a solve without a declared convergence. The
+  solve uses its option `--foreground`, which the one of GNU Coreutils has; Linux
+  comes with it.
   With the [check of the nodes](#node-check), every node of the job runs it.
   If the computer's own `python3` is older, add a setup command that puts a
   newer one first on `PATH`, such as `export PATH=/path/to/python/bin:$PATH`;

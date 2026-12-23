@@ -114,7 +114,7 @@ handoff = sim.prepare_handoff(
 
 <span id="準備-solver-主機"></span>
 
-- **Palace：** Palace 0.18.1、你的執行設定用到的 MPI 或 Slurm，以及 `python3`（Python 3.10 或更新）：腳本會用一支自帶的小腳本檢查並記錄這次執行，只需要 Python 標準函式庫。在這之前，腳本會先用 `sha256sum` 或 `shasum` 核對自己的檔案；Linux 和 macOS 都內建其中一個。Slurm 腳本另外需要 GNU Coreutils 的 `timeout`，或同樣接受 `--foreground` 的版本；Linux 已內建。使用[節點檢查](#node-check)時，作業的每個節點都會執行它。如果那台電腦自己的 `python3` 比較舊，可以加一條 setup command，把較新的 Python 放到 `PATH` 最前面，例如 `export PATH=/path/to/python/bin:$PATH`；在 Slurm 下，`sbatch` 也預設會帶上提交工作的 shell 的 `PATH`。請見 [Palace 安裝說明](https://awslabs.github.io/palace/stable/install/)。那台電腦不需要安裝 SCGSim，除非你要[執行別人交給你的套件](#run-a-package)。
+- **Palace：** Palace 0.18.1、你的執行設定用到的 MPI 或 Slurm，以及 `python3`（Python 3.10 或更新）：腳本會用一支自帶的小腳本檢查並記錄這次執行，只需要 Python 標準函式庫。在這之前，腳本會先用 `sha256sum` 或 `shasum` 核對自己的檔案；Linux 和 macOS 都內建其中一個。Slurm 腳本在檢查節點，以及執行沒有宣告收斂條件的求解時，另外需要 `timeout`。求解會用到它的 `--foreground` 選項，GNU Coreutils 的版本有這個選項；Linux 已內建。使用[節點檢查](#node-check)時，作業的每個節點都會執行它。如果那台電腦自己的 `python3` 比較舊，可以加一條 setup command，把較新的 Python 放到 `PATH` 最前面，例如 `export PATH=/path/to/python/bin:$PATH`；在 Slurm 下，`sbatch` 也預設會帶上提交工作的 shell 的 `PATH`。請見 [Palace 安裝說明](https://awslabs.github.io/palace/stable/install/)。那台電腦不需要安裝 SCGSim，除非你要[執行別人交給你的套件](#run-a-package)。
 - **AEDT：** 準備時指定的 AEDT 版本（2023.2 或 2024.2）及其授權，以及裝有 SCGSim 與其 `aedt` extra 的 Python 環境；這個 extra 會帶入 PyAEDT 1.3.0（[安裝 SCGSim](../start/install.qmd#extras)）。
 
 ## 在另一台電腦執行 Palace {#move-a-run}

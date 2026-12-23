@@ -7,6 +7,7 @@ through it.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -215,17 +216,19 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
 
 
 def _text_or_number(value: Any, field: str) -> str | int | float:
-    """``value``, which the script and the handoff's JSON records can both hold."""
-    if isinstance(value, str):
-        return single_line(value, field)
-    # Its text is asked for, because that is what is written: Python has none for a whole number of over 4300 digits.
-    if isinstance(value, int | float) and str(value) not in {"inf", "-inf", "nan"}:
-        return value
-    raise TypeError(
-        Declared(field, WHERE_HANDOFF_CALL).refusal(
-            f"must be text or a number, {found_text(value)}"
+    """``value`` as the handoff's JSON records hold it, for the script as well: an enum member is its value there."""
+    declared = Declared(field, WHERE_HANDOFF_CALL)
+    if not isinstance(value, str | int | float):
+        raise TypeError(
+            declared.refusal(f"must be text or a number, {found_text(value)}")
         )
-    )
+    try:
+        recorded = json.loads(json.dumps(value, allow_nan=False))
+    except ValueError as error:
+        raise ValueError(
+            declared.refusal(f"cannot be written into the run's records: {error}")
+        ) from error
+    return single_line(recorded, field) if isinstance(recorded, str) else recorded
 
 
 def _launcher_words(launcher: str | list[str]) -> list[str]:
