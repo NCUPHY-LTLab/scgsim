@@ -25,11 +25,9 @@ from scgsim.refusal import Declared
 
 from ..config.config import build_driven_config
 from ..config.config_records import PortConfigBuildResult
-from ..config.convergence_plan import PlanContext
 from ..config.driven_sweep import DrivenSweep, FrequencyRange
 from ..config.files import MetadataFile
-from ..config.index import IndexEntry
-from ..config.numerical import ProblemDefaults
+from ..config.numerical import PROBLEM_DEFAULTS, ProblemDefaults
 from ..source.lumped_elements import (
     driven_ports,
     driven_realization,
@@ -69,13 +67,7 @@ class DrivenSim(PalaceSimulation):
     sweep: DrivenSweep | None = None
 
     problem = "Driven"
-    # Second-order elements and no AMR by default (both accepted on issue 187): the run solves on the mesh mesh()
-    # writes, where first-order elements make the phase of a through line's S21 about 7 % too large and
-    # second-order ones about 1 %.  Enabled AMR refines nonconformally, as Eigenmode does, with the tolerance
-    # left for the user to choose.
-    numerical_defaults: ClassVar[ProblemDefaults] = ProblemDefaults(
-        order=2, amr_max_passes=0, amr_nonconformal=True, amr_tolerance=None
-    )
+    numerical_defaults: ClassVar[ProblemDefaults] = PROBLEM_DEFAULTS[problem]
 
     def set_driven(
         self,
@@ -197,9 +189,7 @@ class DrivenSim(PalaceSimulation):
         result = build_driven_config(
             common, ports=self._resolved_ports, sweep=self.sweep
         )
-        return self._finish_config(
-            result.config, self._metadata(result), result.index_entries
-        )
+        return self._finish_config(result.config, self._metadata(result))
 
     def _metadata(self, result: PortConfigBuildResult) -> tuple[MetadataFile, ...]:
         """The metadata files written with ``config.json``, by run-folder path, in the order they are written."""
@@ -217,17 +207,6 @@ class DrivenSim(PalaceSimulation):
         )
 
     # ---- The core's questions ------------------------------------------------------------------------
-
-    def _plan_context(self, entries: Sequence[IndexEntry]) -> PlanContext:
-        """The full-solve sweep and physical network ports to check between AMR passes."""
-        return PlanContext(
-            problem=self.problem,
-            entries=entries,
-            driven_sweep=self.sweep,
-            driven_excitations=tuple(
-                port.index for port in self._resolved_ports if port.excited
-            ),
-        )
 
     def _lumped_ports(self, plan: GeometryPlanSnapshot) -> list[RequestedPort]:
         """Every lumped element of ``plan``, in its number's order, each port excited: element n is ``P<n>``."""

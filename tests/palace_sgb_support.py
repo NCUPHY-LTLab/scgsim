@@ -136,22 +136,40 @@ def mesh_run(  # noqa: PLR0913 -- a test builder with independent switches
     return mesh_route_geometry(geometry, MeshControls().updated(**controls))
 
 
-def regions_of(
+def physical_groups_of(
     groups: Mapping[str, Mapping[str, Mapping[str, Any]]],
-) -> list[dict[str, int]]:
-    """The physical groups ``palace.msh`` has for ``groups``: each volume attribute in 3D, each surface attribute in 2D.
+) -> list[tuple[int, int, str, list[int]]]:
+    """The physical groups ``palace.msh`` has for ``groups``: each volume attribute in 3D, each surface one in 2D.
 
-    A test that stands in for ``mesh()`` records them in the mesh manifest as the Gmsh read-back would.
+    Each is its dimension, attribute, name and the tags of the geometry entities it lies on.
     """
     volumes = [
-        {"dimension": 3, "attribute": attribute}
+        (3, attribute, record["group"], record["tags"])
         for record in groups["volumes"].values()
         for attribute in record["attributes"]
     ]
     surfaces = [
-        {"dimension": 2, "attribute": part["attribute"]}
+        (2, part["attribute"], part["name"], part["tags"])
         for section in ("boundary_surfaces", "port_surfaces")
         for record in groups[section].values()
         for part in record["parts"]
     ]
     return volumes + surfaces
+
+
+def regions_of(
+    groups: Mapping[str, Mapping[str, Mapping[str, Any]]],
+) -> list[dict[str, Any]]:
+    """The physical groups of ``groups`` as the Gmsh read-back states them, of a mesh with one element per entity.
+
+    A test that stands in for ``mesh()`` records them in the mesh manifest.
+    """
+    return [
+        {
+            "dimension": dimension,
+            "attribute": attribute,
+            "name": name,
+            "element_count": len(tags),
+        }
+        for dimension, attribute, name, tags in physical_groups_of(groups)
+    ]

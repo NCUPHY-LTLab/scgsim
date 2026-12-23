@@ -28,6 +28,7 @@ from ..mesh.reuse import MeshSource, reuse_mesh_stage
 from ..results.pass_mesh import PassMesh, pass_mesh
 from ..results.resolved_records import ResolvedRunData
 from ..source.layout_ports import GeometryBuildRequest, LayoutGeometryRequest
+from ..source.lumped_elements import CIRCUIT_UNITS
 from ..source.ports import LayoutPortBinding
 
 _WHERE_SOURCE = "the source given to reuse_mesh: pass resolve_palace_result(...) of a completed Eigenmode run"
@@ -49,7 +50,6 @@ _IDENTITY_PARTS = {
     ),
     "surface_epr_specs_sha256": "the Surface-EPR specs (their films or inset margins)",
 }
-_CIRCUIT_UNITS = {"R": "ohm", "L": "H", "C": "F"}
 
 
 def reused_pass_mesh(
@@ -206,7 +206,7 @@ def _changed_values(
             "to": port.circuit.get(key),
         }
         for port in ports
-        for key, unit in _CIRCUIT_UNITS.items()
+        for key, unit in CIRCUIT_UNITS.items()
         if returned.get(port.index, {}).get(key) != port.circuit.get(key)
     ]
 

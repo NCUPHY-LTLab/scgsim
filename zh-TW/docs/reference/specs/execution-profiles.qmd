@@ -1,6 +1,6 @@
 ---
 title: "執行設定檔：Palace 在哪裡執行"
-description: "三種 Palace 啟動設定檔，各附一個 resources 範例與它產生的命令，Slurm 作業求解前的節點檢查，收斂執行器，以及交接如何帶出、執行並讀回。"
+description: "三種 Palace 啟動設定檔，各附一個 resources 範例與它產生的命令，只接受一份 Palace 的設定，Slurm 作業求解前的節點檢查，收斂執行器，交接如何帶出、執行並讀回，以及讓另一台電腦執行模型的輸入套件。"
 scgsim-kind: "contract"
 scgsim-status: "STABILIZED"
 scgsim-id: "docs/execution-profiles"
@@ -21,6 +21,8 @@ aliases:
 
 `resources` 不可為空。資源大小由你決定；SCGSim 沒有全站的預設值。你還要提供 Palace 的 `executable`，以及可選的 `setup_commands`（在 Palace 之前執行的 shell 命令，例如載入模組）與 `petsc_options`。
 
+設定命令在腳本自己的 shell 裡執行，所以它們 export 的內容會傳給 Palace。最後一個設定命令之後，腳本會回到執行資料夾，並恢復自己的 shell 選項，所以設定命令讀取的檔案可以切換資料夾，也可以使用 `set -e`。這種檔案不可以設定 `SCGSIM_RUN_DIR` 或 `SCGSIM_SHELL_OPTIONS`，因為腳本要靠這兩個變數恢復；設定了的話，腳本會以 2 結束。
+
 ## 每種設定檔執行的命令 {#palace-command-shapes}
 
 下面每個區塊，是 SCGSim 的腳本產生器依所列 `resources` 寫出的幾行（腳本中還有其他行），`executable` 設為 Palace 的執行檔或它的 `palace` 包裝腳本。
@@ -28,9 +30,9 @@ aliases:
 **`direct-local`，`command_style="binary"`**（預設）：`resources={"command_style": "binary", "threads": 4}` 產生
 
 ```sh
+export OMP_NUM_THREADS=4
 PALACE_PROCESSES=1
 PALACE_THREADS=4
-export OMP_NUM_THREADS="$PALACE_THREADS"
 "$PALACE_EXECUTABLE" "$PALACE_CONFIG" 2>&1 | tee -a "$PALACE_LOG"
 ```
 
@@ -39,9 +41,9 @@ SCGSim 不加 MPI 啟動器，所以只有在直接呼叫執行檔符合主機�
 **`direct-local`，`command_style="wrapper"`**，即[第一次模擬](../../start/first-simulation.qmd)的選擇：`resources={"command_style": "wrapper", "processes": 4, "threads": 1}` 產生
 
 ```sh
+export OMP_NUM_THREADS=1
 PALACE_PROCESSES=4
 PALACE_THREADS=1
-export OMP_NUM_THREADS="$PALACE_THREADS"
 "$PALACE_EXECUTABLE" -np "$PALACE_PROCESSES" -nt "$PALACE_THREADS" "$PALACE_CONFIG" 2>&1 | tee -a "$PALACE_LOG"
 ```
 
@@ -50,32 +52,93 @@ Palace 的 `palace` 腳本會自行啟動 MPI 啟動器（預設為 `mpirun`）�
 **`slurm-single-node`**：`resources={"nodes": 1, "ntasks": 16, "cpus_per_task": 1, "time": "02:00:00"}` 產生
 
 ```sh
+#SBATCH --cpus-per-task=1
 #SBATCH --nodes=1
 #SBATCH --ntasks=16
-#SBATCH --cpus-per-task=1
 #SBATCH --time=02:00:00
 #SBATCH --output=logs/palace-%j.log
 #SBATCH --error=logs/palace-%j.log
 #SBATCH --open-mode=append
+export OMP_NUM_THREADS=1
 PALACE_PROCESSES=16
 PALACE_THREADS=1
-export OMP_NUM_THREADS="$PALACE_THREADS"
 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 ```
 
 **`slurm-multi-node`**：`resources={"nodes": 2, "ntasks": 64, "cpus_per_task": 1, "mem_per_cpu": "4G"}` 產生同樣的腳本，但為 `#SBATCH --nodes=2`、`--ntasks=64` 與 `--mem-per-cpu=4G`，並在求解前加上[節點檢查](#node-check)。
 
-`resources` 的其他鍵都成為一行 `#SBATCH`，就像這裡的 `time`；`launcher`、`command_style`、`threads` 與 `processes` 由腳本自己使用，`output`、`error` 與 `open_mode` 則固定綁定到計算的記錄檔。請以 `sbatch` 提交腳本。`srun` 是啟動器（可用 `launcher` 換成別的），所以 Slurm 設定檔使用 Palace 執行檔與 `command_style="binary"`；包裝腳本在這裡會被拒絕。除非你給 `threads`，`OMP_NUM_THREADS` 就是 `cpus_per_task`。執行檔、啟動器與設定命令都必須符合目標主機；SCGSim 不猜測 MPI 設定。
+`resources` 的其他鍵都成為一行 `#SBATCH`，就像這裡的 `time`，並依名稱排序，所以你給它們的順序不會改變腳本或交接 ID；`launcher`、`command_style`、`threads` 與 `processes` 由腳本自己使用，`output`、`error` 與 `open_mode` 則固定綁定到計算的記錄檔。請以 `sbatch` 提交腳本。`srun` 是啟動器（可用 `launcher` 換成別的），所以 Slurm 設定檔使用 Palace 執行檔與 `command_style="binary"`；包裝腳本在這裡會被拒絕。除非你給 `threads`，`OMP_NUM_THREADS` 就是 `cpus_per_task`。執行檔、啟動器與設定命令都必須符合目標主機；SCGSim 不猜測 MPI 設定。
 
 求解之前，每個腳本都以 `--dry-run` 讓 Palace 檢查複製過去的 `config.json`；Palace 拒絕時就不會求解，收據會記錄原因（[細節](palace-electrostatic-sgb.qmd#electrostatic-calls)）。在 `slurm-multi-node` 上，節點檢查先於它執行。
 
-[]{#palace-identity}腳本也會記錄它遇到的是哪個 Palace，這些都是只記錄、不被任何檢查要求的事實：Palace 對 `--version` 印出的版本標記，以及給它的執行檔的 SHA-256。`command_style="binary"` 時，那個執行檔就是 binary，也會記下檔名。Palace 的 wrapper 在執行命令前會先印出它，即 `>> <binary> --version`，腳本會記下那個 binary 的檔名與 SHA-256。這是 wrapper 自己的陳述：SCGSim 不監看實際執行的是哪個行程；wrapper 沒有指出唯一一個存在的檔案時，就不記錄 binary。記錄在 `metadata/palace_runtime_compatibility.json`；取出的 Electrostatic 結果以 `provenance["runtime_identity"]` 帶著它。
+[]{#palace-identity}腳本也會記錄它遇到的是哪個 Palace，這些都是只記錄、不被任何檢查要求的事實：Palace 對 `--version` 印出的版本標記，以及給它的執行檔的 SHA-256。`command_style="binary"` 時，那個執行檔就是 binary，也會記下檔名。Palace 的 wrapper 在執行命令前會先印出它，即 `>> <binary> --version`，腳本會記下那個 binary 的檔名與 SHA-256。這是 wrapper 自己的陳述：SCGSim 不監看實際執行的是哪個行程；wrapper 沒有指出唯一一個存在的檔案時，就不記錄 binary。記錄在 `metadata/palace_runtime_compatibility.json`；取出的 Electrostatic 結果以 `provenance["runtime_identity"]` 帶著它。如果只接受某一份 Palace，請[指定它](#expected-palace)。
+
+## 腳本的結束代碼 {#exit-codes}
+
+| 結束代碼 | 發生什麼 | 收據 |
+|---|---|---|
+| 0 | 執行完成。 | `status="completed"` |
+| 2 | 執行資料夾不完整、資源紀錄缺少或屬於另一次執行、腳本、旁邊的輔助程式或某個輸入檔不是準備這次執行時的那一份、某個設定命令失敗，或從輸入套件準備的執行遇到 [PETSc 選項檔](#package-petsc)。Palace 沒有啟動。 | 沒有 |
+| 3 | [節點檢查](#node-check)不通過。Palace 沒有啟動。 | `execution_stage="node_check"` |
+| 3 | Palace 沒有回報錯誤就結束，但執行不完整：缺少某個輸出檔，或某個輸入在 Palace 執行期間改變。 | `execution_stage="solver"` |
+| 4 | 找到的 Palace 不是 [`expected_palace`](#expected-palace) 指定的那一份。沒有求解。 | `execution_stage="config_compatibility"` |
+| 78 | Palace 在 dry run 中不接受 `config.json`。沒有求解。 | `execution_stage="config_compatibility"` |
+| 其他 | 求解失敗。詳情見記錄檔與收據的 `solver_exit_code`。 | `execution_stage="solver"` |
+
+結束代碼不是 0 的收據都是 `status="failed"`，在求解前寫出的收據則是 `solver_invoked=false`。求解器自己也可能以其中某個數字結束。收據的 `execution_stage` 說明執行停在哪一步。
+
+## 只接受一份 Palace：`expected_palace` {#expected-palace}
+
+不給這項設定時，腳本執行它找到的 Palace，並記錄那是哪一份。給了之後，只有檔案的 SHA-256 與你給的值相同的 Palace，腳本才用它求解：
+
+```python
+handoff = sim.prepare_handoff(
+    profile="direct-local",
+    executable="palace",
+    resources={"command_style": "wrapper", "processes": 4},
+    expected_palace={
+        "executable_sha256": "<64 位十六進位數字>",  # palace 腳本
+        "binary_sha256": "<64 位十六進位數字>",  # 它啟動的 binary
+    },
+)
+```
+
+| 鍵 | 哪個檔案的 SHA-256 | 何時需要 |
+|---|---|---|
+| `binary_sha256` | Palace 的 binary，`palace-<arch>.bin` | 一定要給 |
+| `executable_sha256` | `executable` 指名的檔案 | `command_style="wrapper"` 時，也就是 `palace` 腳本。`"binary"` 時兩者是同一個檔案：可以不給，或給相同的值 |
+
+請在求解的電腦上，從你信任的安裝取得這些值：
+
+```sh
+sha256sum "$(command -v palace)"
+sha256sum /path/to/palace/bin/palace-x86_64.bin
+```
+
+也可以取自先前在那裡的一次執行：它的 `metadata/palace_runtime_compatibility.json` 裡，`observed_identity` 記有 `executable_sha256`；使用 wrapper 時，binary 的值是 `announced_binary_sha256`。
+
+在 dry run 之前，腳本依序做這些事：
+
+1. 在設定命令之後，查找 `executable` 一次；此後的比對、dry run 與求解都使用找到的完整路徑，在 `srun` 或你的 `launcher` 之後也一樣。
+2. 計算那個檔案的 SHA-256。如果不是指定的那個檔案，就完全不執行它，連版本都不問。
+3. 向 Palace 詢問版本。這時 wrapper 會說出它執行的 binary，腳本再計算那個 binary 的 SHA-256。不論要求幾個行程，Palace 的 wrapper 都啟動自己資料夾裡的那一個 binary；資料夾裡有好幾個時，它會停下來。wrapper 沒有指出唯一一個存在的 binary，或指出的 binary 不在自己的資料夾裡時，求解時啟動的可能是另一個，所以視為另一份 Palace。
+4. 兩者都相符，才進行 dry run，然後求解。
+
+檔案存在但無法讀取時，無從比對，也視為另一份 Palace。
+
+指定 wrapper，就是信任它會用回答版本時說出的那個 binary 求解。這件事由 wrapper 的內容決定，所以也必須給它的 SHA-256。因此，請只把 Palace 自己的 `palace` 腳本當作 wrapper 指定；如果用其他腳本啟動 Palace，請改用 `command_style="binary"`，直接指名 binary。
+
+不符時，腳本以 4 結束。收據是 `status="failed"`、`execution_stage="config_compatibility"` 與 `solver_invoked=false`；`metadata/palace_runtime_compatibility.json` 在 `expected_palace` 之下記有預期的值、實際的值與原因。執行完成後，`resolve_palace_result` 會再把執行所記錄的值與指定的值比對一次。指定的值是交接 ID 的一部分，所以指定另一份 Palace 就是另一個交接。
+
+這項比對不包含 Palace 載入的共享函式庫、MPI，以及你的設定命令載入的 module；檔案若在比對之後、求解之前被換掉，它也不會發現。比對在執行腳本的地方進行：在 Slurm 作業的其他節點上，或在你的 `launcher` 進入的容器裡，同一個路徑可能是另一個檔案。請把 Palace 安裝在每個節點都相同、而且只有管理員能寫入的位置。
+
+SCGSim 本身不需要這樣指定：交接 ID 已經涵蓋準備它的 SCGSim 版本，以及它寫出的腳本的 SHA-256。請在準備交接的電腦上，從鎖定的版本安裝 SCGSim，例如 SHA-256 已知的 wheel。
 
 ## 節點檢查 {#node-check}
 
 在 `slurm-multi-node` 上，腳本會在 Palace 啟動前檢查每個 rank 所在的節點；有節點不符配置，或比其他節點慢得多時，就停下這個作業。一個壞節點就可能讓整個作業一路跑到時限：曾經有一個節點，記憶體複製比相鄰節點慢 26 倍，而它的核配置、單核速度和網路都正常。檢查約需半分鐘。
 
-它在設定命令、resource record 檢查和清除前一次的輸出之後執行，在 dry run 之前。啟動 Palace 的啟動器（`srun`，或你設定的 `launcher`）會在每個 rank 上各啟動一次 `metadata/node_check.py`，所以每個 rank 量到的，正是 Palace 的 rank 會拿到的節點、核與綁定。以上面的 `slurm-multi-node` 例子，腳本執行
+它在設定命令、執行資料夾的檢查和清除前一次的輸出之後執行，在 dry run 之前。啟動 Palace 的啟動器（`srun`，或你設定的 `launcher`）會在每個 rank 上各啟動一次 `metadata/node_check.py`，所以每個 rank 量到的，正是 Palace 的 rank 會拿到的節點、核與綁定。以上面的 `slurm-multi-node` 例子，腳本執行
 
 ```sh
 mkdir -p metadata/node_check_probes
@@ -92,11 +155,11 @@ python3 metadata/node_check.py judge "$(pwd)" --ranks 64 --cores-per-rank 1 --sl
 3. 同一節點上的兩個 rank 可以使用同一個邏輯 CPU；
 4. 某個 rank 的迴圈或複製時間，超過它的基準時間的 `node_check_slowdown_limit` 倍（未設定時為 3）。基準時間是最快的四分之一 rank 都能達到的時間。
 
-量測檔無法讀取，或其中的時間不可能是真的（0 秒以下，或超過啟動器的 120 秒），檢查也不通過。這時記錄檔會寫出那個量測檔的名稱，開頭就是節點名稱。
+量測檔無法讀取，或其中的時間不可能是真的（不是有限的數字、0 秒以下，或超過啟動器的 120 秒），檢查也不通過。這時記錄檔會寫出那個量測檔的名稱，開頭就是節點名稱。
 
 同一個節點上的 rank 共用記憶體，所以在 rank 較多的節點上，正常的 rank 複製也會比較慢。因此比較複製時間時，rank 較少的節點上的時間會依兩邊 rank 數的比例放大：對一個有 48 個 rank 的節點來說，在 16 個 rank 的節點上量到的 1 秒算成 3 秒。
 
-因此各節點的 rank 數不同時，檢查會比較晚才發現複製變慢。假設有 48 個 rank 的節點，正常的複製時間是 4 秒；有 16 個 rank 的節點，正常是 1 秒。如果 16 個 rank 的節點變慢，它的 rank 會和另一個節點的 4 秒比較：超過 12 秒才不通過，10 秒（平常的 10 倍）仍會通過。如果 48 個 rank 的節點變慢，它的 rank 會和 3 秒比較，超過 9 秒就不通過。門檻設在 4/3 以下時，這個作業即使正常也不會通過，因為 48 個 rank 的節點要 4 秒，而基準時間是 3 秒。每個節點放相同數目的 rank，就沒有這些問題。簡短計算不共用任何資源，所以直接比較，不換算。
+因此各節點的 rank 數不同時，檢查會比較晚才發現複製變慢。假設有 48 個 rank 的節點，正常的複製時間是 4 秒；有 16 個 rank 的節點，正常是 1 秒。如果 16 個 rank 的節點變慢，它的 rank 會和另一個節點的 4 秒比較：超過 12 秒才不通過，10 秒（平常的 10 倍）仍會通過。如果 48 個 rank 的節點變慢，它的 rank 會和 3 秒比較，超過 9 秒就不通過。門檻低於 4/3 時，這個作業即使正常也不會通過，因為 48 個 rank 的節點要 4 秒，而基準時間是 3 秒。每個節點放相同數目的 rank，就沒有這些問題。簡短計算不共用任何資源，所以直接比較，不換算。
 
 檢查只比較同一個作業裡的 rank，所以其中要有正常的 rank。每個節點的 rank 數相同時，只要至少四分之一的 rank 正常，就找得到慢的節點，例如兩個節點中有一個慢。正常的 rank 更少時，基準時間可能來自慢的 rank，其他慢的 rank 就可能通過。全部一樣慢時（例如整個作業就在一個慢節點上），檢查會通過。要看出這兩種情況，請拿 `metadata/node_check.json` 的 `median_cpu_s` 與 `median_memory_s`，和之前在同一種節點上、每個節點 rank 數相同的作業比較。
 
@@ -142,11 +205,21 @@ python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" 
 ## 帶出、執行、帶回 {#handoff-lifecycle}
 
 1. 準備交接，並把它的 ID 記在執行資料夾以外：`handoff = sim.prepare_handoff(...)`，然後保存 `handoff.handoff_id`。
-2. 把整個執行資料夾複製到執行 Palace 的主機，或是把旁邊的 `.tar.gz` 連同執行資料夾的 `metadata/palace_resource_record.json` 一起複製過去，在那裡執行腳本。壓縮檔不含 resource record，因為這份紀錄記的是壓縮檔的 SHA-256：請把它放進解開後資料夾的 `metadata/`（[步驟](../../guides/run-elsewhere.qmd#move-a-run)）。腳本在設定命令之後、Palace 啟動之前，檢查這份紀錄存在，且它的 `handoff_id` 與交接相同；否則腳本在 Palace 啟動前以 2 結束，不寫收據。腳本的 `python3` 要是 3.10 或更新；系統的比較舊時，可用設定命令把較新的放到 `PATH` 最前面。
+2. 把整個執行資料夾複製到執行 Palace 的主機，或是把旁邊的 `.tar.gz` 連同執行資料夾的 `metadata/palace_resource_record.json` 一起複製過去，在那裡執行腳本。壓縮檔不含 resource record，因為這份紀錄記的是壓縮檔的 SHA-256：請把它放進解開後資料夾的 `metadata/`（[步驟](../../guides/run-elsewhere.qmd#move-a-run)）。如果資料夾[不是你準備的那一個](#script-checks)，腳本會在 Palace 啟動前停止。腳本的 `python3` 要是 3.10 或更新；系統的比較舊時，可用設定命令把較新的放到 `PATH` 最前面。
 3. 把整個回傳的執行資料夾複製回來。
 4. 讀取：`resolve_palace_result(run_dir, expected_handoff_id=handoff.handoff_id)`。
 
 這個 ID 用來確認你讀取的資料夾就是你準備的那一個：請從你自己的記錄取得它，絕不要從隨資料夾帶回的檔案取得。
+
+### 腳本在 Palace 啟動前檢查什麼 {#script-checks}
+
+以下任何一項不符，腳本就以 2 結束、指出是哪個檔案，而且不寫收據：
+
+- **程式屬於這次執行。** 腳本帶有自己那次執行的設定：要啟動的 Palace、資源和設定命令。在執行設定命令之前，它會用交接 metadata 裡的 SHA-256 核對自己，以及它會從 `metadata/` 啟動的 Python 檔。腳本若被修改過，或屬於另一次執行，就會停在這裡；要換設定，請重新準備一次執行。Slurm 執行的是腳本的副本，核對的也是這份副本，所以若叢集會改動收到的腳本，也會停在這裡。這一步需要腳本一開始的 `PATH` 上有 `sha256sum` 或 `shasum`；兩個都沒有時，腳本以 2 結束並說明原因。
+- **資源紀錄屬於這次執行。** 設定命令之後，這份紀錄必須存在，而且 `handoff_id` 與交接相同。
+- **輸入屬於這次執行。** `config.json`、網格和其他輸入的大小與 SHA-256 都沒有改變。
+
+三項都符合之後，才會清除資料夾裡前一次執行的輸出。
 
 ### 資料夾離開前 SCGSim 檢查什麼 {#handoff-checks}
 
@@ -154,6 +227,181 @@ SCGSim 自己做兩項檢查，所以你不必再對網格或壓縮檔重複檢�
 
 - **config 只提到網格裡有的 group。** `write_config()` 會拒絕這樣的 config：其中某個 `Attributes` 不是 `palace.msh` 的 physical group，或維度不對。區域列（`Domains`）必須是 3D group，邊界列（`Boundaries`）必須是 2D group。group 取自網格 manifest，它記錄 Gmsh 從寫出的 `palace.msh` 讀回的內容。被拒絕時不會寫出 `config.json`。
 - **壓縮檔含有封存的檔案。** `prepare_handoff()` 在寫完 `.tar.gz` 後把它讀回，要求 `palace.msh`、每個封存的輸入、以及壓縮檔 manifest 列出的每個成員都在裡面，且 SHA-256 與記錄相同。不符就拒絕並刪除該壓縮檔。結果記在 resource record 的 `archive.readback`：`status`（`matched`）、`files_checked`，以及 `mesh` 的 `path` 與 `sha256`。
+
+## 輸入套件 {#input-package}
+
+輸入套件讓另一台電腦用自己的啟動器、行程數與 Palace，求解在這裡建立網格的模型。它是一個只含資料的 `.tar.gz` 檔。用法見[讓別人執行你的模型](../../guides/run-elsewhere.qmd#input-package)；本節說明它的規則。
+
+```python
+package = sim.write_input_package(path)  # 在 mesh() 與 write_config() 之後
+package = check_input_package(path, expected_input_id=..., max_problems=20)
+handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resources=...)
+```
+
+第一個呼叫由準備的人使用；另外兩個由執行的人使用，不需要 Gmsh、版圖函式庫或 Palace，只裝 SCGSim 本身就夠了。`write_input_package` 在檔案取得名稱之前會做同樣的檢查；它不覆寫既有的檔案，失敗時不留下任何東西。`check_input_package` 不寫出任何東西。
+
+### 套件裡有什麼 {#package-files}
+
+只有下列檔案，名稱與它們在執行資料夾裡相同，沒有其他檔案：
+
+| 檔案 | 哪些套件有 | 用途 |
+|---|---|---|
+| `input_package.json` | 每種問題 | [模型摘要與檔案清單](#package-record) |
+| `palace.msh` | 每種問題 | 求解 |
+| `palace.meshgz` 或 `palace.mesh`，取代 `palace.msh` | 以 [`reuse_mesh`](palace-eigenmode.qmd#reuse-mesh) 重用 Palace 細化過的網格時的 Eigenmode | 求解 |
+| `config.json` | 每種問題 | 求解 |
+| `metadata/mesh_manifest.json`、`metadata/palace_index_map.json`、`metadata/route_a_provenance.json` 或 `metadata/route_b_provenance.json` | 每種問題 | 執行資料夾與結果 |
+| `metadata/palace_material_resolution.json`、`metadata/palace_numerical_controls.json` | 每種問題 | config 所依據的材料與數值設定的紀錄 |
+| `metadata/port_information.json` | Eigenmode、Driven | 埠的紀錄 |
+| `geometry/semantic_geometry_route_a.sidecar.json` 或 `geometry/semantic_geometry_route_b.sidecar.json` | 每種問題 | 其他紀錄所依據的模型，檢查會拿它們和這個檔案比較。也含有導體與表面的名稱，供 Surface-EPR 修正，以及從結果使用 `reuse_mesh` |
+| `metadata/palace_convergence_plan.json` | 每種問題，有宣告收斂時 | 停止求解，以及結果 |
+| `metadata/surface_epr_correction.json` | Electrostatic，有設定修正時 | 結果 |
+| `metadata/reused_mesh.json` | 使用 `reuse_mesh` 後的 Eigenmode | 指明要求解的網格，以及結果 |
+
+版圖（GDS）、幾何的 CAD 檔（BREP、XAO、STEP）、網格品質報告與所有記錄檔都留在準備的一方。從套件準備的執行，它的結果、場與報告，和直接準備的執行相同。
+
+封存檔只含一般檔案，不記錄擁有者、群組或時間；第一個是 `input_package.json`，其餘依名稱排序。它以兩個空的區塊結尾，gzip 標頭裡也沒有檔名或時間，所以相同的檔案會得到相同的位元組。SCGSim 只接受這種形式、而且後面沒有其他內容的封存檔：解開後再用其他程式重新打包的檔案會被拒絕。資料夾項目也會被拒絕，因為清單只列檔案，輸入 ID 不會涵蓋它。
+
+### `input_package.json` {#package-record}
+
+封存檔的第一個檔案說明要求解什麼。平台可以只讀它，例如顯示給核准工作的人：
+
+| 欄位 | 內容 |
+|---|---|
+| `schema` | `scgsim.palace.input-package.v1` |
+| `problem` | `Electrostatic`、`Eigenmode` 或 `Driven` |
+| `route` | `A` 或 `B`，導體如何建模 |
+| `scgsim_version` | 寫出套件的 SCGSim |
+| `config_schema` | Palace config 格式的版本，`1-7-0` |
+| `size.mesh_bytes` | 網格檔的大小，單位是位元組 |
+| `size.mesh_nodes` | 網格檔裡的節點數；Palace 細化過的網格為 `null` |
+| `size.mesh_tetrahedra` | 網格檔裡的四面體數。表面上的三角形不計入 |
+| `size.finite_element_order` | 有限元素的階數，即 config 的 `Solver.Order` |
+| `size.max_refinement_passes` | 最多可以細化網格並重新求解幾次，即 config 的 `Model.Refinement.MaxIts`。不計入第一次求解：值為 5 時，模型最多求解 6 次 |
+| `convergence` | 沒有宣告收斂時為 `null`；有宣告時含下面兩個欄位 |
+| `convergence.minimum_converged_passes` | 所有條件必須連續在幾個回合成立 |
+| `convergence.criteria` | 每個條件一項的清單：`quantity` 是哪個量；`measure` 是比較它的值（`value`）或它與前一回合相比的變化（`change_from_previous_pass`）；`limit` 是上限；`relation` 是必須和上限成立的關係，一般是 `<=`，Maximum Delta S 是 `<`；`unit` 是上限的單位，`%` 表示相對變化，`1` 表示沒有單位的數。terminal 的名稱本身含有方括號、逗號、冒號或引號，或以空格開頭或結尾時，會加上引號，所以不會有兩個不同的量顯示成同一個名稱 |
+| `files` | 其他每個檔案的 `path`、以位元組計的大小 `bytes` 與 `sha256`，依路徑排序 |
+
+摘要由 `write_input_package` 從它打包的檔案算出，不由任何人填寫。`check_input_package` 會重新計算，摘要與檔案不符時拒絕。`package.size` 有同一組數字。
+
+其他會決定執行多久的項目不在摘要裡，而在 `config.json`：
+
+- **Electrostatic：** 每個 terminal 多一次求解，見 `Boundaries.Terminal`。
+- **Eigenmode：** 要找的模態數，見 `Solver.Eigenmode.N`。
+- **Driven：** 要解的頻率，見 `Solver.Driven.Samples`；`Boundaries.LumpedPort` 裡 `Excitation` 不是 `false` 的每個埠各解一次。自適應掃頻對每個埠最多求解 `Solver.Driven.AdaptiveMaxSamples` 次，沒有這個鍵時是 20 次。
+- **每種問題：** Palace 用 CPU 還是 GPU 求解，見 `Solver.Device`。使用 GPU 時，Palace 必須是為 GPU 建置的版本。
+
+節點數與四面體數都是在網格檔本身裡數出來的，Palace 細化過的網格（`palace.meshgz`、`palace.mesh`）也一樣。那種檔案仍然列著已經被較小元素取代的元素；它們不會被求解，也不計入。摘要不列出它的節點數。在 Route A，Palace 讀取 `palace.msh` 時，可能會在導體 sheet 處分割一些四面體，所以實際求解的數目可能比檔案裡的略多：有一次執行求解 182,611 個，而檔案裡有 182,593 個。
+
+**輸入 ID 就是這個檔案的 SHA-256**，所以 `sha256sum input_package.json` 會印出它。它透過清單涵蓋其他每個檔案，所以也涵蓋 `config.json` 裡的每項設定；它不受求解的 Palace、行程數，或其他交給 `prepare_handoff` 的設定影響。這個檔案只有一種寫法：鍵經過排序的精簡 JSON，只用 ASCII，結尾沒有換行；其他寫法都會被拒絕，重複的鍵也是。
+
+從同一個已建立網格的模擬，以相同的設定與 SCGSim 版本再寫一次套件，輸入 ID 會相同。為同一個模型重新建立網格，則會得到新的 ID，即使網格相同也一樣：`metadata/mesh_manifest.json` 記有網格品質報告的 SHA-256，而那份報告記錄了建立網格花費的時間。
+
+### 檢查的要求 {#package-check}
+
+- **它就是你預期的套件：** 它的輸入 ID 就是 `expected_input_id`。
+- **它只含上面列出的檔案，** 每個都是一般檔案、只出現一次，大小與 SHA-256 與清單相同。連結、資料夾、裝置、絕對路徑，以及含 `..` 的路徑都會被拒絕。
+- **每個檔案都符合它的名稱。** 紀錄必須是 JSON 物件，而且是這個 SCGSim 能讀取的版本。網格必須是一直到結尾都完整的網格檔，含有它自己寫明的節點與元素數目：每個節點都有三個有限的座標，每個元素都是四面體或表面的三角形，而且它的節點都在檔案裡、彼此不同。四面體的每個面都在某個表面上，或同時屬於另一個四面體，所以網格沒有裂開的地方。它不含 Gmsh 或 Palace 不會寫的註解或其他文字；壓縮過的網格裡也沒有檔名或時間。用這些名稱包裝的腳本會被拒絕。
+- **Palace 細化過的網格前後一致。** 它的元素寫明自己取代了哪些元素，由此就能決定有哪些節點、表面可以有哪些三角形，以及哪些節點位於哪兩個節點之間。若有三角形不是任何元素的面，Palace 會略過它；若節點的關係寫錯，Palace 會把原本相連的元素分開；若有元素內外翻轉，Palace 會扣掉它的能量，而不是加上。這三種情況都不會顯示訊息。檢查會拒絕這樣的檔案。
+- **`config.json` 只有 SCGSim 會寫的內容。** 每個鍵都是 SCGSim 為這種問題寫出的鍵，也在它寫出的位置；其他的鍵都會被指名並拒絕，因為 Palace 有些鍵會開啟檔案、進一步細化網格，或增加摘要沒有顯示的工作。`Model.Mesh` 是套件的網格，`Problem.Output` 是 `results/palace`，`Model.Refinement.UniformLevels` 是 0。其他文字只能由字母、數字、空格、`_`、`+` 與 `-` 組成，所以都不可能是路徑或命令。
+- **它的紀錄只有 SCGSim 會寫的欄位。** 其他欄位都會被拒絕；只有你自己撰寫的網格配方，它的參數例外。紀錄裡的文字不能含有電腦上的路徑：開頭就是斜線或反斜線的字詞，例如 `/data/chip.gds`、`~/`、`$HOME/`、`./` 與 `\\server\`；磁碟機代號、`../`、`file:`；以及使用者的資料夾 `/home/` 或 `\Users\`。字詞中間的斜線是名稱的一部分，所以 `chip/pad` 可以接受，`sizes/fine.json` 也可以。以 `http://` 或 `https://` 開頭的網址也可以接受。這些是路徑的常見寫法；檢查無法把每一種路徑都和名稱或說明文字分開，所以你自己寫的文字，例如自訂網格配方的參數，請不要放路徑。
+- **它的紀錄描述同一個模型，** 和[讀取結果](#handoff-lifecycle)對回傳執行的要求相同：網格 manifest 與幾何 sidecar 指名同一個模型和同一組 group，讀取結果時用到的表面在兩者裡都有，而且摘要符合這些檔案。網格 manifest 與 index map 對 group 和 port 的記載，就是由 sidecar 得出的內容。port 的方向和 sheet 畫出時相同；只有 Driven 執行中被激發的 port 可以反向。網格檔裡的 group 就是它的 manifest 所列的 group，元素的階數也相同；manifest 對網格寫明的每個數字，例如四面體有幾條邊、邊長是多少，檢查都會從檔案重新計算。Palace 細化過的網格，比較的是細化之前的元素；在 Route A，這些元素可能比 manifest 所寫的多，因為 Palace 會在導體 sheet 處把網格分開。兩種網格都必須在幾何給每個表面的每個頂點上，有一個屬於該表面的節點，也不可以有節點在幾何之外，所以同一個版圖若縮放、平移或轉了方向，它的網格會被拒絕。頂點之間的節點應該在哪裡，幾何沒有記載，所以如果有人在模型範圍內移動了這種節點，檔案仍可能通過。材料與 port 的紀錄符合 `config.json`；宣告的收斂條件所顯示的每個名稱，讀取的都是這份 `config.json` 為它給出的數值。Palace 細化過的網格，它的紀錄若寫有四面體數，就必須和檔案裡的相同。
+- **`write_config()` 會寫出這份 `config.json`。** 用數值設定的紀錄重新產生的 `Problem`、`Model` 與 `Solver`，必須和它裡面的完全相同；只有問題自己的區塊除外，例如 `Solver.Eigenmode`。用幾何 sidecar，加上套件寫明的名稱、薄膜與常數重新產生的 `Boundaries` 與 `Domains`，也必須完全相同。模擬會拒絕的設定，這裡也會拒絕，例如細化重用的網格、細化次數不足以達成的收斂條件、既不是 terminal 也沒有接地的導體，或 Palace 無法求解的掃頻。
+
+只有一個檔案寫明的內容無法比較：材料常數、元件值、模態、頻率與儲存的場都只在 `config.json` 裡。沒有任何模擬會接受的值，例如負的介電係數，會被檢查拒絕；至於其他的值，只有輸入 ID 能告訴你，它們就是你預期的那些。每個檔案都寫得一致、但從網格看不出來的值也是如此，例如 Surface-EPR 薄膜的內縮邊距。名為 `vacuum` 的材料，它的常數不能自選：相對介電係數是 1，沒有損耗，和 [`plan.set_vacuum_region()`](geometry-plan.qmd#vacuum-region) 的要求相同；常數不同的套件會被拒絕。網格是怎麼做出來的，只寫在它的 manifest 裡：網格設定、做了幾輪、最差的元素品質，以及 Gmsh 的版本。重用的網格從哪裡來，也只寫在它自己的紀錄裡：回傳的執行、是第幾次求解的網格、寫出它的 Palace，以及元件改動前的值。結果會照這些紀錄所寫的顯示。
+
+這些值彼此仍要相符。指定了材料的 Surface-EPR 薄膜，介電係數和使用同一材料的體積相同。網格 manifest 記載的是 `mesh()` 會交付的網格：在它的預算之內，而且沒有元素低於品質門檻，只有僅回報品質的網格配方例外；改用第二種演算法、局部尺寸與移動過的節點，也只出現在網格程式會用到它們的情況。名稱與版本都和 SCGSim 某個配方相同的配方，參數也必須是那個配方的參數。取自回傳執行的網格，位置就是執行資料夾存放該次求解網格的地方。
+
+`write_input_package` 會做同樣的檢查，所以可能拒絕 `write_config()` 接受的模擬。以下情形就會被拒絕：
+
+- 疊層有自己的 `VACUUM_REGION`，而且它的材料 `vacuum` 用了其他常數。請為這個材料改用別的名稱，例如 `air`。
+- 宣告的收斂條件指名某個 terminal，而這個名稱含有無法列印的字元，例如換行或不換行空格。核准套件的人看不到這種字元。請為 terminal 改名。
+- 你選的內容含有電腦上的路徑，例如 terminal 或材料的名稱，或你自己的網格配方裡指向某個檔案的參數。請改名，或把檔案的內容直接放進配方。
+- 你自己的網格配方繼承 SCGSim 的配方，參數不同，`name` 與 `version` 卻都沒有改。請給它自己的名稱或版本。
+- Driven 掃頻超過 1,048,576 個頻率。各個範圍的點數會加總，所以同時在兩個範圍裡的頻率算兩次；自適應掃頻計算的是它評估的頻率，不是實際求解的頻率。請減少點數。
+- 重用的網格來自 4.3.0 之前的 SCGSim 所準備的執行，而且它的紀錄含有可能指出資料夾的文字：Gmsh 的第一種演算法失敗時的訊息，或名稱含有 `/` 或 `\` 的版圖 cell。請改用 4.3.0 以後準備的執行的網格。
+
+檢查不判斷網格的好壞或物理是否正確，網格也是由 Palace 自己讀取。平台替套件執行 Palace 時，請只給它工作所需的權限。
+
+`check_input_package` 會把 JSON 檔讀進記憶體，連同 `input_package.json` 合計最多 64 MiB；到目前為止，SCGSim 為設計寫出的紀錄最多是 7 MB。刻意做成耗用大量記憶體的檔案，使檢查用到 1.7 GB。網格檔分段讀取，但 `palace.msh` 的節點與邊，以及 Palace 細化過的網格的元素，會放在記憶體裡：220 萬個四面體的 `palace.msh` 用了 0.42 GB，700 萬個四面體的細化網格用了 1.3 GB。超過 3,300 萬個四面體的檔案會被拒絕；在這個上限之內刻意做成耗用大量記憶體的檔案，用了 12 GB。很小的封存檔可能解開成很大的網格，所以請限制收下的檔案大小與檢查的時間，並在下一個呼叫之前，把 `package.size.mesh_bytes` 和剩餘的磁碟空間比較。
+
+回傳的 `InputPackage` 有 `input_id`、`scgsim_version`、`problem`、`route`、`size`、宣告的 `convergence`（沒有時為 `None`），以及它所讀的檔案 `archive`。
+
+### 套件為什麼被拒絕 {#package-problems}
+
+被拒絕的套件會引發 `InputPackageError`，它是一種 `ValueError`。輸入 ID 不是預期的那一個時，你只會得到這一項問題：它是另一個套件，檔案的其餘部分不會再讀取。發現其他問題後，檢查會盡可能繼續，所以一次呼叫就能找出所有問題：`error.problems` 有前 20 項（可用 `max_problems` 更改），`error.problem_count` 是總數。每一項都是一個字典，寫成 JSON 最多 3,000 個位元組，不論套件裡有什麼，都只含可列印的 ASCII，所以可以直接儲存與顯示：
+
+| 鍵 | 內容 |
+|---|---|
+| `path` | 套件裡的檔案；若是其中的某個值，後面接 `#` 與它的位置，例如 `config.json#/Model/Mesh`；若是整個套件，則為空字串 |
+| `code` | 問題的種類，見下表 |
+| `message` | 給人看的一句話 |
+| `ids` | 只看 `path` 不夠時，與問題有關的名稱；通常是空的清單 |
+
+| `code` | 意義 |
+|---|---|
+| `not_an_input_package` | 封存檔的開頭不是 `input_package.json`。任何版本的 `prepare_handoff()` 寫出的封存檔都含有腳本，會以這個代碼拒絕 |
+| `unreadable_archive` | 檔案不是完整的 `.tar.gz`、含有不屬於任何檔案的位元組，或 gzip 標頭裡有檔名、時間或其他欄位 |
+| `invalid_record` | `input_package.json` 缺少欄位、有未知的欄位、值的形式不對，或不是唯一的那種寫法 |
+| `unsupported_version` | 某份紀錄的版本是這個 SCGSim 無法讀取的 |
+| `input_id_mismatch` | 輸入 ID 不是預期的那一個 |
+| `summary_mismatch` | 模型摘要與檔案不符 |
+| `unexpected_file` | 這種問題與 Route 的套件不能有的檔案，或清單沒有列出的檔案 |
+| `missing_file` | 檔案不在封存檔裡，或不在清單裡 |
+| `duplicate_file` | 封存檔裡有重複的名稱 |
+| `not_a_plain_file` | 連結、資料夾項目、裝置，或記有擁有者或時間的項目 |
+| `changed_file` | 檔案的大小或 SHA-256 與清單不同 |
+| `too_large` | JSON 檔連同 `input_package.json` 合計超過上限 |
+| `invalid_json` | 紀錄不是 JSON 物件，或有重複的鍵 |
+| `not_a_mesh` | 網格不是 SCGSim 或 Palace 寫出的網格檔，或沒有它自己寫明的那些節點與元素 |
+| `not_allowed_value` | `config.json` 有 SCGSim 不會寫在那裡的鍵、某個值違反上面的規則，或紀錄裡有文字含有電腦上的路徑 |
+| `inconsistent_records` | 兩個檔案描述的不是同一個模型、某份紀錄不是 SCGSim 寫出的樣子，或 `write_config()` 不會寫出這樣的設定檔 |
+
+呼叫時給了錯誤的引數，例如 `expected_input_id` 不是 SHA-256，則是一般的 `ValueError`。
+
+### 新的執行資料夾裡有什麼 {#package-run-folder}
+
+`package.prepare_handoff(output_dir, ...)` 接受[設定檔](#fixed-handoff-profiles)的各項設定，以及 `node_check`、`node_check_slowdown_limit` 與 `expected_palace`，檢查方式和模擬的 `prepare_handoff` 相同。
+
+[]{#package-petsc}它不接受 `petsc_options`：這些選項能載入函式庫，也會改變求解的內容，而核准套件的人看不到它們。同樣的選項也可能早就設在電腦上，所以這種執行資料夾的腳本不讓它們進入 Palace。腳本在設定命令之後清除 `PETSC_OPTIONS` 與 `PETSC_OPTIONS_YAML`，即使是設定命令設的也一樣。PETSc 還會自己讀取三個檔案：家目錄的 `.petscrc`，以及執行資料夾裡的 `.petscrc` 與 `petscrc`。其中任何一個存在時，腳本會指出是哪一個，並在 Palace 啟動前以 2 結束；請在求解期間把那個檔案移到別處。腳本不檢查你指名的執行檔或 `launcher` 的內容，所以它們不可以自己設定 PETSc 選項。`sim.prepare_handoff()` 的腳本不做這些事。
+
+| 部分 | 來源 |
+|---|---|
+| 網格、`config.json` 與模型的各份紀錄 | 套件，並再次與檢查時讀到的內容比對 |
+| 執行腳本、收據記錄器、收斂執行器、節點檢查 | 這裡安裝的 SCGSim |
+| 設定檔、執行檔、資源、設定命令、節點檢查、指定的 Palace | 這次呼叫 |
+
+`output_dir` 和它旁邊的 `.tar.gz` 都必須還不存在，`output_dir` 也不能位於其他執行資料夾內。資料夾完成後才移到定位，所以被拒絕或失敗的呼叫不會留下這個資料夾，也不會留下封存檔。`output_dir` 上層原本不存在的資料夾會先建立，並且保留。套件若在檢查之後改變，這個呼叫會拒絕它。
+
+誰能讀取這個資料夾和 `.tar.gz`，由你的 umask 決定，和你建立的其他檔案一樣。在共用的電腦上，請把 `output_dir` 指定在只有適當的人能開啟的資料夾裡。
+
+新的資料夾是獨立的交接，有自己的交接 ID、封存檔與資源紀錄。這個 ID 由輸入、你的設定與 SCGSim 版本算出，所以相同的套件、設定與版本永遠得到相同的 ID：它不是第幾次嘗試的編號。`metadata/source_input.json` 指明套件：
+
+```json
+{
+  "schema": "scgsim.palace.source-input.v1",
+  "input_id": "<套件的輸入 ID>",
+  "scgsim_version": "4.3.0"
+}
+```
+
+`scgsim_version` 是寫出套件的 SCGSim 的版本。新的交接 ID 涵蓋這個檔案，`resolve_palace_result(...).source_input` 會回傳它；在原本建立網格的地方準備的執行則為 `None`。
+
+### 要保存什麼 {#package-keep}
+
+替別人執行工作的平台，請保存：
+
+- **核准工作時：** 輸入 ID。工作開始時，請用這個 ID 再檢查一次套件。
+- **只要結果還有用：** 提交時原樣的套件。新的執行資料夾指明它，但沒有副本。
+- **`prepare_handoff` 之後：** 新的 `handoff_id`，保存在執行資料夾以外。
+- **執行之後：** 整個執行資料夾，連同旁邊的 `.tar.gz`。
+
+這次執行的收據記有新的交接 ID、每個封存輸入的 SHA-256（包括 `source_input.json` 的）、執行如何結束、結束代碼、遇到的 Palace 與輸出檔案。它不記載誰提交或核准了工作，也不直接記載輸入 ID：那在 `source_input.json` 裡。
+
+### 哪個版本能讀哪個套件 {#package-versions}
+
+沒有版本清單。套件裡的每份紀錄都記有自己的格式；所有格式都和這裡安裝的 SCGSim 寫出的相同時，檢查就能讀取它。不同時，它會以代碼 `unsupported_version` 指出是哪份紀錄：請用執行端的 SCGSim 版本重新寫出套件。
 
 ### AEDT {#aedt-prepared-native-epr-stages}
 

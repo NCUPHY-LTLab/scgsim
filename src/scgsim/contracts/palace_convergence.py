@@ -158,6 +158,11 @@ class PlannedCriterion:
         """Whether the criterion compares a pass with the one before it, so it cannot hold at pass 1."""
         return self.test != "at_most"
 
+    @property
+    def relation(self) -> Literal["<", "<="]:
+        """How what is measured must compare with ``threshold``: HFSS requires Maximum Delta S to be below it."""
+        return "<" if self.quantity == "s_matrix" else "<="
+
     def to_payload(self) -> dict[str, Any]:
         """The criterion as the plan file holds it."""
         return {
@@ -297,6 +302,13 @@ def _value(payload: Any, combine: _Combine) -> PlannedValue:
         )
     row = value.get("row")
     table = _text(value.get("table"), f"{label} table")
+    if Path(table).name != table:
+        raise ValueError(
+            _refused(
+                f"value {label!r} of the convergence plan",
+                f"reads the table {table!r}; it must be a file name inside a pass folder",
+            )
+        )
     expected_rows = None
     if combine == "polar_db_deg":
         _require_polar_columns(label, table, row, columns)
@@ -1108,10 +1120,9 @@ def _value_at_pass(
     change = _measure_change(criterion.test, current, earlier)
     if isinstance(change, str):
         return ValueAtPass(label, value, None, False, change)
-    # HFSS Maximum Delta S requires each change to be below its threshold.
     holds = (
         change < criterion.threshold
-        if criterion.quantity == "s_matrix"
+        if criterion.relation == "<"
         else change <= criterion.threshold
     )
     return ValueAtPass(label, value, change, holds)

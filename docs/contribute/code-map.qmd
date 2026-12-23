@@ -57,6 +57,10 @@ flowchart TB
     prun -. "run folder" .-> palace_solver(["Palace"])
     palace_solver -. "returned run folder<br/>contracts/palace_run_folder" .-> presults["palace/results"]
     presults --> preports["palace/reports"]
+    pconfig -. "run folder with mesh and config" .-> ppackage["palace/input_package"]
+    other(["an input package someone sent"]) -. "one file and its input ID" .-> ppackage
+    presults -- "its checks" --> ppackage
+    ppackage -- "calls" --> prun
   end
   subgraph aedt_route["AEDT route"]
     request(["request values"]) -. "AEDT request spec<br/>Q2D and Q3D; the only entry for Q2D" .-> aspecs

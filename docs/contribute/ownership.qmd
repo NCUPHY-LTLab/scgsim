@@ -28,6 +28,7 @@ and the order the work flows through them, is in the
 | `palace/source`, `palace/mesh`, `palace/config` | Each other's step: the geometry request, the mesh, `config.json` | The stage named for that step |
 | `palace/run` | Submitting the solver; reading results | The person who runs it; `palace/results` |
 | `palace/results`, `palace/reports` | Running the solver; a physical quantity common to every solver | Palace itself; each backend's own reports |
+| `palace/input_package` | Meshing or changing the model; writing or taking a script or a setting of a computer; approving a job, or estimating its cost | The simulation that writes the package; the person or platform that runs it |
 | `scgsim.aedt.specs`, `aedt.preparation` | Desktop or runtime state; the state of `EigenmodeSim`; solve results | `aedt/runtime`; `aedt/eigenmode.py`; `aedt/results` |
 | `scgsim.aedt.runtime` | Building geometry; physics that crosses solver families | `geometry/sgb` builds the model AEDT imports |
 | `aedt/batch.py`, `aedt/batch_stages.py` | Building the model or a Desktop; scheduler submission; one project for several models | `aedt/runtime`; the caller |

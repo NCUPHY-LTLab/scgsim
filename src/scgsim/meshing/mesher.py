@@ -14,6 +14,8 @@ _WHERE_MESHER = "the MesherOptions of the meshing call"
 # Gmsh Mesh.Algorithm3D values.
 DELAUNAY = 1
 HXT = 10
+RETRY_WITH = {HXT: DELAUNAY, DELAUNAY: HXT}
+"""The 3D algorithm a round is tried with again when its own made no mesh; the others have none."""
 
 
 @dataclass(frozen=True)

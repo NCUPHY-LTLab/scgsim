@@ -24,6 +24,7 @@ from typing import Any, ClassVar, Literal, TypeVar
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONVERGENCE_PLAN,
+    INDEX_MAP,
     INDEX_MAP_SCHEMA_VERSION,
     ProblemName,
 )
@@ -34,7 +35,9 @@ from scgsim.geometry.source.summary import InputSummary, summarize_geometry_inpu
 from scgsim.meshing import Budgets, MesherOptions, SizingRecipe
 from scgsim.refusal import Declared, found_text
 
+from ..config.config_keys import require_known_keys
 from ..config.config_records import ConfigInput
+from ..config.controls_fit import check_controls_fit
 from ..config.convergence import ConvergenceDeclaration, Criterion, CriterionGroup
 from ..config.convergence_plan import PlanContext, convergence_plan
 from ..config.files import MetadataFile, persist_problem_files
@@ -46,6 +49,8 @@ from ..config.numerical import (
     ProblemDefault,
     ProblemDefaults,
 )
+from ..input_package.package import InputPackage
+from ..input_package.write import write_input_package
 from ..mesh.build import (
     MeshBuildResult,
     RouteGeometry,
@@ -54,8 +59,9 @@ from ..mesh.build import (
 )
 from ..mesh.controls import MeshControls
 from ..mesh.summary import MeshSummary, summary_from_files
-from ..run.handoff import HandoffPlan, prepare_handoff
+from ..run.handoff import HandoffPlan, write_handoff
 from ..run.node_check import SLOWDOWN_LIMIT
+from ..run.settings import execution_settings
 from ..source.inputs import stack_materials
 from ..source.layout_ports import LayoutGeometryRequest, layout_geometry_request
 from ..source.ports import LayoutPortBinding, RequestedPort
@@ -135,10 +141,6 @@ class PalaceSimulation(ABC):
     @abstractmethod
     def write_config(self) -> Path:
         """Write ``config.json`` and its metadata for the current mesh; see the problem class."""
-
-    @abstractmethod
-    def _plan_context(self, entries: Sequence[IndexEntry]) -> PlanContext:
-        """What the config with index ``entries`` holds that a convergence criterion is checked against."""
 
     def __post_init__(self) -> None:
         """Check the route setting the constructor was given, and fill the problem's numerical defaults.
@@ -542,19 +544,21 @@ class PalaceSimulation(ABC):
         """Discard the previous config and return the shared input of a new config of the current mesh.
 
         Raises:
-            ValueError: ``mesh()`` has not built the current mesh, or the numerical controls leave AMR open.
+            ValueError: ``mesh()`` has not built the current mesh, or the numerical controls do not fit the run
+                (``check_controls_fit``).
             FileNotFoundError: a file of that mesh is gone from the run folder.
         """
         self._fall_back("write_config")
         mesh = self._require("write_config", self._mesh_result)
         materials = self._require("write_config", self._materials)
         _check_mesh_files(mesh)
-        if mesh.reused_mesh_record is not None:
-            _require_no_refinement(self.numerical)
-        if self.convergence is not None:
-            self.convergence.check_numerical(
-                self.numerical, amr_tolerance_stated=self._amr_tolerance_stated
-            )
+        check_controls_fit(
+            self.numerical,
+            self.problem,
+            convergence=self.convergence,
+            amr_tolerance_stated=self._amr_tolerance_stated,
+            reuses_mesh=mesh.reused_mesh_record is not None,
+        )
         return ConfigInput(
             problem=self.problem,
             groups=mesh.groups,
@@ -569,13 +573,12 @@ class PalaceSimulation(ABC):
         self,
         config: Mapping[str, Any],
         metadata: Sequence[MetadataFile],
-        entries: Sequence[IndexEntry],
         removed: Sequence[str] = (),
     ) -> Path:
         """Plan the declared convergence, write each metadata file in order, then ``config.json`` last.
 
-        The plan is derived from the config's index ``entries`` before anything is written, so a criterion
-        the config cannot satisfy leaves the run folder as it was.  Without a declaration an earlier plan is
+        The plan is derived from the config and the index map in ``metadata`` before anything is written, so a
+        criterion the config cannot satisfy leaves the run folder as it was.  Without a declaration an earlier plan is
         removed, and so is each of ``removed``, a file an earlier config of the problem wrote and this one does
         not.  The simulation then reaches ``CONFIG_WRITTEN``.
 
@@ -586,13 +589,17 @@ class PalaceSimulation(ABC):
         mesh = self._require("write_config", self._mesh_result)
         config_path = mesh.output_dir / CONFIG
         # Before anything is written: the one point every problem's config goes through.
+        require_known_keys(config, self.problem)
         require_attributes_in_mesh(
             config, json.loads(mesh.mesh_manifest_path.read_text(encoding="utf-8"))
         )
+        payloads = {item.relative: item.payload for item in metadata}
         plan = (
             None
             if self.convergence is None
-            else convergence_plan(self.convergence, self._plan_context(entries))
+            else convergence_plan(
+                self.convergence, PlanContext.of(config, payloads[INDEX_MAP])
+            )
         )
         self.config_path = persist_problem_files(
             run_folder=mesh.output_dir,
@@ -616,6 +623,7 @@ class PalaceSimulation(ABC):
         petsc_options: tuple[str, ...] = (),
         node_check: bool | None = None,
         node_check_slowdown_limit: float = SLOWDOWN_LIMIT,
+        expected_palace: Mapping[str, str] | None = None,
     ) -> HandoffPlan:
         """Write the run script, metadata and ``.tar.gz`` archive that hand the run folder to a manual Palace run.
 
@@ -624,27 +632,51 @@ class PalaceSimulation(ABC):
         its reference: the time of the fastest quarter of the ranks, for the memory copies adjusted to how many ranks
         share its node.
 
+        ``expected_palace`` pins the Palace the script may start, by SHA-256: ``binary_sha256`` of the binary that
+        solves and, with ``command_style="wrapper"``, ``executable_sha256`` of the ``palace`` script.  The script
+        compares both before the solve and starts no Palace that differs (exit code 4); None pins none.
+
         Raises:
             ValueError: ``write_config()`` has not written the config of the current mesh, or a handoff
                 argument is invalid.
             FileNotFoundError: ``config.json`` or ``palace.msh`` is gone from the run folder.
         """
         mesh = self._require("prepare_handoff", self._mesh_result)
-        config_path = self._require("prepare_handoff", self.config_path)
-        self.handoff_plan = prepare_handoff(
+        self._require("prepare_handoff", self.config_path)
+        execution = execution_settings(
             profile=profile,
-            mesh_result=mesh,
-            config_path=config_path,
             executable=executable,
             resources=resources,
             setup_commands=setup_commands,
             petsc_options=petsc_options,
-            problem=self.problem,
             node_check=node_check,
             node_check_slowdown_limit=node_check_slowdown_limit,
+            expected_palace=expected_palace,
+        )
+        self.handoff_plan = write_handoff(
+            mesh.output_dir, problem=self.problem, execution=execution
         )
         self._stage = Stage.HANDED_OFF
         return self.handoff_plan
+
+    def write_input_package(self, path: str | Path) -> InputPackage:
+        """Write the run's inputs as one file of data only, for another computer to solve.
+
+        ``path`` is the new ``.tar.gz``.  It holds the mesh, ``config.json`` and their records, and no script,
+        setting, local path or name of a person or computer, so no profile, executable or resources are given
+        here: whoever runs it gives them, after ``check_input_package(path, expected_input_id=...)``.
+
+        Give them the file and, apart from it, the ``input_id`` of the package this returns.
+
+        Raises:
+            ValueError: ``write_config()`` has not written the config of the current mesh.
+            FileExistsError: ``path`` is there already.
+            InputPackageError: a package cannot carry something of this simulation, such as a sweep of more than
+                1,048,576 frequencies; nothing is written.
+        """
+        self._require("write_input_package", self.config_path)
+        mesh = self._require("write_input_package", self._mesh_result)
+        return write_input_package(mesh.output_dir, path, problem=self.problem)
 
     # ---- The lifecycle table, applied ---------------------------------------------------------------
 
@@ -688,24 +720,6 @@ def _check_mesh_files(mesh: MeshBuildResult) -> None:
             )
     # Only a check: parsing refuses a manifest that no longer reads as JSON; its content is not needed here.
     json.loads(mesh.mesh_manifest_path.read_text(encoding="utf-8"))
-
-
-def _require_no_refinement(numerical: NumericalControls) -> None:
-    """Refuse a refinement on a reused mesh: it is solved as it was saved, so ``amr_max_passes`` must be 0.
-
-    A refined reused mesh would be a mesh no returned run solved, and its passes would not be the ones the
-    reused-mesh record names.
-    """
-    if numerical.amr_max_passes != 0:
-        raise ValueError(
-            Declared(
-                "amr_max_passes",
-                "the call to set_numerical on a simulation that reuses a mesh",
-            ).refusal(
-                f"is {numerical.amr_max_passes!r}: a reused mesh is solved as it is, so call "
-                "set_numerical(..., amr_max_passes=0)"
-            )
-        )
 
 
 def index_map(entries: Sequence[IndexEntry], **extra: Any) -> dict[str, Any]:

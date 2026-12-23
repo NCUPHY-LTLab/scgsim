@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import shlex
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from scgsim.contracts.palace_run_folder import (
@@ -24,49 +24,18 @@ from scgsim.contracts.palace_run_folder import (
     RETURNED_RECEIPT,
     RUN_METADATA,
     RUNTIME_COMPATIBILITY,
-    NodeCheckSetting,
+    PalacePin,
     solver_log,
 )
 from scgsim.refusal import Declared, found_text
 
 from .node_check import FAILED_EXIT_CODE, LAUNCH_TIMEOUT_S, START_DELAY_S
-
-_WHERE_HANDOFF_CALL = "the call to prepare_handoff"
-
-
-@dataclass(frozen=True)
-class ExecutionSettings:
-    """How the run script starts Palace: the caller's profile, executable, resources and commands, checked.
-
-    ``prepare_handoff`` builds it after checking each value; the script and the handoff's execution identity
-    are rendered from it.  ``node_check`` says whether the script checks the nodes before the solve.
-    """
-
-    profile: str
-    executable: str
-    resources: Mapping[str, Any]
-    setup_commands: tuple[str, ...]
-    petsc_options: tuple[str, ...]
-    node_check: NodeCheckSetting
-
-    @property
-    def command_style(self) -> str:
-        """``binary`` (Palace's own executable) or ``wrapper`` (the ``palace`` launcher script)."""
-        return str(self.resources.get("command_style", "binary"))
-
-    def threads(self) -> int:
-        """The OpenMP threads per process: ``threads``, else Slurm's ``cpus_per_task``, else 1."""
-        resources = self.resources
-        return positive_int(
-            resources.get("threads", resources.get("cpus_per_task", 1)), "threads"
-        )
-
-    def processes(self) -> int:
-        """The MPI processes: ``processes``, else Slurm's ``ntasks``, else 1."""
-        resources = self.resources
-        return positive_int(
-            resources.get("processes", resources.get("ntasks", 1)), "processes"
-        )
+from .settings import (
+    WHERE_HANDOFF_CALL,
+    ExecutionSettings,
+    positive_int,
+    single_line,
+)
 
 
 def render_script(
@@ -74,6 +43,7 @@ def render_script(
     *,
     config_schema: str,
     convergence_declared: bool,
+    from_input_package: bool,
     mesh: str,
 ) -> str:
     """Render a dependency-free script for a manual Palace handoff whose config has ``config_schema``.
@@ -86,6 +56,9 @@ def render_script(
     stopped solver's non-zero exit code is kept in a completed run.  Without it the script is the one it has
     always been.  With the node check on, the script checks the job's nodes after the cleanup and before the
     dry run (``scgsim.palace.run.node_check``).
+
+    ``from_input_package`` is whether the run folder was prepared from an input package: its script gives Palace
+    no PETSc option of this computer (``_NO_PETSC_OPTIONS``).
     """
     # The thread and process counts are refused before any line is rendered.
     execution.threads()
@@ -95,17 +68,27 @@ def render_script(
     if convergence_declared:
         command = f'python3 {CONVERGENCE_RUNNER} "$(pwd)" -- {command}'
     config_schema = single_line(str(config_schema), "palace_identity.config_schema")
+    mesh = single_line(mesh, "mesh input")
     lines = _script_start_lines(
-        execution,
         directives,
         _run_folder_lines(execution.profile),
-        convergence_declared=convergence_declared,
-        mesh=single_line(mesh, "mesh input"),
+        programs=[
+            RECORDER,
+            *([CONVERGENCE_RUNNER] if convergence_declared else []),
+            *([NODE_CHECK_SCRIPT] if execution.node_check["enabled"] else []),
+        ],
+        mesh=mesh,
     )
+    # Before the setup commands, which may set another number.
+    lines.append(f"export OMP_NUM_THREADS={execution.threads()}")
     lines.extend(_petsc_lines(execution.petsc_options))
     lines.extend(_setup_lines(execution.setup_commands))
+    lines.extend(_run_lines(execution, mesh=mesh))
+    if from_input_package:
+        lines.extend(_NO_PETSC_OPTIONS)
     # After the setup commands, which may put a newer ``python3`` on ``PATH``; still before Palace starts.
-    lines.append(_RESOURCE_RECORD_CHECK)
+    lines.append(_RUN_FOLDER_CHECK)
+    lines.extend(_pinned_executable_lines(execution.expected_palace))
     lines.extend(
         _cleanup_lines(
             execution.profile,
@@ -126,7 +109,7 @@ def render_script(
     lines.extend(
         _compatibility_lines(
             profile=execution.profile,
-            probe=_compatibility_probe(config_schema),
+            probe=_compatibility_probe(config_schema, execution),
             receipt_command=_receipt_command(
                 "--execution-stage config_compatibility "
                 '--preflight-exit-code "$COMPATIBILITY_VERIFY_EXIT" '
@@ -198,7 +181,7 @@ def _launcher(execution: ExecutionSettings) -> list[str]:
     launcher = launcher_tokens(execution.resources.get("launcher", ("srun",)))
     if not launcher:
         raise ValueError(
-            Declared("Slurm profile launcher", _WHERE_HANDOFF_CALL).refusal(
+            Declared("Slurm profile launcher", WHERE_HANDOFF_CALL).refusal(
                 f"must be non-empty: profile {execution.profile!r} got resources.launcher={execution.resources.get('launcher')!r}; pass a launcher such as ('srun',) or leave it out"
             )
         )
@@ -219,15 +202,21 @@ def _receipt_command(stage_arguments: str) -> str:
 
 
 def _run_folder_lines(profile: str) -> list[str]:
-    """Set ``RUN_DIR`` to the run folder: the script's own folder locally, the submit folder under Slurm."""
+    """Set ``SCGSIM_RUN_DIR`` to the run folder: the script's own folder locally, the submit folder under Slurm.
+
+    The name is one that a setup command does not use for something else: the script needs it after them.
+    ``SCRIPT_SOURCE`` is the file that runs, which under Slurm is the copy ``sbatch`` took of the script.
+    """
+    source = 'SCRIPT_SOURCE="${BASH_SOURCE[0]:-}"'
     if profile == "direct-local":
         return [
-            'SCRIPT_SOURCE="${BASH_SOURCE[0]}"',
-            'RUN_DIR="$(CDPATH= cd -- "$(dirname -- "$SCRIPT_SOURCE")" && pwd -P)" || exit 2',
+            source,
+            'SCGSIM_RUN_DIR="$(CDPATH= cd -- "$(dirname -- "$SCRIPT_SOURCE")" && pwd -P)" || exit 2',
         ]
     return [
+        source,
         '[[ -n "${SLURM_SUBMIT_DIR:-}" ]] || { echo "missing SLURM_SUBMIT_DIR" >&2; exit 2; }',
-        'RUN_DIR="$(CDPATH= cd -- "$SLURM_SUBMIT_DIR" && pwd -P)" || exit 2',
+        'SCGSIM_RUN_DIR="$(CDPATH= cd -- "$SLURM_SUBMIT_DIR" && pwd -P)" || exit 2',
     ]
 
 
@@ -242,46 +231,103 @@ def _petsc_lines(petsc_options: Sequence[str]) -> list[str]:
     ]
 
 
-def _compatibility_probe(config_schema: str) -> str:
-    """The recorder call that dry-runs Palace on the sealed config before the solve."""
+_NO_PETSC_OPTIONS = (
+    "unset PETSC_OPTIONS PETSC_OPTIONS_YAML || exit 2",
+    'for PETSC_FILE in "${HOME:-}/.petscrc" "$PWD/.petscrc" "$PWD/petscrc"; do',
+    '  [[ ! -e "$PETSC_FILE" ]] || { echo "$PETSC_FILE holds PETSc options, which would change what the input '
+    'package solves: move the file away while this run solves" >&2; exit 2; }',
+    "done",
+)
+"""Keep PETSc options out of the solve of an input package, whose approval does not show any.
+
+They follow the setup commands, which may set the two variables.  PETSc reads the three files by itself when
+Palace starts it, so the script stops when one of them is there.
+"""
+
+
+def _pinned_executable_lines(pin: PalacePin | None) -> list[str]:
+    """With ``pin``, replace the executable's name by the one file the check compares and the solve starts.
+
+    The solve's launcher may have another ``PATH`` than the check, so a name could give it another Palace.
+    """
+    if pin is None:
+        return []
+    return [
+        f'PALACE_EXECUTABLE="$(python3 {RECORDER} find-executable "$PALACE_EXECUTABLE")" || exit 2'
+    ]
+
+
+def _compatibility_probe(config_schema: str, execution: ExecutionSettings) -> str:
+    """The recorder call that dry-runs Palace on the sealed config before the solve.
+
+    For a pinned handoff it first compares the Palace it finds with the pin and starts none that differs; the
+    record keeps the executable's name as the handoff gives it.
+    """
+    pin = execution.expected_palace
+    pinned = (
+        ""
+        if pin is None
+        else f" --executable-name {shlex.quote(Path(execution.executable).name)}"
+        f" --expected-executable-sha256 {pin['executable_sha256']}"
+        f" --expected-binary-sha256 {pin['binary_sha256']}"
+    )
     return (
         f"python3 {RECORDER} verify-config "
         '"$PALACE_EXECUTABLE" "$PALACE_COMMAND_STYLE" '
         '"$PALACE_RUNTIME_COMPATIBILITY" "$PALACE_CONFIG" '
-        f"--config-schema {shlex.quote(config_schema)}"
+        f"--config-schema {shlex.quote(config_schema)}{pinned}"
     )
 
 
-_RESOURCE_RECORD_CHECK = f'python3 {RECORDER} check-resource-record "$(pwd)" || exit 2'
-"""The first recorder call: it runs after the setup commands and before anything is removed or Palace starts."""
+_RUN_FOLDER_CHECK = f'python3 {RECORDER} check-record-and-inputs "$(pwd)" || exit 2'
+"""The first recorder call: it runs after the setup commands and before anything is removed or Palace starts.
+
+The scripts of SCGSim 4.0.0 to 4.2.2 do not compare themselves with their handoff.  They call this step
+``check-resource-record``, which the recorder no longer has, so one of them stops here in the run folder of a newer
+handoff.
+"""
 
 
 def _script_start_lines(
-    execution: ExecutionSettings,
     directives: Sequence[str],
     run_directory_lines: Sequence[str],
     *,
-    convergence_declared: bool,
+    programs: Sequence[str],
     mesh: str,
 ) -> list[str]:
-    """Check the run folder, then set run-directory, cleanup, and solver variables in the generated script."""
+    """Check the files of the run folder and go there, where the setup commands start.
+
+    ``programs`` are the files of the run folder the script starts beside Palace.  Bash can take options from its
+    environment (``SHELLOPTS``, ``BASHOPTS``), so the ones that would end the script at a failure it records, or
+    change its redirections and file patterns, are turned off first.
+    """
     return [
         "#!/usr/bin/env bash",
         *directives,
         "",
-        "set -u",
+        "set +efC -u",
+        "shopt -u failglob nullglob",
         *run_directory_lines,
         *(
-            _require_file_line(f"$RUN_DIR/{name}", f"$RUN_DIR/{name}")
+            _require_file_line(f"$SCGSIM_RUN_DIR/{name}", f"$SCGSIM_RUN_DIR/{name}")
             for name in (CONFIG, mesh)
         ),
         _require_file_line(
-            f"$RUN_DIR/{HANDOFF_METADATA}", "canonical handoff metadata"
+            f"$SCGSIM_RUN_DIR/{HANDOFF_METADATA}", "canonical handoff metadata"
         ),
-        _require_file_line(f"$RUN_DIR/{RUN_METADATA}", "canonical run metadata"),
-        _require_file_line(f"$RUN_DIR/{MESH_MANIFEST}", "canonical mesh manifest"),
-        _require_file_line(f"$RUN_DIR/{INDEX_MAP}", "canonical index map"),
-        'cd "$RUN_DIR" || exit 2',
+        _require_file_line(f"$SCGSIM_RUN_DIR/{RUN_METADATA}", "canonical run metadata"),
+        _require_file_line(
+            f"$SCGSIM_RUN_DIR/{MESH_MANIFEST}", "canonical mesh manifest"
+        ),
+        _require_file_line(f"$SCGSIM_RUN_DIR/{INDEX_MAP}", "canonical index map"),
+        *_own_programs_lines(programs),
+        'cd "$SCGSIM_RUN_DIR" || exit 2',
+    ]
+
+
+def _run_lines(execution: ExecutionSettings, *, mesh: str) -> list[str]:
+    """Set the variables of the run, after the setup commands: a file they read may set one of the same name."""
+    return [
         f"mkdir -p {LOGS_DIR} {OUTPUT_DIR} {METADATA_DIR}",
         f'PALACE_CONFIG="{CONFIG}"',
         f'PALACE_MESH="{mesh}"',
@@ -289,7 +335,6 @@ def _script_start_lines(
         f"PALACE_PROCESSES={execution.processes()}",
         f"PALACE_THREADS={execution.threads()}",
         f"PALACE_COMMAND_STYLE={shlex.quote(execution.command_style)}",
-        'export OMP_NUM_THREADS="$PALACE_THREADS"',
         f'PALACE_LOG="{solver_log("${SLURM_JOB_ID:-manual}")}"',
         f'PALACE_RUNTIME_COMPATIBILITY="{RUNTIME_COMPATIBILITY}"',
         '[[ -f "$PALACE_CONFIG" ]] || { echo "missing $PALACE_CONFIG" >&2; exit 2; }',
@@ -297,10 +342,38 @@ def _script_start_lines(
     ]
 
 
+def _own_programs_lines(programs: Sequence[str]) -> list[str]:
+    """Stop unless the script that runs and the ``programs`` it starts are the ones this handoff wrote.
+
+    The script of another handoff has settings of its own, such as the Palace it starts, and would run here with
+    them.  The handoff metadata holds the SHA-256 of each file, so it is enough that it names the one found.  This
+    comes before the setup commands, which are settings too, and so cannot need the ``python3`` they may provide.
+    """
+    no_tool = (
+        "sha256sum and shasum were not found on PATH, so this run could not be checked and nothing was started. Start "
+        "the script with one of them on PATH; a setup command comes too late."
+    )
+    files = ['"$SCRIPT_SOURCE"', *(f'"$SCGSIM_RUN_DIR/{name}"' for name in programs)]
+    return [
+        f'HANDOFF_METADATA="$(<"$SCGSIM_RUN_DIR/{HANDOFF_METADATA}")"',
+        "command -v sha256sum >/dev/null || command -v shasum >/dev/null || "
+        f'{{ echo "{no_tool}" >&2; exit 2; }}',
+        f"for PROGRAM in {' '.join(files)}; do",
+        '  PROGRAM_SHA256="$({ sha256sum || shasum -a 256; } 2>/dev/null <"$PROGRAM")"',
+        '  [[ -n "$PROGRAM_SHA256" && "$HANDOFF_METADATA" == *"\\"${PROGRAM_SHA256%% *}\\""* ]] || {',
+        '    echo "$PROGRAM is not the program this run was prepared with, so nothing was started. Take the run '
+        "folder from its archive again and start the script in it, or prepare another run with the settings you "
+        'want." >&2',
+        "    exit 2",
+        "  }",
+        "done",
+    ]
+
+
 def _cleanup_lines(
     profile: str, *, convergence_declared: bool, node_check: bool
 ) -> list[str]:
-    """Remove the earlier run's outputs; they come after the record check, so a refused folder keeps them."""
+    """Remove the earlier run's outputs; they come after the check of the run folder, so a refused folder keeps them."""
     return [
         f"rm -f {RETURNED_RECEIPT}",
         *([f"rm -f {CONVERGENCE_DECISION}"] if convergence_declared else []),
@@ -322,8 +395,18 @@ def _require_file_line(path: str, missing: str) -> str:
 
 
 def _setup_lines(setup: Sequence[str]) -> list[str]:
-    """Render environment initialization and caller-provided setup commands."""
-    lines: list[str] = []
+    """Render environment initialization and caller-provided setup commands.
+
+    They run in the shell of the script, so that what they export reaches Palace.  A command that changes the folder
+    or a shell option, such as ``set -e``, would change what is solved or whether a failure is recorded, so both are
+    put back after the last one.  The two variables that takes cannot be set again: a file that does ends the script.
+    """
+    if not setup:
+        return []
+    lines = [
+        "readonly SCGSIM_RUN_DIR",
+        'readonly SCGSIM_SHELL_OPTIONS="$(set +o; shopt -p)"',
+    ]
     if any(command.lstrip().startswith("module ") for command in setup):
         lines.extend(
             [
@@ -343,7 +426,11 @@ def _setup_lines(setup: Sequence[str]) -> list[str]:
                 "set -u",
             ]
         )
-    return lines
+    return [
+        *lines,
+        'eval "$SCGSIM_SHELL_OPTIONS"',
+        'cd "$SCGSIM_RUN_DIR" || exit 2',
+    ]
 
 
 def _node_check_lines(
@@ -417,8 +504,8 @@ def _compatibility_lines(
             "  TEE_EXIT_CODE=$COMPATIBILITY_TEE_EXIT",
             "  PIPELINE_EXIT_CODE=$COMPATIBILITY_VERIFY_EXIT",
             '  if [ "$PIPELINE_EXIT_CODE" -eq 0 ]; then PIPELINE_EXIT_CODE=$TEE_EXIT_CODE; fi',
+            "  RECEIPT_EXIT=0",
             f"  {receipt_command}",
-            "  RECEIPT_EXIT=${RECEIPT_EXIT:-0}",
             '  if [ "$PIPELINE_EXIT_CODE" -ne 0 ]; then exit "$PIPELINE_EXIT_CODE"; fi',
             '  exit "$RECEIPT_EXIT"',
             "fi",
@@ -464,8 +551,8 @@ def _solver_lines(
     )
     return [
         *execution_lines,
+        "RECEIPT_EXIT=0",
         receipt_command,
-        "RECEIPT_EXIT=${RECEIPT_EXIT:-0}",
         *exits,
     ]
 
@@ -478,41 +565,14 @@ def launcher_tokens(value: Any) -> list[str]:
         raise TypeError(
             Declared(
                 "resources.launcher must be a single string or a sequence of strings",
-                _WHERE_HANDOFF_CALL,
+                WHERE_HANDOFF_CALL,
             ).refusal(found_text(type(value).__name__))
         )
     tokens = [single_line(item, "launcher token") for item in value]
     if not tokens:
         raise ValueError(
             Declared(
-                "resources.launcher must be non-empty", _WHERE_HANDOFF_CALL
+                "resources.launcher must be non-empty", WHERE_HANDOFF_CALL
             ).refusal(found_text(list(value)))
         )
     return tokens
-
-
-def positive_int(value: Any, field: str) -> int:
-    """Require a positive integer value for a named resource field."""
-    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
-        raise ValueError(
-            Declared(f"{field}", _WHERE_HANDOFF_CALL).refusal(
-                "must be a positive integer"
-            )
-        )
-    return value
-
-
-def single_line(value: str, field: str) -> str:
-    """Require non-empty single-line text for a shell or resource field."""
-    if (
-        not isinstance(value, str)
-        or not value.strip()
-        or "\n" in value
-        or "\r" in value
-    ):
-        raise ValueError(
-            Declared(f"{field}", _WHERE_HANDOFF_CALL).refusal(
-                "must be non-empty single-line text"
-            )
-        )
-    return value

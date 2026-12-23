@@ -39,6 +39,8 @@ def test_each_capacitance_selection_has_its_label():
     assert ModeFrequency(modes=[1, 3]).label == "frequency, modes 1, 3"
     inset = SurfaceEpr("MA", margin_um=1)
     assert (inset.group, inset.label) == ("Surface EPR, inset 1 um", "MA")
+    # Every digit, or two margins would have one name.
+    assert SurfaceEpr("MA", 1000.123).group == "Surface EPR, inset 1000.123 um"
     whole = SurfaceEpr("SA", modes=[2])
     assert (whole.group, whole.label) == ("Surface EPR", "SA, mode 2")
 

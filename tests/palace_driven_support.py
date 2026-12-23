@@ -20,7 +20,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from palace_sgb_support import regions_of
+from palace_mesh_file_support import mesh_statistics
 
 from scgsim.contracts.palace_run_folder import write_json
 from scgsim.contracts.sgb_sidecar import read_sidecar
@@ -86,17 +86,7 @@ def mesh_without_gmsh(monkeypatch: Any) -> None:
                 route=built.route,
                 route_a_thin_film=built.route_a_thin_film,
                 build_input=built.build_input,
-                meshing={
-                    "statistics": {
-                        "physical_regions": regions_of(groups),
-                        "tetrahedral_topology": {
-                            "vertices": 100,
-                            "edges": 600,
-                            "faces": 900,
-                            "tetrahedra": 400,
-                        },
-                    }
-                },
+                meshing={"statistics": mesh_statistics(groups)},
             ),
         )
         thin_film = built.route_a_thin_film

@@ -9,6 +9,7 @@ from typing import Any
 from scgsim.contracts.palace_run_folder import (
     COMPLETED_ENDINGS,
     CONFIG,
+    EXPECTED_PALACE,
     HANDOFF_METADATA,
     INDEX_MAP,
     NATIVE_METADATA,
@@ -361,6 +362,7 @@ def _validate_completed_runtime(
         runtime_compatibility, declared_palace_identity, root=root
     )
     _validate_probe_command(runtime_compatibility, handoff_metadata)
+    _validate_pinned_palace(runtime_compatibility, handoff_metadata)
 
 
 def _validate_solver_stage(receipt_payload: Any, output_map: Any) -> None:
@@ -463,6 +465,39 @@ def _validate_probe_command(
                     resources.get("command_style", "binary"),
                 )
             )
+        )
+
+
+def _validate_pinned_palace(
+    runtime_compatibility: dict[str, Any], handoff_metadata: dict[str, Any]
+) -> None:
+    """The Palace that solved is the one the handoff pins, when it pins one.
+
+    The values are read from the observed identity, not taken from the recorded verdict.
+    """
+    pin = handoff_metadata.get(EXPECTED_PALACE)
+    if pin is None:
+        return
+    observed = expect_mapping(
+        runtime_compatibility.get("observed_identity"), "runtime observed identity"
+    )
+    command = expect_mapping(
+        runtime_compatibility.get("command"), "runtime compatibility command"
+    )
+    ran = {
+        "executable_sha256": observed.get("executable_sha256"),
+        "binary_sha256": observed.get(
+            "announced_binary_sha256"
+            if command.get("command_style") == "wrapper"
+            else "runtime_binary_sha256"
+        ),
+    }
+    if ran != pin:
+        raise ValueError(
+            Declared(
+                "the Palace that ran is not the one the handoff pins",
+                RETURNED_RUN_FOLDER,
+            ).refusal(found_text(ran, pin))
         )
 
 

@@ -1,6 +1,6 @@
 ---
 title: "Run a prepared model"
-description: "The script a prepared model carries, the command line it runs for each Palace profile, and how to run it on another computer and bring the results back."
+description: "The script a prepared model carries, the command line it runs for each Palace profile, how to run it on another computer and bring the results back, and how to let someone else run your model from an input package, which holds no script."
 scgsim-kind: "course"
 scgsim-status: "CONVERGING"
 scgsim-id: "docs/course/execute"
@@ -21,8 +21,9 @@ solver:
 The script first checks that the solver accepts the input, then solves and
 records how the run ended. On several Slurm nodes it also checks the nodes
 first. This page shows the command line the Palace script runs for each launch
-profile, what the solver computer needs, and how to move a run folder there
-and back.
+profile, what the solver computer needs, how to move a run folder there
+and back, and how to [let someone else run your model](#input-package) with
+settings of their own.
 
 ## One example {#example}
 
@@ -83,18 +84,18 @@ handoff = sim.prepare_handoff(
 ```
 
 ```bash
+#SBATCH --cpus-per-task=1
 #SBATCH --nodes=1
 #SBATCH --ntasks=16
-#SBATCH --cpus-per-task=1
 #SBATCH --time=01:00:00
 #SBATCH --output=logs/palace-%j.log
 #SBATCH --error=logs/palace-%j.log
 #SBATCH --open-mode=append
+{ module load palace/0.18.1; } || { echo 'setup command failed' >&2; exit 2; }
 PALACE_EXECUTABLE=palace-x86_64.bin
 PALACE_PROCESSES=16
 PALACE_THREADS=1
 PALACE_COMMAND_STYLE=binary
-{ module load palace/0.18.1; } || { echo 'setup command failed' >&2; exit 2; }
 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 ```
 
@@ -111,8 +112,9 @@ The rules behind the table:
   `slurm-single-node` needs `nodes=1`; `slurm-multi-node` needs at least two
   nodes and a `mem` or `mem_per_cpu` request. Other keys, such as `partition`
   or `account`, become `#SBATCH` lines as well.
-- `setup_commands` run before Palace, in order; the script stops if one
-  fails.
+- `setup_commands` run before Palace, in order, in the run folder; the script
+  stops if one fails. A command may change to another folder: the script goes
+  back to the run folder after the last one.
 - The numbers are your choice for your computer or allocation; SCGSim gives
   no recommended values. The
   [execution profiles reference](../reference/specs/execution-profiles.qmd)
@@ -169,13 +171,16 @@ lists everything the check records.
 - **Palace:** Palace 0.18.1, the MPI or Slurm installation your profile uses,
   and `python3` (Python 3.10 or later): the script checks and records the run
   with a small script of its own, which needs only Python's standard library.
+  Before anything else it compares its files with `sha256sum` or `shasum`; Linux
+  and macOS come with one of them.
   With the [check of the nodes](#node-check), every node of the job runs it.
   If the computer's own `python3` is older, add a setup command that puts a
   newer one first on `PATH`, such as `export PATH=/path/to/python/bin:$PATH`;
   under Slurm, `sbatch` also passes on the `PATH` of the shell that submits
   the job. See the
   [Palace installation guide](https://awslabs.github.io/palace/stable/install/).
-  SCGSim itself is not needed there.
+  SCGSim itself is not needed there, unless you
+  [run a package you were given](#run-a-package).
 - **AEDT:** the AEDT release the run was prepared for (2023.2 or 2024.2), its
   licence, and a Python environment with SCGSim and its `aedt` extra, which
   brings PyAEDT 1.3.0 ([Install SCGSim](../start/install.qmd#extras)).
@@ -228,6 +233,166 @@ elsewhere:
 If the solver rejects the input in its first check (Palace's `--dry-run` on
 `config.json`), Palace never starts solving and the receipt says the run
 stopped at that check, so a rejected input is not mistaken for a failed solve.
+
+## Let someone else run your model {#input-package}
+
+The steps above move a run folder with your script in it, so they fit two
+computers you use yourself. To let someone else solve your model, send an
+*input package* instead: one `.tar.gz` file with the mesh, the solver's
+`config.json` and the records a result is read with. It holds data only: no
+script, no program, no setting of a computer, and neither a path nor your user
+name. A platform that runs jobs for others can take it without running
+anything of its sender's.
+
+The person who runs it adds the settings and gets the scripts from the SCGSim
+on their own computer, so both of you need SCGSim. This is for Palace; AEDT
+has no input package.
+
+### Write the package {#write-a-package}
+
+After `mesh()` and `write_config()`, write the package instead of preparing a
+handoff:
+
+```python
+sim.mesh()
+sim.write_config()
+package = sim.write_input_package("two-pads.tar.gz")
+print(package.input_id)
+```
+
+You give no Palace command and no number of processes. A file that already has
+this name is not replaced.
+
+Send the file, and send `package.input_id` apart from it. The *input ID* is a
+fingerprint of everything in the package: with it, the other person can tell
+that the file is yours and has not changed. A package written again from the
+same meshed simulation, with the same settings and version of SCGSim, has the
+same input ID. If you call `sim.mesh()` again, the ID is a new one, even when
+nothing in the model changed.
+
+### Run a package you were given {#run-a-package}
+
+You need the package, which may have been renamed, its input ID, and SCGSim on
+your computer; SCGSim without any [extra](../start/install.qmd#extras) is
+enough. The two steps below do not need Palace.
+
+**1. Check the package.**
+
+```python
+from scgsim.palace import check_input_package
+
+package = check_input_package(
+    "two-pads.tar.gz", expected_input_id="the input ID you were given"
+)
+print(package)
+```
+
+The check writes nothing. `print(package)` shows what you are about to solve,
+here a small model:
+
+```text
+Input package e31497844652ebba51152fd6b2ff6ac1550620b2c02bcd0636002d6ff1ac2ae9
+  problem: Electrostatic, Route B
+  written with: SCGSim 4.3.0
+  mesh: 258,113 bytes, 1,350 nodes, 4,636 tetrahedra
+  finite-element order: 1
+  refinement passes at most: 5
+  convergence: ends when these hold at 2 passes in a row
+    C diagonal: changes by at most 0.1 %
+    error indicator (Norm): at most 0.05
+```
+
+`package.size` holds the same numbers, for comparing with the limits of your
+computer or with earlier runs. SCGSim does not estimate how much memory or time
+the solve takes.
+
+If someone has to approve runs on your computer, this is what they decide on,
+and the input ID is the one value to write into the approval. The package's
+own `input_package.json` says the same, for a platform that shows it on a page
+([its fields](../reference/specs/execution-profiles.qmd#package-record)).
+
+**2. Write a run folder with your settings.**
+
+```python
+handoff = package.prepare_handoff(
+    "runs/job-17",
+    profile="slurm-single-node",
+    executable="palace-x86_64.bin",
+    resources={"nodes": 1, "ntasks": 16, "cpus_per_task": 1, "time": "01:00:00"},
+    setup_commands=("module load palace/0.18.1",),
+)
+```
+
+The settings are those of [Palace launch profiles](#palace-select-the-hosts-launch-shape).
+The mesh, the solver's config and the convergence stay the package's. PETSc
+options would change what is solved, so a package takes none, and the script
+ignores the ones set on your computer. If you keep some in `~/.petscrc`, the
+script stops before the solve and asks you to
+[move that file away](../reference/specs/execution-profiles.qmd#package-petsc).
+
+Now run the script in `runs/job-17` as you run any other. The new run folder
+has a handoff ID of its own. Keep `handoff.handoff_id`, which is needed to read
+the result, and keep the package as you received it, because the run folder
+does not hold a copy. The result says which input it came from:
+
+```python
+from scgsim.palace import resolve_palace_result
+
+result = resolve_palace_result("runs/job-17", expected_handoff_id=handoff.handoff_id)
+result.source_input["input_id"]  # the input ID you were given
+```
+
+To give the result back, send the whole run folder, the `.tar.gz` beside it and
+`handoff.handoff_id`; the other person reads it with the same call.
+
+### When SCGSim refuses {#package-refused}
+
+`write_input_package` can refuse too, for example a Driven sweep of more than
+1,048,576 frequencies. The message says what to change, and the reference lists
+[every such case](../reference/specs/execution-profiles.qmd#package-check).
+
+If the check refuses a package, nothing is written. The message lists what is
+wrong, each problem with the file it is in and a code in brackets:
+
+| Code | What to do |
+|---|---|
+| `input_id_mismatch` | This is not the package the input ID belongs to. Ask for the file and the ID again. |
+| `not_an_input_package` | The file is something else, such as the archive `prepare_handoff` writes, which holds scripts. Ask for a package written with `sim.write_input_package()`. |
+| `unsupported_version` | Another version of SCGSim wrote it, in a form yours does not read. Ask for it to be written again with your version, or use the version `scgsim_version` in its `input_package.json` names. |
+| any other | The file was damaged or changed, or SCGSim did not write it. Do not repair it; ask for a new one. |
+
+A program reads the same list from the error:
+
+```python
+from scgsim.palace import InputPackageError
+
+try:
+    package = check_input_package("two-pads.tar.gz", expected_input_id=input_id)
+except InputPackageError as error:
+    for problem in error.problems:
+        print(problem["path"], problem["code"], problem["message"])
+```
+
+The [reference](../reference/specs/execution-profiles.qmd#package-problems)
+explains every code. The second step also refuses a folder that exists already,
+or one whose archive would replace a file: choose another name.
+
+### Name the Palace that may solve {#pin-palace}
+
+If only one installation of Palace may be used, give its fingerprints. The
+script then compares them before the solve and, if Palace was replaced or
+another one is found, ends with exit code 4 without solving:
+
+```python
+expected_palace={
+    "executable_sha256": "the SHA-256 of the palace script",
+    "binary_sha256": "the SHA-256 of palace-x86_64.bin",
+}
+```
+
+`sha256sum <file>` prints each value. `sim.prepare_handoff` takes
+`expected_palace` too. [Execution profiles](../reference/specs/execution-profiles.qmd#expected-palace)
+says when one value is enough and what the comparison does not cover.
 
 ## AEDT runs {#aedt-execute-the-prepared-package-locally}
 

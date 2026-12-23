@@ -25,6 +25,7 @@ aliases:
 | `palace/source`、`palace/mesh`、`palace/config` | 彼此的步驟：幾何請求、網格、`config.json` | 以該步驟命名的階段 |
 | `palace/run` | 提交求解器；讀取結果 | 執行它的人；`palace/results` |
 | `palace/results`、`palace/reports` | 執行求解器；所有求解器共用的物理量 | Palace 本身；各後端自己的報告 |
+| `palace/input_package` | 建立網格或更改模型；寫出或收下腳本或電腦的設定；核准工作或估計成本 | 寫出套件的模擬；執行它的人或平台 |
 | `scgsim.aedt.specs`、`aedt.preparation` | Desktop 或執行階段狀態；`EigenmodeSim` 的狀態；求解結果 | `aedt/runtime`；`aedt/eigenmode.py`；`aedt/results` |
 | `scgsim.aedt.runtime` | 建立幾何；跨求解器家族的物理 | 由 `geometry/sgb` 建立 AEDT 匯入的模型 |
 | `aedt/batch.py`、`aedt/batch_stages.py` | 建立模型或 Desktop；提交排程；把多個模型放進同一個專案 | `aedt/runtime`；呼叫端 |
