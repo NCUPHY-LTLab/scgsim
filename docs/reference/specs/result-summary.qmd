@@ -211,10 +211,11 @@ ended before the script could write how, as when a cancelled job is killed at
 once. The folder does not tell these apart. A run that was cancelled and had
 time to record it is `failed`.
 
-When you start a run again in the same folder, the records of the earlier run
-stay until the new one ends. If the new run is killed before that, the folder
-looks like one whose receipt was left on the other computer, so
-`write_result_summary` refuses it, and the error names both causes.
+`write_result_summary` refuses a folder without a receipt when the records
+beside it say that a run has ended: the receipt was probably left on the other
+computer, so bring it back. A run leaves the same folder when it is killed just
+as its end is being recorded, or after you started it again in the folder of a
+run that had ended. The error names both causes.
 
 #### `failure` {#failure}
 

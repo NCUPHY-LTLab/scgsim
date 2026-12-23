@@ -15,7 +15,6 @@ from typing import Any
 from scgsim.contracts.palace_convergence import ConvergencePlan
 from scgsim.contracts.palace_run_folder import (
     RETURNED_RECEIPT,
-    RUN_METADATA,
     RUNTIME_COMPATIBILITY,
 )
 from scgsim.palace.results.artifacts import read_optional_json
@@ -171,15 +170,17 @@ def _check_recorded_state(
 ) -> None:
     """The receipt says the run failed, or is not there because nothing was recorded, as the run record agrees."""
     if receipt is None:
-        # The recorder changes these two before it writes the receipt, and a run started again leaves them as they are.
+        # The recorder changes these two just before it writes the receipt, and a run started again leaves them as
+        # they are.  Killed in between, or once started again, a run leaves the folder a lost receipt leaves.
         if has_returned_record(prepared):
             raise FileNotFoundError(
                 Declared(
                     f"returned file {RETURNED_RECEIPT}", RETURNED_RUN_FOLDER
                 ).refusal(
-                    f"is missing, and {RUN_METADATA} says that a run in this folder has ended. Either the file was "
-                    "left on the computer that ran Palace: bring it back too. Or the run was started again in this "
-                    "folder and ended before its script could record it: nothing is known of its end"
+                    "is missing, and the records beside it say that a run in this folder has ended. Either the "
+                    "file was left on the computer that ran Palace: bring it back too. Or the run was killed before "
+                    "its script could write it, while its end was being recorded or after it was started again in "
+                    "this folder: nothing is known of its end"
                 )
             )
         return

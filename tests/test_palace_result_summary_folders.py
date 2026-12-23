@@ -34,6 +34,7 @@ from scgsim.contracts.palace_run_folder import (
     RUN_METADATA,
     RUNTIME_COMPATIBILITY,
     output_table,
+    read_json,
     sha256,
 )
 from scgsim.palace import resolve_palace_result, write_result_summary
@@ -42,6 +43,11 @@ pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
     reason="the runner's stop is checked through /proc",
 )
+
+NO_RECEIPT_WHY = (
+    f"{RETURNED_RECEIPT}: is missing.* bring it back too.* killed before its script"
+)
+"""The refusal of a folder without a receipt whose records say that a run has ended: both causes."""
 
 # ---- Damaged folders are refused -------------------------------------------------------------------------------
 
@@ -357,7 +363,7 @@ def test_a_folder_that_lost_its_receipt_is_not_taken_for_one_that_never_ended(
             json.loads((completed.root / RUN_METADATA).read_text())["status"]
             == "completed"
         )
-        with pytest.raises(FileNotFoundError, match="palace_returned_run_receipt.json"):
+        with pytest.raises(FileNotFoundError, match=NO_RECEIPT_WHY):
             write_result_summary(
                 completed.root,
                 tmp_path / "s.json",
@@ -381,9 +387,46 @@ def test_a_run_started_again_and_killed_is_not_told_from_a_lost_receipt(tmp_path
     wait_for(run.root / OUTPUT_DIR / "iteration1")
     os.killpg(process.pid, signal.SIGKILL)
     finish_script(run, process)
-    with pytest.raises(FileNotFoundError, match="started again") as refusal:
+    with pytest.raises(FileNotFoundError, match=NO_RECEIPT_WHY):
         summary_of(run, tmp_path)
-    assert RETURNED_RECEIPT in str(refusal.value)
+
+
+KILLED_BEFORE_THE_RECEIPT = """\
+import os, runpy, signal, sys
+
+replace = os.replace
+
+
+def replace_or_die(source, target):
+    if str(target).endswith("palace_returned_run_receipt.json"):
+        os.kill(os.getpid(), signal.SIGKILL)
+    replace(source, target)
+
+
+os.replace = replace_or_die
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+"""Runs the recorder it is given, and is killed where the recorder puts the receipt in its place."""
+
+
+def test_a_run_killed_as_its_end_is_recorded_is_not_told_from_a_lost_receipt(tmp_path):
+    """The recorder writes the receipt last, so a first run killed just before leaves what a lost receipt leaves."""
+    run = prepared_run(tmp_path, declare=False)
+    python = tmp_path / "bin" / "python3"
+    killed = tmp_path / "bin" / "killed.py"
+    killed.write_text(KILLED_BEFORE_THE_RECEIPT, encoding="utf-8")
+    shebang, started = python.read_text(encoding="utf-8").split("\n", 1)
+    recording = started.replace('"$@"', f'"{killed}" "$@"').strip()
+    python.write_text(
+        f'{shebang}\ncase "$*" in *--tee-exit-code*) {recording};; esac\n{started}',
+        encoding="utf-8",
+    )
+    assert run_script(run) != 0
+    assert not (run.root / RETURNED_RECEIPT).exists()
+    assert read_json(run.root / RUN_METADATA)["status"] == "completed"
+    with pytest.raises(FileNotFoundError, match=NO_RECEIPT_WHY):
+        summary_of(run, tmp_path)
 
 
 @pytest.mark.parametrize("ending", ["stopped_at_convergence", "not_started", "other"])
