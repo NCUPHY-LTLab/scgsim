@@ -70,7 +70,8 @@ def test_the_process_gets_nothing_else_of_its_callers_environment(
 def test_a_failure_names_the_last_error(tmp_path, started):
     """The missing library is in the error, with the log that has the rest."""
     error = failure_of(tmp_path / "run")
-    assert f"exited with status 1 ({MISSING}); diagnostics are in logs/" in error
+    assert f"exited with status 1 ({MISSING}); its output is in logs/" in error
+    assert "report it to SCGSim" not in error
     assert len(started) == 1
 
 
@@ -93,7 +94,7 @@ def test_a_failure_repeats_the_end_of_the_last_line_that_says_something(
 
     monkeypatch.setattr(subprocess, "run", fail)
     error = failure_of(tmp_path / "run")
-    assert f"{shown}); diagnostics are in" in error
+    assert f"{shown}); its output is in" in error
     assert len(error) < 3000
 
 

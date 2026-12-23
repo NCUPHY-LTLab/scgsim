@@ -145,10 +145,9 @@ def _run_private_worker(
         detail = f"exited with status {completed.returncode}"
     if error := _last_line(stderr_path):
         detail += f" ({error})"
+    # Not one of SCGSim's own invariants: a library that is missing here ends the process too.
     raise RuntimeError(
-        internal(
-            f"private {worker_name} {detail}; diagnostics are in {LOGS_DIR}/{stdout_path.name} and {LOGS_DIR}/{stderr_path.name}"
-        )
+        f"{worker_name} {detail}; its output is in {LOGS_DIR}/{stdout_path.name} and {LOGS_DIR}/{stderr_path.name}"
     )
 
 
