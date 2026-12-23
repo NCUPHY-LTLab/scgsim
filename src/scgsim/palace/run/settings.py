@@ -191,7 +191,7 @@ def _launcher_words(launcher: Any) -> list[str]:
     declared = Declared("resources.launcher", WHERE_HANDOFF_CALL)
     if isinstance(launcher, str):
         program = single_line(launcher, "resources.launcher")
-        if "/" not in program and len(program.split()) > 1:
+        if "/" not in program and re.search(r"\s", program):
             raise ValueError(
                 declared.refusal(
                     "is one string, which names one program: give a program with options as a list, such as "

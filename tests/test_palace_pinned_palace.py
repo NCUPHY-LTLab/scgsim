@@ -386,6 +386,8 @@ def test_a_launcher_is_a_program_or_a_list_with_its_options(tmp_path, launcher, 
     [
         ("srun --mpi=pmix", r'a list, such as \["srun", "--mpi=pmix"\]; found'),
         ("env MPI=1 srun", "names one program"),
+        ("srun ", "names one program"),
+        ("\tsrun", "names one program"),
         ("", "must be non-empty single-line text"),
         ([], "is empty: leave it out for srun"),
         (["srun", ""], "a word of resources.launcher"),

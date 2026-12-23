@@ -24,7 +24,7 @@ _LIBRARY_PATHS = (
 )
 """Where the system looks for shared libraries, on Linux and on macOS: Gmsh needs the ones its caller found."""
 
-_MOST_ERROR_BYTES = 2000
+_MOST_ERROR_CHARACTERS = 2000
 """The most of a worker's last error an exception repeats; the log has it whole."""
 
 
@@ -164,12 +164,12 @@ def _private_worker_environment() -> dict[str, str]:
 
 def _last_line(log: Path) -> str:
     """The end of the last line of ``log`` that is not blank, empty when it has none."""
-    last = line = b""
-    with log.open("rb") as stream:
-        while piece := stream.readline(_MOST_ERROR_BYTES):
-            line = (line + piece)[-_MOST_ERROR_BYTES:]
+    last = line = ""
+    with log.open(encoding="utf-8", errors="replace") as stream:
+        while piece := stream.readline(_MOST_ERROR_CHARACTERS):
+            line = (line + piece)[-_MOST_ERROR_CHARACTERS:]
             if piece.strip():
                 last = line
-            if piece.endswith(b"\n"):
-                line = b""
-    return last.decode("utf-8", errors="replace").strip()
+            if piece.endswith("\n"):
+                line = ""
+    return last.strip()

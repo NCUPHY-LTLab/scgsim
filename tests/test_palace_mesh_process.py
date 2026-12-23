@@ -78,7 +78,7 @@ def test_a_failure_names_the_last_error(tmp_path, started):
     ("log", "shown"),
     [
         ("x" * 3_000_000 + " the reason", "xxx the reason"),
-        (f"Traceback\n{MISSING}\n" + " \n" * 5_000 + " " * 5_000, MISSING),
+        (f"Traceback\n{MISSING}\n" + " \n" * 5_000 + "\u00a0" * 5_000, MISSING),
     ],
     ids=["a long last line without an end", "blank lines and spaces after it"],
 )
