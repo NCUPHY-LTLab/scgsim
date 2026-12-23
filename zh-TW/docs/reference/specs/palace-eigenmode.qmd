@@ -30,7 +30,7 @@ config_path = sim.write_config()
 |---|---|
 | `set_plan(snapshot)` | 已準備的 `GeometryPlan`，含其真空區域、Surface-EPR 薄膜與集總元件。 |
 | `set_output_dir(path)` | 執行資料夾。 |
-| `set_eigenmode(*, num_modes=10, target=None, tolerance=1e-6, save=0)` | 模態數、開始搜尋的頻率（`target`，單位 Hz）、本徵值求解容差，以及要儲存幾個模態的場。 |
+| `set_eigenmode(*, num_modes=10, target=None, tolerance=1e-6, save=0)` | 模態數、開始搜尋的頻率（`target`，單位 Hz）、本徵值求解容差，以及要儲存幾個模態的場。`target` 必填：SCGSim 無法得知你的模態在哪裡，沒有設定時 `write_config()` 會拒絕。每次呼叫都會設定全部四項，沒寫的會回到預設值。 |
 | `set_epr_request(*, surface_interfaces=None, bulk_domain_ids=None, port_names=None)` | 要回報哪些參與比；見[EPR 要求選取什麼](#selection-and-physical-meaning)。 |
 | `set_route`、`set_mesh`、`set_numerical`、`set_convergence` | 與 Electrostatic 相同：[呼叫](palace-electrostatic-sgb.qmd#electrostatic-calls)、[網格設定](palace-electrostatic-sgb.qmd#palace-mesh-controls)、[收斂](palace-electrostatic-sgb.qmd#convergence-declaration)。 |
 | `input_summary()`、`mesh()`、`write_config()`、`prepare_handoff(...)`、`write_input_package(path)` | 與 Electrostatic 相同。 |
@@ -170,7 +170,7 @@ sim.set_convergence(
 
 每個群組列出 `set_epr_request` 選取的項目。同時帶電感與電阻的埠會同時出現在 `junction` 與 `external`；沒有電阻埠的計算，`external` 是空的。`external` 的 `inverse_q` 不論埠的薄片朝哪個方向畫都是正值，而且各項損耗可以相加：hanger 共振器兩個 50 Ω 饋線埠的 `inverse_q` 為 4.43 × 10⁻⁵ 與 4.45 × 10⁻⁵，合起來的耦合 Q 是 1 / (8.88 × 10⁻⁵) = 1.13 × 10⁴。
 
-**模態的場。** 以 `set_eigenmode(save=N)` 準備的計算，會存下前 N 個模態的電場。`result.eigenmode_fields()` 讀取它們，`compare_fields` 則把一個模態的場和它的端子電壓所對應的 Electrostatic 場並排比較：見[與 Eigenmode 場比較](palace-electrostatic-sgb.qmd#field-comparison)。
+**模態的場。** 以 `set_eigenmode(target=..., save=N)` 準備的計算，會存下前 N 個模態的電場。`result.eigenmode_fields()` 讀取它們，`compare_fields` 則把一個模態的場和它的端子電壓所對應的 Electrostatic 場並排比較：見[與 Eigenmode 場比較](palace-electrostatic-sgb.qmd#field-comparison)。
 
 ### 無限大的 Q {#native-eigenmode-q}
 

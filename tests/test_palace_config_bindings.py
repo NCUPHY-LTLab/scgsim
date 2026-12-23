@@ -320,7 +320,7 @@ def test_eigenmode_epr_request_is_checked_against_the_rows_of_the_index(case, tm
             {"meshing": {"statistics": {"physical_regions": regions_of(groups)}}}
         )
     )
-    sim = EigenmodeSim()
+    sim = EigenmodeSim(target_hz=5e9)
     sim._materials = MATERIALS  # noqa: SLF001 -- stands for set_plan()
     sim._resolved_ports = [PORTS[route]]  # noqa: SLF001 -- stands for mesh()
     sim._mesh_result = SimpleNamespace(  # noqa: SLF001 -- stands for mesh()

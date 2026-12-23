@@ -235,8 +235,9 @@ one, and its loss tangent is 3.6 times higher.
   ([Mesh and element order](capacitance-palace.qmd#mesh-controls)). After
   `mesh()`, `sim.mesh_summary()` also estimates the number of unknowns for
   the chosen element order, before anything is solved.
-- **More modes.** `set_eigenmode(num_modes=...)` asks for more modes above
-  `target` (in hertz); `ModeFrequency(modes=[1, 2])` then checks both.
+- **More modes.** `set_eigenmode(num_modes=2, target=3e9)` asks for two modes
+  above 3 GHz; `ModeFrequency(modes=[1, 2])` then checks both. Give the target
+  again: each call sets all of its settings.
 - **The outer boundary.** The faces of the vacuum region get no boundary
   condition, which in Palace's Eigenmode solver is a perfect magnetic
   conductor (PMC). HFSS's Perfect H on the faces of its Region is the same
