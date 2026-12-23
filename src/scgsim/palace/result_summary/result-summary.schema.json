@@ -215,7 +215,7 @@
           "minProperties": 1
         },
         "cause": {"enum": ["node_check", "config_compatibility", "out_of_memory", "signal_killed", "convergence_stop", "solver_error", "output_capture_error", "unknown"]},
-        "exit_code": {"description": "The exit code of the step that failed: the check, Palace, or the program that writes Palace's output to the log. Null when no step ended with an error, or when Palace's own code is not known.", "type": ["integer", "null"], "minimum": 1},
+        "exit_code": {"description": "The exit code of the step that failed: the check, Palace, or the program that writes Palace's output to the log. For convergence_stop it is Palace's, also when the program that watches the convergence failed itself. Null when no step ended with an error, or when Palace's own code is not known.", "type": ["integer", "null"], "minimum": 1},
         "explanation": {"description": "The cause as a sentence.", "type": "string"}
       }
     },

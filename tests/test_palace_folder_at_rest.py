@@ -171,12 +171,9 @@ def test_another_run_s_log_cannot_give_the_cause(tmp_path, monkeypatch):
 
 
 @runs_the_script
-@pytest.mark.parametrize(
-    ("becomes", "message"),
-    [("other content", CHANGED), ("a link", "ended during its adaptive loop")],
-)
+@pytest.mark.parametrize("becomes", ["other content", "a link"])
 def test_a_pass_that_changes_while_the_summary_is_made_is_refused(
-    tmp_path, monkeypatch, becomes, message
+    tmp_path, monkeypatch, becomes
 ):
     """The last table is replaced right after it was compared, as a copy that starts again would do it."""
     run = prepared_run(tmp_path)
@@ -195,6 +192,6 @@ def test_a_pass_that_changes_while_the_summary_is_made_is_refused(
         return content
 
     monkeypatch.setattr(recorded_passes, "recorded_bytes", read_then_replace)
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError, match=CHANGED):
         result.write_summary(tmp_path / "s.json")
     assert not (tmp_path / "s.json").exists()

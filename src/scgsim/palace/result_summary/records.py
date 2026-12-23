@@ -179,7 +179,8 @@ class RunFailure(_Nullable):
         Minimum(1),
         Doc(
             "The exit code of the step that failed: the check, Palace, or the program that writes Palace's output "
-            "to the log. Null when no step ended with an error, or when Palace's own code is not known."
+            "to the log. For convergence_stop it is Palace's, also when the program that watches the convergence "
+            "failed itself. Null when no step ended with an error, or when Palace's own code is not known."
         ),
     ]
     explanation: Annotated[str, Doc("The cause as a sentence.")]

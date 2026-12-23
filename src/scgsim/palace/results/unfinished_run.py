@@ -48,6 +48,7 @@ from scgsim.palace.results.receipt_contract import (
 )
 from scgsim.palace.results.resolve import read_resolved_run
 from scgsim.palace.results.resolved_records import ResolvedRunData
+from scgsim.palace.results.runtime_contract import check_observed_digests
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared, found_text
 
@@ -141,7 +142,7 @@ def _check_copied_records(
         )
         check_recorded_ending(root, receipt)
     if RUNTIME_COMPATIBILITY in receipt_paths or receipt.get("runtime_compatibility"):
-        recorded_runtime_compatibility(receipt, root)
+        check_observed_digests(recorded_runtime_compatibility(receipt, root))
 
 
 def _check_recorded_state(

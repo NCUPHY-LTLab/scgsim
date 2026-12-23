@@ -27,7 +27,7 @@ from scgsim.contracts.palace_run_folder import (
     confined_path,
 )
 from scgsim.palace.results.artifacts import extract_hash_map, recorded_bytes
-from scgsim.palace.results.convergence import check_passes, check_top_level
+from scgsim.palace.results.convergence import check_passes
 from scgsim.palace.results.inspection_records import AmrPassSnapshot
 from scgsim.palace.results.snapshots import collect_amr_passes
 from scgsim.palace.results.tables import configured_mode_count
@@ -54,19 +54,19 @@ def read_recorded_passes(
 ) -> RecordedPasses:
     """Read the passes of the run folder ``root`` that its ``receipt`` records.
 
-    The top level of a completed run was held to the ending of the receipt when the run was read.  It is again here,
-    so the last pass cannot drop out because a table was since replaced by a link to the same content.
-
     Raises:
         FileNotFoundError: a table or a ``palace.json`` the receipt records is not there.
-        ValueError: one of them is not, byte for byte, the one recorded, or the top level contradicts
-            the ending of a completed run.
+        ValueError: one of them is not, byte for byte, the one recorded.
     """
+    # Reading a completed run whose solver ended by itself refused a top level of links.
+    final_solve = (
+        receipt["status"] == "completed" and receipt["ending"] == "solver_ended"
+    )
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         copy = Path(temporary)
-        _copy_recorded_tables(root, copy, receipt["output_files"])
-        if receipt["status"] == "completed":
-            check_top_level(copy / OUTPUT_DIR, receipt["ending"], root)
+        _copy_recorded_tables(
+            root, copy, receipt["output_files"], final_solve=final_solve
+        )
         collected = collect_amr_passes(
             copy, problem, None, None, mode_count=configured_mode_count(config)
         )
@@ -78,13 +78,17 @@ def read_recorded_passes(
 
 
 def _copy_recorded_tables(
-    root: Path, copy: Path, output_files: Sequence[Mapping[str, Any]]
+    root: Path,
+    copy: Path,
+    output_files: Sequence[Mapping[str, Any]],
+    *,
+    final_solve: bool,
 ) -> None:
     """Put the recorded tables and ``palace.json`` files of ``root`` into ``copy``, Palace's links as links.
 
     Palace links the tables at the top level to those of the last pass while it refines, which tells them from the
-    tables of a solve of its own.  A link to anything the receipt does not record is not Palace's: some tool put it
-    in the place of the file, whose content it has.
+    tables of a solve of its own; with ``final_solve`` they are of one.  Every other link is not Palace's: some tool
+    put it in the place of the file, whose content it has.
     """
     recorded = extract_hash_map(
         [dict(entry) for entry in output_files if entry.get("present") is True]
@@ -100,7 +104,10 @@ def _copy_recorded_tables(
         target.parent.mkdir(parents=True, exist_ok=True)
         linked = confined_path(root, relative)
         if (
-            source.is_symlink()
+            not final_solve
+            and source.is_symlink()
+            and PurePosixPath(relative).parent == PurePosixPath(OUTPUT_DIR)
+            and name != NATIVE_METADATA_NAME
             and linked.relative_to(root.resolve()).as_posix() in recorded
         ):
             target.symlink_to(os.path.relpath(linked, source.parent.resolve()))

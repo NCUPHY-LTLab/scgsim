@@ -44,6 +44,7 @@ from scgsim.contracts.palace_run_folder import (
     RUNTIME_COMPATIBILITY,
     output_table,
     read_json,
+    sha256,
 )
 from scgsim.palace import resolve_palace_result, write_result_summary
 
@@ -516,6 +517,36 @@ def test_a_changed_decision_of_a_failed_run_is_refused(failed, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_a_digest_that_is_no_sha256_is_refused(failed, tmp_path):
+    """The receipt and the record agree, and the summary would not be of its own schema."""
+    receipt, probe = failed.root / RETURNED_RECEIPT, failed.root / RUNTIME_COMPATIBILITY
+    originals = {path: path.read_bytes() for path in (receipt, probe)}
+
+    def spoil(record: dict) -> None:
+        record["observed_identity"]["executable_sha256"] = "bad-digest"
+
+    def record_again(payload: dict) -> None:
+        spoil(payload["runtime_compatibility"])
+        (entry,) = (
+            entry
+            for entry in payload["output_files"]
+            if entry["path"] == RUNTIME_COMPATIBILITY
+        )
+        entry.update(sha256=sha256(probe), bytes=probe.stat().st_size)
+
+    rewrite_json(probe, spoil)
+    rewrite_json(receipt, record_again)
+    try:
+        with pytest.raises(ValueError, match="executable_sha256 .* is not 64 hex"):
+            write_result_summary(
+                failed.root, tmp_path / "s.json", expected_handoff_id=failed.handoff_id
+            )
+    finally:
+        for path, content in originals.items():
+            path.write_bytes(content)
+    assert list(tmp_path.iterdir()) == []
+
+
 @pytest.mark.parametrize(
     ("field", "contradiction", "record"),
     [
@@ -541,9 +572,17 @@ def test_a_receipt_that_contradicts_a_record_beside_it_is_refused(
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("relative", [output_table("terminal-C"), NATIVE_METADATA])
+@pytest.mark.parametrize(
+    ("relative", "same"),
+    [
+        (output_table("terminal-C"), "same"),
+        (NATIVE_METADATA, "same"),
+        (output_table("terminal-C"), "iteration5/terminal-C.csv"),
+        (f"{OUTPUT_DIR}/iteration5/terminal-C.csv", "../iteration4/terminal-C.csv"),
+    ],
+)
 def test_a_file_replaced_by_a_link_to_the_same_content_is_the_same_file(
-    tmp_path, relative
+    tmp_path, relative, same
 ):
     """A tool that saves space does it after the run was read; only Palace's own links say something of a pass."""
     run = prepared_run(tmp_path)
@@ -551,8 +590,11 @@ def test_a_file_replaced_by_a_link_to_the_same_content_is_the_same_file(
     result = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
     result.write_summary(tmp_path / "before.json")
     file = run.root / relative
-    file.rename(file.with_name("same"))
-    file.symlink_to("same")
+    if same == "same":
+        shutil.copyfile(file, file.with_name(same))
+    assert (file.parent / same).read_bytes() == file.read_bytes()
+    file.unlink()
+    file.symlink_to(same)
     result.write_summary(tmp_path / "after.json")
     assert (tmp_path / "after.json").read_bytes() == (
         tmp_path / "before.json"

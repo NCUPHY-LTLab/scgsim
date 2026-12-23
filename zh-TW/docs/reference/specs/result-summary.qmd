@@ -179,7 +179,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | 欄位 | 意義 |
 |---|---|
 | `cause` | 下表中的一個詞 |
-| `exit_code` | 失敗的那一步的結束代碼：檢查、Palace，或把 Palace 的輸出寫入記錄檔的程式。它不會是 0；沒有任何一步以錯誤結束，或不知道 Palace 自己的代碼時，是 `null`。 |
+| `exit_code` | 失敗的那一步的結束代碼：檢查、Palace，或把 Palace 的輸出寫入記錄檔的程式。`convergence_stop` 一律給 Palace 的代碼，即使失敗的是監看收斂的程式。它不會是 0；沒有任何一步以錯誤結束，或不知道 Palace 自己的代碼時，是 `null`。 |
 | `explanation` | 用一句話說明原因 |
 
 : {tbl-colwidths="[24,76]"}

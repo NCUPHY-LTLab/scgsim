@@ -121,7 +121,7 @@ def returned_convergence(
             record a completed stop although the receipt says the solver was stopped at convergence.
     """
     ending = receipt.get("ending")
-    check_top_level(root / OUTPUT_DIR, ending, root)
+    _check_top_level(root, ending)
     plan = read_plan(root, handoff, problem)
     if plan is None:
         _check_undeclared(root, receipt, ending)
@@ -261,15 +261,13 @@ def check_recorded_ending(root: Path, receipt: dict[str, Any]) -> None:
         )
 
 
-def check_top_level(results: Path, ending: Any, root: Path) -> None:
-    """Refuse a top level that contradicts the receipt's ending, for every run with or without a plan.
-
-    ``results`` holds the tables, those of the run folder ``root`` or a copy of them.
-    """
+def _check_top_level(root: Path, ending: Any) -> None:
+    """Refuse a top level that contradicts the receipt's ending, for every run with or without a plan."""
+    results = root / OUTPUT_DIR
     state, reason = top_level_state(results)
     if ending == "solver_ended" and state in ("linked", "unfinished"):
         raise ValueError(
-            Declared(f"{root / OUTPUT_DIR}", RETURNED_RUN_FOLDER).refusal(
+            Declared(f"{results}", RETURNED_RUN_FOLDER).refusal(
                 f"is the folder of a solver ended during its adaptive loop ({reason}), and "
                 f"{RETURNED_RECEIPT} says the solver ended by itself"
             )
@@ -376,7 +374,6 @@ __all__ = [
     "SolverEnd",
     "check_passes",
     "check_recorded_ending",
-    "check_top_level",
     "ended_at_pass_limit",
     "inspected_end",
     "passes_allowed",
