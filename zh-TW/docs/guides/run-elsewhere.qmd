@@ -85,7 +85,7 @@ srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 - `executable` 會原樣寫進腳本，所以必須是執行腳本那台電腦上的命令。`"wrapper"` 時它是 `palace` 啟動腳本；`"binary"` 與 Slurm 時則是 Palace 程式本身（Palace 安裝目錄中的 `palace-<arch>.bin`）。
 - `direct-local` 的 `"binary"` 不會加上 MPI 啟動器，Palace 以單一行程執行。要在一台電腦上用多個行程，請用 `"wrapper"`。
-- 在 Slurm 下，由 `srun` 在作業內啟動 Palace 程式。Slurm 設定只接受 `"binary"`；`resources={"launcher": ...}` 可以換掉 `srun`；帶選項時一律寫成清單：`["srun", "--mpi=pmix"]`，因為字串會整個當成一個程式。`slurm-single-node` 需要 `nodes=1`；`slurm-multi-node` 至少要兩個節點，並要求 `mem` 或 `mem_per_cpu`。其他鍵，例如 `partition` 或 `account`，也會成為 `#SBATCH` 行。
+- 在 Slurm 下，由 `srun` 在作業內啟動 Palace 程式。Slurm 設定只接受 `"binary"`；`resources={"launcher": ...}` 可以換掉 `srun`。`slurm-single-node` 需要 `nodes=1`；`slurm-multi-node` 至少要兩個節點，並要求 `mem` 或 `mem_per_cpu`。其他鍵，例如 `partition` 或 `account`，也會成為 `#SBATCH` 行。
 - `setup_commands` 依序在 Palace 之前執行，從執行資料夾開始；任一條失敗，腳本就停止。命令可以切換到其他資料夾：最後一條執行完後，腳本會回到執行資料夾。
 - 這些數字依你的電腦或配額決定，SCGSim 不給建議值。[執行設定參考](../reference/specs/execution-profiles.qmd)列出每個鍵，並說明哪些設定實際執行過。
 

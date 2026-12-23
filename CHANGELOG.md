@@ -55,16 +55,6 @@ heading decides which number of the version rises:
 
 ### Fixed
 
-- Palace: `prepare_handoff()` refuses a Slurm `launcher` written as one string
-  with options, such as `"srun --mpi=pmix"`, and shows the list to write,
-  `["srun", "--mpi=pmix"]`. Before, the script looked for a program with that
-  whole name, so the job failed only after it had started on the cluster.
-- Palace: the first word of `launcher` is always the program. A path with a
-  `=`, such as `mpi=pmix/bin/srun`, was read as a variable, and Palace could
-  start without the launcher. To set a variable for the launcher, write
-  `["env", "NAME=value", "srun"]`; without `env` it reached the launcher only
-  in a run with neither a node check nor a declared convergence.
-  ([#413](https://github.com/NCUPHY-LTLab/scgsim/issues/413))
 - Palace: a Gmsh that finds its system libraries through `LD_LIBRARY_PATH` now
   also loads in the process that writes `palace.msh`. Before, this process did
   not get the variable, and the error did not name the missing library; it

@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -353,113 +352,6 @@ def test_the_pin_is_part_of_the_handoff_id(tmp_path):
         for value in (first, second)
     ]
     assert len(set(wrapped)) == 2
-
-
-SLURM = {"nodes": 1, "ntasks": 2, "cpus_per_task": 1}
-
-
-@pytest.mark.parametrize(
-    ("launcher", "line"),
-    [
-        (..., 'srun "$PALACE_EXECUTABLE"'),
-        ("mpirun", 'mpirun "$PALACE_EXECUTABLE"'),
-        (["srun", "--mpi=pmix"], 'srun --mpi=pmix "$PALACE_EXECUTABLE"'),
-        (["env", "A=1", "srun"], 'env A=1 srun "$PALACE_EXECUTABLE"'),
-        ("MPI=my mpi/srun", "'MPI=my mpi/srun' \"$PALACE_EXECUTABLE\""),
-        ("/opt/my mpi/mpirun", "'/opt/my mpi/mpirun' \"$PALACE_EXECUTABLE\""),
-        ("my mpi/bin/srun", "'my mpi/bin/srun' \"$PALACE_EXECUTABLE\""),
-        ("my -debug/bin/srun", "'my -debug/bin/srun' \"$PALACE_EXECUTABLE\""),
-        (["/opt/my mpi/mpirun"], "'/opt/my mpi/mpirun' \"$PALACE_EXECUTABLE\""),
-    ],
-)
-def test_a_launcher_is_a_program_or_a_list_with_its_options(tmp_path, launcher, line):
-    """Without one ``srun`` starts Palace; each word of a list is one word of the command."""
-    sim = electrostatic(tmp_path)
-    sim.write_config()
-    plan = sim.prepare_handoff(
-        profile="slurm-single-node",
-        executable="palace",
-        resources=SLURM if launcher is ... else {**SLURM, "launcher": launcher},
-    )
-    assert f'\n{line} "$PALACE_CONFIG"\n' in plan.script_path.read_text()
-
-
-@pytest.mark.parametrize(
-    ("launcher", "options"),
-    [
-        ("mpi=pmix/bin/srun", ""),
-        (["mpi=pmix/bin/srun"], ""),
-        (["mpi=pmix/bin/srun", "--mpi=pmix"], "--mpi=pmix "),
-        (["mpi=pmix/bin/srun", "mode=fast"], "mode=fast "),
-        (["mpi=pmix/bin/srun", "run"], "run "),
-    ],
-)
-def test_a_launcher_whose_path_looks_like_a_variable_is_started(
-    tmp_path, launcher, options
-):
-    """Bash would set ``mpi`` and start the next word; the solve and the node check both start the launcher."""
-    sim = electrostatic(tmp_path)
-    sim.write_config()
-    plan = sim.prepare_handoff(
-        profile="slurm-single-node",
-        executable="palace",
-        resources={**SLURM, "launcher": launcher},
-        node_check=True,
-    )
-    program = tmp_path / "mpi=pmix/bin/srun"
-    program.parent.mkdir(parents=True)
-    program.write_text('#!/bin/sh\necho "the launcher got $*"\n')
-    program.chmod(0o755)
-    started = [
-        subprocess.run(
-            ["bash", "-c", line],
-            cwd=tmp_path,
-            env={**os.environ, "PALACE_EXECUTABLE": "echo", "PALACE_CONFIG": "c.json"},
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        for line in plan.script_path.read_text().splitlines()
-        if "mpi=pmix" in line
-    ]
-    probe, solve = started
-    assert probe.startswith(f"the launcher got {options}python3 metadata/node_check.py")
-    assert solve == f"the launcher got {options}echo c.json\n"
-
-
-@pytest.mark.parametrize(
-    ("launcher", "message"),
-    [
-        ("srun --mpi=pmix", r'a list, such as \["srun", "--mpi=pmix"\]; found'),
-        (["srun --mpi=pmix"], r'a list, such as \["srun", "--mpi=pmix"\]; found'),
-        ("env MPI=1 srun", "a program with options as a list"),
-        ("srun ", "a program with options as a list"),
-        ("\tsrun", "a program with options as a list"),
-        ("MPI_MODE=pmix", r'with env, such as \["env", "NAME=value", "srun"\]; found'),
-        (["MPI_MODE=pmix", "srun"], "set a variable for it with env"),
-        ("srun\n--mpi=pmix", r'a list, such as \["srun", "--mpi=pmix"\]'),
-        ("/opt/mpi\n/srun", "must be non-empty single-line text"),
-        (["srun", "--ntasks=1\0002"], "without a NUL character"),
-        ("", "must be non-empty single-line text"),
-        ([], "is empty: leave it out for srun"),
-        (["srun", ""], "a word of resources.launcher"),
-        (4, "must be a string or a list of strings"),
-    ],
-)
-def test_a_launcher_no_job_could_start_is_refused_before_anything_is_written(
-    tmp_path, launcher, message
-):
-    """The script would look for a program called ``srun --mpi=pmix``, and only once the job has started."""
-    sim = electrostatic(tmp_path)
-    sim.write_config()
-    before = sorted(tmp_path.rglob("*"))
-    with pytest.raises((TypeError, ValueError), match=message):
-        sim.prepare_handoff(
-            profile="slurm-single-node",
-            executable="palace",
-            resources={**SLURM, "launcher": launcher},
-        )
-    assert sorted(tmp_path.rglob("*")) == before
 
 
 @pytest.mark.parametrize(

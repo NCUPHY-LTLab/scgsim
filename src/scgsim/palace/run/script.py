@@ -5,6 +5,7 @@ from __future__ import annotations
 import shlex
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
@@ -26,9 +27,11 @@ from scgsim.contracts.palace_run_folder import (
     PalacePin,
     solver_log,
 )
+from scgsim.refusal import Declared, found_text
 
 from .node_check import FAILED_EXIT_CODE, LAUNCH_TIMEOUT_S, START_DELAY_S
 from .settings import (
+    WHERE_HANDOFF_CALL,
     ExecutionSettings,
     positive_int,
     single_line,
@@ -172,15 +175,17 @@ def _solver_command(execution: ExecutionSettings) -> str:
 
 
 def _launcher(execution: ExecutionSettings) -> list[str]:
-    """The quoted words that start one process per rank: none for ``direct-local``, ``srun`` by default.
-
-    The first is a program, also when its path has a ``=``.  Without quotes Bash would set a variable by it and
-    start the next word, or Palace itself, while the node check starts the program.
-    """
-    words = [shlex.quote(word) for word in execution.launcher()]
-    if words and "=" in words[0] and not words[0].startswith("'"):
-        words[0] = f"'{words[0]}'"
-    return words
+    """The quoted launcher tokens that start one process per rank: none for ``direct-local``, ``srun`` by default."""
+    if execution.profile == "direct-local":
+        return []
+    launcher = launcher_tokens(execution.resources.get("launcher", ("srun",)))
+    if not launcher:
+        raise ValueError(
+            Declared("Slurm profile launcher", WHERE_HANDOFF_CALL).refusal(
+                f"must be non-empty: profile {execution.profile!r} got resources.launcher={execution.resources.get('launcher')!r}; pass a launcher such as ('srun',) or leave it out"
+            )
+        )
+    return [shlex.quote(item) for item in launcher]
 
 
 def _receipt_command(stage_arguments: str) -> str:
@@ -550,3 +555,24 @@ def _solver_lines(
         receipt_command,
         *exits,
     ]
+
+
+def launcher_tokens(value: Any) -> list[str]:
+    """Treat a launcher string as one executable token, never as characters."""
+    if isinstance(value, str):
+        return [single_line(value, "launcher")]
+    if not isinstance(value, Sequence):
+        raise TypeError(
+            Declared(
+                "resources.launcher must be a single string or a sequence of strings",
+                WHERE_HANDOFF_CALL,
+            ).refusal(found_text(type(value).__name__))
+        )
+    tokens = [single_line(item, "launcher token") for item in value]
+    if not tokens:
+        raise ValueError(
+            Declared(
+                "resources.launcher must be non-empty", WHERE_HANDOFF_CALL
+            ).refusal(found_text(list(value)))
+        )
+    return tokens
