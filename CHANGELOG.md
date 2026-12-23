@@ -16,6 +16,16 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.3.2
+
+### Fixed
+
+- Palace: `prepare_handoff()` refuses a Slurm `launcher` written as one string
+  with options, such as `"srun --mpi=pmix"`, and shows the list to write,
+  `["srun", "--mpi=pmix"]`. Before, the script looked for a program with that
+  whole name, so the job failed only after it had started on the cluster.
+  ([#413](https://github.com/NCUPHY-LTLab/scgsim/issues/413))
+
 ## 4.3.1
 
 ### Fixed

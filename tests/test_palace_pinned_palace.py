@@ -354,6 +354,57 @@ def test_the_pin_is_part_of_the_handoff_id(tmp_path):
     assert len(set(wrapped)) == 2
 
 
+SLURM = {"nodes": 1, "ntasks": 2, "cpus_per_task": 1}
+
+
+@pytest.mark.parametrize(
+    ("launcher", "line"),
+    [
+        (..., 'srun "$PALACE_EXECUTABLE"'),
+        ("mpirun", 'mpirun "$PALACE_EXECUTABLE"'),
+        (["srun", "--mpi=pmix"], 'srun --mpi=pmix "$PALACE_EXECUTABLE"'),
+        (["/opt/my mpi/mpirun"], "'/opt/my mpi/mpirun' \"$PALACE_EXECUTABLE\""),
+    ],
+)
+def test_a_launcher_is_a_program_or_a_list_with_its_options(tmp_path, launcher, line):
+    """Without one ``srun`` starts Palace; each word of a list is one word of the command."""
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+    plan = sim.prepare_handoff(
+        profile="slurm-single-node",
+        executable="palace",
+        resources=SLURM if launcher is ... else {**SLURM, "launcher": launcher},
+    )
+    assert f'\n{line} "$PALACE_CONFIG"\n' in plan.script_path.read_text()
+
+
+@pytest.mark.parametrize(
+    ("launcher", "message"),
+    [
+        ("srun --mpi=pmix", r"a list, \['srun', '--mpi=pmix'\]"),
+        ("/opt/my mpi/mpirun", "a path with a space as a list of one"),
+        ("", "must be non-empty single-line text"),
+        ([], "is empty: leave it out for srun"),
+        (["srun", ""], "a word of resources.launcher"),
+        (4, "must be a string or a list of strings"),
+    ],
+)
+def test_a_launcher_no_job_could_start_is_refused_before_anything_is_written(
+    tmp_path, launcher, message
+):
+    """The script would look for a program called ``srun --mpi=pmix``, and only once the job has started."""
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+    before = sorted(tmp_path.rglob("*"))
+    with pytest.raises((TypeError, ValueError), match=message):
+        sim.prepare_handoff(
+            profile="slurm-single-node",
+            executable="palace",
+            resources={**SLURM, "launcher": launcher},
+        )
+    assert sorted(tmp_path.rglob("*")) == before
+
+
 @pytest.mark.parametrize(
     ("style", "pin", "message"),
     [
