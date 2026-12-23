@@ -351,6 +351,26 @@ def test_a_changed_program_of_a_run_folder_is_named(repository, line, named):
     assert len(repository.problems()) == (0 if named else 1)
 
 
+def test_the_line_of_the_release_before_does_not_name_a_program_changed_again(
+    repository,
+):
+    """4.0.1 changed the program and named it; the pull request of 4.0.2 changes it again and does not."""
+    record = "scripts/carried_programs.json"
+    changelog = repository.root / "CHANGELOG.md"
+    repository.git("checkout", "--quiet", "develop")
+    repository.release("4.0.1", "Fixed")
+    text = changelog.read_text(encoding="utf-8")
+    named = text.replace("- ", "- `metadata/node_check.py` changed.\n- ", 1)
+    repository.write({record: '{"metadata/node_check.py": "2"}', "CHANGELOG.md": named})
+    repository.commit("Merge 4.0.1")
+    repository.git("checkout", "--quiet", "-B", "change")
+    repository.release("4.0.2", "Fixed")
+    assert repository.problems() == []
+    repository.write({record: '{"metadata/node_check.py": "3"}'})
+    (problem,) = repository.problems()
+    assert "changed after 4.0.1; name it in the section" in problem
+
+
 def test_the_version_must_be_above_the_latest_tag(repository):
     """A tag already made for 4.0.1 elsewhere leaves 4.0.1 taken."""
     repository.git("tag", "v4.0.1", "develop")

@@ -454,7 +454,9 @@ def check_carried_programs(
 ) -> list[Problem]:
     """Each program whose recorded SHA-256 this change alters is named, as `path`, in a section it adds.
 
-    A promotion can add the sections of more than one release, and the program may have changed in any of them.
+    The pull request of each release holds this for its own section, against the release before it.  A promotion of
+    more than one release only asks again whether any of their sections has the path; a base without the record, as
+    before the first promotion that brings it, asks nothing.
     The text is searched and no Markdown is read: this is against forgetting the line, not against hiding it.
     """
     fork = _git(root, "merge-base", base, "HEAD").strip()

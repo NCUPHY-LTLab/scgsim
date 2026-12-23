@@ -7,30 +7,24 @@ changed program in CHANGELOG.md.  A program also carries the text of the contrac
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
-from scgsim.contracts.palace_run_folder import (
-    CONVERGENCE_RUNNER,
-    NODE_CHECK_SCRIPT,
-    RECORDER,
-)
-from scgsim.palace.run import convergence_runner, node_check, returned_receipt
-from scgsim.palace.run.standalone_copy import standalone_text
+from palace_stop_support import prepared_run
+
+from scgsim.contracts.palace_run_folder import sha256
 
 RECORD = Path(__file__).parents[1] / "scripts/carried_programs.json"
 
 
-def test_the_record_holds_the_programs_a_run_folder_gets():
-    """Each program's text, as a handoff writes it into the run folder."""
+def test_the_record_holds_the_programs_a_run_folder_gets(tmp_path):
+    """A run with a declared convergence and the node check carries every program there is."""
+    folder = prepared_run(
+        tmp_path, profile="slurm-single-node", declare=True, node_check=True
+    ).root
     written = {
-        path: hashlib.sha256(standalone_text(module).encode()).hexdigest()
-        for path, module in (
-            (NODE_CHECK_SCRIPT, node_check),
-            (RECORDER, returned_receipt),
-            (CONVERGENCE_RUNNER, convergence_runner),
-        )
+        path.relative_to(folder).as_posix(): sha256(path)
+        for path in folder.rglob("*.py")
     }
     assert json.loads(RECORD.read_text("utf-8")) == written, (
         f"a program changed: write these SHA-256 into {RECORD.name}, and name the program in CHANGELOG.md"
