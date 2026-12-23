@@ -38,8 +38,8 @@ class RecordedPasses:
     """The returned passes in order, what each cost by its number, and the check of the declared convergence.
 
     The paths in ``folders`` are of the temporary folder, which is gone: their numbers and problems are to be used.
-    ``ends_with_final_solve`` says that the last one is a solve Palace did not refine after: its tables are whole
-    and at the top level.
+    ``ends_with_final_solve`` says that the last one is the solve at the top level, which Palace did not refine
+    after; whether its tables are complete is not looked at (``unfinished_run.final_solve_is_whole``).
     """
 
     folders: tuple[PassFolder, ...]

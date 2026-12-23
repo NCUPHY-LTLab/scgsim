@@ -46,9 +46,10 @@ from scgsim.palace.results.receipt_contract import (
     recorded_runtime_compatibility,
     validate_returned_state_agreement,
 )
-from scgsim.palace.results.resolve import read_resolved_run
+from scgsim.palace.results.resolve import read_resolved_run, read_result_tables
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.runtime_contract import check_observed_digests
+from scgsim.palace.results.tables import count_index_entries
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared, found_text
 
@@ -88,6 +89,25 @@ def read_returned_run(
         if receipt is not None and receipt.get("status") == "completed":
             return read_resolved_run(root, expected_handoff_id=expected_handoff_id)
         return _read_unfinished_run(root, receipt, expected_handoff_id)
+
+
+def final_solve_is_whole(run: UnfinishedRunData) -> bool:
+    """Whether the tables at the top level are read as those of a completed run: each is there with all its rows.
+
+    A run that failed after its solver had ended, for example on a full disk, may have lost some of them.
+    """
+    records = run.prepared
+    try:
+        read_result_tables(
+            run.run_dir,
+            records.problem,
+            count_index_entries(records.index_map),
+            records.config,
+            receipt=run.returned_receipt or {},
+        )
+    except (FileNotFoundError, TypeError, ValueError):
+        return False
+    return True
 
 
 def _read_unfinished_run(
@@ -169,4 +189,4 @@ def _check_recorded_state(
     )
 
 
-__all__ = ["UnfinishedRunData", "read_returned_run"]
+__all__ = ["UnfinishedRunData", "final_solve_is_whole", "read_returned_run"]

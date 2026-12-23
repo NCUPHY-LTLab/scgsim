@@ -103,7 +103,7 @@ def _checked_run(root: Path, expected_handoff_id: str) -> ResolvedRunData:
         passes_allowed(records.config),
     )
     records = _with_result_metadata(root, records, convergence.result_folder)
-    tables = _discover_results(
+    tables = read_result_tables(
         root,
         problem,
         index_counts,
@@ -215,7 +215,7 @@ def _with_result_metadata(
     return replace(records, palace_json=read_json(root / relative))
 
 
-def _discover_results(  # noqa: PLR0913 -- the tables, where they are, and what binds them
+def read_result_tables(  # noqa: PLR0913 -- the tables, where they are, and what binds them
     root: Path,
     problem: str,
     index_counts: dict[str, int],
@@ -439,4 +439,4 @@ def _check_cost(cost: PalaceCost) -> None:
         )
 
 
-__all__ = ["read_resolved_run"]
+__all__ = ["read_resolved_run", "read_result_tables"]

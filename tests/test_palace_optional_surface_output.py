@@ -67,7 +67,7 @@ def _record(root: Path) -> dict:
 
 def _read(root: Path, config: dict, surfaces: int = 0) -> dict:
     """Use the strict CSV discovery/validation boundary after identity validation."""
-    return resolve._discover_results(  # noqa: SLF001 -- exercise the strict table boundary
+    return resolve.read_result_tables(
         root,
         "Electrostatic",
         {"terminal": 1, "domain": 1, "lumped_port": 0, "surface": surfaces},

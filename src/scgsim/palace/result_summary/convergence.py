@@ -25,7 +25,10 @@ from scgsim.palace.results.recorded_passes import (
     read_recorded_passes,
 )
 from scgsim.palace.results.resolved_records import ResolvedRunData
-from scgsim.palace.results.unfinished_run import UnfinishedRunData
+from scgsim.palace.results.unfinished_run import (
+    UnfinishedRunData,
+    final_solve_is_whole,
+)
 from scgsim.refusal import internal
 
 from .null_reasons import NullReasons
@@ -142,7 +145,9 @@ def _stop_reason(
 def _palace_finished(run: UnfinishedRunData, returned: RecordedPasses | None) -> bool:
     """Whether Palace ended well by itself before the run failed, and its last solve is there to say which it was."""
     ended_well = run.failure is not None and run.failure.solver_exit_code == 0
-    return ended_well and returned is not None and returned.ends_with_final_solve
+    if not ended_well or returned is None or not returned.ends_with_final_solve:
+        return False
+    return final_solve_is_whole(run)
 
 
 def _unknown_limit(end: SolverEnd) -> str:

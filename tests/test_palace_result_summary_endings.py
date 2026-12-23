@@ -373,27 +373,35 @@ def test_a_log_that_could_not_be_written_gives_the_code_of_its_writer(
     )
 
 
-@pytest.mark.parametrize("last_solve", ["whole", "cut short"])
+@pytest.mark.parametrize(
+    ("solved", "lines", "listed", "reason"),
+    [
+        (3, None, 3, "ended_before_pass_limit"),
+        (3, 1, 2, "run_failed"),
+        (3, 2, 3, "run_failed"),
+        (1, 0, 1, "run_failed"),
+    ],
+    ids=["whole", "a header only", "a row missing", "no table"],
+)
 def test_a_log_that_could_not_be_written_keeps_an_early_end_of_palace(
-    tmp_path, last_solve
+    tmp_path, solved, lines, listed, reason
 ):
-    """Palace met its own tolerance at pass 3 of 6.  On a full disk its last table may have only a header."""
+    """Palace met its own tolerance before pass 6.  A full disk may cut its last table short, or leave none."""
     run = prepared_run(tmp_path, declare=False)
     schedule = tmp_path / "bin" / "palace.json"
-    rewrite_json(schedule, lambda plan: plan.update(passes=plan["passes"][:3]))
-    if last_solve == "cut short":
-        table = tmp_path / "solve" / "pass3" / "terminal-C.csv"
-        table.write_text(table.read_text().splitlines()[0] + "\n", encoding="utf-8")
+    rewrite_json(schedule, lambda plan: plan.update(passes=plan["passes"][:solved]))
+    table = tmp_path / "solve" / f"pass{solved}" / "terminal-C.csv"
+    if lines == 0:
+        table.unlink()
+    elif lines is not None:
+        kept = table.read_text(encoding="utf-8").splitlines(keepends=True)[:lines]
+        table.write_text("".join(kept), encoding="utf-8")
     write_failing_tee(tmp_path / "bin", call=2, code=1)
     assert run_script(run) != 0
     summary = summary_of(run, tmp_path)
     assert failure_of(summary) == ("output_capture_error", 1)
-    # Two passes are left of the one cut short, which are not where Palace stopped.
-    whole = last_solve == "whole"
-    assert len(summary["convergence"]["passes"]) == (3 if whole else 2)
-    assert summary["convergence"]["stop_reason"] == (
-        "ended_before_pass_limit" if whole else "run_failed"
-    )
+    assert len(summary["convergence"]["passes"]) == listed
+    assert summary["convergence"]["stop_reason"] == reason
 
 
 @pytest.mark.parametrize("refine_s", [[0.3] * 6, STOPPED_AFTER_4])
