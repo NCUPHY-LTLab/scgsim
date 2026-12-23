@@ -54,12 +54,13 @@ def check_nulls(summary: Any) -> None:
 def check_private(summary: Any, *folders: Path) -> None:
     """No text names the computer, the user or an absolute path, of these folders or of any other.
 
-    A name is looked for as a word, since a short user name may be part of one ("compatibility").
+    A name is looked for as a word, since a short user name may be part of one ("compatibility").  The user of
+    GitHub's computers, ``runner``, is also what the explanations call SCGSim's own program, so there only the home
+    folder tells.
     """
     forbidden = {
         str(Path.home()),
-        socket.gethostname(),
-        getpass.getuser(),
+        *({socket.gethostname(), getpass.getuser()} - {"runner"}),
         *(str(folder) for folder in folders),
         *(str(folder.resolve()) for folder in folders),
     }
