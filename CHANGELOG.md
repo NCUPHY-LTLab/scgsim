@@ -25,9 +25,9 @@ heading decides which number of the version rises:
   `["srun", "--mpi=pmix"]`. Before, the script looked for a program with that
   whole name, so the job failed only after it had started on the cluster.
 - Palace: the first word of `launcher` is always the program, for the node check
-  and for the solve, and the Slurm script starts it with `timeout` for both; the
-  solve has no time limit (`0`). Before, Bash
-  read a path with a `=`, such as `mpi=pmix/bin/srun`, as a variable, a name such
+  and for the solve. The Slurm script now starts a solve without a declared
+  convergence as it starts the node check, with `timeout`, here without a limit:
+  `timeout --foreground 0 srun ...`. Before, Bash read a path with a `=`, such as `mpi=pmix/bin/srun`, as a variable, a name such
   as `time` as its own word, and a name that a setup command had given to a shell
   function as that function, so the solve could start without the launcher. To set
   a variable for the launcher, write `["env", "NAME=value", "srun"]`; without

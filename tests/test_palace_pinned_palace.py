@@ -481,6 +481,7 @@ def test_the_node_check_and_the_solve_start_the_same_launcher(
         {"launcher": Path("/opt/mpi/mpirun")},
         {"time": timedelta(hours=1)},
         {"nice": float("inf")},
+        {"open_mode": 10**5000},
         {"partition": ["debug", "long"]},
         {"launcher": ["srun", None]},
         {"par\0tition": "debug"},
