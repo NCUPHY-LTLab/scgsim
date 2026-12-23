@@ -63,6 +63,22 @@ class OwnReport(GmshDefaultRecipe):
     version: ClassVar[str] = "own-report/1"
 
 
+@dataclass(frozen=True)
+class RepairedSizes(GlobalSizeRecipe):
+    """Sizes whose mesh is repaired, with the name or the version of the recipe that only reports."""
+
+    name: ClassVar[str] = GmshDefaultRecipe.name
+    version: ClassVar[str] = "repaired-sizes/1"
+
+
+@dataclass(frozen=True)
+class RenamedRepairedSizes(GlobalSizeRecipe):
+    """The same with the other one of the two."""
+
+    name: ClassVar[str] = "repaired-sizes"
+    version: ClassVar[str] = GmshDefaultRecipe.version
+
+
 class PlainSizes:
     """No dataclass, so the record has no parameter of it."""
 
@@ -136,6 +152,32 @@ def test_a_recipe_that_only_reports_repairs_nothing_under_another_name(
         manifest["meshing"]["stop"] = "clean"
 
     for change in (moved, refined, called_clean):
+        changed = repacked(package, tmp_path, change_json(MESH_MANIFEST, change))
+        assert changed.problems() == [(MESH_MANIFEST, "inconsistent_records")]
+
+
+@pytest.mark.parametrize("recipe", [RepairedSizes(5.0), RenamedRepairedSizes(5.0)])
+def test_a_repaired_mesh_can_have_half_the_identity_of_the_recipe_that_only_reports(
+    tmp_path, recipe
+):
+    """``mesh()`` repairs the mesh of a recipe by what it is derived from, whatever it is called."""
+    sim = with_recipe(tmp_path / "model", recipe, 0.3)
+    package = packed(sim, tmp_path / "input.tar.gz")
+    package.check()
+    meshing = json.loads(files_of(package)[MESH_MANIFEST])["meshing"]
+    assert meshing["stop"] == "clean"
+    assert meshing["rounds"] > 0 or meshing["linear_mesh"]["moved_nodes"] > 0
+
+
+def test_the_parameters_are_a_table(tmp_path):
+    """Also those of a recipe that has none, or whose names SCGSim cannot know."""
+    sim = with_recipe(tmp_path / "model", PlainSizes(), 0.01)
+    package = packed(sim, tmp_path / "input.tar.gz")
+    for parameters in (3.0, "sizes", [], None):
+
+        def change(manifest: Any, parameters: object = parameters) -> None:
+            manifest["meshing"]["recipe"]["parameters"] = parameters
+
         changed = repacked(package, tmp_path, change_json(MESH_MANIFEST, change))
         assert changed.problems() == [(MESH_MANIFEST, "inconsistent_records")]
 

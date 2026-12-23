@@ -71,14 +71,17 @@ def pin_of(host: SimpleNamespace, style: str, **changed: str) -> dict[str, str]:
     }
 
 
-def prepared(host: SimpleNamespace, name: str, style: str, pin) -> SimpleNamespace:
-    """The host's run prepared again in the folder ``name``, from its input package, with ``pin``."""
+def prepared(
+    host: SimpleNamespace, name: str, style: str, pin, setup: tuple[str, ...] = ()
+) -> SimpleNamespace:
+    """The host's run prepared again in the folder ``name``, from its input package, with ``pin`` and ``setup``."""
     package = host.run.sim.write_input_package(host.folder / f"{name}.input.tar.gz")
     plan = package.prepare_handoff(
         host.folder / name,
         profile="direct-local",
         executable=str(host.wrapper if style == "wrapper" else host.binary),
         resources={"processes": 1, "command_style": style},
+        setup_commands=setup,
         expected_palace=pin,
     )
     return run_of(host.run, plan)
@@ -148,6 +151,21 @@ def test_another_executable_is_never_started(host, style):
     assert sha256(executable) in found["problem"]
 
 
+@pytest.mark.parametrize("sourced", [True, False])
+def test_the_shell_options_of_a_setup_command_end_with_it(host, sourced):
+    """With ``set -e`` left on, the script would end at the refused Palace and write no receipt of it."""
+    options = "set -efC; shopt -s failglob nullglob; IFS=/; RECEIPT_EXIT=7"
+    if sourced:
+        settings = host.folder / "settings.sh"
+        settings.write_text(f"{options}\n")
+        options = f". {settings}"
+    pin = {"binary_sha256": OTHER}
+    refused_run(prepared(host, "job", "binary", pin, setup=(options,)))
+    # Of a solve, the settings change nothing either.
+    pinned = prepared(host, "p", "binary", pin_of(host, "binary"), setup=(options,))
+    assert run_script(pinned) == 0, pinned.log
+
+
 def test_a_missing_executable_is_refused(host):
     """A pin cannot be met by a file that is not there."""
     run = prepared(host, "job", "binary", {"binary_sha256": sha256(host.binary)})
@@ -185,6 +203,38 @@ def test_a_wrapper_that_announces_a_binary_elsewhere_solves_nothing(tmp_path):
     elsewhere.chmod(0o755)
     run = prepared(host, "job", "wrapper", pin_of(host, "wrapper"))
     assert "folder" in refused_run(run)["problem"]
+
+
+@pytest.mark.parametrize("profile", ["direct-local", "slurm-single-node"])
+def test_shell_options_of_the_environment_do_not_hide_the_refusal(
+    host, profile, monkeypatch
+):
+    """Bash takes options from ``SHELLOPTS`` and ``BASHOPTS``; with ``errexit`` it would end before the receipt."""
+    package = host.run.sim.write_input_package(host.folder / "input.tar.gz")
+    slurm = {"nodes": 1, "ntasks": 2, "cpus_per_task": 1}
+    resources = {"processes": 1, "command_style": "binary"}
+    runs = [
+        run_of(
+            host.run,
+            package.prepare_handoff(
+                host.folder / name,
+                profile=profile,
+                executable=str(host.binary),
+                resources=resources if profile == "direct-local" else slurm,
+                node_check=None if profile == "direct-local" else False,
+                expected_palace={"binary_sha256": sha256(palace)},
+            ),
+        )
+        for name, palace in (("other", host.wrapper), ("pinned", host.binary))
+    ]
+    (host.folder / "bin" / "srun").write_text(
+        f'#!/bin/sh\nwhile [ "$1" != "{host.binary}" ]; do shift; done\nexec "$@"\n'
+    )
+    (host.folder / "bin" / "srun").chmod(0o755)
+    monkeypatch.setenv("SHELLOPTS", "errexit:noclobber:noglob:pipefail")
+    monkeypatch.setenv("BASHOPTS", "failglob:nullglob")
+    refused_run(runs[0])
+    assert run_script(runs[1]) == 0, runs[1].log
 
 
 def test_a_launcher_starts_the_file_that_was_compared(host):

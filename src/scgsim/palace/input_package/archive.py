@@ -26,7 +26,7 @@ from typing import IO, Any
 from scgsim.contracts.palace_run_folder import canonical_json
 
 from .contents import PACKAGE_RECORD, PackageRecord, package_record
-from .problems import Problems
+from .problems import ProblemCode, Problems
 
 RECORDS_LIMIT = 64 << 20
 """The most bytes the JSON records of one package may have together, 64 MiB.  They are read into memory, so the
@@ -256,47 +256,81 @@ def listed_files(
 ) -> Iterator[ArchiveEntry]:
     """The entries after ``record`` that it lists, each compared with its line there once it is read.
 
-    An entry that is not listed, is there twice or is not a plain file is a problem and is skipped; so is a listed
-    file that is missing or whose bytes are others.
+    An entry that is not listed, is there twice, is not a plain file or has another size is a problem and is skipped,
+    so whoever writes the files to a disk writes no more than the record lists.  A listed file that is missing or
+    whose bytes are others is a problem too.
+
+    Raises:
+        _UnreadableArchiveError: the files are not in the order of the record, as SCGSim writes them, or what is
+            refused is larger than the records can be, which is not read through.
     """
     listed = {file["path"]: file for file in record["files"]}
-    left = dict(listed)
+    left, last, refused = dict(listed), "", 0
     for entry in entries:
         file = left.pop(entry.name, None)
-        if not entry.is_plain:
+        again = entry.name in listed or entry.name == PACKAGE_RECORD
+        if (refusal := _refusal(entry, file, again=again)) is not None:
+            problems.add(entry.name, *refusal)
+            refused += entry.size
+            _require_little_refused(refused)
+            continue
+        if entry.name < last:
+            raise _UnreadableArchiveError(
+                f"{entry.name} comes after {last}, and the files are in the order of their names"
+            )
+        last = entry.name
+        digest = hashlib.sha256()
+        yield replace(entry, blocks=_hashed(entry.blocks, digest))
+        for (
+            block
+        ) in entry.blocks:  # What the reader of this entry left, so it is refused.
+            digest.update(block)
+            refused += len(block)
+            _require_little_refused(refused)
+        found, stated = digest.hexdigest(), listed[entry.name]["sha256"]
+        if found != stated:
             problems.add(
                 entry.name,
-                "not_a_plain_file",
-                "is a link, a folder or an entry with an owner or a time, not a file as "
-                "sim.write_input_package() writes it",
+                "changed_file",
+                f"has the SHA-256 {found}, and {PACKAGE_RECORD} lists {stated}",
             )
-        elif file is None:
-            twice = entry.name in listed or entry.name == PACKAGE_RECORD
-            problems.add(
-                entry.name,
-                "duplicate_file" if twice else "unexpected_file",
-                "is in the archive twice"
-                if twice
-                else f"is not a file {PACKAGE_RECORD} lists",
-            )
-        else:
-            digest = hashlib.sha256()
-            yield replace(entry, blocks=_hashed(entry.blocks, digest))
-            for block in entry.blocks:
-                digest.update(block)  # What the reader of this entry left.
-            if (entry.size, digest.hexdigest()) != (file["bytes"], file["sha256"]):
-                problems.add(
-                    entry.name,
-                    "changed_file",
-                    f"has {entry.size} bytes with SHA-256 {digest.hexdigest()}, and {PACKAGE_RECORD} lists "
-                    f"{file['bytes']} bytes with {file['sha256']}",
-                )
     for path in left:
         problems.add(
             path,
             "missing_file",
             f"is listed in {PACKAGE_RECORD} and is not in the archive",
         )
+
+
+def _require_little_refused(refused: int) -> None:
+    if refused > RECORDS_LIMIT:
+        raise _UnreadableArchiveError(
+            f"what is refused in it has {refused:,} bytes or more, and nothing after that is read"
+        )
+
+
+def _refusal(
+    entry: ArchiveEntry, file: Mapping[str, Any] | None, *, again: bool
+) -> tuple[ProblemCode, str] | None:
+    """The problem that the header of ``entry`` shows; ``file`` is its line in the record, if it is still open."""
+    if not entry.is_plain:
+        return (
+            "not_a_plain_file",
+            "is a link, a folder or an entry with an owner or a time, not a file as "
+            "sim.write_input_package() writes it",
+        )
+    if file is None:
+        return (
+            ("duplicate_file", "is in the archive twice")
+            if again
+            else ("unexpected_file", f"is not a file {PACKAGE_RECORD} lists")
+        )
+    if entry.size != file["bytes"]:
+        return (
+            "changed_file",
+            f"has {entry.size} bytes, and {PACKAGE_RECORD} lists {file['bytes']}",
+        )
+    return None
 
 
 def _hashed(blocks: Iterator[bytes], digest: hashlib._Hash) -> Iterator[bytes]:

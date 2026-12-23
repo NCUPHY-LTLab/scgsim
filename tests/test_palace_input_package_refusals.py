@@ -9,6 +9,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import re
 import tarfile
 
 import pytest
@@ -26,6 +27,7 @@ from palace_input_package_support import (
     put,
     repacked,
     simulation,
+    state_contents,
     tarred,
 )
 
@@ -54,6 +56,35 @@ def packages(tmp_path_factory):
         problem: packed(simulation(problem, root / problem), root / f"{problem}.tar.gz")
         for problem in PROBLEMS
     }
+
+
+@pytest.mark.parametrize(
+    "moved",
+    [
+        pytest.param(lambda x, y, z: (-y, x, z), id="turned"),
+        pytest.param(lambda x, y, z: (x + 1.0, y, z), id="beside"),
+    ],
+)
+def test_a_mesh_elsewhere_than_its_geometry_is_refused(packages, tmp_path, moved):
+    """Groups, elements and edge lengths are the same, and the config has the port's direction from the geometry."""
+
+    def move_mesh(files: dict) -> None:
+        head, start, rest = files["palace.msh"].decode().partition("$Nodes\n")
+        count, *rows = rest.partition("$EndNodes")[0].splitlines()
+        nodes = [row.split() for row in rows]
+        places = [moved(*map(float, place)) for _, *place in nodes]
+        rows = [
+            f"{number} {x:.16g} {y:.16g} {z:.16g}\n"
+            for (number, *_), (x, y, z) in zip(nodes, places, strict=True)
+        ]
+        end = rest[rest.index("$EndNodes") :]
+        text = head + start + count + "\n" + "".join(rows) + end
+        files["palace.msh"] = text.encode()
+        state_contents(files)
+
+    (problem,) = repacked(packages["Driven"], tmp_path, move_mesh).refusal().problems
+    assert (problem["path"], problem["code"]) == (MESH_MANIFEST, "inconsistent_records")
+    assert "its triangles in the mesh have no corner at " in problem["message"]
 
 
 # ---- What the check refuses -----------------------------------------------------------------------------
@@ -97,21 +128,26 @@ def test_a_file_that_does_not_belong_is_refused_by_name(
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        (b"\n2 1 0 0\n", b"\n2 1 0 x\n"),
-        (b"\n2 1 0 0\n", b"\n2 1 0\n"),
-        (b"\n2 1 0 0\n", b"\n2 1 0 1e999\n"),
-        (b" 1 2 3 4\n", b" 1 2 3 41\n"),
+        (rb"(\n2 \S+ \S+) \S+\n", rb"\1 x\n"),
+        (rb"(\n2 \S+ \S+) \S+\n", rb"\1\n"),
+        (rb"(\n2 \S+ \S+) \S+\n", rb"\1 1e999\n"),
+        (rb" 1 2 3 4\n", rb" 1 2 3 9999\n"),
         # A line Palace passes over, and an element of another order than the rest.
-        (b"\n2.2 0 8\n", b"\n2.2 0 8\nby someone, in a folder\n"),
-        (b"\n49 4 2 1 2 1 2 3 4\n", b"\n49 11 2 1 2 1 2 3 4 5 6 7 8 9 10\n"),
+        (rb"\n2.2 0 8\n", rb"\n2.2 0 8\nby someone, in a folder\n"),
+        (
+            rb"(\n\d+) 4 (2 \d+ \d+ 1 2 3 4)\n",
+            rb"\1 11 \2 5 6 7 8 9 10\n",
+        ),
     ],
+    ids=["text", "two numbers", "too large", "no such node", "a line", "its order"],
 )
 def test_a_mesh_as_mesh_does_not_write_it_is_refused(packages, tmp_path, old, new):
     """Every record still counts as many nodes and elements; the job would fail, solve on another mesh or carry text."""
 
     def change(files: dict) -> None:
-        assert old in files["palace.msh"]
-        files["palace.msh"] = files["palace.msh"].replace(old, new, 1)
+        text, found = re.subn(old, new, files["palace.msh"], count=1)
+        assert found == 1
+        files["palace.msh"] = text
 
     package = repacked(packages["Driven"], tmp_path, change)
     assert package.problems() == [("palace.msh", "not_a_mesh")]
@@ -150,7 +186,10 @@ def test_a_file_that_is_not_as_listed_is_refused_by_name(packages, tmp_path):
     """A changed, a missing and an added file, with the record as it was, are found in one pass."""
     original = packages["Driven"]
     files = files_of(original)
-    files["palace.msh"] = files["palace.msh"].replace(b"4 0 0 1", b"4 0 0 9")
+    # A mesh with as many bytes, so only its hash tells.
+    files["palace.msh"] = re.sub(
+        rb"(\n1 \S+ \S+ \S*)\d\n", rb"\g<1>7\n", files["palace.msh"], count=1
+    )
     del files[INDEX_MAP]
     files["notes.txt"] = b"hello"
     archive = tmp_path / "changed.tar.gz"
@@ -160,6 +199,25 @@ def test_a_file_that_is_not_as_listed_is_refused_by_name(packages, tmp_path):
         ("notes.txt", "unexpected_file"),
         ("palace.msh", "changed_file"),
     ]
+
+
+def test_the_files_in_another_order_are_refused(packages, tmp_path):
+    """So one input package is one sequence of bytes; another program that packs the files has its own order."""
+    original = packages["Driven"]
+    files = files_of(original)
+    archive = tmp_path / "changed.tar.gz"
+    moved = tarfile.TarInfo("palace.msh")
+    moved.size = len(files["palace.msh"])
+    del files["palace.msh"]
+    tarred(archive, files)
+    content = gzip.decompress(archive.read_bytes())
+    first = 512 + -(-len(files[RECORD]) // 512) * 512  # The record and its header.
+    mesh = files_of(original)["palace.msh"]
+    entry = moved.tobuf(tarfile.GNU_FORMAT) + mesh + bytes(-len(mesh) % 512)
+    archive.write_bytes(gzipped(content[:first] + entry + content[first:]))
+    changed = Packed(archive, original.input_id)
+    assert changed.problems() == [("", "unreadable_archive")]
+    assert "in the order of their names" in str(changed.refusal())
 
 
 def test_another_package_than_the_expected_one_is_refused(packages):
@@ -228,6 +286,41 @@ def test_an_archive_with_anything_but_its_plain_files_is_refused(
     }
     assert (code or "not_a_plain_file") in {found for _, found in problems}
     assert list(tmp_path.iterdir()) == [archive]
+
+
+@pytest.mark.parametrize("name", ["notes.txt", "palace.msh"])
+def test_what_is_refused_is_not_read_through_when_it_is_large(packages, tmp_path, name):
+    """A header can state any size, and what follows it can be packed into a small part of that.
+
+    Here nothing follows it, which the check would find if it read on.
+    """
+    original = packages["Driven"]
+    files = files_of(original)
+    archive = tmp_path / "large.tar.gz"
+    tarred(archive, {path: files[path] for path in files if path != "palace.msh"})
+    whole = gzip.decompress(archive.read_bytes()).rstrip(b"\0")
+    whole += bytes(-len(whole) % tarfile.BLOCKSIZE)
+    header = member(name, size=1 << 40, mode=0o644).tobuf(tarfile.GNU_FORMAT)
+    archive.write_bytes(gzipped(whole + header))
+    code = "changed_file" if name == "palace.msh" else "unexpected_file"
+    large = Packed(archive, original.input_id)
+    assert large.problems() == [(name, code), ("", "unreadable_archive")]
+    assert "what is refused in it has 1,099,511,627,776 bytes" in str(large.refusal())
+
+
+def test_a_mesh_is_not_read_through_once_it_is_refused(packages, tmp_path):
+    """Its header agrees with the record, and its first line says it is no mesh; what is left is read up to a limit."""
+
+    def no_mesh(files: dict) -> None:
+        files["palace.msh"] = b"no mesh\n" + bytes(
+            archive_module.RECORDS_LIMIT + (1 << 21)
+        )
+
+    refused = repacked(packages["Driven"], tmp_path, no_mesh)
+    assert refused.problems() == [
+        ("palace.msh", "not_a_mesh"),
+        ("", "unreadable_archive"),
+    ]
 
 
 def test_bytes_that_are_no_complete_archive_are_refused(packages, tmp_path):
@@ -424,8 +517,8 @@ def test_the_record_has_one_form(packages, tmp_path):
         (json.dumps(record, sort_keys=True).encode(), "invalid_record"),
         (reordered, "invalid_record"),
         (text + b"\n", "invalid_record"),
-        (text.replace(b'"mesh_nodes":40', b'"mesh_nodes":4e1'), "invalid_record"),
-        (text.replace(b'"mesh_nodes":40', b'"mesh_nodes":NaN'), "invalid_json"),
+        (text.replace(b'"mesh_nodes":1050', b'"mesh_nodes":105e1'), "invalid_record"),
+        (text.replace(b'"mesh_nodes":1050', b'"mesh_nodes":NaN'), "invalid_json"),
         (text.replace(b"{", b'{"problem":"Eigenmode",', 1), "invalid_json"),
     ):
         assert other != text
@@ -567,5 +660,18 @@ def test_records_too_large_to_read_are_refused_by_their_header(
     monkeypatch.setattr(limit, together - 1)
     assert [code for _, code in package.problems()] == ["too_large"]
     assert f"would have {together:,} bytes" in str(package.refusal())
+    monkeypatch.undo()
+
+    # The record and the header agree on the size of the config, and nothing follows them.
+    record = json.loads(files[RECORD])
+    (config,) = (file for file in record["files"] if file["path"] == CONFIG)
+    config["bytes"] = 1 << 40
+    record = canonical_json(record)
+    header = member(CONFIG, size=1 << 40, mode=0o644).tobuf(tarfile.GNU_FORMAT)
+    tarred(tmp_path / "large.tar.gz", {RECORD: record})
+    whole = gzip.decompress((tmp_path / "large.tar.gz").read_bytes())
+    (tmp_path / "large.tar.gz").write_bytes(gzipped(whole[:-1024] + header))
+    large = Packed(tmp_path / "large.tar.gz", input_id_of({RECORD: record}))
+    assert large.problems() == [(CONFIG, "too_large")]
     monkeypatch.setattr(archive_module, "RECORDS_LIMIT", 100)
     assert package.problems() == [(RECORD, "too_large")]

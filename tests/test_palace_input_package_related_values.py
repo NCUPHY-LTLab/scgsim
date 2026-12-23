@@ -31,8 +31,9 @@ from scgsim.contracts.palace_run_folder import (
     MESH_MANIFEST,
     REUSED_MESH_RECORD,
 )
-from scgsim.meshing import GlobalSizeRecipe
+from scgsim.meshing import GlobalSizeRecipe, MesherOptions
 from scgsim.meshing.report import recipe_record
+from scgsim.palace.input_package.element_nodes import element_nodes
 
 OF_SILICON = {"film_thickness_m": 3e-9, "material_id": "Si"}
 
@@ -271,6 +272,45 @@ def test_a_mesh_below_the_threshold_is_of_the_recipe_that_only_reports(
     ):
         problems = with_meshing(reported, tmp_path, changed).problems()
         assert problems == [(MESH_MANIFEST, "inconsistent_records")], changed
+
+
+def test_the_reference_points_are_in_the_order_gmsh_numbers_the_nodes(tmp_path):
+    """A view of a mesh of order 3 looks up by them which node of a row goes where, so another order draws another shape."""
+    model = Model(mesh={"mesher": MesherOptions(geometry_order=3)})
+    sim = meshed("Eigenmode", "B", model, tmp_path / "model")
+    sim.write_config()
+    package = packed(sim, tmp_path / "input.tar.gz")
+    package.check()
+    for kind, dimension in ((0, 2), (1, 3)):
+
+        def swapped(
+            manifest: Any, kind: int = kind, dimension: int = dimension
+        ) -> None:
+            points = manifest["meshing"]["statistics"]["element_types"][kind][
+                "reference_coordinates"
+            ]
+            fifth, sixth = (
+                slice(at * dimension, (at + 1) * dimension) for at in (5, 6)
+            )
+            points[fifth], points[sixth] = points[sixth], points[fifth]
+
+        changed = repacked(package, tmp_path, change_json(MESH_MANIFEST, swapped))
+        assert changed.problems() == [(MESH_MANIFEST, "inconsistent_records")]
+
+
+@pytest.mark.parametrize("order", range(1, 11))
+@pytest.mark.parametrize(("family", "dimension"), [("Triangle", 2), ("Tetrahedron", 3)])
+def test_the_nodes_of_an_element_are_where_gmsh_has_them(family, dimension, order):
+    """The check has no Gmsh, so the order is written down again; Gmsh has these elements up to order 10."""
+    gmsh = pytest.importorskip("gmsh", reason="compares with Gmsh (extra: palace)")
+    gmsh.initialize(interruptible=False)
+    try:
+        code = gmsh.model.mesh.getElementType(family, order)
+        reference = gmsh.model.mesh.getElementProperties(code)[4]
+    finally:
+        gmsh.finalize()
+    nodes = [place for node in element_nodes(dimension, order) for place in node]
+    assert [place * order for place in reference] == pytest.approx(nodes, abs=1e-9)
 
 
 @pytest.mark.parametrize("kind", [0, 1], ids=["triangle", "tetrahedron"])

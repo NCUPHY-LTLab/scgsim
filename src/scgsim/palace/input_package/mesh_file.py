@@ -11,8 +11,8 @@ A file is read to its end, and nothing in it is passed over: a line is one that 
 what it says is taken into ``MeshContents`` or compared with the rest of the file (``closed_mesh``, and
 ``refined_mesh`` for one Palace saved).  A comment, a section, a value in a head or a row other than theirs is
 refused.  Two things are only read as numbers, because nothing in a package says what they must be: the coordinates
-of the nodes, but for what the refinement fixes in a mesh Palace saved, and the numbers Gmsh gives the elements,
-which Palace does not use.
+of the nodes, but for those at a vertex of the geometry (``mesh_records``) and what the refinement fixes in a mesh
+Palace saved, and the numbers Gmsh gives the elements, which Palace does not use.
 """
 
 from __future__ import annotations
@@ -52,9 +52,20 @@ class MeshGroup(NamedTuple):
     entities: frozenset[int] = frozenset()
 
 
+class MeshSurfaces(NamedTuple):
+    """The triangles in the surface groups of a mesh, of one Palace refined those it had before.
+
+    A row of ``triangles`` is the attribute of one and its corners, which are rows of ``places``, the coordinates of
+    the nodes.
+    """
+
+    places: np.ndarray = np.empty((0, 3))
+    triangles: np.ndarray = np.empty((0, 4), dtype=np.int32)
+
+
 class MeshContents(NamedTuple):
     """The nodes of a mesh file, None for one Palace saved, the tetrahedra that are solved, its physical groups by
-    dimension and attribute, and the order of its elements: 1 for straight ones.
+    dimension and attribute, the order of its elements, 1 for straight ones, and its surfaces.
 
     ``statistics`` are what a report shows of ``palace.msh`` (``mesh_statistics``), empty for a mesh Palace saved,
     of which a report shows nothing.
@@ -64,6 +75,7 @@ class MeshContents(NamedTuple):
     tetrahedra: int
     groups: Mapping[tuple[int, int], MeshGroup]
     order: int = 1
+    surfaces: MeshSurfaces = MeshSurfaces()
     statistics: Mapping[str, Any] = MappingProxyType({})
 
 
@@ -302,7 +314,7 @@ def _saved_mesh(lines: _Lines) -> MeshContents:
     surfaces = mesh.surfaces(np.delete(triangles, 1, axis=1))
     parents = lines.take(_PARENTS_HEAD)
     _require_hanging_nodes(lines, 0 if parents is None else int(parents[1]), mesh)
-    order = _require_places(lines, mesh)
+    order, places = _order_and_places(lines, mesh)
     if lines.take(_END) is None or not lines.at_end():
         raise ValueError("does not end where its nodes end")
     groups = {
@@ -310,7 +322,8 @@ def _saved_mesh(lines: _Lines) -> MeshContents:
         for dimension, counts in ((3, mesh.volumes()), (2, surfaces))
         for attribute, count in counts.items()
     }
-    return MeshContents(None, mesh.tetrahedra, groups, order)
+    before = MeshSurfaces(places, mesh.first_triangles)
+    return MeshContents(None, mesh.tetrahedra, groups, order, before)
 
 
 def _require_hanging_nodes(lines: _Lines, stated: int, mesh: RefinedMesh) -> None:
@@ -326,8 +339,8 @@ def _require_hanging_nodes(lines: _Lines, stated: int, mesh: RefinedMesh) -> Non
     )
 
 
-def _require_places(lines: _Lines, mesh: RefinedMesh) -> int:
-    """The order of the elements of ``mesh``: it has as many nodes, of three finite coordinates each."""
+def _order_and_places(lines: _Lines, mesh: RefinedMesh) -> tuple[int, np.ndarray]:
+    """The order of the elements of ``mesh`` and the coordinates of their corners, once each node has its three."""
     head = lines.take(_NODES_HEAD)
     if head is None:
         raise ValueError(
@@ -350,8 +363,9 @@ def _require_places(lines: _Lines, mesh: RefinedMesh) -> int:
         raise ValueError(
             f"has the coordinates of {nodes} nodes, and its elements, of order {order}, have {expected}"
         )
-    mesh.require_places(np.concatenate(corners), straight=order == 1)
-    return order
+    places = np.concatenate(corners)
+    mesh.require_places(places, straight=order == 1)
+    return order, places
 
 
 def _elements(lines: _Lines, stated: int) -> ElementRows:
@@ -452,6 +466,7 @@ class _MshReader:
         self._element_rows: dict[int, re.Pattern[bytes]] = {}
         self._mesh = ClosedMesh()
         self._places: list[np.ndarray] = []
+        self._triangles: list[np.ndarray] = []
         self._edges = {2: CornerEdges(), 3: CornerEdges()}
         self._named = np.empty(0, dtype=bool)
         self._corners = np.empty(0, dtype=bool)
@@ -531,6 +546,9 @@ class _MshReader:
         if found.total() > _MOST_ELEMENTS:
             raise ValueError(f"holds more than {_MOST_ELEMENTS} elements of one kind")
         self._edges[dimension].add(attributes, nodes[:, : dimension + 1])
+        if dimension == 2:
+            corners = numbers[:, _FIRST_NODE : _FIRST_NODE + 3] - 1
+            self._triangles.append(np.column_stack([numbers[:, _TAGS], corners]))
         return nodes
 
     def _require_nodes(self, rows: bytes) -> None:
@@ -561,14 +579,17 @@ class _MshReader:
         if not self._named.all():
             raise ValueError("has a node that no tetrahedron names")
         tetrahedra, groups = self._elements[3].total(), self._groups()
-        statistics = self._statistics(nodes, groups)
-        return MeshContents(nodes, tetrahedra, groups, self._order, statistics)
+        places = np.concatenate(self._places)
+        statistics = self._statistics(places, groups)
+        surfaces = MeshSurfaces(places, np.concatenate(self._triangles))
+        return MeshContents(
+            nodes, tetrahedra, groups, self._order, surfaces, statistics
+        )
 
     def _statistics(
-        self, nodes: int, groups: Mapping[tuple[int, int], MeshGroup]
+        self, places: np.ndarray, groups: Mapping[tuple[int, int], MeshGroup]
     ) -> dict[str, Any]:
         """What a report shows of the mesh, in the fields the mesh manifest states it in."""
-        places = np.concatenate(self._places)
         lengths = {
             (dimension, attribute): record
             for dimension, edges in self._edges.items()
@@ -580,7 +601,7 @@ class _MshReader:
         }
         codes = {dimension: _CODES[dimension][self._order - 1] for dimension in counts}
         return {
-            "node_count": nodes,
+            "node_count": len(places),
             "element_count": sum(counts.values()),
             "element_types": [
                 element_type(

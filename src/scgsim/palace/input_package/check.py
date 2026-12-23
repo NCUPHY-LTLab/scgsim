@@ -213,12 +213,8 @@ def _read_files(
                 problems.add(entry.name, "not_a_mesh", str(error))
         elif entry.name in known:
             if entry.size > room:
-                problems.add(
-                    entry.name,
-                    "too_large",
-                    too_large(RECORDS_LIMIT - room + entry.size),
-                )
-                continue
+                together = RECORDS_LIMIT - room + entry.size
+                problems.stop(entry.name, "too_large", too_large(together))
             room -= entry.size
             try:
                 records[entry.name] = json_object(b"".join(entry.blocks))

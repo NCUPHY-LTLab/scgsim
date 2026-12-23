@@ -168,9 +168,9 @@ def input_id_of(files: Mapping[str, bytes]) -> str:
 def tarred(
     archive: Path, files: Mapping[str, bytes], extra: Iterable[tarfile.TarInfo] = ()
 ) -> None:
-    """Write ``files``, as SCGSim writes them, and then the ``extra`` entries."""
+    """Write ``files``, as SCGSim writes them, the record first, and then the ``extra`` entries."""
     entries = []
-    for path, data in files.items():
+    for path, data in sorted(files.items(), key=lambda file: (file[0] != RECORD, file)):
         entry = tarfile.TarInfo(path)
         entry.size = len(data)
         entries.append((entry, data))
