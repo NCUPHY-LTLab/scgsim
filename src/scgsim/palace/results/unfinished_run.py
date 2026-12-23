@@ -13,7 +13,10 @@ from pathlib import Path
 from typing import Any
 
 from scgsim.contracts.palace_convergence import ConvergencePlan
-from scgsim.contracts.palace_run_folder import RETURNED_RECEIPT
+from scgsim.contracts.palace_run_folder import (
+    RETURNED_RECEIPT,
+    RUNTIME_COMPATIBILITY,
+)
 from scgsim.palace.results.artifacts import read_optional_json
 from scgsim.palace.results.convergence import (
     SolverEnd,
@@ -112,7 +115,7 @@ def _checked_unfinished_run(
         root, prepared.handoff_metadata, receipt
     )
     if receipt is not None:
-        _check_copied_records(root, receipt)
+        _check_copied_records(root, receipt, receipt_paths)
     check_handoff_files(root, prepared)
     return UnfinishedRunData(
         run_dir=root,
@@ -124,14 +127,20 @@ def _checked_unfinished_run(
     )
 
 
-def _check_copied_records(root: Path, receipt: dict[str, Any]) -> None:
-    """What the receipt repeats of a record beside it is what that record says; each is there only when it was made."""
+def _check_copied_records(
+    root: Path, receipt: dict[str, Any], receipt_paths: frozenset[str]
+) -> None:
+    """What the receipt repeats of a record beside it is what that record says; each is there only when it was made.
+
+    The solver's exit code is no such value: the receipt has the one the run script saw, which is the runner's when
+    the runner failed after Palace had ended.  The recorder fails such a run, and its diagnosis tells the two apart.
+    """
     if receipt.get("convergence_decision") is not None:
         verify_receipt_file_record(
             root, receipt["convergence_decision"], "convergence_decision"
         )
         check_recorded_ending(root, receipt)
-    if receipt.get("runtime_compatibility"):
+    if RUNTIME_COMPATIBILITY in receipt_paths or receipt.get("runtime_compatibility"):
         recorded_runtime_compatibility(receipt, root)
 
 

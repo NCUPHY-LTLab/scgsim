@@ -47,8 +47,9 @@ heading decides which number of the version rises:
 - Palace: the report of a failed run no longer blames Palace for a failure that
   was not its own. When a run was stopped at convergence and then failed because
   its log could not be written or an input had changed, the report said that
-  Palace had ended with an error; when the program that writes the log was
-  killed, it said that Palace had been killed.
+  Palace had ended with an error; when the program that writes the log or the
+  one that watches the convergence was killed, it said that Palace had been
+  killed.
   ([#387](https://github.com/NCUPHY-LTLab/scgsim/issues/387))
 - Palace: `resolve_palace_result()` refuses a run folder that changes while it
   is read, for example because it is still being copied. Before, a file could be

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
 
@@ -22,6 +22,7 @@ from scgsim.palace.results.artifacts import (
     extract_hash_map,
     require_receipt_file,
 )
+from scgsim.palace.results.convergence import recorded_decision
 from scgsim.palace.results.inspection_records import (
     CollectedSnapshots,
     FailureCategory,
@@ -351,7 +352,14 @@ def failure_diagnosis(
         if state.stage in ("solver", None)
         else None
     )
-    cause = _failure_cause(state, oom_evidence is not None, receipt.get("ending"))
+    # With a declared convergence the script sees the runner's exit code; the runner recorded Palace's own.
+    script_saw = state.solver_exit_code
+    decision = recorded_decision(root, receipt)
+    if decision is not None and decision.solver is not None:
+        state = replace(state, solver_exit_code=decision.solver.exit_code)
+    cause = _failure_cause(
+        state, oom_evidence is not None, receipt.get("ending"), script_saw
+    )
     if cause.category == "out_of_memory" and oom_evidence is not None:
         evidence.append(oom_evidence)
     if cause.category == "node_check":
@@ -388,9 +396,16 @@ _STOP_FAILURES = {
 
 
 def _failure_cause(
-    state: _ExecutionState, scheduler_oom: bool, ending: Any = None
+    state: _ExecutionState,
+    scheduler_oom: bool,
+    ending: Any,
+    script_saw: int | None,
 ) -> _FailureCause:
-    """Classify a failure: the checks before the solve, scheduler memory, the convergence runner, a kill, the solver, the capture."""
+    """Classify a failure: the checks before the solve, scheduler memory, a stop, a kill, the solver, the runner, the capture.
+
+    ``script_saw`` is the exit code of the solver step in the run script, which is Palace's own unless the
+    convergence runner failed after it had recorded how Palace ended.
+    """
     if state.stage == "node_check":
         return _FailureCause(
             "node_check",
@@ -443,6 +458,12 @@ def _failure_cause(
         return _FailureCause(
             "solver_error",
             f"The Palace solver exited with status {solver_exit_code}.",
+        )
+    if script_saw != state.solver_exit_code:
+        return _FailureCause(
+            "convergence_stop",
+            "The convergence runner recorded that Palace ended with status "
+            f"{state.solver_exit_code}, and then failed itself with status {script_saw}.",
         )
     if state.tee_exit_code != 0:
         return _FailureCause(

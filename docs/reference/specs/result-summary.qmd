@@ -24,11 +24,12 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 ```
 
 Both calls return the path. They do not replace a file that is there. With
-`max_bytes`, a file that would be larger is not written, and the error states
-its size and your limit; without it there is no limit. For a completed run both
-calls write the same file. `write_result_summary` also takes a run that failed:
-its file says [how it ended](#run) and holds no results. A run folder whose
-files were changed is refused, as `resolve_palace_result` refuses it.
+`max_bytes`, a whole number above 0, a file that would be larger is not
+written, and the error states its size and your limit; without it there is no
+limit. For a completed run both calls write the same file.
+`write_result_summary` also takes a run that failed: its file says
+[how it ended](#run) and holds no results. A run folder whose files were changed
+is refused, as `resolve_palace_result` refuses it.
 
 ## A real file {#example}
 
@@ -225,7 +226,7 @@ time to record it is `failed`.
 | `config_compatibility` | Palace refused the configuration, or it was not the Palace the run was prepared for | 78, or 4 for another Palace |
 | `out_of_memory` | Slurm reported that the job ran out of memory | Palace's |
 | `signal_killed` | Palace was killed from outside; running out of memory is a common reason and is not proven | 137 |
-| `convergence_stop` | The run was being stopped, or was told to stop, and did not end as a completed run; `stop_reason` says which | The one Palace ended with when it was stopped, 137 when it had to be killed; `null` for `reason_not_recorded` |
+| `convergence_stop` | The run was being stopped, or was told to stop, and did not end as a completed run, as `stop_reason` says; or the program that watches the convergence failed after Palace had ended | The one Palace ended with, 137 when it had to be killed; `null` when that was 0, or for `reason_not_recorded` |
 | `solver_error` | Palace ended with an error | Palace's |
 | `output_capture_error` | Palace's output could not be written to the log | That of the program that writes the log |
 | `unknown` | None of these: every step ended without an error, but an output is missing or an input changed while the run went on | `null` |

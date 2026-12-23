@@ -202,29 +202,36 @@ def ended_at_pass_limit(end: SolverEnd, last_pass: int | None) -> bool | None:
     return last_pass == end.passes_allowed
 
 
+def recorded_decision(
+    root: Path, receipt: dict[str, Any] | None
+) -> ConvergenceDecision | None:
+    """The runner's decision record, when the receipt binds it, its hash still matches and it can be read."""
+    record = receipt.get("convergence_decision") if receipt is not None else None
+    path = root / CONVERGENCE_DECISION
+    if (
+        not isinstance(record, dict)
+        or not path.is_file()
+        or record.get("sha256") != sha256(path)
+    ):
+        return None
+    try:
+        return ConvergenceDecision.from_payload(read_json(path))
+    except (TypeError, ValueError):
+        return None
+
+
 def inspected_end(
     root: Path, receipt: dict[str, Any] | None, passes_allowed: int | None
 ) -> SolverEnd:
     """How the solver of a returned folder ended, for the trust report of a folder that may be partial.
 
-    The ending is the receipt's; the pass the runner stopped after is the decision record's, read only when
-    the receipt binds it and its hash still matches.  Nothing is refused here: ``resolve_palace_result``
-    checks the record.
+    The ending is the receipt's; the pass the runner stopped after is the decision record's.  Nothing is
+    refused here: ``resolve_palace_result`` checks the record.
     """
     ending = receipt.get("ending") if receipt is not None else None
-    record = receipt.get("convergence_decision") if receipt is not None else None
-    path = root / CONVERGENCE_DECISION
-    stopped_after = None
-    if (
-        isinstance(record, dict)
-        and path.is_file()
-        and record.get("sha256") == sha256(path)
-    ):
-        try:
-            stop = ConvergenceDecision.from_payload(read_json(path)).stop
-        except (TypeError, ValueError):
-            stop = None
-        stopped_after = stop.after_pass if stop is not None else None
+    decision = recorded_decision(root, receipt)
+    stop = None if decision is None else decision.stop
+    stopped_after = None if stop is None else stop.after_pass
     return SolverEnd(
         ending if isinstance(ending, str) else None,  # type: ignore[arg-type]
         stopped_after,
@@ -241,15 +248,10 @@ def check_recorded_ending(root: Path, receipt: dict[str, Any]) -> None:
     record = receipt.get("convergence_decision")
     if not isinstance(record, dict) or record.get("present") is not True:
         return
-    stated: str | None = None
-    try:
-        decision = ConvergenceDecision.from_payload(
-            read_json(root / CONVERGENCE_DECISION)
-        )
-    except (TypeError, ValueError):
-        pass
-    else:
-        stated = None if decision.solver is None else decision.ending
+    decision = recorded_decision(root, receipt)
+    stated = None
+    if decision is not None and decision.solver is not None:
+        stated = decision.ending
     ending = receipt.get("ending")
     if ending != (stated or "not_recorded"):
         raise ValueError(

@@ -80,10 +80,11 @@ def read_recorded_passes(
 def _copy_recorded_tables(
     root: Path, copy: Path, output_files: Sequence[Mapping[str, Any]]
 ) -> None:
-    """Put the recorded tables and ``palace.json`` files of ``root`` into ``copy``, a link as a link.
+    """Put the recorded tables and ``palace.json`` files of ``root`` into ``copy``, Palace's links as links.
 
     Palace links the tables at the top level to those of the last pass while it refines, which tells them from the
-    tables of a solve of its own.
+    tables of a solve of its own.  A link to anything the receipt does not record is not Palace's: some tool put it
+    in the place of the file, whose content it has.
     """
     recorded = extract_hash_map(
         [dict(entry) for entry in output_files if entry.get("present") is True]
@@ -97,8 +98,11 @@ def _copy_recorded_tables(
         content = recorded_bytes(root, relative, entry)
         source, target = root / relative, copy / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        if source.is_symlink():
-            linked = confined_path(root, relative)
+        linked = confined_path(root, relative)
+        if (
+            source.is_symlink()
+            and linked.relative_to(root.resolve()).as_posix() in recorded
+        ):
             target.symlink_to(os.path.relpath(linked, source.parent.resolve()))
         else:
             target.write_bytes(content)

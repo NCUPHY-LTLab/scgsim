@@ -21,7 +21,7 @@ result.write_summary("launchers.json")
 result.write_summary("launchers-small.json", max_bytes=5_000_000)
 ```
 
-兩個呼叫都回傳路徑，也都不會取代已經存在的檔案。給了 `max_bytes` 時，超過大小的檔案不會寫出，錯誤訊息會寫明它的大小與你的上限；沒給就沒有上限。對完成的計算，兩個呼叫寫出相同的檔案。`write_result_summary` 也接受失敗的計算：檔案會說明[它如何結束](#run)，但沒有結果。檔案被改過的執行資料夾會被拒絕，和 `resolve_palace_result` 一樣。
+兩個呼叫都回傳路徑，也都不會取代已經存在的檔案。給了 `max_bytes`（大於 0 的整數）時，超過大小的檔案不會寫出，錯誤訊息會寫明它的大小與你的上限；沒給就沒有上限。對完成的計算，兩個呼叫寫出相同的檔案。`write_result_summary` 也接受失敗的計算：檔案會說明[它如何結束](#run)，但沒有結果。檔案被改過的執行資料夾會被拒絕，和 `resolve_palace_result` 一樣。
 
 ## 一份真實的檔案 {#example}
 
@@ -190,7 +190,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `config_compatibility` | Palace 拒絕了設定，或它不是這次計算指定的 Palace | 78；不是指定的 Palace 時是 4 |
 | `out_of_memory` | Slurm 回報作業用完了記憶體 | Palace 的代碼 |
 | `signal_killed` | Palace 被外部終止；常見原因是記憶體不足，但沒有證明 | 137 |
-| `convergence_stop` | 計算正在被停止，或收到停止的要求，但沒有以完成的計算結束；`stop_reason` 會說明是哪一種 | Palace 被停止時的結束代碼，必須強制終止時是 137；`reason_not_recorded` 時是 `null` |
+| `convergence_stop` | 計算正在被停止，或收到停止的要求，但沒有以完成的計算結束，`stop_reason` 會說明是哪一種；或是 Palace 已經結束，監看收斂的程式自己卻失敗了 | Palace 的結束代碼，必須強制終止時是 137；該代碼為 0，或 `reason_not_recorded` 時是 `null` |
 | `solver_error` | Palace 以錯誤結束 | Palace 的代碼 |
 | `output_capture_error` | Palace 的輸出無法寫入記錄檔 | 寫記錄檔的程式的代碼 |
 | `unknown` | 以上都不是：每一步都沒有錯誤，但缺少輸出檔，或輸入在計算期間改變了 | `null` |

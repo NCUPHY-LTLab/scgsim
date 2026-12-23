@@ -21,6 +21,7 @@ from palace_stop_support import (
     LONG_S,
     NEVER_SETTLES,
     SETTLES_AT_4,
+    decision_of,
     finish_script,
     prepared_run,
     rewrite_json,
@@ -33,6 +34,7 @@ from test_palace_pinned_palace import palace_on, pin_of, prepared
 
 from scgsim.contracts.palace_run_folder import (
     CONVERGENCE_DECISION,
+    CONVERGENCE_RUNNER,
     HANDOFF_METADATA,
     MESH,
     NATIVE_METADATA,
@@ -300,6 +302,32 @@ def test_a_runner_that_left_no_record_of_the_end_is_said(tmp_path):
     assert "watches the convergence" in no_code_reason(summary)
 
 
+@pytest.mark.parametrize(
+    ("palace", "failure"),
+    [(0, ("convergence_stop", None)), (2, ("solver_error", 2))],
+)
+def test_a_runner_killed_after_its_record_is_not_a_palace_that_was_killed(
+    tmp_path, palace, failure
+):
+    """The script sees the runner's 137, and the record beside it has the code Palace ended with."""
+    run = prepared_run(tmp_path, fail_after=2 if palace else None)
+    python = tmp_path / "bin" / "python3"
+    started = python.read_text(encoding="utf-8").replace("exec ", "")
+    python.write_text(
+        f'{started}code=$?\ncase "$*" in *{Path(CONVERGENCE_RUNNER).name}*) exit 137;; esac\n'
+        "exit $code\n",
+        encoding="utf-8",
+    )
+    assert run_script(run) == 137
+    assert decision_of(run).solver.exit_code == palace
+    summary = summary_of(run, tmp_path)
+    assert outcome(summary)[::2] == ("failed", "run_failed")
+    assert failure_of(summary) == failure
+    assert ("itself with status 137" in summary["run"]["failure"]["explanation"]) is (
+        palace == 0
+    )
+
+
 def test_a_palace_that_is_not_the_expected_one_gives_the_code_of_that_check(tmp_path):
     """The script exits 4 for another Palace than the one the handoff pins."""
     host = palace_on(tmp_path)
@@ -493,6 +521,7 @@ def test_a_changed_decision_of_a_failed_run_is_refused(failed, tmp_path):
     [
         ("ending", "runner_terminated", CONVERGENCE_DECISION),
         ("runtime_compatibility", {"observed_identity": {}}, RUNTIME_COMPATIBILITY),
+        ("runtime_compatibility", {}, RUNTIME_COMPATIBILITY),
     ],
 )
 def test_a_receipt_that_contradicts_a_record_beside_it_is_refused(
@@ -512,19 +541,22 @@ def test_a_receipt_that_contradicts_a_record_beside_it_is_refused(
     assert list(tmp_path.iterdir()) == []
 
 
-def test_a_table_replaced_by_a_link_to_the_same_content_does_not_hide_the_last_pass(
-    tmp_path,
+@pytest.mark.parametrize("relative", [output_table("terminal-C"), NATIVE_METADATA])
+def test_a_file_replaced_by_a_link_to_the_same_content_is_the_same_file(
+    tmp_path, relative
 ):
-    """A tool that saves space does it after the run was read: every byte is the recorded one."""
+    """A tool that saves space does it after the run was read; only Palace's own links say something of a pass."""
     run = prepared_run(tmp_path)
     assert run_script(run) == 0, run.log
     result = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
-    table = run.root / output_table("terminal-C")
-    table.rename(table.with_name("same.csv"))
-    table.symlink_to("same.csv")
-    with pytest.raises(ValueError, match="solver ended during its adaptive loop"):
-        result.write_summary(tmp_path / "s.json")
-    assert not (tmp_path / "s.json").exists()
+    result.write_summary(tmp_path / "before.json")
+    file = run.root / relative
+    file.rename(file.with_name("same"))
+    file.symlink_to("same")
+    result.write_summary(tmp_path / "after.json")
+    assert (tmp_path / "after.json").read_bytes() == (
+        tmp_path / "before.json"
+    ).read_bytes()
 
 
 def test_a_table_added_to_a_returned_pass_is_not_read(tmp_path):
