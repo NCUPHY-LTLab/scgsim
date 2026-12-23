@@ -93,25 +93,32 @@ gives the same script with `#SBATCH --nodes=2`, `--ntasks=64` and
 
 Every other key of `resources` becomes an `#SBATCH` line, as `time` does here,
 sorted by name, so the order you give them in changes neither the script nor
-the handoff ID;
-`launcher`, `command_style`, `threads` and `processes` are the script's own,
-and `output`, `error` and `open_mode` stay bound to the run's log.
+the handoff ID. A value is text or a number and is written as you give it:
+`sbatch` needs quotes around one with a space, such as
+`"chdir": "'/scratch/my run'"`. `launcher`, `command_style`, `threads` and
+`processes` are the script's own, and `output`, `error` and `open_mode` stay
+bound to the run's log.
+
 Submit the script with `sbatch`. `srun` is the launcher, so the Slurm profiles
 take the Palace binary and `command_style="binary"`; the wrapper is refused
 there. Set another launcher with `launcher`: a string for a program alone, or a
-list for one with options, such as `"launcher": ["srun", "--mpi=pmix"]`. The
-string, or the first word of the list, is the program: its name or its path. The
-script starts it with `timeout`, for the node check with a limit and for the
-solve without one (`0`). So both start the same program from `PATH`, never a
-shell function of that name that a setup command defined. A launcher script of
-your own begins with a `#!` line. A word with a `/` is taken as a path as it is, spaces included, so
-`"/usr/bin/srun --mpi=pmix"` is not refused and fails when the job starts. To
-set a variable for the launcher, begin the list with `env`:
-`["env", "NAME=value", "srun"]`. The launcher has to start `ntasks` processes.
-SCGSim cannot tell that from its words: without `srun`, `["env", "NAME=value"]`
-starts Palace as one process. The [node check](#node-check) counts the processes
-and stops such a job before the solve; on `slurm-single-node`, turn it on with
-`node_check=True`.
+list for one with options, such as `"launcher": ["srun", "--mpi=pmix"]`.
+
+- **The string, or the first word of the list, is the program:** its name or its
+  path. A word with a `/` is taken as a path as it is, spaces included, so
+  `"/usr/bin/srun --mpi=pmix"` is not refused and fails when the job starts.
+- **The script starts it with `timeout`,** for the node check with a limit and for
+  the solve without one (`0`). So both start the same program from `PATH`, never a
+  shell function of that name that a setup command defined. Define no function
+  with the name of a command the script uses itself, such as `timeout`.
+- **A launcher script of your own** begins with a `#!` line.
+- **To set a variable for the launcher,** begin the list with `env`:
+  `["env", "NAME=value", "srun"]`.
+- **The launcher has to start `ntasks` processes.** SCGSim cannot tell that from
+  its words: without `srun`, `["env", "NAME=value"]` starts Palace as one process.
+  The [node check](#node-check) counts the processes and stops such a job before
+  the solve; on `slurm-single-node`, turn it on with `node_check=True`.
+
 `OMP_NUM_THREADS` is `cpus_per_task` unless you give `threads`. The executable,
 launcher and setup commands must suit the target host; SCGSim does not guess an
 MPI setup.

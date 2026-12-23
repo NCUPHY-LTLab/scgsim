@@ -35,8 +35,8 @@ heading decides which number of the version rises:
   declared convergence.
 - Palace: `prepare_handoff()` checks every value of `resources` before it removes
   the files of an earlier run in the same folder. Before, a refused `threads`,
-  `processes` or `#SBATCH` value left that run without its results and logs. A
-  `pathlib.Path` is taken as its text; before, it stopped the call halfway.
+  `processes` or `#SBATCH` value, or a `pathlib.Path`, left that run without its
+  results and logs.
   ([#413](https://github.com/NCUPHY-LTLab/scgsim/issues/413))
 
 ## 4.3.2

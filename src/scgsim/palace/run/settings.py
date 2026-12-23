@@ -8,7 +8,6 @@ through it.
 from __future__ import annotations
 
 import math
-import os
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -217,16 +216,14 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
 
 
 def _text_or_number(value: Any, field: str) -> str | int | float:
-    """``value`` as the script and the handoff's JSON records can both hold it; a path becomes its text."""
-    if isinstance(value, os.PathLike):
-        value = os.fspath(value)
+    """``value``, which the script and the handoff's JSON records can both hold."""
     if isinstance(value, str):
         return single_line(value, field)
     if isinstance(value, int | float) and math.isfinite(value):
         return value
     raise TypeError(
         Declared(field, WHERE_HANDOFF_CALL).refusal(
-            f"must be text, a path or a number, {found_text(value)}"
+            f"must be text or a number, {found_text(value)}"
         )
     )
 
@@ -375,17 +372,19 @@ def positive_int(value: Any, field: str) -> int:
 
 
 def single_line(value: str, field: str) -> str:
-    """Require non-empty single-line text for a shell or resource field, without a NUL, which a shell leaves out."""
+    """Require non-empty single-line text for a shell or resource field.
+
+    A shell leaves a NUL out, and the script, which is UTF-8, cannot hold a surrogate: Python's stand-in for a byte
+    of a file name that is no text.
+    """
     if (
         not isinstance(value, str)
         or not value.strip()
-        or "\n" in value
-        or "\r" in value
-        or "\0" in value
+        or re.search("[\n\r\0\ud800-\udfff]", value)
     ):
         raise ValueError(
             Declared(f"{field}", WHERE_HANDOFF_CALL).refusal(
-                "must be non-empty single-line text without a NUL character"
+                "must be non-empty single-line text without a NUL character or a byte that is no text"
             )
         )
     return value

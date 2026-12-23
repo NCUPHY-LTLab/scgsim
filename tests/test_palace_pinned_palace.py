@@ -11,7 +11,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -373,8 +372,6 @@ SLURM = {"nodes": 1, "ntasks": 2, "cpus_per_task": 1}
         ("my -debug/bin/srun", "'my -debug/bin/srun'"),
         (["/opt/my mpi/mpirun"], "'/opt/my mpi/mpirun'"),
         ("-mpi/bin/srun", "./-mpi/bin/srun"),
-        (Path("/opt/mpi/mpirun"), "/opt/mpi/mpirun"),
-        ((Path("/opt/mpi/mpirun"), "-np", "2"), "/opt/mpi/mpirun -np 2"),
     ],
 )
 def test_a_launcher_is_a_program_or_a_list_with_its_options(tmp_path, launcher, words):
@@ -436,7 +433,7 @@ def launch_lines(folder: Path, launcher: object) -> tuple[str, str]:
 
 
 @pytest.mark.skipif(
-    not sys.platform.startswith("linux"), reason="the node check starts it with timeout"
+    shutil.which("timeout") is None, reason="the script starts both with timeout"
 )
 @pytest.mark.parametrize(
     ("launcher", "options"),
@@ -471,6 +468,9 @@ def test_the_node_check_and_the_solve_start_the_same_launcher(
         {"partition": "debug\0"},
         {"open_mode": "append\0"},
         {"mem": None},
+        {"chdir": Path("/scratch/run")},
+        {"chdir": "/scratch/\udcff"},
+        {"launcher": Path("/opt/mpi/mpirun")},
         {"time": timedelta(hours=1)},
         {"partition": ["debug", "long"]},
         {"launcher": ["srun", None]},
@@ -498,19 +498,6 @@ def test_a_refused_resource_leaves_an_earlier_run_as_it_is(tmp_path, refused):
     assert after == before
 
 
-def test_a_path_among_the_resources_is_its_text(tmp_path):
-    """The script and the handoff id are those of the same path given as text."""
-    sim = electrostatic(tmp_path)
-    sim.write_config()
-    settings = {"profile": "slurm-single-node", "executable": "palace"}
-    plans = [
-        sim.prepare_handoff(**settings, resources={**SLURM, "chdir": folder})
-        for folder in (Path("/scratch/run"), "/scratch/run")
-    ]
-    assert plans[0].handoff_id == plans[1].handoff_id
-    assert "\n#SBATCH --chdir=/scratch/run\n" in plans[1].script_path.read_text()
-
-
 @pytest.mark.parametrize(
     ("launcher", "message"),
     [
@@ -529,7 +516,7 @@ def test_a_path_among_the_resources_is_its_text(tmp_path):
         ("", "must be non-empty single-line text"),
         ([], "is empty: leave it out for srun"),
         (["srun", ""], "a word of resources.launcher"),
-        ({"srun": "--mpi=pmix"}, "must be text, a path or a number"),
+        ({"srun": "--mpi=pmix"}, "must be text or a number"),
         (4, "must be non-empty single-line text"),
     ],
 )
