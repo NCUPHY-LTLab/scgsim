@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from palace_convergence_support import meshed
 
 from scgsim.geometry.source.surface_epr_specs import normalize_surface_epr_specs
 from scgsim.palace import EigenmodeSim, ElectrostaticSim
@@ -126,13 +128,39 @@ def test_a_config_input_refuses_an_unchosen_amr_pass_limit(problem):
 
 def test_problem_settings_refuse_where_built_and_name_the_setter():
     """The mode controls and the boundary policies are checked by their records."""
-    with pytest.raises(ValueError, match=r"set_eigenmode\(num_modes=\.\.\.\)"):
+    with pytest.raises(
+        ValueError, match=r"set_eigenmode\(num_modes=\.\.\., target=\.\.\.\)"
+    ):
         EigenmodeSettings(num_modes=0)
     with pytest.raises(ValueError, match=r"set_eigenmode\(target=\.\.\.\)"):
         EigenmodeSettings(target_hz=-1.0)
     with pytest.raises(ValueError, match="unassigned_conductor_policy='error'"):
         ElectrostaticSettings(exterior_boundary_policy="ground")
     assert EigenmodeSettings(target_hz=5, tolerance=1).target_hz == 5.0
+
+
+def test_an_eigenmode_config_needs_a_target_frequency(tmp_path):
+    """Palace refuses a config without one: ``write_config()`` says so first, and leaves no file behind."""
+    sim = meshed(EigenmodeSim(), tmp_path)
+    sim.set_numerical(amr_max_passes=0)
+    sim.set_eigenmode(num_modes=2)
+    before = sorted(tmp_path.rglob("*"))
+    with pytest.raises(ValueError, match=r"set_eigenmode\(target=\.\.\.\), in hertz"):
+        sim.write_config()
+    assert sorted(tmp_path.rglob("*")) == before
+
+    sim.set_eigenmode(num_modes=2, target=3e9)
+    config = json.loads(sim.write_config().read_text(encoding="utf-8"))
+    assert config["Solver"]["Eigenmode"]["Target"] == 3.0
+
+    # Each call sets every setting: one for more modes or saved fields gives the target again.
+    sim.set_eigenmode(num_modes=4, target=3e9, save=2)
+    config = json.loads(sim.write_config().read_text(encoding="utf-8"))
+    solver = config["Solver"]["Eigenmode"]
+    assert (solver["N"], solver["Target"], solver["Save"]) == (4, 3.0, 2)
+    sim.set_eigenmode(num_modes=4, save=2)
+    with pytest.raises(ValueError, match="give the target again in each later call"):
+        sim.write_config()
 
 
 def test_the_setters_store_the_named_values():

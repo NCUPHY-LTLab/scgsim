@@ -298,6 +298,7 @@ def test_the_model_and_surface_epr_rows_are_the_ones_eigenmode_writes(
     eigenmode_sim = meshed(
         monkeypatch, tmp_path, plan, route=route, simulation=EigenmodeSim
     )
+    eigenmode_sim.set_eigenmode(target=5e9)
     eigenmode_sim.set_numerical(amr_max_passes=0)
     eigenmode = json.loads(eigenmode_sim.write_config().read_text(encoding="utf-8"))
     dielectric = driven["Boundaries"]["Postprocessing"]["Dielectric"]

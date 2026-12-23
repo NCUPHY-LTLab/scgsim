@@ -1,6 +1,6 @@
 """The saved mode fields of a resolved Eigenmode run: each mode's complex electric field, bound to its tables.
 
-An Eigenmode run prepared with ``set_eigenmode(save=N)`` saves the fields of its first N modes, as ``eig.csv``
+An Eigenmode run prepared with ``set_eigenmode(target=..., save=N)`` saves the fields of its first N modes, as ``eig.csv``
 numbers them, m = 1 to N (fewer when Palace reports fewer).  Palace writes mode m as cycle m of its
 ``eigenmode`` ParaView collection, with the real and imaginary parts of the electric field (``E_real``,
 ``E_imag``) at the amplitude Palace normalized the mode to, unit energy in its own units, and at the phase
@@ -71,8 +71,8 @@ DOMAIN_COLLECTION = "eigenmode"
 _CALL = "eigenmode_fields"
 _WHERE_FIELD = "the mode passed to EigenmodeFieldSet.field"
 _WHERE_SAVE = (
-    "the run the fields were read from: prepare it with set_eigenmode(save=N) and run it with a Palace that "
-    "writes ParaView files"
+    "the run the fields were read from: prepare it with set_eigenmode(target=..., save=N) and run it with a "
+    "Palace that writes ParaView files"
 )
 _COMPONENTS = {"E_real": 3, "E_imag": 3}
 """The point fields a mode's cycle must hold, with their numbers of components."""
@@ -248,7 +248,7 @@ def _saved_cycles(
     if save == 0:
         return (
             f"{FIELD_ABSENT}the run saved no field (Solver.Eigenmode.Save 0); prepare it with "
-            "set_eigenmode(save=N)",
+            "set_eigenmode(target=..., save=N)",
             {},
         )
     if not writes_paraview_fields(dict(config)):

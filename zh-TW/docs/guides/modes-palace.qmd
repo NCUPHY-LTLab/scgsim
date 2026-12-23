@@ -166,7 +166,7 @@ $$
 ## 可以調整的設定 {#build-the-real-backend-inputs}
 
 - **網格。** `sim.set_mesh(...)` 設定第一個網格，與電容計算相同（[網格與元素階數](capacitance-palace.qmd#mesh-controls)）。`mesh()` 之後，`sim.mesh_summary()` 還會在求解前估計所選元素階數下的未知數個數。
-- **更多模態。** `set_eigenmode(num_modes=...)` 會在 `target`（單位 Hz）以上找更多模態；之後 `ModeFrequency(modes=[1, 2])` 會同時檢查兩個模態。
+- **更多模態。** `set_eigenmode(num_modes=2, target=3e9)` 會在 3 GHz 以上找兩個模態；之後 `ModeFrequency(modes=[1, 2])` 會同時檢查兩個模態。`target` 要再寫一次，因為每次呼叫都會重設它的全部設定。
 - **外邊界。** 真空區域的外表面不給邊界條件，在 Palace 的本徵模態求解器中這等於理想磁導體（PMC）。HFSS 在其 Region 表面設定的 Perfect H 是同一個條件。
 - **把金屬當成薄片。** 在 `mesh()` 之前呼叫 `sim.set_route("A")`，與電容計算相同（[把金屬當成薄片](capacitance-palace.qmd#select-the-geometry-approximation-and-build-inputs)）。
 - []{#port-as-a-load}**把埠當成負載。** 帶電阻的集總元件（例如 `LumpedElement(sheet, resistance_ohm=50.0)`）或 `LumpedPort` 是負載：模態經由它損耗能量，所以 Palace 的 Q 是有載 Q。結果的 `external` 群組給出每個這類埠所占的損耗，即它的耦合 1/Q：

@@ -97,7 +97,7 @@ class EigenmodeSettings:
         ):
             raise ValueError(
                 Declared(
-                    "num_modes must be a positive integer: call set_eigenmode(num_modes=...)",
+                    "num_modes must be a positive integer: call set_eigenmode(num_modes=..., target=...)",
                     _WHERE_EIGENMODE_SETTINGS,
                 ).refusal(found_text(self.num_modes))
             )
