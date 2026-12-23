@@ -17,6 +17,7 @@ from scgsim.contracts.palace_run_folder import RETURNED_RECEIPT
 from scgsim.palace.results.artifacts import read_optional_json
 from scgsim.palace.results.convergence import (
     SolverEnd,
+    check_recorded_ending,
     inspected_end,
     passes_allowed,
     read_plan,
@@ -38,7 +39,10 @@ from scgsim.palace.results.inspection import (
     verify_receipt_file_record,
 )
 from scgsim.palace.results.inspection_records import PalaceFailureDiagnosis
-from scgsim.palace.results.receipt_contract import validate_returned_state_agreement
+from scgsim.palace.results.receipt_contract import (
+    recorded_runtime_compatibility,
+    validate_returned_state_agreement,
+)
 from scgsim.palace.results.resolve import read_resolved_run
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
@@ -107,10 +111,8 @@ def _checked_unfinished_run(
     receipt_paths = validate_inspection_receipt(
         root, prepared.handoff_metadata, receipt
     )
-    if receipt is not None and receipt.get("convergence_decision") is not None:
-        verify_receipt_file_record(
-            root, receipt["convergence_decision"], "convergence_decision"
-        )
+    if receipt is not None:
+        _check_copied_records(root, receipt)
     check_handoff_files(root, prepared)
     return UnfinishedRunData(
         run_dir=root,
@@ -120,6 +122,17 @@ def _checked_unfinished_run(
         convergence_plan=read_plan(root, prepared.handoff_metadata, prepared.problem),
         solver_end=inspected_end(root, receipt, passes_allowed(prepared.config)),
     )
+
+
+def _check_copied_records(root: Path, receipt: dict[str, Any]) -> None:
+    """What the receipt repeats of a record beside it is what that record says; each is there only when it was made."""
+    if receipt.get("convergence_decision") is not None:
+        verify_receipt_file_record(
+            root, receipt["convergence_decision"], "convergence_decision"
+        )
+        check_recorded_ending(root, receipt)
+    if receipt.get("runtime_compatibility"):
+        recorded_runtime_compatibility(receipt, root)
 
 
 def _check_recorded_state(

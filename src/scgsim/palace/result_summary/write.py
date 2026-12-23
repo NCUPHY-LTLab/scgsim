@@ -36,7 +36,7 @@ def write_result_summary(
     ``result.write_summary(path)`` writes.  A run that failed gives a summary that says how it ended, without
     physics.  So does a folder without a record of an end, whose ``run.status`` is ``not_recorded``: a job that was
     cancelled before its script could record it leaves such a folder, and so does one that has not run.
-    ``max_bytes`` is the most the file may have; there is no limit by default.  The file is complete when the call
+    ``max_bytes``, a whole number above 0, is the most the file may have; there is no limit by default.  The file is complete when the call
     returns; on a file system without hard links, a program that watches the folder can see it before that.
 
     Raises:

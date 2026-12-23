@@ -49,7 +49,13 @@ def recorded(result: ResolvedPalaceResult) -> ResolvedPalaceResult:
                 "handoff_id": receipt.handoff_id,
                 "source_revisions": {"scgsim": version("scgsim")},
             },
-            returned_receipt={"execution_stage": "solver", "solver_invoked": True},
+            returned_receipt={
+                "execution_stage": "solver",
+                "solver_invoked": True,
+                "status": receipt.status,
+                "ending": receipt.ending,
+                "output_files": receipt.output_files,
+            },
         ),
     )
 

@@ -176,16 +176,16 @@ def _returned_passes(
 ) -> RecordedPasses | None:
     """The passes the run returned with the check of ``plan``; None for a run without a receipt to vouch for them."""
     if isinstance(run, ResolvedRunData):
-        records, output_files = run.provenance, run.returned_receipt.output_files
-    elif run.returned_receipt is None:
-        return None
+        records, receipt = run.provenance, run.provenance.returned_receipt
     else:
-        records, output_files = run.prepared, run.returned_receipt["output_files"]
+        records, receipt = run.prepared, run.returned_receipt
+    if receipt is None:
+        return None
     return read_recorded_passes(
         run.run_dir,
         records.handoff_metadata["problem"],
         records.config,
-        output_files,
+        receipt,
         plan,
     )
 

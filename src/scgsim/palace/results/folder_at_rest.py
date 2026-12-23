@@ -2,14 +2,13 @@
 
 A reader opens the files of a run folder more than once: to compare them with the receipt, and to read each table,
 log and record.  A folder that is still being copied back, or copied over once more, could give one state to the
-comparison and another to the reading.  ``folder_at_rest`` looks at every file before and after, so one rule holds
-for all of them and no reader needs its own.
+comparison and another to the reading.  ``folder_at_rest`` looks at the whole folder before and after, so one rule
+holds for every file and no reader needs its own.
 """
 
 from __future__ import annotations
 
 import os
-import stat
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,69 +17,61 @@ from scgsim.contracts.palace_run_folder import LOGS_DIR, OUTPUT_DIR, RETURNED_RE
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared
 
-type _Identity = tuple[int, ...]
-
 
 @contextmanager
 def folder_at_rest(root: Path) -> Generator[None]:
-    """Refuse what was read inside the ``with`` when a file of the run folder ``root`` changed meanwhile.
+    """Refuse what was read inside the ``with`` when anything in the run folder ``root`` changed meanwhile.
 
-    A file that is added counts only when it is the receipt.  The results and logs of a folder without a receipt
-    are left out: its solver may be writing them, and nothing is read from them.
+    The results and logs of a folder without a receipt are left out: its solver may be writing them, and nothing is
+    read from them.
 
     Raises:
-        ValueError: a file was changed, replaced or removed, or the receipt arrived.
+        ValueError: a file or a folder was added, changed, replaced or removed, also when the old one is back.
     """
     ended = (root / RETURNED_RECEIPT).exists()
-    before = _files(root, with_output=ended)
+    before = _state(root, with_output=ended)
     yield
-    after = _files(root, with_output=ended)
+    after = _state(root, with_output=ended)
     changed = [
         path
-        for path in sorted({*before, RETURNED_RECEIPT})
+        for path in sorted({*before, *after})
         if before.get(path) != after.get(path)
     ]
     if changed:
+        # A folder changes with what is in it, so the last one is the file, when a file changed.
         raise ValueError(
             Declared(f"run folder {root}", RETURNED_RUN_FOLDER).refusal(
-                f"changed while it was read ({changed[0]}): wait until nothing writes to it, then call again"
+                f"changed while it was read ({changed[-1]}): wait until nothing writes to it, then call again"
             )
         )
 
 
-def _files(root: Path, *, with_output: bool) -> dict[str, _Identity]:
-    """What tells each file, link and folder under ``root`` from one put in its place; hidden ones are left out."""
+def _state(root: Path, *, with_output: bool) -> dict[str, tuple[int, ...]]:
+    """What tells each file, link and folder from ``root`` down from one put in its place, by its path.
+
+    The change time does, also when the size and the modification time are the old ones: writing, renaming and
+    replacing all set it, and no program can set it back.
+    """
     output = {Path(OUTPUT_DIR).parts[0], LOGS_DIR}
-    found: dict[str, _Identity] = {}
+    paths = [root]
     for folder, folders, files in os.walk(root):
-        here = Path(folder)
-        folders[:] = [
-            name
-            for name in folders
-            if not name.startswith(".")
-            and (with_output or here != root or name not in output)
-        ]
-        for name in [*folders, *files]:
-            try:
-                status = (here / name).lstat()
-            except FileNotFoundError:
-                continue
-            if not name.startswith("."):
-                found[(here / name).relative_to(root).as_posix()] = _identity(status)
+        if folder == str(root) and not with_output:
+            folders[:] = [name for name in folders if name not in output]
+        paths.extend(Path(folder, name) for name in (*folders, *files))
+    found: dict[str, tuple[int, ...]] = {}
+    for path in paths:
+        try:
+            status = path.lstat()
+        except FileNotFoundError:
+            continue
+        found[path.relative_to(root).as_posix()] = (
+            status.st_mode,
+            status.st_ino,
+            status.st_size,
+            status.st_mtime_ns,
+            status.st_ctime_ns,
+        )
     return found
-
-
-def _identity(status: os.stat_result) -> _Identity:
-    """A changed or replaced file has another change time, also when its size and modification time are the old ones."""
-    if stat.S_ISDIR(status.st_mode):
-        return (status.st_mode, status.st_ino)
-    return (
-        status.st_mode,
-        status.st_ino,
-        status.st_size,
-        status.st_mtime_ns,
-        status.st_ctime_ns,
-    )
 
 
 __all__ = ["folder_at_rest"]

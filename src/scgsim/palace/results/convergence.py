@@ -121,7 +121,7 @@ def returned_convergence(
             record a completed stop although the receipt says the solver was stopped at convergence.
     """
     ending = receipt.get("ending")
-    _check_top_level(root, ending)
+    check_top_level(root / OUTPUT_DIR, ending, root)
     plan = read_plan(root, handoff, problem)
     if plan is None:
         _check_undeclared(root, receipt, ending)
@@ -232,13 +232,42 @@ def inspected_end(
     )
 
 
-def _check_top_level(root: Path, ending: Any) -> None:
-    """Refuse a top level that contradicts the receipt's ending, for every run with or without a plan."""
-    results = root / OUTPUT_DIR
+def check_recorded_ending(root: Path, receipt: dict[str, Any]) -> None:
+    """Refuse a receipt whose ending is not the one the runner's decision record states, for a run that failed.
+
+    The recorder takes the ending from that record; one that was not completed, or cannot be read, gives
+    ``not_recorded``.  The caller has compared the record with the hash the receipt binds it by.
+    """
+    record = receipt.get("convergence_decision")
+    if not isinstance(record, dict) or record.get("present") is not True:
+        return
+    stated: str | None = None
+    try:
+        decision = ConvergenceDecision.from_payload(
+            read_json(root / CONVERGENCE_DECISION)
+        )
+    except (TypeError, ValueError):
+        pass
+    else:
+        stated = None if decision.solver is None else decision.ending
+    ending = receipt.get("ending")
+    if ending != (stated or "not_recorded"):
+        raise ValueError(
+            Declared(f"{CONVERGENCE_DECISION} in {root}", RETURNED_RUN_FOLDER).refusal(
+                f"states the ending {stated or 'not_recorded'!r}, and {RETURNED_RECEIPT} states {ending!r}"
+            )
+        )
+
+
+def check_top_level(results: Path, ending: Any, root: Path) -> None:
+    """Refuse a top level that contradicts the receipt's ending, for every run with or without a plan.
+
+    ``results`` holds the tables, those of the run folder ``root`` or a copy of them.
+    """
     state, reason = top_level_state(results)
     if ending == "solver_ended" and state in ("linked", "unfinished"):
         raise ValueError(
-            Declared(f"{results}", RETURNED_RUN_FOLDER).refusal(
+            Declared(f"{root / OUTPUT_DIR}", RETURNED_RUN_FOLDER).refusal(
                 f"is the folder of a solver ended during its adaptive loop ({reason}), and "
                 f"{RETURNED_RECEIPT} says the solver ended by itself"
             )
@@ -344,6 +373,8 @@ __all__ = [
     "ReturnedConvergence",
     "SolverEnd",
     "check_passes",
+    "check_recorded_ending",
+    "check_top_level",
     "ended_at_pass_limit",
     "inspected_end",
     "passes_allowed",

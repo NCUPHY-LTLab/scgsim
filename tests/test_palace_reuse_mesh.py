@@ -773,4 +773,9 @@ def test_a_reused_mesh_record_the_handoff_did_not_seal_is_refused(
         resolve_palace_result(
             child.handoff.run_dir, expected_handoff_id=child.handoff.handoff_id
         )
+    record.unlink()
+    with pytest.raises(FileNotFoundError, match=f"missing: .*{record.name}"):
+        resolve_palace_result(
+            child.handoff.run_dir, expected_handoff_id=child.handoff.handoff_id
+        )
     shutil.rmtree(tmp_path / "child")

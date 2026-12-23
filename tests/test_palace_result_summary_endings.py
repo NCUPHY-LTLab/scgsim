@@ -39,6 +39,7 @@ from scgsim.contracts.palace_run_folder import (
     OUTPUT_DIR,
     RETURNED_RECEIPT,
     RUN_METADATA,
+    RUNTIME_COMPATIBILITY,
     output_table,
     read_json,
 )
@@ -485,6 +486,45 @@ def test_a_changed_decision_of_a_failed_run_is_refused(failed, tmp_path):
     finally:
         path.write_bytes(original)
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("field", "contradiction", "record"),
+    [
+        ("ending", "runner_terminated", CONVERGENCE_DECISION),
+        ("runtime_compatibility", {"observed_identity": {}}, RUNTIME_COMPATIBILITY),
+    ],
+)
+def test_a_receipt_that_contradicts_a_record_beside_it_is_refused(
+    failed, tmp_path, field, contradiction, record
+):
+    """The receipt repeats how the solver ended and which Palace was found; the summary would state either."""
+    path = failed.root / RETURNED_RECEIPT
+    original = path.read_bytes()
+    rewrite_json(path, lambda receipt: receipt.update({field: contradiction}))
+    try:
+        with pytest.raises(ValueError, match=Path(record).name):
+            write_result_summary(
+                failed.root, tmp_path / "s.json", expected_handoff_id=failed.handoff_id
+            )
+    finally:
+        path.write_bytes(original)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_table_replaced_by_a_link_to_the_same_content_does_not_hide_the_last_pass(
+    tmp_path,
+):
+    """A tool that saves space does it after the run was read: every byte is the recorded one."""
+    run = prepared_run(tmp_path)
+    assert run_script(run) == 0, run.log
+    result = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    table = run.root / output_table("terminal-C")
+    table.rename(table.with_name("same.csv"))
+    table.symlink_to("same.csv")
+    with pytest.raises(ValueError, match="solver ended during its adaptive loop"):
+        result.write_summary(tmp_path / "s.json")
+    assert not (tmp_path / "s.json").exists()
 
 
 def test_a_table_added_to_a_returned_pass_is_not_read(tmp_path):

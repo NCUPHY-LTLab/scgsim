@@ -27,7 +27,7 @@ from scgsim.contracts.palace_run_folder import (
     confined_path,
 )
 from scgsim.palace.results.artifacts import extract_hash_map, recorded_bytes
-from scgsim.palace.results.convergence import check_passes
+from scgsim.palace.results.convergence import check_passes, check_top_level
 from scgsim.palace.results.inspection_records import AmrPassSnapshot
 from scgsim.palace.results.snapshots import collect_amr_passes
 from scgsim.palace.results.tables import configured_mode_count
@@ -49,18 +49,24 @@ def read_recorded_passes(
     root: Path,
     problem: str,
     config: dict[str, Any],
-    output_files: Sequence[Mapping[str, Any]],
+    receipt: Mapping[str, Any],
     plan: ConvergencePlan | None,
 ) -> RecordedPasses:
-    """Read the passes of the run folder ``root``; ``output_files`` are the entries of its receipt.
+    """Read the passes of the run folder ``root`` that its ``receipt`` records.
+
+    The top level of a completed run was held to the ending of the receipt when the run was read.  It is again here,
+    so the last pass cannot drop out because a table was since replaced by a link to the same content.
 
     Raises:
         FileNotFoundError: a table or a ``palace.json`` the receipt records is not there.
-        ValueError: one of them is not, byte for byte, the one recorded.
+        ValueError: one of them is not, byte for byte, the one recorded, or the top level contradicts
+            the ending of a completed run.
     """
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         copy = Path(temporary)
-        _copy_recorded_tables(root, copy, output_files)
+        _copy_recorded_tables(root, copy, receipt["output_files"])
+        if receipt["status"] == "completed":
+            check_top_level(copy / OUTPUT_DIR, receipt["ending"], root)
         collected = collect_amr_passes(
             copy, problem, None, None, mode_count=configured_mode_count(config)
         )

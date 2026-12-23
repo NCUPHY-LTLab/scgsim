@@ -64,6 +64,15 @@ def write_the_same_time(root: Path) -> None:
     os.utime(root / TABLE, ns=(status.st_atime_ns, status.st_mtime_ns))
 
 
+def exchange_the_folder(root: Path) -> None:
+    """The results of another run stand in for a moment; no file in the folder itself is touched."""
+    results, kept = root / OUTPUT_DIR, root.parent / "kept"
+    results.rename(kept)
+    results.mkdir()
+    results.rmdir()
+    kept.rename(results)
+
+
 def turn_into_a_link(root: Path) -> None:
     """The table becomes a link to a copy of itself."""
     (root / TABLE).rename(root / OUTPUT_DIR / "copy.csv")
@@ -76,26 +85,17 @@ def turn_into_a_link(root: Path) -> None:
         (replace_and_put_back, TABLE),
         (write_the_same_time, TABLE),
         (turn_into_a_link, TABLE),
+        (exchange_the_folder, OUTPUT_DIR),
+        (lambda root: (root / "metadata/new.json").touch(), "metadata/new.json"),
         (lambda root: (root / "logs/palace.log").unlink(), "logs/palace.log"),
         (lambda root: (root / RETURNED_RECEIPT).unlink(), RETURNED_RECEIPT),
     ],
 )
-def test_a_change_of_a_file_is_refused_and_named(folder, change, named):
+def test_a_change_is_refused_and_named(folder, change, named):
     """Its size, its time and even its content may be the old ones when the reading ends."""
     with pytest.raises(ValueError, match=CHANGED) as refusal, folder_at_rest(folder):
         change(folder)
     assert f"({named})" in str(refusal.value)
-
-
-def test_a_new_file_is_no_change_unless_it_is_the_receipt(folder):
-    """A file the user puts there is not read; the receipt says that the run has ended."""
-    receipt = folder / RETURNED_RECEIPT
-    with folder_at_rest(folder):
-        (folder / "my-notes.txt").write_text("x", encoding="utf-8")
-        (folder / ".hidden").write_text("x", encoding="utf-8")
-    receipt.unlink()
-    with pytest.raises(ValueError, match=CHANGED), folder_at_rest(folder):
-        receipt.write_text("{}", encoding="utf-8")
 
 
 def test_the_output_of_a_solver_that_may_be_running_is_left_out(folder):
@@ -171,9 +171,12 @@ def test_another_run_s_log_cannot_give_the_cause(tmp_path, monkeypatch):
 
 
 @runs_the_script
-@pytest.mark.parametrize("becomes", ["other content", "a link"])
+@pytest.mark.parametrize(
+    ("becomes", "message"),
+    [("other content", CHANGED), ("a link", "ended during its adaptive loop")],
+)
 def test_a_pass_that_changes_while_the_summary_is_made_is_refused(
-    tmp_path, monkeypatch, becomes
+    tmp_path, monkeypatch, becomes, message
 ):
     """The last table is replaced right after it was compared, as a copy that starts again would do it."""
     run = prepared_run(tmp_path)
@@ -192,6 +195,6 @@ def test_a_pass_that_changes_while_the_summary_is_made_is_refused(
         return content
 
     monkeypatch.setattr(recorded_passes, "recorded_bytes", read_then_replace)
-    with pytest.raises(ValueError, match=CHANGED):
+    with pytest.raises(ValueError, match=message):
         result.write_summary(tmp_path / "s.json")
     assert not (tmp_path / "s.json").exists()

@@ -251,8 +251,9 @@ although Palace itself does not end with 0 when it is stopped.
 
 The verdict and the reason are two things. A run that solved every pass its
 limit allows has `stop_reason` `pass_limit_reached`, and its verdict can be any
-of the three. Show both: a capacitance from a `not_converged` or `not_declared`
-run is a number whose change nobody checked
+of the three. Show both. In a `not_converged` run the capacitance was still
+changing by more than your criteria allow, or they had not held for enough
+passes; in a `not_declared` run nobody checked whether it was still changing
 ([what to keep with a number](../../guides/convergence-and-reports.qmd#interpret-for-scq-use)).
 
 ### Why a run stopped {#stop-reasons}

@@ -127,7 +127,7 @@ class ResolvedPalaceResult(ResolvedRunData):
         The file's format is ``scgsim.palace.result-summary.v1``: where the run came from, whether it converged,
         its results in SI units and what it cost, with the numbers of ``electrostatic_result()``,
         ``epr_result()`` or ``driven_result()`` digit for digit.  A file that is there is not replaced.
-        ``max_bytes`` is the most the file may have: a larger summary is refused with its size and nothing is
+        ``max_bytes``, a whole number above 0, is the most the file may have: a larger summary is refused with its size and nothing is
         written.  The file is complete when the call returns; on a file system without hard links, a program that
         watches the folder can see it before that.  ``write_result_summary`` writes the summary of a run that failed.
 

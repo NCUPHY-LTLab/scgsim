@@ -263,11 +263,12 @@ def _sealed_record(
     sealed = _sealed_hashes(handoff).get(relative)
     if sealed is None and not path.is_file():
         return None
-    if sealed is None or not path.is_file() or sha256(path) != sealed:
+    if sealed is not None:
+        require_file(path)
+    if sealed is None or sha256(path) != sealed:
         raise ValueError(
             Declared(f"{relative} in {root}", RETURNED_RUN_FOLDER).refusal(
-                f"is not the record {HANDOFF_METADATA} sealed (present: {path.is_file()}, sealed: "
-                f"{sealed is not None})"
+                f"is not the record {HANDOFF_METADATA} sealed (sealed: {sealed is not None})"
             )
         )
     return read_json(path)

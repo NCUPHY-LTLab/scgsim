@@ -359,7 +359,7 @@ def _validate_completed_runtime(
     if declared_palace_identity.get("config_compatibility_probe") is None:
         return
     _validate_solver_stage(receipt_payload, output_map)
-    runtime_compatibility = _recorded_runtime_compatibility(receipt_payload, root)
+    runtime_compatibility = recorded_runtime_compatibility(receipt_payload, root)
     validate_runtime_compatibility(
         runtime_compatibility, declared_palace_identity, root=root
     )
@@ -407,7 +407,7 @@ def _validate_solver_stage(receipt_payload: Any, output_map: Any) -> None:
         )
 
 
-def _recorded_runtime_compatibility(receipt_payload: Any, root: Path) -> dict[str, Any]:
+def recorded_runtime_compatibility(receipt_payload: Any, root: Path) -> dict[str, Any]:
     """The receipt's runtime-compatibility record, which must equal the artifact in the run folder."""
     runtime_compatibility = expect_mapping(
         receipt_payload.get("runtime_compatibility"),

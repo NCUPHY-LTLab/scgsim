@@ -213,7 +213,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 : {tbl-colwidths="[32,68]"}
 
-判定與原因是兩件事。求解完上限允許的所有回合時，`stop_reason` 是 `pass_limit_reached`，判定則三種都有可能。請把兩者都顯示出來：`not_converged` 或 `not_declared` 的計算給出的電容，沒有人確認過它是否還在變化（[數值要連同什麼一起保存](../../guides/convergence-and-reports.qmd#interpret-for-scq-use)）。
+判定與原因是兩件事。求解完上限允許的所有回合時，`stop_reason` 是 `pass_limit_reached`，判定則三種都有可能。請把兩者都顯示出來。`not_converged` 表示電容的變化仍超過你的條件，或條件成立的連續回合數還不夠；`not_declared` 則表示沒有人確認過它是否還在變化（[數值要連同什麼一起保存](../../guides/convergence-and-reports.qmd#interpret-for-scq-use)）。
 
 ### 計算為什麼停止 {#stop-reasons}
 
