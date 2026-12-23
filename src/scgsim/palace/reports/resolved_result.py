@@ -35,6 +35,7 @@ from scgsim.palace.results.electrostatic_fields import (
 from scgsim.palace.results.electrostatic_records import PalaceElectrostaticResult
 from scgsim.palace.results.epr import epr_result
 from scgsim.palace.results.epr_records import PalaceEprResult
+from scgsim.palace.results.folder_at_rest import folder_at_rest
 from scgsim.palace.results.resolve import read_resolved_run
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.semantics.surface_correction import SurfaceEprCorrection
@@ -44,7 +45,9 @@ def resolve_palace_result(
     run_dir: str | Path, *, expected_handoff_id: str
 ) -> ResolvedPalaceResult:
     """Validate and resolve a completed Palace manual-handoff run folder."""
-    run = read_resolved_run(run_dir, expected_handoff_id=expected_handoff_id)
+    root = Path(run_dir).expanduser().resolve()
+    with folder_at_rest(root):
+        run = read_resolved_run(root, expected_handoff_id=expected_handoff_id)
     return ResolvedPalaceResult(
         **{field.name: getattr(run, field.name) for field in fields(run)}
     )

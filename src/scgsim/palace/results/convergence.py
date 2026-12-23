@@ -39,9 +39,9 @@ from scgsim.contracts.palace_run_folder import (
     OUTPUT_DIR,
     RETURNED_RECEIPT,
     RunEnding,
-    read_json,
     sha256,
 )
+from scgsim.palace.results.artifacts import read_run_record
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared
 
@@ -88,7 +88,7 @@ def read_plan(
     if sealed is None and not plan_path.is_file():
         return None
     _check_sealed(plan_path, sealed)
-    plan = ConvergencePlan.from_payload(read_json(plan_path))
+    plan = ConvergencePlan.from_payload(read_run_record(plan_path))
     if plan.problem != problem:
         raise ValueError(
             Declared(f"{CONVERGENCE_PLAN} in {root}", RETURNED_RUN_FOLDER).refusal(
@@ -238,7 +238,7 @@ def recorded_decision(
     ):
         return None
     try:
-        return ConvergenceDecision.from_payload(read_json(path))
+        return ConvergenceDecision.from_payload(read_run_record(path))
     except (TypeError, ValueError):
         return None
 
@@ -262,24 +262,27 @@ def inspected_end(
     )
 
 
-def check_recorded_ending(root: Path, receipt: dict[str, Any]) -> None:
-    """Refuse a receipt whose ending is not the one the runner's decision record states, for a run that failed.
+def check_recorded_ending(
+    root: Path, receipt: dict[str, Any], *, declared: bool
+) -> None:
+    """Refuse a receipt of a failed run whose ending is not the one the recorder gives such a run.
 
-    The recorder takes the ending from that record; one that was not completed, or cannot be read, gives
-    ``not_recorded``.  The caller has compared the record with the hash the receipt binds it by.
+    A run that did not reach the solve has not started, and without a convergence plan nothing but the solver
+    itself ends a solve.  With one, the ending is the one the runner's decision record states; a record that was
+    not completed, or cannot be read, gives ``not_recorded``.
     """
-    record = receipt.get("convergence_decision")
-    if not isinstance(record, dict) or record.get("present") is not True:
-        return
-    decision = recorded_decision(root, receipt)
-    stated = None
-    if decision is not None and decision.solver is not None:
-        stated = decision.ending
-    ending = receipt.get("ending")
-    if ending != (stated or "not_recorded"):
+    if receipt.get("execution_stage") != "solver":
+        expected = "not_started"
+    elif not declared:
+        expected = "solver_ended"
+    else:
+        decision = recorded_decision(root, receipt)
+        expected = (decision and decision.ending) or "not_recorded"
+    if receipt.get("ending") != expected:
         raise ValueError(
-            Declared(f"{CONVERGENCE_DECISION} in {root}", RETURNED_RUN_FOLDER).refusal(
-                f"states the ending {stated or 'not_recorded'!r}, and {RETURNED_RECEIPT} states {ending!r}"
+            Declared(f"ending in {RETURNED_RECEIPT}", RETURNED_RUN_FOLDER).refusal(
+                f"is {receipt.get('ending')!r}, and the stage it states, {CONVERGENCE_PLAN} and "
+                f"{CONVERGENCE_DECISION} give {expected!r}"
             )
         )
 
@@ -344,7 +347,7 @@ def _bound_decision(
                 "receipt binds"
             )
         )
-    decision = ConvergenceDecision.from_payload(read_json(path))
+    decision = ConvergenceDecision.from_payload(read_run_record(path))
     sealed = _sealed_plan(handoff)
     if sealed is None or decision.plan_sha256 != sealed.get("sha256"):
         raise ValueError(

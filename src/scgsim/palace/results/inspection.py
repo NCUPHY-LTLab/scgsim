@@ -13,13 +13,13 @@ from scgsim.contracts.palace_run_folder import (
     ExecutionStage,
     confined_path,
     palace_problem,
-    read_json,
     table_name,
 )
 from scgsim.palace.results.artifacts import (
     FileHash,
     compute_hash_entry,
     extract_hash_map,
+    read_run_record,
     require_receipt_file,
 )
 from scgsim.palace.results.convergence import recorded_decision
@@ -485,7 +485,7 @@ def _node_check_evidence(
     """
     if NODE_CHECK_RECORD not in receipt_paths:
         return []
-    record = read_json(confined_path(root, NODE_CHECK_RECORD))
+    record = read_run_record(confined_path(root, NODE_CHECK_RECORD))
     bound = next(
         entry
         for entry in receipt["output_files"]

@@ -99,6 +99,15 @@ def test_a_change_is_refused_and_named(folder, change, named):
     assert f"({named})" in str(refusal.value)
 
 
+def test_a_change_is_named_in_place_of_the_error_it_caused(folder):
+    """A file that goes while the folder is read would else be reported as one that was never brought back."""
+    with pytest.raises(ValueError, match=CHANGED), folder_at_rest(folder):
+        (folder / TABLE).unlink()
+        (folder / TABLE).read_text()
+    with pytest.raises(FileNotFoundError), folder_at_rest(folder):
+        (folder / TABLE).read_text()
+
+
 def test_the_output_of_a_solver_that_may_be_running_is_left_out(folder):
     """Without a receipt nothing is read from the results or the logs, and a summary says so at any time."""
     (folder / RETURNED_RECEIPT).unlink()

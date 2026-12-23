@@ -355,7 +355,13 @@ Palace name computers and folders, and are therefore left out.
 of a completed one (`results.handoff_records`): the handoff's identity, every
 sealed input, the archive and every file the receipt records. Without a
 receipt, nothing vouches for the passes in the folder, so the summary lists
-none and calls the run `not_recorded`.
+none and calls the run `not_recorded`. When the run or resource record says that
+a run in the folder has ended, the missing receipt is refused instead: it was
+left behind, or the run was started again and killed, and the folder does not
+tell which.
+
+Each public call holds `results.folder_at_rest` around everything it reads, once.
+The readers inside do not look at the folder again.
 
 ### The node check {#palace-node-check}
 

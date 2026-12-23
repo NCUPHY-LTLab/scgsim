@@ -21,7 +21,6 @@ from scgsim.contracts.palace_run_folder import (
     confined_path,
     node_check_outputs,
     output_table,
-    read_json,
 )
 from scgsim.palace.results.artifacts import (
     FileHash,
@@ -32,6 +31,7 @@ from scgsim.palace.results.artifacts import (
     expect_mapping,
     expect_scalar,
     extract_hash_map,
+    read_run_record,
     require_receipt_file,
     validate_timestamp,
 )
@@ -334,7 +334,7 @@ def _validate_log_and_solver_identity(receipt_payload: Any, root: Path) -> None:
     receipt_identity = expect_mapping(
         receipt_payload.get("solver_identity"), "receipt.solver_identity"
     )
-    palace_identity = read_json(root / NATIVE_METADATA)
+    palace_identity = read_run_record(root / NATIVE_METADATA)
     expected_identity = {
         key: palace_identity[key]
         for key in ("GitTag", "PeakMemoryMegabytes", "PeakNodeMemoryMegabytes")
@@ -413,7 +413,7 @@ def recorded_runtime_compatibility(receipt_payload: Any, root: Path) -> dict[str
         receipt_payload.get("runtime_compatibility"),
         "receipt.runtime_compatibility",
     )
-    runtime_artifact = read_json(confined_path(root, RUNTIME_COMPATIBILITY))
+    runtime_artifact = read_run_record(confined_path(root, RUNTIME_COMPATIBILITY))
     if runtime_compatibility != runtime_artifact:
         raise ValueError(
             Declared(
@@ -516,8 +516,8 @@ def _validate_returned_outputs(
     # Before the required outputs: which adapted mesh is required is read from the files that are there.
     for relative in output_map:
         require_receipt_file(root, relative)
-    index_map = read_json(root / INDEX_MAP)
-    config = read_json(root / CONFIG)
+    index_map = read_run_record(root / INDEX_MAP)
+    config = read_run_record(root / CONFIG)
     required_outputs = _required_output_records(
         problem,
         config=config,

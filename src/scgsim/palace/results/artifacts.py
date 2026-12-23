@@ -1,12 +1,14 @@
 """Read sealed JSON, hashes and confined paths without interpreting solver physics.
 
 The file helpers (``read_json``, ``sha256``, ``confined_path``) are the run-folder contract's, which the
-receipt recorder uses too; this module adds the typed field readers ``results`` checks records with.
+receipt recorder uses too; this module adds the typed field readers ``results`` checks records with, and
+``read_run_record``, which names a record that is no longer JSON.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 from collections.abc import Mapping
 from pathlib import Path
@@ -245,11 +247,23 @@ def optional_dict(value: Any) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+def read_run_record(path: Path) -> dict[str, Any]:
+    """The JSON object in a file of a run folder; a file that was cut short or damaged is refused by its name."""
+    try:
+        return read_json(path)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(
+            Declared(f"file {path}", RETURNED_RUN_FOLDER).refusal(
+                f"is not the JSON record SCGSim or Palace wrote, but cut short or changed ({error})"
+            )
+        ) from error
+
+
 def read_optional_json(path: Path) -> dict[str, Any] | None:
     """Read a run-folder file that an incomplete run may lack as JSON; None only when it is absent."""
     if not path.is_file():
         return None
-    return read_json(path)
+    return read_run_record(path)
 
 
 def mapping_max(payload: Any) -> float | None:

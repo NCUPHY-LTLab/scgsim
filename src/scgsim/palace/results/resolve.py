@@ -17,16 +17,15 @@ from scgsim.contracts.palace_run_folder import (
     mesh_input,
     output_table,
     palace_problem,
-    read_json,
 )
 from scgsim.palace.results.artifacts import (
     as_float_map,
     expect_int,
     expect_scalar,
+    read_run_record,
     to_float,
 )
 from scgsim.palace.results.convergence import passes_allowed, returned_convergence
-from scgsim.palace.results.folder_at_rest import folder_at_rest
 from scgsim.palace.results.handoff_records import (
     HandoffRecords,
     check_handoff_files,
@@ -68,13 +67,14 @@ _WHERE_RESOLVE_CALL = "the call to resolve_palace_result"
 def read_resolved_run(
     run_dir: str | Path, *, expected_handoff_id: str
 ) -> ResolvedRunData:
-    """Read a completed Palace run folder and check every record in it against the handoff it must match."""
+    """Read a completed Palace run folder and check every record in it against the handoff it must match.
 
+    That the folder stays as it is meanwhile is the caller's to hold (``folder_at_rest``).
+    """
     require_handoff_id(expected_handoff_id, _WHERE_RESOLVE_CALL)
     root = Path(run_dir).expanduser().resolve()
     try:
-        with folder_at_rest(root):
-            return _checked_run(root, expected_handoff_id)
+        return _checked_run(root, expected_handoff_id)
     except (FileNotFoundError, TypeError, ValueError) as error:
         # Each check names what disagrees; every one of them is acted on the same way.
         error.add_note(
@@ -141,8 +141,8 @@ def _with_returned_records(root: Path, prepared: HandoffRecords) -> PalaceProven
         index_map=prepared.index_map,
         mesh_manifest=prepared.mesh_manifest,
         config=prepared.config,
-        palace_json=read_json(root / NATIVE_METADATA),
-        returned_receipt=read_json(root / RETURNED_RECEIPT),
+        palace_json=read_run_record(root / NATIVE_METADATA),
+        returned_receipt=read_run_record(root / RETURNED_RECEIPT),
         reused_mesh=prepared.reused_mesh,
         source_input=prepared.source_input,
     )
@@ -212,7 +212,7 @@ def _with_result_metadata(
         return records
     relative = f"{result_folder}/{NATIVE_METADATA_NAME}"
     _require_receipt_bound(records.returned_receipt, relative)
-    return replace(records, palace_json=read_json(root / relative))
+    return replace(records, palace_json=read_run_record(root / relative))
 
 
 def read_result_tables(  # noqa: PLR0913 -- the tables, where they are, and what binds them

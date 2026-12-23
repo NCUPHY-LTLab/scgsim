@@ -27,10 +27,13 @@ from scgsim.contracts.palace_run_folder import (
     SOURCE_INPUT_SCHEMA,
     SourceInput,
     mesh_input,
-    read_json,
     sha256,
 )
-from scgsim.palace.results.artifacts import expect_scalar, validate_contract_schema
+from scgsim.palace.results.artifacts import (
+    expect_scalar,
+    read_run_record,
+    validate_contract_schema,
+)
 from scgsim.palace.results.index_contract import (
     require_index_map_schema,
     require_manifest_schema,
@@ -121,13 +124,13 @@ def read_handoff_records(root: Path) -> HandoffRecords:
     """
     for relative in _SCHEMA_FILES:
         require_file(root / relative)
-    index_map = read_json(root / INDEX_MAP)
-    mesh_manifest = read_json(root / MESH_MANIFEST)
+    index_map = read_run_record(root / INDEX_MAP)
+    mesh_manifest = read_run_record(root / MESH_MANIFEST)
     require_manifest_schema(mesh_manifest)
     require_index_map_schema(index_map)
     for relative in _HANDOFF_FILES:
         require_file(root / relative)
-    handoff = read_json(root / HANDOFF_METADATA)
+    handoff = read_run_record(root / HANDOFF_METADATA)
     reused_mesh = _sealed_reused_mesh(root, handoff)
     require_file(root / mesh_input(reused_mesh))
     source_input = _sealed_source_input(root, handoff)
@@ -145,12 +148,12 @@ def read_handoff_records(root: Path) -> HandoffRecords:
         problem=problem,
         route=route,
         handoff_metadata=handoff,
-        run_metadata=read_json(root / RUN_METADATA),
-        resource_record=read_json(root / RESOURCE_RECORD),
-        archive_manifest=read_json(root / ARCHIVE_MANIFEST),
+        run_metadata=read_run_record(root / RUN_METADATA),
+        resource_record=read_run_record(root / RESOURCE_RECORD),
+        archive_manifest=read_run_record(root / ARCHIVE_MANIFEST),
         index_map=index_map,
         mesh_manifest=mesh_manifest,
-        config=read_json(root / CONFIG),
+        config=read_run_record(root / CONFIG),
         reused_mesh=reused_mesh,
         source_input=source_input,
     )
@@ -271,7 +274,7 @@ def _sealed_record(
                 f"is not the record {HANDOFF_METADATA} sealed (sealed: {sealed is not None})"
             )
         )
-    return read_json(path)
+    return read_run_record(path)
 
 
 def _sealed_hashes(handoff: dict[str, Any]) -> dict[Any, Any]:

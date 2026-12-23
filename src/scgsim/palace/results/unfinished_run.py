@@ -15,6 +15,7 @@ from typing import Any
 from scgsim.contracts.palace_convergence import ConvergencePlan
 from scgsim.contracts.palace_run_folder import (
     RETURNED_RECEIPT,
+    RUN_METADATA,
     RUNTIME_COMPATIBILITY,
 )
 from scgsim.palace.results.artifacts import read_optional_json
@@ -25,14 +26,12 @@ from scgsim.palace.results.convergence import (
     passes_allowed,
     read_plan,
 )
-from scgsim.palace.results.folder_at_rest import folder_at_rest
 from scgsim.palace.results.handoff_records import (
     HandoffRecords,
     check_handoff_files,
     check_handoff_identity,
     has_returned_record,
     read_handoff_records,
-    require_file,
     require_handoff_id,
     require_returned_records,
 )
@@ -76,19 +75,20 @@ def read_returned_run(
 ) -> ResolvedRunData | UnfinishedRunData:
     """Read the run folder of the expected handoff, whatever became of its run; ``where`` names the call.
 
+    That the folder stays as it is meanwhile is the caller's to hold (``folder_at_rest``).
+
     Raises:
         FileNotFoundError: a file the handoff, the receipt or a completed run needs is missing.
         TypeError: a record holds a value of another type than SCGSim writes.
-        ValueError: the folder is of another handoff, a file changed since the run ended or while the folder was
-            read, or the receipt was written after the fact and verifies nothing.
+        ValueError: the folder is of another handoff, a file changed since the run ended, or the receipt was
+            written after the fact and verifies nothing.
     """
     require_handoff_id(expected_handoff_id, where)
     root = Path(run_dir).expanduser().resolve()
-    with folder_at_rest(root):
-        receipt = read_optional_json(root / RETURNED_RECEIPT)
-        if receipt is not None and receipt.get("status") == "completed":
-            return read_resolved_run(root, expected_handoff_id=expected_handoff_id)
-        return _read_unfinished_run(root, receipt, expected_handoff_id)
+    receipt = read_optional_json(root / RETURNED_RECEIPT)
+    if receipt is not None and receipt.get("status") == "completed":
+        return read_resolved_run(root, expected_handoff_id=expected_handoff_id)
+    return _read_unfinished_run(root, receipt, expected_handoff_id)
 
 
 def final_solve_is_whole(run: UnfinishedRunData) -> bool:
@@ -135,15 +135,17 @@ def _checked_unfinished_run(
     receipt_paths = validate_inspection_receipt(
         root, prepared.handoff_metadata, receipt
     )
+    plan = read_plan(root, prepared.handoff_metadata, prepared.problem)
     if receipt is not None:
         _check_copied_records(root, receipt, receipt_paths)
+        check_recorded_ending(root, receipt, declared=plan is not None)
     check_handoff_files(root, prepared)
     return UnfinishedRunData(
         run_dir=root,
         prepared=prepared,
         returned_receipt=receipt,
         failure=failure_diagnosis(root, receipt, receipt_paths),
-        convergence_plan=read_plan(root, prepared.handoff_metadata, prepared.problem),
+        convergence_plan=plan,
         solver_end=inspected_end(root, receipt, passes_allowed(prepared.config)),
     )
 
@@ -160,7 +162,6 @@ def _check_copied_records(
         verify_receipt_file_record(
             root, receipt["convergence_decision"], "convergence_decision"
         )
-        check_recorded_ending(root, receipt)
     if RUNTIME_COMPATIBILITY in receipt_paths or receipt.get("runtime_compatibility"):
         check_observed_digests(recorded_runtime_compatibility(receipt, root))
 
@@ -170,9 +171,17 @@ def _check_recorded_state(
 ) -> None:
     """The receipt says the run failed, or is not there because nothing was recorded, as the run record agrees."""
     if receipt is None:
+        # The recorder changes these two before it writes the receipt, and a run started again leaves them as they are.
         if has_returned_record(prepared):
-            # The recorder writes the receipt first and changes these two after it.
-            require_file(root / RETURNED_RECEIPT)
+            raise FileNotFoundError(
+                Declared(
+                    f"returned file {RETURNED_RECEIPT}", RETURNED_RUN_FOLDER
+                ).refusal(
+                    f"is missing, and {RUN_METADATA} says that a run in this folder has ended. Either the file was "
+                    "left on the computer that ran Palace: bring it back too. Or the run was started again in this "
+                    "folder and ended before its script could record it: nothing is known of its end"
+                )
+            )
         return
     if receipt.get("status") != "failed":
         raise ValueError(

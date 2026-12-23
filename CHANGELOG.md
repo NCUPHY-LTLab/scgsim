@@ -55,6 +55,10 @@ heading decides which number of the version rises:
   is read, for example because it is still being copied. Before, a file could be
   exchanged between its check and its reading.
   ([#387](https://github.com/NCUPHY-LTLab/scgsim/issues/387))
+- Palace: a record of a run folder that was cut short, as by a copy that broke
+  off, is refused with the name of the file. Before, the error was the JSON
+  reader's own and named no file.
+  ([#387](https://github.com/NCUPHY-LTLab/scgsim/issues/387))
 - Palace: `driven_result()` of a run with an adaptive sweep refuses a solver log
   that changed after the run was read, instead of reading the later one.
   ([#387](https://github.com/NCUPHY-LTLab/scgsim/issues/387))

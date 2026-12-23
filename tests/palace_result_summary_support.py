@@ -19,6 +19,8 @@ from typing import Any
 
 import jsonschema
 
+from scgsim.palace import write_result_summary
+
 SCHEMA_FILE = files("scgsim.palace.result_summary") / "result-summary.schema.json"
 
 
@@ -40,6 +42,14 @@ def read_summary(path: Path, *folders: Path) -> dict[str, Any]:
     check_nulls(summary)
     check_private(summary, path.parent, *folders)
     return summary
+
+
+def summary_of(run, tmp_path: Path, *hidden: Path) -> dict[str, Any]:
+    """The checked summary of the run's folder."""
+    path = write_result_summary(
+        run.root, tmp_path / "summary.json", expected_handoff_id=run.handoff_id
+    )
+    return read_summary(path, tmp_path, *hidden)
 
 
 def check_nulls(summary: Any) -> None:

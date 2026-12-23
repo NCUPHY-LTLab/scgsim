@@ -9,7 +9,7 @@ holds for every file and no reader needs its own.
 from __future__ import annotations
 
 import os
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -27,14 +27,27 @@ def folder_at_rest(root: Path) -> Generator[None]:
 
     Raises:
         ValueError: a file or a folder was added, changed, replaced or removed, also when the old one is back.
+            It takes the place of an error of the reading, which the change may have caused.
     """
     ended = os.path.lexists(root / RETURNED_RECEIPT)
     before = _state(root, with_output=ended)
     if (RETURNED_RECEIPT in before) is not ended:
         # It came or went in between, so the look covers other files than those of the run that is read.
         raise _changed(root, RETURNED_RECEIPT)
-    yield
-    after = _state(root, with_output=ended)
+    try:
+        yield
+    except Exception as error:
+        _refuse_a_change(root, before, _state(root, with_output=ended), error)
+        raise
+    _refuse_a_change(root, before, _state(root, with_output=ended), None)
+
+
+def _refuse_a_change(
+    root: Path,
+    before: Mapping[str, tuple[int, ...]],
+    after: Mapping[str, tuple[int, ...]],
+    cause: Exception | None,
+) -> None:
     changed = [
         path
         for path in sorted({*before, *after})
@@ -42,7 +55,7 @@ def folder_at_rest(root: Path) -> Generator[None]:
     ]
     if changed:
         # A folder changes with what is in it, so the last one is the file, when a file changed.
-        raise _changed(root, changed[-1])
+        raise _changed(root, changed[-1]) from cause
 
 
 def _changed(root: Path, path: str) -> ValueError:

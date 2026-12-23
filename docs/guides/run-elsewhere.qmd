@@ -277,6 +277,11 @@ computer that ran Palace. Change it in the run folder Palace returned: fetch
 it again, or run the handoff again.
 ```
 
+Copy into a folder that is as it was prepared. If you ran the handoff again and
+have already brought the first run back, remove that folder and extract its
+archive again before you copy: a file of the first run that the second one did
+not write would stay.
+
 Wait until the copy has finished before you read the run: a folder that changes
 while it is read is refused. Keep tables of your own out of `results/palace/`; a
 table there with only a header looks like a solve that has not ended, and the
