@@ -16,6 +16,7 @@ result is: the top level, or the last pass of a run stopped at convergence.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -134,14 +135,7 @@ def returned_convergence(
     decision = _bound_decision(root, receipt, handoff)
     returned = returned_passes(root / OUTPUT_DIR)
     check = check_convergence(plan, returned.passes, returned.set_aside)
-    disagreement = check_disagreement(decision.checked, recorded_check(check, root))
-    if disagreement is not None:
-        raise ValueError(
-            Declared(f"{CONVERGENCE_DECISION} in {root}", RETURNED_RUN_FOLDER).refusal(
-                f"does not match the passes read again from {OUTPUT_DIR}: {disagreement}. The runner "
-                "recorded what it read during the solve; the returned files or the record changed since"
-            )
-        )
+    _check_same(root, decision.checked, recorded_check(check, root))
     if decision.ending != ending:
         raise ValueError(
             Declared(f"{CONVERGENCE_DECISION} in {root}", RETURNED_RUN_FOLDER).refusal(
@@ -202,8 +196,37 @@ def ended_at_pass_limit(end: SolverEnd, last_pass: int | None) -> bool | None:
     return last_pass == end.passes_allowed
 
 
+def check_recorded_passes(
+    root: Path, receipt: Mapping[str, Any], check: ConvergenceCheck, read_in: Path
+) -> None:
+    """Refuse passes that are not those the runner recorded once the solver had ended, also of a run that failed.
+
+    ``check`` was made on the passes in ``read_in``, which holds the files the receipt records and no other.  So
+    the folders set aside are not compared: a file the receipt does not record may be why.
+    """
+    decision = recorded_decision(root, receipt)
+    if decision is None or decision.solver is None:
+        return
+    read = recorded_check(check, read_in)
+    _check_same(
+        root, {"passes": decision.checked["passes"]}, {"passes": read["passes"]}
+    )
+
+
+def _check_same(root: Path, recorded: dict[str, Any], read: dict[str, Any]) -> None:
+    """Refuse a decision record of the run folder ``root`` whose check is not the one read from the files again."""
+    disagreement = check_disagreement(recorded, read)
+    if disagreement is not None:
+        raise ValueError(
+            Declared(f"{CONVERGENCE_DECISION} in {root}", RETURNED_RUN_FOLDER).refusal(
+                f"does not match the passes read again from {OUTPUT_DIR}: {disagreement}. The runner "
+                "recorded what it read during the solve; the returned files or the record changed since"
+            )
+        )
+
+
 def recorded_decision(
-    root: Path, receipt: dict[str, Any] | None
+    root: Path, receipt: Mapping[str, Any] | None
 ) -> ConvergenceDecision | None:
     """The runner's decision record, when the receipt binds it, its hash still matches and it can be read."""
     record = receipt.get("convergence_decision") if receipt is not None else None
@@ -374,9 +397,11 @@ __all__ = [
     "SolverEnd",
     "check_passes",
     "check_recorded_ending",
+    "check_recorded_passes",
     "ended_at_pass_limit",
     "inspected_end",
     "passes_allowed",
     "read_plan",
+    "recorded_decision",
     "returned_convergence",
 ]

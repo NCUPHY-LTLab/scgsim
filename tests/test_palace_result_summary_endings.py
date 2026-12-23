@@ -373,6 +373,29 @@ def test_a_log_that_could_not_be_written_gives_the_code_of_its_writer(
     )
 
 
+@pytest.mark.parametrize("last_solve", ["whole", "cut short"])
+def test_a_log_that_could_not_be_written_keeps_an_early_end_of_palace(
+    tmp_path, last_solve
+):
+    """Palace met its own tolerance at pass 3 of 6.  On a full disk its last table may have only a header."""
+    run = prepared_run(tmp_path, declare=False)
+    schedule = tmp_path / "bin" / "palace.json"
+    rewrite_json(schedule, lambda plan: plan.update(passes=plan["passes"][:3]))
+    if last_solve == "cut short":
+        table = tmp_path / "solve" / "pass3" / "terminal-C.csv"
+        table.write_text(table.read_text().splitlines()[0] + "\n", encoding="utf-8")
+    write_failing_tee(tmp_path / "bin", call=2, code=1)
+    assert run_script(run) != 0
+    summary = summary_of(run, tmp_path)
+    assert failure_of(summary) == ("output_capture_error", 1)
+    # Two passes are left of the one cut short, which are not where Palace stopped.
+    whole = last_solve == "whole"
+    assert len(summary["convergence"]["passes"]) == (3 if whole else 2)
+    assert summary["convergence"]["stop_reason"] == (
+        "ended_before_pass_limit" if whole else "run_failed"
+    )
+
+
 @pytest.mark.parametrize("refine_s", [[0.3] * 6, STOPPED_AFTER_4])
 def test_a_run_whose_input_changed_has_no_failed_step(tmp_path, refine_s):
     """The mesh changed on the other computer: Palace made no error, also when SCGSim stopped it at convergence.
@@ -619,6 +642,23 @@ def test_a_file_replaced_by_a_link_never_hides_a_pass(
         assert not after.exists()
     else:
         assert result.write_summary(after).read_bytes() == before
+
+
+def test_a_link_that_hides_the_last_pass_of_a_failed_run_is_refused(tmp_path):
+    """Passes 4 and 5 have the same matrix.  Palace leaves such links during a solve; the runner recorded pass 5."""
+    run = prepared_run(tmp_path, fail_after=5)
+    assert run_script(run) == 2
+    assert len(summary_of(run, tmp_path)["convergence"]["passes"]) == 5
+    table = run.root / output_table("terminal-C")
+    same = table.parent / "iteration4" / table.name
+    assert table.read_bytes() == same.read_bytes()
+    table.unlink()
+    table.symlink_to(same.relative_to(table.parent))
+    with pytest.raises(ValueError, match="recorded .*pass 5, read .*pass 4"):
+        write_result_summary(
+            run.root, tmp_path / "after.json", expected_handoff_id=run.handoff_id
+        )
+    assert not (tmp_path / "after.json").exists()
 
 
 def test_a_table_added_to_a_returned_pass_is_not_read(tmp_path):

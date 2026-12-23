@@ -107,6 +107,23 @@ def test_the_output_of_a_solver_that_may_be_running_is_left_out(folder):
         (folder / "logs/palace.log").write_text("more\n", encoding="utf-8")
 
 
+def test_a_receipt_that_comes_as_the_folder_is_looked_at_is_a_change(
+    folder, monkeypatch
+):
+    """A run being copied back: without its receipt the results are left out, and with it they are read."""
+    receipt, coming = folder / RETURNED_RECEIPT, folder.parent / "coming"
+    receipt.rename(coming)
+    walk = os.walk
+
+    def walk_as_it_comes(top):
+        coming.replace(receipt)
+        return walk(top)
+
+    monkeypatch.setattr(os, "walk", walk_as_it_comes)
+    with pytest.raises(ValueError, match=CHANGED), folder_at_rest(folder):
+        pytest.fail("nothing is read")
+
+
 # ---- The public readers --------------------------------------------------------------------------------------
 
 
@@ -177,7 +194,7 @@ def test_a_pass_that_changes_while_the_summary_is_made_is_refused(
     tmp_path, monkeypatch, becomes
 ):
     """The last table is replaced right after it was compared, as a copy that starts again would do it."""
-    run = prepared_run(tmp_path)
+    run = prepared_run(tmp_path, declare=False)
     assert run_script(run) == 0, run.log
     result = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
 

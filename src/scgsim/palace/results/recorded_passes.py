@@ -27,7 +27,7 @@ from scgsim.contracts.palace_run_folder import (
     confined_path,
 )
 from scgsim.palace.results.artifacts import extract_hash_map, recorded_bytes
-from scgsim.palace.results.convergence import check_passes
+from scgsim.palace.results.convergence import check_passes, check_recorded_passes
 from scgsim.palace.results.inspection_records import AmrPassSnapshot
 from scgsim.palace.results.snapshots import collect_amr_passes
 from scgsim.palace.results.tables import configured_mode_count
@@ -38,9 +38,12 @@ class RecordedPasses:
     """The returned passes in order, what each cost by its number, and the check of the declared convergence.
 
     The paths in ``folders`` are of the temporary folder, which is gone: their numbers and problems are to be used.
+    ``ends_with_final_solve`` says that the last one is a solve Palace did not refine after: its tables are whole
+    and at the top level.
     """
 
     folders: tuple[PassFolder, ...]
+    ends_with_final_solve: bool
     sizes: Mapping[int, AmrPassSnapshot]
     check: ConvergenceCheck
 
@@ -56,7 +59,8 @@ def read_recorded_passes(
 
     Raises:
         FileNotFoundError: a table or a ``palace.json`` the receipt records is not there.
-        ValueError: one of them is not, byte for byte, the one recorded.
+        ValueError: one of them is not, byte for byte, the one recorded, or the passes are not those the runner
+            recorded.
     """
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         copy = Path(temporary)
@@ -64,10 +68,14 @@ def read_recorded_passes(
         collected = collect_amr_passes(
             copy, problem, None, None, mode_count=configured_mode_count(config)
         )
+        returned = returned_passes(copy / OUTPUT_DIR)
+        check = check_passes(plan, copy)
+        check_recorded_passes(root, receipt, check, copy)
         return RecordedPasses(
-            folders=returned_passes(copy / OUTPUT_DIR).passes,
+            folders=returned.passes,
+            ends_with_final_solve=returned.final == "pass",
             sizes={item.pass_number: item for item in collected.passes},
-            check=check_passes(plan, copy),
+            check=check,
         )
 
 

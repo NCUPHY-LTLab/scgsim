@@ -28,8 +28,11 @@ def folder_at_rest(root: Path) -> Generator[None]:
     Raises:
         ValueError: a file or a folder was added, changed, replaced or removed, also when the old one is back.
     """
-    ended = (root / RETURNED_RECEIPT).exists()
+    ended = os.path.lexists(root / RETURNED_RECEIPT)
     before = _state(root, with_output=ended)
+    if (RETURNED_RECEIPT in before) is not ended:
+        # It came or went in between, so the look covers other files than those of the run that is read.
+        raise _changed(root, RETURNED_RECEIPT)
     yield
     after = _state(root, with_output=ended)
     changed = [
@@ -39,11 +42,15 @@ def folder_at_rest(root: Path) -> Generator[None]:
     ]
     if changed:
         # A folder changes with what is in it, so the last one is the file, when a file changed.
-        raise ValueError(
-            Declared(f"run folder {root}", RETURNED_RUN_FOLDER).refusal(
-                f"changed while it was read ({changed[-1]}): wait until nothing writes to it, then call again"
-            )
+        raise _changed(root, changed[-1])
+
+
+def _changed(root: Path, path: str) -> ValueError:
+    return ValueError(
+        Declared(f"run folder {root}", RETURNED_RUN_FOLDER).refusal(
+            f"changed while it was read ({path}): wait until nothing writes to it, then call again"
         )
+    )
 
 
 def _state(root: Path, *, with_output: bool) -> dict[str, tuple[int, ...]]:

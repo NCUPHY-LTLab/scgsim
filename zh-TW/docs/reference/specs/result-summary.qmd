@@ -220,15 +220,17 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `stop_reason` | 發生了什麼 |
 |---|---|
 | `converged` | 宣告的條件已經成立了足夠的回合，SCGSim 因此停止 Palace |
-| `pass_limit_reached` | 允許的回合都求解了。不細化的計算只有一個回合，也以此結束。求解完所有回合後才失敗的計算（例如記錄檔無法寫入）也是這個原因。 |
+| `pass_limit_reached` | 允許的回合都求解了。不細化的計算只有一個回合，也以此結束。 |
 | `ended_before_pass_limit` | Palace 在上限之前自行結束，例如達到它自己的誤差容許值（`amr_tolerance`） |
-| `run_failed` | 計算在求解期間失敗，或在求解後失敗而無法確定允許的回合都求解了；[`failure`](#failure) 會說明原因 |
+| `run_failed` | 計算在 Palace 完成之前失敗；[`failure`](#failure) 會說明原因 |
 | `stop_escalated` | SCGSim 在收斂時停止 Palace，但 Palace 沒有及時結束而被強制終止；計算是 `failed` |
 | `runner_terminated` | 排程器或人要求計算結束，計算先結束了 Palace |
 | `reason_not_recorded` | 監看收斂的程式結束時沒有留下紀錄，所以不知道原因 |
 | `not_started` | 計算在求解前的檢查就結束了 |
 
 : {tbl-colwidths="[39,61]"}
+
+計算也可能在 Palace 完成之後才失敗，例如記錄檔無法寫入。這時 `stop_reason` 仍是 Palace 停止的原因，例如 `pass_limit_reached`，[`failure`](#failure) 則說明哪裡失敗。最後一次求解的檔案不完整時，才會是 `run_failed`。
 
 `not_recorded` 的計算，`stop_reason` 是 `null`，`passes` 是空的：沒有結束的紀錄，就無法證明資料夾裡的回合屬於這次計算。這時如果宣告過收斂條件，`verdict` 是 `null`；沒有宣告過，則是 `not_declared`。
 

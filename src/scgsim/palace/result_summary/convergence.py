@@ -130,15 +130,19 @@ def _stop_reason(
         return "reason_not_recorded"
     if end.ending != "solver_ended":
         return end.ending
+    if isinstance(run, UnfinishedRunData) and not _palace_finished(run, returned):
+        return "run_failed"
     folders = () if returned is None else returned.folders
     at_limit = ended_at_pass_limit(end, folders[-1].number if folders else None)
-    if isinstance(run, UnfinishedRunData):
-        # A pass before the limit may only be the last one whose files are there, so nothing is said of it.
-        palace_failed = run.failure is None or run.failure.solver_exit_code != 0
-        return "pass_limit_reached" if at_limit and not palace_failed else "run_failed"
     if at_limit is None:
         return why.null("stop_reason", _unknown_limit(end))
     return "pass_limit_reached" if at_limit else "ended_before_pass_limit"
+
+
+def _palace_finished(run: UnfinishedRunData, returned: RecordedPasses | None) -> bool:
+    """Whether Palace ended well by itself before the run failed, and its last solve is there to say which it was."""
+    ended_well = run.failure is not None and run.failure.solver_exit_code == 0
+    return ended_well and returned is not None and returned.ends_with_final_solve
 
 
 def _unknown_limit(end: SolverEnd) -> str:
