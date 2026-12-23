@@ -47,8 +47,9 @@ heading decides which number of the version rises:
   The computer that runs Palace needs `sha256sum` or `shasum` for it.
   [The exit codes](https://ncuphy-ltlab.github.io/scgsim/v4.3.0/docs/reference/specs/execution-profiles.html#exit-codes)
   ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
-- Palace: a setup command that changes the folder, or sets a variable the run
-  script uses, no longer changes which files the script checks and solves
+- Palace: a setup command that changes the folder or a shell option, such as
+  `set -e`, or sets a variable the run script uses, no longer changes which files
+  the script checks and solves, or whether it writes a receipt
   ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
 - Palace: two convergence criteria on different terminals no longer have the
   same name in a report. A terminal whose own name has a bracket, comma, colon

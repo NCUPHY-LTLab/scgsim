@@ -71,14 +71,17 @@ def pin_of(host: SimpleNamespace, style: str, **changed: str) -> dict[str, str]:
     }
 
 
-def prepared(host: SimpleNamespace, name: str, style: str, pin) -> SimpleNamespace:
-    """The host's run prepared again in the folder ``name``, from its input package, with ``pin``."""
+def prepared(
+    host: SimpleNamespace, name: str, style: str, pin, setup: tuple[str, ...] = ()
+) -> SimpleNamespace:
+    """The host's run prepared again in the folder ``name``, from its input package, with ``pin`` and ``setup``."""
     package = host.run.sim.write_input_package(host.folder / f"{name}.input.tar.gz")
     plan = package.prepare_handoff(
         host.folder / name,
         profile="direct-local",
         executable=str(host.wrapper if style == "wrapper" else host.binary),
         resources={"processes": 1, "command_style": style},
+        setup_commands=setup,
         expected_palace=pin,
     )
     return run_of(host.run, plan)
@@ -146,6 +149,21 @@ def test_another_executable_is_never_started(host, style):
     assert found["expected"]["executable_sha256"] == OTHER
     assert found["observed"]["executable_sha256"] == sha256(executable)
     assert sha256(executable) in found["problem"]
+
+
+@pytest.mark.parametrize("sourced", [True, False])
+def test_the_shell_options_of_a_setup_command_end_with_it(host, sourced):
+    """With ``set -e`` left on, the script would end at the refused Palace and write no receipt of it."""
+    options = "set -efC; shopt -s failglob nullglob; IFS=/; RECEIPT_EXIT=7"
+    if sourced:
+        settings = host.folder / "settings.sh"
+        settings.write_text(f"{options}\n")
+        options = f". {settings}"
+    pin = {"binary_sha256": OTHER}
+    refused_run(prepared(host, "job", "binary", pin, setup=(options,)))
+    # Of a solve, the settings change nothing either.
+    pinned = prepared(host, "p", "binary", pin_of(host, "binary"), setup=(options,))
+    assert run_script(pinned) == 0, pinned.log
 
 
 def test_a_missing_executable_is_refused(host):

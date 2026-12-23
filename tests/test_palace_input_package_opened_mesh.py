@@ -1,7 +1,7 @@
 """The mesh Palace saved of a model with conductor sheets is compared with the records of the model.
 
 Palace opens such a mesh at each sheet before it refines, and splits some elements there.  So the saved mesh has more
-triangles, edges and sometimes elements than ``palace.msh`` had, and what must still agree is less than on Route B.
+triangles and sometimes elements than ``palace.msh`` had.  Each surface still has a node at every vertex of the geometry.
 The mesh is one of Gmsh, opened as ``opened_mesh`` says; no test here starts Palace.
 """
 
@@ -60,10 +60,20 @@ def test_a_mesh_opened_at_its_sheets_is_the_one_of_its_records(files, split):
 
 @pytest.mark.parametrize("scale", [0.5, 1.001, 2.0])
 def test_the_same_model_at_another_scale_is_refused(files, scale):
-    """Every group has as many elements, so the edges tell, and the box of the model where all groups were split."""
-    (problem,) = problems_of_mesh(files, opened_mesh(files[MESH], scale=scale))
-    assert "of the edge lengths of its physical group" in problem
-    split = opened_mesh(files[MESH], scale=scale, split=True)
-    (problem,) = problems_of_mesh(files, split)
-    expected = "edge lengths" if scale > 1 else "least and greatest coordinates"
-    assert expected in problem
+    """Every group has as many elements, or more where Palace split some, so only the places tell."""
+    for split in (False, True):
+        saved = opened_mesh(files[MESH], scale=scale, split=split)
+        (problem,) = problems_of_mesh(files, saved)
+        assert "its triangles in the mesh have no corner at" in problem
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_a_turned_model_is_refused(files, split):
+    """Every group has the same elements with the same edges, and its port points another way than the config says."""
+    head, start, rest = files[MESH].partition(b"$Nodes\n")
+    count, *rows = rest[: rest.index(b"$EndNodes")].decode().splitlines()
+    turned = [f"{n} {-float(y)!r} {x} {z}" for n, x, y, z in map(str.split, rows)]
+    nodes = "\n".join([count, *turned, ""]).encode()
+    built = head + start + nodes + rest[rest.index(b"$EndNodes") :]
+    (problem,) = problems_of_mesh(files, opened_mesh(built, split=split))
+    assert "its triangles in the mesh have no corner at" in problem

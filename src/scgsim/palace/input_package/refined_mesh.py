@@ -19,12 +19,11 @@ nodes, which are below 2^31.
 
 from __future__ import annotations
 
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
 import numpy as np
 
 from .closed_mesh import ClosedMesh, require_different_nodes
-from .mesh_statistics import CornerEdges
 
 _CORNERS = 4
 # How MFEM refines a tetrahedron (``NCMesh::RefineElement``).  Its points are its corners 0 to 3 and then the
@@ -61,8 +60,6 @@ _CHILD_FACES = np.array(
 _MOST_LEVELS = 64
 """An edge halved more often is shorter than coordinates can tell; elements that are each other's children would
 go on without an end."""
-_BLOCK = 1 << 18
-"""As many elements are taken at a time where each needs far more memory than its corners."""
 _NO_FACE = "has a triangle in a surface that is no face of an element that is solved"
 _ROUNDING = 1e-12
 """Two coordinates that differ by less, as a part of the largest one, are equal: the file has 16 digits of each."""
@@ -80,6 +77,9 @@ class ElementRows(NamedTuple):
 
 class RefinedMesh:
     """The elements of a saved mesh, once each is found to be solved, or refined into eight that fit into it.
+
+    ``first_triangles``, which ``surfaces`` finds, are the triangles in its surfaces before Palace refined it: the
+    attribute of each and its nodes, by their places among the coordinates in the file.
 
     Raises:
         ValueError: they are not.
@@ -107,7 +107,7 @@ class RefinedMesh:
         self._between = self._nodes_between()
         require_different_nodes(self._corners)
         self._first_nodes = np.unique(self._corners[self._roots])
-        self._first_triangles = np.empty((0, 4), dtype=np.int64)
+        self.first_triangles = np.empty((0, _CORNERS), dtype=np.int32)
         if np.isin(self._between[:, 0], self._first_nodes).any():
             raise ValueError(
                 "has a node of the mesh before refinement that refinement made"
@@ -175,35 +175,10 @@ class RefinedMesh:
         before.add_tetrahedra(self._corners[self._roots])
         before.require_closed()
         first = np.column_stack([attributes[element, face], nodes])
-        self._first_triangles = np.unique(first, axis=0)
-        return _counted(self._first_triangles[:, 0])
-
-    def first_edge_lengths(
-        self, places: np.ndarray
-    ) -> dict[tuple[int, int], dict[str, Any]]:
-        """The lengths of the edges in each group of the mesh Palace refined, by dimension and attribute.
-
-        ``places`` are the coordinates in the file, which start with the nodes there were before refinement.  The
-        ``surfaces`` have to be found before.
-        """
-        lengths = {}
-        for dimension, attributes, corners in (
-            (3, self._attributes[self._roots], self._corners[self._roots]),
-            (2, self._first_triangles[:, 0], self._first_triangles[:, 1:]),
-        ):
-            edges = CornerEdges()
-            for start in range(0, len(corners), _BLOCK):
-                block = slice(start, start + _BLOCK)
-                nodes = _places(self._first_nodes, corners[block]) + 1
-                edges.add(attributes[block], nodes)
-            for attribute, record in edges.lengths(places).items():
-                lengths[dimension, attribute] = record
-        return lengths
-
-    def first_box(self, places: np.ndarray) -> tuple[tuple[float, ...], ...]:
-        """The least and the greatest coordinates of the mesh Palace refined."""
-        first = places[: len(self._first_nodes)]
-        return tuple(first.min(axis=0).tolist()), tuple(first.max(axis=0).tolist())
+        first = np.unique(first, axis=0)
+        first[:, 1:] = np.searchsorted(self._first_nodes, first[:, 1:])
+        self.first_triangles = first
+        return _counted(first[:, 0])
 
     def require_places(self, places: np.ndarray, *, straight: bool) -> None:
         """The elements have a positive volume, and a node refinement made is in the middle of the two it is between.

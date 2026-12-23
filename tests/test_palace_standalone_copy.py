@@ -365,6 +365,32 @@ def test_a_setup_command_does_not_change_which_run_is_solved(tmp_path):
 @pytest.mark.skipif(
     sys.platform == "win32", reason="the run script is a POSIX shell script"
 )
+@pytest.mark.parametrize("sourced", [True, False])
+def test_a_setup_command_cannot_give_the_script_another_run_folder(tmp_path, sourced):
+    """The script needs the folder after the setup commands: a file that sets it ends the script, a command does nothing."""
+    python = _isolated_python(tmp_path / "bin")
+    other = _prepared_run(tmp_path / "other")
+    before = _contents(other.run_dir)
+    command = f"SCGSIM_RUN_DIR={other.run_dir}"
+    if sourced:
+        settings = tmp_path / "settings.sh"
+        settings.write_text(f"{command}\n")
+        command = f". {settings}"
+    plan = _prepared_run(tmp_path / "this", setup_commands=(command,))
+    calls = tmp_path / "calls.txt"
+    completed = _run_script(plan.script_path, python, FAKE_PALACE_CALLS=str(calls))
+    assert completed.returncode == (2 if sourced else 0), completed.stderr
+    assert "SCGSIM_RUN_DIR: readonly variable" in completed.stderr
+    assert calls.exists() is not sourced
+    receipt = plan.run_dir / layout.RETURNED_RECEIPT
+    assert sourced or json.loads(receipt.read_text())["handoff_id"] == plan.handoff_id
+    assert receipt.exists() is not sourced
+    assert _contents(other.run_dir) == before
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the run script is a POSIX shell script"
+)
 @pytest.mark.parametrize("change", ["another-config", "another-mesh", "no-index-map"])
 def test_a_run_with_another_input_stops_before_palace_starts(tmp_path, change):
     """Each file the handoff sealed is compared before Palace starts, and before an earlier run's outputs go."""

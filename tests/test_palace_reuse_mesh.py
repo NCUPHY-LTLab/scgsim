@@ -37,9 +37,8 @@ from palace_input_package_support import (
 )
 from palace_mesh_file_support import (
     PER_VOLUME,
-    built_mesh,
-    mesh_statistics,
-    meshing_record,
+    vertices_of,
+    without_gmsh,
 )
 from palace_saved_mesh_support import (
     MEMBER_HEAD,
@@ -49,9 +48,9 @@ from palace_saved_mesh_support import (
     refined_mesh,
 )
 from palace_sgb_support import FILM, MATERIALS
+from palace_stop_support import isolated_python
 from test_simulation_drc import LAYER_STACK, two_pads
 
-import scgsim.palace.mesh.build as build_module
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     HANDOFF_METADATA,
@@ -65,11 +64,9 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
     sha256,
 )
-from scgsim.contracts.sgb_sidecar import read_sidecar
 from scgsim.geometry import GeometryPlan, LumpedElement
 from scgsim.palace import EigenmodeSim, resolve_palace_result
 from scgsim.palace.input_package.summary import InputPackageSize
-from scgsim.palace.mesh.physical_groups import groups_from_sidecar
 from scgsim.palace.results.tables import count_index_entries
 
 pytestmark = pytest.mark.skipif(
@@ -77,8 +74,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 PORT = "chip/P1"
-CELLS = {1: 500, 2: 703, 3: 1403}
-"""The cells of each pass.  Refining a tetrahedron adds seven, so the passes with a mesh have 24 and a multiple of 7."""
+CELLS = {1: 640, 2: 700, 3: 1400}
+"""The cells of each pass.  Refining a tetrahedron adds seven, so the passes with a mesh have 630 and a multiple of 7."""
 _COMPONENTS: dict[float, object] = {}
 _FAKE_PALACE = """#!/usr/bin/env bash
 # A stand-in for Palace: it reports the supported release, accepts the dry run, and copies the pass folders
@@ -121,30 +118,6 @@ def _plan(monkeypatch, *, inductance_h=1e-9, gap_um=10.0, specs=None):
     return plan
 
 
-def _without_gmsh(monkeypatch) -> None:
-    """Replace Gmsh's mesh and its lowering to ``palace.msh`` with stand-in files; everything else of mesh() runs."""
-
-    def mesh_geometry(artifacts, paths, _controls):
-        record = meshing_record(groups_from_sidecar(read_sidecar(artifacts.sidecar)))
-        report = {**record, "mesh": record["linear_mesh"]}
-        report_path = paths.run_dir / record["quality_report"]["path"]
-        report_path.write_text(json.dumps(report), encoding="utf-8")
-        source = paths.mesh_dir / "stand_in.msh"
-        source.write_text("stand-in: Gmsh did not run\n", encoding="utf-8")
-        return SimpleNamespace(mesh=source, report=report, report_path=report_path)
-
-    def lower(*, source_mesh, mesh_path, groups, run_dir):  # noqa: ARG001 -- the worker's keywords
-        mesh_path.write_text(built_mesh(groups), encoding="utf-8")
-        # The physical groups the lowered mesh has, which write_config() checks the config against.
-        return {
-            "gmsh_version": "4.15.2",
-            "statistics": mesh_statistics(groups),
-        }
-
-    monkeypatch.setattr(build_module, "_mesh_geometry", mesh_geometry)
-    monkeypatch.setattr(build_module, "lower_mesh_in_worker", lower)
-
-
 def _attributes(manifest: dict) -> dict[str, list[int]]:
     """The volume and surface attributes of the mesh ``manifest``, as ``SavedAdaptedMesh`` lists them."""
     groups = manifest["groups"]
@@ -156,8 +129,8 @@ def _attributes(manifest: dict) -> dict[str, list[int]]:
     }
 
 
-def _write_pass(folder: Path, number: int, counts, manifest, *, cells=None) -> None:
-    """The tables and ``palace.json`` of pass ``number``; a later pass has its saved mesh beside them.
+def _write_pass(folder: Path, number: int, counts, run_dir, *, cells=None) -> None:
+    """The tables and ``palace.json`` of pass ``number`` of ``run_dir``; a later pass has its saved mesh beside them.
 
     ``cells`` is what ``SavedAdaptedMesh`` records, the ``CELLS`` of the pass unless given.
     """
@@ -168,25 +141,16 @@ def _write_pass(folder: Path, number: int, counts, manifest, *, cells=None) -> N
     metadata.write_text(json.dumps(payload), encoding="utf-8")
     if number == 1:
         return
+    manifest = read_json(run_dir / MESH_MANIFEST)
     payload["SavedAdaptedMesh"] = {
         "Cells": {"tetrahedron": CELLS[number] if cells is None else cells},
         "Dimension": 3,
         **_attributes(manifest),
     }
     metadata.write_text(json.dumps(payload), encoding="utf-8")
-    mesh = refined_mesh(
-        CELLS[number], manifest["meshing"]["statistics"]["physical_regions"]
-    )
+    regions = manifest["meshing"]["statistics"]["physical_regions"]
+    mesh = refined_mesh(CELLS[number], regions, vertices=vertices_of(run_dir))
     (folder / "palace.meshgz").write_bytes(compressed(mesh))
-
-
-def _isolated_python(directory: Path) -> Path:
-    """A ``python3`` on PATH that sees only the standard library, as on a solver host."""
-    directory.mkdir(exist_ok=True)
-    wrapper = directory / "python3"
-    wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I -S "$@"\n')
-    wrapper.chmod(0o755)
-    return directory
 
 
 def _run(
@@ -199,7 +163,7 @@ def _run(
     sim.write_config()
     counts = count_index_entries(read_json(sim.output_dir / INDEX_MAP))
     solve = tmp_path / f"solve-{sim.output_dir.name}"
-    write_solve(solve, counts, read_json(sim.output_dir / MESH_MANIFEST))
+    write_solve(solve, counts, sim.output_dir)
     palace = tmp_path / f"palace-{sim.output_dir.name}"
     palace.write_text(_FAKE_PALACE.replace("{solve}", str(solve)), encoding="utf-8")
     palace.chmod(0o755)
@@ -215,7 +179,7 @@ def _run(
             tmp_path / f"job-{sim.output_dir.name}", **settings
         )
     )
-    python = _isolated_python(tmp_path / "bin")
+    python = isolated_python(tmp_path / "bin")
     completed = subprocess.run(
         ["bash", str(handoff.script_path)],
         check=False,
@@ -235,17 +199,17 @@ def _run(
 def _three_passes(*, cells_of_pass_2=None):
     """A solve of three passes: ``iteration1``, ``iteration2`` and the top level, each later one with its mesh."""
 
-    def write(solve: Path, counts, manifest) -> None:
-        _write_pass(solve / "iteration1", 1, counts, manifest)
-        _write_pass(solve / "iteration2", 2, counts, manifest, cells=cells_of_pass_2)
-        _write_pass(solve, 3, counts, manifest)
+    def write(solve: Path, counts, run_dir) -> None:
+        _write_pass(solve / "iteration1", 1, counts, run_dir)
+        _write_pass(solve / "iteration2", 2, counts, run_dir, cells=cells_of_pass_2)
+        _write_pass(solve, 3, counts, run_dir)
 
     return write
 
 
-def _one_pass(solve: Path, counts, manifest, *, iteration=1) -> None:
+def _one_pass(solve: Path, counts, run_dir, *, iteration=1) -> None:
     """A solve of one pass on the cells of pass 2, at the top level, as Palace leaves a run with ``MaxIts`` 0."""
-    _write_pass(solve, 1, counts, manifest)
+    _write_pass(solve, 1, counts, run_dir)
     metadata = solve / "palace.json"
     payload = read_json(metadata)
     payload["Problem"].update(MeshElements=CELLS[2], Iteration=iteration)
@@ -261,7 +225,7 @@ def returned_run(
     **solve,
 ) -> SimpleNamespace:
     """A returned three-pass Eigenmode run on the two-pad plan, which saved every pass's mesh."""
-    _without_gmsh(monkeypatch)
+    without_gmsh(monkeypatch)
     sim = EigenmodeSim()
     sim.set_plan(_plan(monkeypatch, inductance_h=inductance_h).prepare())
     sim.set_output_dir(tmp_path / "parent")
@@ -381,7 +345,7 @@ def test_the_last_pass_reuses_the_top_level_mesh(parent, monkeypatch, tmp_path):
     assert record["source"]["mesh_elements"] == CELLS[3]
 
 
-@pytest.mark.parametrize(("iteration", "recorded"), [(1, 703), (None, None)])
+@pytest.mark.parametrize(("iteration", "recorded"), [(1, CELLS[2]), (None, None)])
 def test_a_child_of_a_child_reuses_the_childs_mesh_input(
     parent, monkeypatch, tmp_path, iteration, recorded
 ):
@@ -575,13 +539,14 @@ def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path
     package = reused_package(parent, monkeypatch, tmp_path)
     manifest = read_json(tmp_path / "child" / MESH_MANIFEST)
     regions = manifest["meshing"]["statistics"]["physical_regions"]
+    model = vertices_of(tmp_path / "child")
     assert [regions[k]["dimension"] for k in (0, 1, -2, -1)] == [2, 2, 3, 3]
 
     def refusal(regions: list[dict], **options) -> str:
         """The message for the mesh of ``regions``, with as many elements as the package's."""
 
         def put_mesh(files: dict) -> None:
-            mesh = refined_mesh(CELLS[2], regions, **options)
+            mesh = refined_mesh(CELLS[2], regions, **{"vertices": model, **options})
             files["palace.meshgz"] = compressed(mesh)
             _state_mesh(files, "palace.meshgz")
             state_contents(files)
@@ -601,11 +566,24 @@ def test_a_reused_mesh_of_another_model_is_refused(parent, monkeypatch, tmp_path
 
     assert "of the mesh Palace refined" in refusal(regions[1:])
     # The mesh has as many elements in all, so its size does not show the change.
-    assert "the mesh was refined from 23" in refusal(with_moved(7, -1, -2))
+    refined_from = f"the mesh was refined from {2 * PER_VOLUME + 7}"
+    assert refined_from in refusal(with_moved(7, -1, -2))
     assert "of dimension 2 had" in refusal(with_moved(1, 1, 0))
     assert "geometry_order" in refusal(regions, order=2)
-    # As many elements in each group, and every one of them larger.
-    assert "of the edge lengths of its physical group" in refusal(regions, scale=2.0)
+    # As many elements in each group, of a model that is larger, of one that is turned, and with two surfaces
+    # exchanged, as in a model that has the same vertices after a turn.
+    larger, turned = (
+        {name: [moved(*place) for place in model[name]] for name in model}
+        for moved in (
+            lambda x, y, z: (1.001 * x, 1.001 * y, 1.001 * z),
+            lambda x, y, z: (-y, x, z),
+        )
+    )
+    top, bottom = (f"EXT::VACUUM_REGION__{side}" for side in ("top", "bottom"))
+    exchanged = {**model, top: model[bottom], bottom: model[top]}
+    for other in (larger, turned, exchanged):
+        message = refusal(regions, vertices=other)
+        assert "its triangles in the mesh have no corner at" in message
 
 
 # ---- Refusals ------------------------------------------------------------------------------------------------
@@ -666,7 +644,7 @@ def test_a_saved_mesh_that_is_not_the_one_the_pass_solved_is_refused(
     returned = returned_run(monkeypatch, tmp_path, cells_of_pass_2=CELLS[3])
     sim = _child(monkeypatch, tmp_path / "child")
     with pytest.raises(
-        ValueError, match="records a saved mesh of 1403 cells and a solve on 703"
+        ValueError, match="records a saved mesh of 1400 cells and a solve on 700"
     ):
         sim.reuse_mesh(returned.result, pass_number=2)
     sim.reuse_mesh(returned.result, pass_number=3)

@@ -3,13 +3,15 @@
 The mesh manifest states the physical groups Gmsh read back from the ``palace.msh`` it was made with: the name, the
 elements and the geometry entities of each.  Gmsh numbers the entities in an order made from the geometry, so two
 layouts of one study that share every name still differ here.  It also states the numbers a report shows of the mesh,
-which are counted again (``mesh_statistics``).  A mesh Palace refined from that ``palace.msh`` has
-its attributes and, before the refinement the file states, as many elements in each, with edges as long.  Both have elements of the order
-``mesh()`` was asked for.  The reused-mesh record names this file, and the one it was copied from.
+which are counted again (``mesh_statistics``).  A mesh Palace refined from that ``palace.msh`` has its attributes and,
+before the refinement the file states, as many elements in each.  In both, each surface has a node at every vertex the
+geometry sidecar gives it, and the elements are of the order ``mesh()`` was asked for.  The reused-mesh record names
+this file, and the one it was copied from.
 """
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import PurePosixPath
 from typing import Any
@@ -32,7 +34,7 @@ from scgsim.palace.reports.plotting import card_html, mesh_summary_html
 from scgsim.refusal import found_text
 
 from .contents import PackagedFile, is_sha256
-from .mesh_file import MeshContents, MeshGroup
+from .mesh_file import MeshContents, MeshGroup, MeshSurfaces
 from .meshing_record import require_fields, require_meshing_record
 from .problems import Problems, differences, require_equal
 
@@ -40,10 +42,9 @@ _REUSED_MESH = ("changed_values", "mesh", "schema", "source")
 _RETURNED_RUN = ("handoff_id", "mesh", "mesh_elements", "palace", "pass", "problem")
 _RETURNED_PALACE = ("git_tag", "release")
 _ROUNDING = 1e-9
-"""Lengths are compared but for this part of them: a mean depends on the order in which its terms are added."""
-_SAVED_ROUNDING = 1e-6
-"""The same for a mesh Palace saved: it divides the coordinates by a length and multiplies them again, which changes
-their last digits, and an edge can be a small part of a coordinate."""
+"""Lengths are compared but for this part of them: a mean depends on the order in which its terms are added.  Places
+are but for this part of the size of the geometry: Palace divides the coordinates by a length and multiplies them again
+before it saves a mesh, which changes their last digits."""
 
 
 def note_mesh_records(
@@ -64,8 +65,7 @@ def note_mesh_records(
             _require_report_of_mesh(manifest)
         else:
             _require_refined_mesh(manifest, contents)
-            if manifest["route_policy"]["conductor_sheets"]:
-                _require_box_of_geometry(geometry, contents)
+        _require_surfaces_of_geometry(manifest, geometry, contents.surfaces)
     reused = records.get(REUSED_MESH_RECORD)
     with problems.noted(REUSED_MESH_RECORD if reused is not None else mesh):
         require_equal("the mesh to solve", mesh, mesh_input(reused))
@@ -186,13 +186,8 @@ def _require_report_of_mesh(manifest: Mapping[str, Any]) -> None:
 def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -> None:
     """The mesh has the attributes the manifest states, and was refined from as many elements of each.
 
-    These have the edge lengths the manifest states, so the mesh is no other one with as many elements, such as the
-    same layout at another scale.
-
     Before it refines, Palace opens the mesh at a conductor sheet, an inner face with metal on both sides, and
-    splits some elements there.  So on Route A a sheet has twice its triangles, and a group may have had more.  An
-    edge at the opening is there twice, which changes how many there are and their mean; and a split makes shorter
-    ones, so of a group that had more the longest edge can only be shorter.
+    splits some elements there.  So on Route A a sheet has twice its triangles, and a group may have had more.
     """
     regions = _regions(manifest)
     require_equal(
@@ -211,38 +206,102 @@ def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -
                 f"does not describe the mesh Palace refined: its physical group {attribute} of dimension "
                 f"{dimension} had {stated} elements before, and the mesh was refined from {found}"
             )
-        edges = dict(contents.groups[dimension, attribute].edge_lengths)
-        expected = dict(region["corner_chord_edge_lengths"])
-        if sheets:
-            for of_all_edges in ("count", "mean"):
-                del edges[of_all_edges], expected[of_all_edges]
-        if found != stated:
-            del edges["minimum"], expected["minimum"]
-            edges["maximum"] = max(edges["maximum"], expected["maximum"])
-        for name, there, here in differences(expected, edges, rounding=_SAVED_ROUNDING):
-            raise ValueError(
-                f"does not describe the mesh Palace refined: {name} of the edge lengths of its physical group "
-                f"{attribute} of dimension {dimension}, in {expected['unit']}: {found_text(here, there)}"
-            )
 
 
-def _require_box_of_geometry(
-    geometry: Mapping[str, Any], contents: MeshContents
+def _require_surfaces_of_geometry(
+    manifest: Mapping[str, Any], geometry: Mapping[str, Any], surfaces: MeshSurfaces
 ) -> None:
-    """The mesh reaches as far as the geometry on every side.
+    """The triangles of each surface group have a corner at every vertex its faces have in the geometry.
 
-    Splitting elements at a conductor sheet moves no corner of the model, so this holds also where no group kept its
-    elements and its edge lengths.
+    Gmsh puts a node on every vertex, and what Palace does to the mesh moves none.  So the mesh is not one of the
+    same layout that was scaled, moved or turned, whose elements and groups are the same: the config takes the
+    direction of a port from the geometry, and the port is in the mesh.
     """
-    corners = np.array(
-        [vertex["position_um"] for vertex in geometry["vertex"].values()]
+    corners = _vertices_of_groups(geometry)
+    names = list(corners)
+    rows = {name: row for row, name in enumerate(geometry["vertex"])}
+    vertices = np.array(
+        [vertex["position_um"] for vertex in geometry["vertex"].values()], dtype=float
     )
-    box = np.array([corners.min(axis=0), corners.max(axis=0)])
-    if np.abs(np.array(contents.box) - box).max() > _SAVED_ROUNDING * np.ptp(box):
-        found = found_text(contents.box, tuple(map(tuple, box.tolist())))
+    at_vertex, at_node = _same_places(vertices, surfaces.places)
+    places = at_node[surfaces.triangles[:, 1:]]
+    of_triangle = _surface_numbers(manifest, names, surfaces.triangles[:, 0])
+    # A surface and a vertex of it are compared as one number, over all surfaces at once.
+    found = np.unique((of_triangle[:, None] * len(rows) + places)[places >= 0])
+    surface = np.repeat(np.arange(len(names)), [len(corners[name]) for name in names])
+    vertex = np.array([rows[corner] for name in names for corner in corners[name]])
+    missing = ~np.isin(surface * len(rows) + at_vertex[vertex], found)
+    if missing.any():
+        first = np.argmax(missing)
+        name, count = names[surface[first]], missing[surface == surface[first]].sum()
         raise ValueError(
-            f"does not describe the mesh Palace refined: its least and greatest coordinates in um: {found}"
+            f"does not describe the mesh: the surface {name} has {len(corners[name])} vertices in the geometry, and "
+            f"its triangles in the mesh have no corner at {count} of them, such as "
+            f"{vertices[vertex[first]].tolist()} um"
         )
+
+
+def _surface_numbers(
+    manifest: Mapping[str, Any], names: list[str], attributes: np.ndarray
+) -> np.ndarray:
+    """The place in ``names``, the surface groups of the geometry, for each of the ``attributes`` of the mesh.
+
+    One surface of the geometry can be several groups of the mesh, with other volumes beside each.
+    """
+    numbers = {name: number for number, name in enumerate(names)}
+    of_attribute = {
+        attribute: numbers[group["group"]]
+        for group in manifest["groups"]
+        if group["dimension"] == 2
+        for attribute in group["attributes"]
+    }
+    distinct, places = np.unique(attributes, return_inverse=True)
+    return np.array([of_attribute[found] for found in distinct.tolist()])[places]
+
+
+def _vertices_of_groups(geometry: Mapping[str, Any]) -> dict[str, set[str]]:
+    """The names of the vertices on the faces of each surface group."""
+    edges, found = geometry["edge"], defaultdict(set)
+    for face in geometry["face"].values():
+        for loop in face["loops"]:
+            for edge in loop["edges"]:
+                found[face["group"]].update(edges[edge]["vertices"])
+    return found
+
+
+def _same_places(
+    vertices: np.ndarray, nodes: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """A number for the place of each of the ``vertices``, and for each of the ``nodes`` the one of the vertex it is
+    at, -1 for none."""
+    reach = _ROUNDING * np.ptp(vertices, axis=0).max()
+    of_vertices = np.zeros(len(vertices), dtype=np.int64)
+    of_nodes = np.zeros(len(nodes), dtype=np.int64)
+    at_none = np.zeros(len(nodes), dtype=bool)
+    for axis in range(3):
+        levels = np.unique(vertices[:, axis])
+        level = _level_numbers(levels, nodes[:, axis], reach)
+        at_none |= level < 0
+        # Numbered anew after each axis, so no number is larger than a pair of them needs.
+        pairs = of_vertices * len(levels) + _level_numbers(
+            levels, vertices[:, axis], reach
+        )
+        distinct, of_vertices = np.unique(pairs, return_inverse=True)
+        pairs = of_nodes * len(levels) + level
+        of_nodes = np.searchsorted(distinct, pairs).clip(max=len(distinct) - 1)
+        at_none |= distinct[of_nodes] != pairs
+    of_nodes[at_none] = -1
+    return of_vertices, of_nodes
+
+
+def _level_numbers(levels: np.ndarray, values: np.ndarray, reach: float) -> np.ndarray:
+    """Which of the sorted ``levels`` each value is at, -1 for none; levels no further apart than ``reach`` are one."""
+    apart = np.diff(levels) > reach
+    lowest = levels[np.append(True, apart)] - reach
+    highest = levels[np.append(apart, True)] + reach
+    numbers = np.searchsorted(lowest, values, side="right") - 1
+    numbers[values > highest[numbers]] = -1
+    return numbers
 
 
 def _regions(manifest: Mapping[str, Any]) -> dict[tuple[int, int], Mapping[str, Any]]:

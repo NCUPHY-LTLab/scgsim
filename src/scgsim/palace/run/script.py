@@ -204,7 +204,7 @@ def _receipt_command(stage_arguments: str) -> str:
 def _run_folder_lines(profile: str) -> list[str]:
     """Set ``SCGSIM_RUN_DIR`` to the run folder: the script's own folder locally, the submit folder under Slurm.
 
-    The name is one that a setup command does not set for something else: the script needs it after them.
+    The name is one that a setup command does not use for something else: the script needs it after them.
     ``SCRIPT_SOURCE`` is the file that runs, which under Slurm is the copy ``sbatch`` took of the script.
     """
     source = 'SCRIPT_SOURCE="${BASH_SOURCE[0]:-}"'
@@ -323,13 +323,8 @@ def _script_start_lines(
 
 
 def _run_lines(execution: ExecutionSettings, *, mesh: str) -> list[str]:
-    """Go back to the run folder and set the variables of the run.
-
-    This comes after the setup commands: one that changes the folder, or a file it reads that sets a variable of the
-    same name, does not change what is solved.
-    """
+    """Set the variables of the run, after the setup commands: a file they read may set one of the same name."""
     return [
-        'cd "$SCGSIM_RUN_DIR" || exit 2',
         f"mkdir -p {LOGS_DIR} {OUTPUT_DIR} {METADATA_DIR}",
         f'PALACE_CONFIG="{CONFIG}"',
         f'PALACE_MESH="{mesh}"',
@@ -397,8 +392,18 @@ def _require_file_line(path: str, missing: str) -> str:
 
 
 def _setup_lines(setup: Sequence[str]) -> list[str]:
-    """Render environment initialization and caller-provided setup commands."""
-    lines: list[str] = []
+    """Render environment initialization and caller-provided setup commands.
+
+    They run in the shell of the script, so that what they export reaches Palace.  A command that changes the folder
+    or a shell option, such as ``set -e``, would change what is solved or whether a failure is recorded, so both are
+    put back after the last one.  The two variables that takes cannot be set again: a file that does ends the script.
+    """
+    if not setup:
+        return []
+    lines = [
+        "readonly SCGSIM_RUN_DIR",
+        'readonly SCGSIM_SHELL_OPTIONS="$(set +o; shopt -p)"',
+    ]
     if any(command.lstrip().startswith("module ") for command in setup):
         lines.extend(
             [
@@ -418,7 +423,11 @@ def _setup_lines(setup: Sequence[str]) -> list[str]:
                 "set -u",
             ]
         )
-    return lines
+    return [
+        *lines,
+        'eval "$SCGSIM_SHELL_OPTIONS"',
+        'cd "$SCGSIM_RUN_DIR" || exit 2',
+    ]
 
 
 def _node_check_lines(
@@ -492,8 +501,8 @@ def _compatibility_lines(
             "  TEE_EXIT_CODE=$COMPATIBILITY_TEE_EXIT",
             "  PIPELINE_EXIT_CODE=$COMPATIBILITY_VERIFY_EXIT",
             '  if [ "$PIPELINE_EXIT_CODE" -eq 0 ]; then PIPELINE_EXIT_CODE=$TEE_EXIT_CODE; fi',
+            "  RECEIPT_EXIT=0",
             f"  {receipt_command}",
-            "  RECEIPT_EXIT=${RECEIPT_EXIT:-0}",
             '  if [ "$PIPELINE_EXIT_CODE" -ne 0 ]; then exit "$PIPELINE_EXIT_CODE"; fi',
             '  exit "$RECEIPT_EXIT"',
             "fi",
@@ -539,8 +548,8 @@ def _solver_lines(
     )
     return [
         *execution_lines,
+        "RECEIPT_EXIT=0",
         receipt_command,
-        "RECEIPT_EXIT=${RECEIPT_EXIT:-0}",
         *exits,
     ]
 

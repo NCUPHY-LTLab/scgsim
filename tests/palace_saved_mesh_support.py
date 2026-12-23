@@ -16,7 +16,7 @@ from itertools import combinations, count, islice
 from typing import Any
 
 import numpy as np
-from palace_mesh_file_support import pairs
+from palace_mesh_file_support import NO_VERTICES, Vertices, pairs, tips_of
 
 _SAVED_HEAD = """MFEM NC mesh v1.0
 
@@ -98,24 +98,26 @@ def refined_mesh(
     tetrahedra: int,
     regions: list[dict[str, Any]] | None = None,
     *,
+    vertices: Vertices = NO_VERTICES,
     order: int = 1,
-    scale: float = 1.0,
     number_of: Callable[[int], int] = int,
 ) -> bytes:
     """The mesh of ``regions`` as Palace saves it once refinement has made ``tetrahedra`` elements of it.
 
     ``regions`` are the physical groups of the mesh manifest; without them it is one volume with one surface.  The
     first elements are refined, each into eight that follow, so ``tetrahedra`` is seven more for each of them; the
-    last one there was before refinement stays as it is, unless it is the only one.  Of ``order`` 2, each of their
-    edges has a node too; these are all at one place, which the check does not compare.  ``scale`` makes the mesh
-    larger, and ``number_of`` gives each node its number in the file, rising as they do.
+    last one there was before refinement stays as it is, unless it is the only one.  Before refinement each surface
+    has a node at each of its ``vertices``.  Of ``order`` 2, each of their edges has a node too; these are all at one place,
+    which the check does not compare.  ``number_of`` gives each node its number in the file, rising as they do.
     """
-    elements = _unrefined(regions or _ONE_VOLUME)
+    regions = regions or _ONE_VOLUME
+    elements = _unrefined(regions)
     kept = len(elements) - 1 or None
     refined, left = divmod(tetrahedra - len(elements), 7)
     if left or refined < 0:
         raise ValueError(f"{len(elements)} elements do not refine into {tetrahedra}")
-    places = dict(enumerate(pairs(len(elements)).places))
+    tips = tips_of((region.get("name", "") for region in regions), vertices)
+    places = dict(enumerate(pairs(len(elements), tips).places))
     nodes, first = len(places), elements[:]
     middles: dict[tuple[int, ...], int] = {}
     left_to_refine = (number for number in count() if number != kept)
@@ -147,7 +149,7 @@ def refined_mesh(
         places[node] = (x, y, z)
     written = [places[node] for node in _as_written(first, elements, nodes)]
     written += [(0, 0, 0)] * (len(edges) if order == 2 else 0)
-    return _saved(rows, surfaces, parents, np.multiply(written, scale), order)
+    return _saved(rows, surfaces, parents, np.array(written), order)
 
 
 def opened_mesh(built: bytes, *, scale: float = 1.0, split: bool = False) -> bytes:

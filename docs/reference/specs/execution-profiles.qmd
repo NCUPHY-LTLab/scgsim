@@ -29,6 +29,12 @@ site-wide default. You also give the Palace `executable`, and optionally
 `setup_commands` (shell lines run before Palace, such as loading modules) and
 `petsc_options`.
 
+Setup commands run in the shell of the script, so what they export reaches
+Palace. After the last one the script goes back to the run folder and to its own
+shell options, so a file they read may change the folder or use `set -e`. It
+must not set `SCGSIM_RUN_DIR` or `SCGSIM_SHELL_OPTIONS`, which the script needs
+for this; a file that does ends the script with exit code 2.
+
 ## The command each profile runs {#palace-command-shapes}
 
 Each block below holds, among the script's other lines, the ones that
@@ -566,10 +572,10 @@ took.
   manifest states and elements of the order it states, and every number the
   manifest states of the mesh, such as the edges of its tetrahedra and their
   lengths, is counted again in the file. Of a mesh Palace refined, the elements
-  it had before and the lengths of their edges are compared, so the same layout
-  at another scale is refused. On Route A there may be more elements, because
-  Palace splits the mesh at the conductor sheets; there the outer box of the mesh
-  must be the one of the geometry, too. The records of the materials
+  it had before are compared; on Route A there may be more, because Palace splits
+  the mesh at the conductor sheets. Either mesh must have a node at every vertex
+  the geometry gives each surface, on that surface, so a mesh of the same layout
+  that was scaled, moved or turned is refused. The records of the materials
   and the ports are those of `config.json`,
   and a declared convergence reads the numbers this `config.json` gives for each
   name it shows. The record of a mesh Palace refined must state the tetrahedra
