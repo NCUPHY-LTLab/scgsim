@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from scgsim.diagnostics import worker_diagnostics
+from scgsim.diagnostics import diagnostic_stage, worker_diagnostics
 from scgsim.palace.mesh.native import lower_mesh_in_current_process
 from scgsim.refusal import found_text, internal
 
@@ -22,10 +22,6 @@ def main(arguments: list[str] | None = None) -> int:
             "usage: python -m scgsim.palace.mesh.worker REQUEST RESULT RUN_DIR"
         )
     request_path, result_path, run_dir = (Path(value) for value in values)
-    # A library path can name folders from where the caller is, so Gmsh's libraries are loaded before leaving it.
-    import gmsh  # noqa: F401, PLC0415
-
-    os.chdir(run_dir)
     request = json.loads(request_path.read_text(encoding="utf-8"))
     if not isinstance(request, Mapping):
         raise TypeError(
@@ -45,7 +41,15 @@ def main(arguments: list[str] | None = None) -> int:
             )
         )
     with worker_diagnostics(diagnostic_config):
+        _load_gmsh()
+        os.chdir(run_dir)
         return _run_request(request, result_path)
+
+
+@diagnostic_stage("palace.mesh.worker_load_gmsh")
+def _load_gmsh() -> None:
+    """Load Gmsh and its libraries in the caller's folder: a library path can name folders from there."""
+    import gmsh  # noqa: F401, PLC0415 -- its load time is a stage of its own
 
 
 def _run_request(request: Mapping[str, Any], result_path: Path) -> int:
