@@ -537,7 +537,7 @@ comparison.alignment                          # each field's energy, scale and p
 comparison.manifest                           # JSON: both runs, the sampling, the alignment, the versions
 ```
 
-**模態的場。** 以 `set_eigenmode(save=N)` 準備的計算，會存下前 N 個模態的場。場 manifest 記錄它們的方式與記錄端子的場相同：每個模態是一個種類為 `mode`、編號為 m 的 cycle。`eigenmode_fields()` 從讀取 `eig.csv` 的同一個資料夾讀出它們：這次計算的結果，或以 `palace_iteration=k` 讀第 k 個自適應回合。
+**模態的場。** 以 `set_eigenmode(target=..., save=N)` 準備的計算，會存下前 N 個模態的場。場 manifest 記錄它們的方式與記錄端子的場相同：每個模態是一個種類為 `mode`、編號為 m 的 cycle。`eigenmode_fields()` 從讀取 `eig.csv` 的同一個資料夾讀出它們：這次計算的結果，或以 `palace_iteration=k` 讀第 k 個自適應回合。
 
 | 部分 | 內容 |
 |---|---|
