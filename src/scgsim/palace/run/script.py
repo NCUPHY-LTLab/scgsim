@@ -5,7 +5,6 @@ from __future__ import annotations
 import shlex
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
 
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
@@ -27,11 +26,9 @@ from scgsim.contracts.palace_run_folder import (
     PalacePin,
     solver_log,
 )
-from scgsim.refusal import Declared, found_text
 
 from .node_check import FAILED_EXIT_CODE, LAUNCH_TIMEOUT_S, START_DELAY_S
 from .settings import (
-    WHERE_HANDOFF_CALL,
     ExecutionSettings,
     positive_int,
     single_line,
@@ -60,13 +57,15 @@ def render_script(
     ``from_input_package`` is whether the run folder was prepared from an input package: its script gives Palace
     no PETSc option of this computer (``_NO_PETSC_OPTIONS``).
     """
-    # The thread and process counts are refused before any line is rendered.
-    execution.threads()
-    execution.processes()
     directives = _slurm_directives(execution)
     command = _solver_command(execution)
     if convergence_declared:
         command = f'python3 {CONVERGENCE_RUNNER} "$(pwd)" -- {command}'
+    elif execution.launcher():
+        # timeout looks the launcher up, as it does for the node check, here with no limit (0).  Bash would first take
+        # a function or a hashed path of a setup command, a word of its own such as time, or a path with = as a
+        # variable.  --foreground leaves the solve in the script's process group, where Ctrl-C reaches it.
+        command = f"timeout --foreground 0 {command}"
     config_schema = single_line(str(config_schema), "palace_identity.config_schema")
     mesh = single_line(mesh, "mesh input")
     lines = _script_start_lines(
@@ -130,28 +129,14 @@ def render_script(
     return "\n".join(lines)
 
 
-_NOT_SBATCH_DIRECTIVES = {
-    "launcher",
-    "command_style",
-    "threads",
-    "processes",
-    "output",
-    "error",
-    "open_mode",
-}
-"""Resource keys the script uses itself, or binds to the solver log, rather than passing to ``sbatch``."""
-
-
 def _slurm_directives(execution: ExecutionSettings) -> list[str]:
     """The ``#SBATCH`` lines of a Slurm profile, none for ``direct-local``."""
     if execution.profile == "direct-local":
         return []
-    directives: list[str] = []
-    for key, value in execution.resources.items():
-        if key in _NOT_SBATCH_DIRECTIVES:
-            continue
-        single_line(str(value), f"resource {key}")
-        directives.append(f"#SBATCH --{key.replace('_', '-')}={value}")
+    directives = [
+        f"#SBATCH --{key.replace('_', '-')}={value}"
+        for key, value in execution.sbatch_options().items()
+    ]
     # Slurm defaults to slurm-%j.out in the submit directory. Palace stdout
     # already belongs in logs/palace-%j.log, so bind both streams there and
     # do not tee (tee would duplicate every line into the same file).
@@ -175,17 +160,8 @@ def _solver_command(execution: ExecutionSettings) -> str:
 
 
 def _launcher(execution: ExecutionSettings) -> list[str]:
-    """The quoted launcher tokens that start one process per rank: none for ``direct-local``, ``srun`` by default."""
-    if execution.profile == "direct-local":
-        return []
-    launcher = launcher_tokens(execution.resources.get("launcher", ("srun",)))
-    if not launcher:
-        raise ValueError(
-            Declared("Slurm profile launcher", WHERE_HANDOFF_CALL).refusal(
-                f"must be non-empty: profile {execution.profile!r} got resources.launcher={execution.resources.get('launcher')!r}; pass a launcher such as ('srun',) or leave it out"
-            )
-        )
-    return [shlex.quote(item) for item in launcher]
+    """The quoted words that start one process per rank: none for ``direct-local``, ``srun`` by default."""
+    return [shlex.quote(word) for word in execution.launcher()]
 
 
 def _receipt_command(stage_arguments: str) -> str:
@@ -555,24 +531,3 @@ def _solver_lines(
         receipt_command,
         *exits,
     ]
-
-
-def launcher_tokens(value: Any) -> list[str]:
-    """Treat a launcher string as one executable token, never as characters."""
-    if isinstance(value, str):
-        return [single_line(value, "launcher")]
-    if not isinstance(value, Sequence):
-        raise TypeError(
-            Declared(
-                "resources.launcher must be a single string or a sequence of strings",
-                WHERE_HANDOFF_CALL,
-            ).refusal(found_text(type(value).__name__))
-        )
-    tokens = [single_line(item, "launcher token") for item in value]
-    if not tokens:
-        raise ValueError(
-            Declared(
-                "resources.launcher must be non-empty", WHERE_HANDOFF_CALL
-            ).refusal(found_text(list(value)))
-        )
-    return tokens

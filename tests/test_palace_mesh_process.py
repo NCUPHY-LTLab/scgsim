@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import resource
 import subprocess
 import sys
 from pathlib import Path
@@ -138,6 +137,8 @@ def test_a_missing_library_is_named_when_the_diagnostics_cannot_be_written(
     tmp_path, monkeypatch
 ):
     """The real process, whose profile is larger than a file may be: Python has a long note on that to print too."""
+    import resource  # noqa: PLC0415 -- Windows has no such module, and the other tests do not need it
+
     (tmp_path / "libGLU.so.1").touch()
     monkeypatch.setenv("LD_LIBRARY_PATH", str(tmp_path))
     times = tmp_path.joinpath(*["d" * 200] * 12)
