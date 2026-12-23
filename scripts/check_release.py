@@ -459,23 +459,28 @@ def check_carried_programs(
     fork = _git(root, "merge-base", base, "HEAD").strip()
     if not sections or not _git(root, "ls-tree", fork, CARRIED_PROGRAMS):
         return []
-    known = {
-        line.rstrip() for line in _git(root, "show", f"{fork}:{CHANGELOG}").splitlines()
-    }
-    added = [
-        section for section in sections if f"## {section.version}" not in known
-    ] or sections[:1]
+    released = Version.parse(
+        tomllib.loads(_git(root, "show", f"{fork}:pyproject.toml"))["project"][
+            "version"
+        ]
+    )
+    added = "\n".join(
+        section.body
+        for section in sections
+        if released is None or section.version > released
+    )
+    published = re.sub(r"(?s)<!--.*?-->", "", added)
     before = json.loads(_git(root, "show", f"{fork}:{CARRIED_PROGRAMS}"))
     after = json.loads((root / CARRIED_PROGRAMS).read_text(encoding="utf-8"))
+    newest = sections[0]
     return [
         Problem(
             CHANGELOG,
-            added[0].line,
-            f"{added[0].version} changes `{program}`, which every run folder carries; name it in this section",
+            newest.line,
+            f"{newest.version} changes `{program}`, which every run folder carries; name it in this section",
         )
         for program in sorted(before.keys() | after.keys())
-        if before.get(program) != after.get(program)
-        and not any(f"`{program}`" in section.body for section in added)
+        if before.get(program) != after.get(program) and f"`{program}`" not in published
     ]
 
 

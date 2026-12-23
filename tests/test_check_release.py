@@ -323,26 +323,27 @@ def test_a_contract_moved_to_another_file_is_not_a_change(repository):
         ("- `metadata/node_check.py` counts the nodes too.", True),
         ("- The node check counts the nodes too.", False),
         ("- `metadata/node_check.py.bak` is gone.", False),
+        ("- A fix. <!-- `metadata/node_check.py` -->", False),
     ],
 )
 def test_a_changed_program_of_a_run_folder_is_named(repository, line, named):
     """Software that admits the program by its SHA-256 learns of the change from this release's section only."""
     record = "scripts/carried_programs.json"
+    changelog = repository.root / "CHANGELOG.md"
     repository.git("checkout", "--quiet", "develop")
-    repository.write({record: '{"metadata/node_check.py": "1"}'})
-    repository.commit("Record the program")
+    released = changelog.read_text(encoding="utf-8").replace("## 4.0.0", "##  4.0.0 ")
+    repository.write(
+        {
+            record: '{"metadata/node_check.py": "1"}',
+            "CHANGELOG.md": f"{released.rstrip()}\n- `metadata/node_check.py` is new.\n",
+        }
+    )
+    repository.commit("Name the program in 4.0.0")
     repository.git("checkout", "--quiet", "-B", "change")
     repository.release("4.0.1", "Fixed")
     assert repository.problems() == []
-    changelog = (repository.root / "CHANGELOG.md").read_text(encoding="utf-8")
-    older = changelog.replace("## 4.0.0", "## 4.0.0 ").rstrip()
-    repository.write(
-        {
-            record: '{"metadata/node_check.py": "2"}',
-            "CHANGELOG.md": older.replace("- ", f"{line}\n- ", 1)
-            + "\n- `metadata/node_check.py`, long ago.\n",
-        }
-    )
+    text = changelog.read_text(encoding="utf-8").replace("- ", f"{line}\n- ", 1)
+    repository.write({record: '{"metadata/node_check.py": "2"}', "CHANGELOG.md": text})
     problems = repository.problems()
     assert len(problems) == (0 if named else 1)
     assert named or "4.0.1 changes `metadata/node_check.py`" in problems[0]
