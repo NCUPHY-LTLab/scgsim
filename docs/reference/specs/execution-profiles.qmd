@@ -101,7 +101,9 @@ take the Palace binary and `command_style="binary"`; the wrapper is refused
 there. Set another launcher with `launcher`: a string for a program alone, or a
 list for one with options, such as `"launcher": ["srun", "--mpi=pmix"]`. A
 string with a `/` is taken as the path of one program, spaces included, so
-`"/usr/bin/srun --mpi=pmix"` is not refused and fails when the job starts.
+`"/usr/bin/srun --mpi=pmix"` is not refused and fails when the job starts. To
+set a variable for the launcher, begin the list with `env`:
+`["env", "NAME=value", "srun"]`.
 `OMP_NUM_THREADS` is `cpus_per_task` unless you give `threads`. The executable,
 launcher and setup commands must suit the target host; SCGSim does not guess an
 MPI setup.

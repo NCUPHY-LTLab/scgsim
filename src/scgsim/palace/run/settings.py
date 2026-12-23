@@ -8,6 +8,7 @@ through it.
 from __future__ import annotations
 
 import re
+import shlex
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, get_args
@@ -205,14 +206,29 @@ def _launcher_words(launcher: Any) -> list[str]:
             )
         )
     words = [single_line(word, "a word of resources.launcher") for word in launcher]
-    # The shell takes such words before a program as variables for it, and with no program starts Palace itself.
-    if all(re.match(r"[A-Za-z_]\w*\+?=", word) for word in words):
+    if not any(_is_a_program(word) for word in words):
         raise ValueError(
             declared.refusal(
                 f"names no program: leave it out for srun, or name one; {found_text(launcher)}"
             )
         )
     return words
+
+
+_STARTS_THE_NEXT_WORD = {"time", "coproc", "command", "eval", "exec"}
+"""Words the shell reads itself: before a program they start it, and without one they start Palace alone."""
+
+
+def _is_a_program(word: str) -> bool:
+    """Whether the shell takes ``word`` of a launcher as a program, or as the argument of one.
+
+    An option is none, nor is a variable set for the program that follows.  The script quotes a word with a space,
+    so the shell takes ``MPI=my mpi/srun`` as a path.
+    """
+    sets_a_variable = re.match(r"[A-Za-z_]\w*\+?=", word) and shlex.quote(word) == word
+    return not (
+        sets_a_variable or word.startswith("-") or word in _STARTS_THE_NEXT_WORD
+    )
 
 
 def _node_check_setting(
