@@ -22,6 +22,9 @@ from scgsim.contracts.palace_run_folder import (
     RETURNED_RECEIPT,
     REUSED_MESH_RECORD,
     RUN_METADATA,
+    SOURCE_INPUT_RECORD,
+    SOURCE_INPUT_SCHEMA,
+    SourceInput,
     mesh_input,
     output_table,
     palace_problem,
@@ -212,40 +215,74 @@ def _read_records(root: Path) -> PalaceProvenance:
         palace_json=read_json(root / NATIVE_METADATA),
         returned_receipt=read_json(root / RETURNED_RECEIPT),
         reused_mesh=reused_mesh,
+        source_input=_sealed_source_input(root, handoff_metadata),
     )
 
 
 def _sealed_reused_mesh(root: Path, handoff: dict[str, Any]) -> dict[str, Any] | None:
-    """The reused-mesh record of the run folder as the handoff sealed it, None for a run that meshed its own.
+    """The reused-mesh record of the run folder, None for a run that meshed its own.
 
-    The record names the run's mesh input, so it is read only with the hash the handoff sealed, and its mesh
-    must be the mesh input the handoff sealed.
+    The record names the run's mesh input, so its mesh must be the mesh input the handoff sealed.
     """
-    path = root / REUSED_MESH_RECORD
-    hashes = {
-        entry.get("path"): entry
-        for entry in handoff.get("hashes", ())
-        if isinstance(entry, dict)
-    }
-    sealed = hashes.get(REUSED_MESH_RECORD)
-    if sealed is None and not path.is_file():
+    record = _sealed_record(root, handoff, REUSED_MESH_RECORD)
+    if record is None:
         return None
-    if sealed is None or not path.is_file() or sha256(path) != sealed.get("sha256"):
-        raise ValueError(
-            Declared(f"{REUSED_MESH_RECORD} in {root}", RETURNED_RUN_FOLDER).refusal(
-                f"is not the record {HANDOFF_METADATA} sealed (present: {path.is_file()}, sealed: "
-                f"{sealed is not None})"
-            )
-        )
-    record = read_json(path)
     mesh = mesh_input(record)
-    if record["mesh"].get("sha256") != hashes.get(mesh, {}).get("sha256"):
+    if record["mesh"].get("sha256") != _sealed_hashes(handoff).get(mesh):
         raise ValueError(
             Declared(f"{REUSED_MESH_RECORD} in {root}", RETURNED_RUN_FOLDER).refusal(
                 f"names a mesh {mesh} whose SHA-256 is not the mesh input {HANDOFF_METADATA} sealed"
             )
         )
     return record
+
+
+def _sealed_source_input(root: Path, handoff: dict[str, Any]) -> SourceInput | None:
+    """The input package the run folder was prepared from, None for a run prepared where it was meshed."""
+    record = _sealed_record(root, handoff, SOURCE_INPUT_RECORD)
+    if record is None:
+        return None
+    if record.get("schema") != SOURCE_INPUT_SCHEMA:
+        raise ValueError(
+            Declared(f"{SOURCE_INPUT_RECORD} in {root}", RETURNED_RUN_FOLDER).expected(
+                "schema", repr(SOURCE_INPUT_SCHEMA), record.get("schema")
+            )
+        )
+    return SourceInput(
+        schema=SOURCE_INPUT_SCHEMA,
+        input_id=expect_scalar(record, "input_id", str),
+        scgsim_version=expect_scalar(record, "scgsim_version", str),
+    )
+
+
+def _sealed_record(
+    root: Path, handoff: dict[str, Any], relative: str
+) -> dict[str, Any] | None:
+    """The record at ``relative``, which only some run folders have, as the handoff sealed it; None without one.
+
+    It says where the run's inputs come from, so it is read only with the hash the handoff sealed.
+    """
+    path = root / relative
+    sealed = _sealed_hashes(handoff).get(relative)
+    if sealed is None and not path.is_file():
+        return None
+    if sealed is None or not path.is_file() or sha256(path) != sealed:
+        raise ValueError(
+            Declared(f"{relative} in {root}", RETURNED_RUN_FOLDER).refusal(
+                f"is not the record {HANDOFF_METADATA} sealed (present: {path.is_file()}, sealed: "
+                f"{sealed is not None})"
+            )
+        )
+    return read_json(path)
+
+
+def _sealed_hashes(handoff: dict[str, Any]) -> dict[Any, Any]:
+    """The SHA-256 of each input the handoff sealed, by path."""
+    return {
+        entry.get("path"): entry.get("sha256")
+        for entry in handoff.get("hashes", ())
+        if isinstance(entry, dict)
+    }
 
 
 def _check_identity(

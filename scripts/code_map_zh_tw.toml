@@ -294,6 +294,16 @@ Out.zh = "``ResolvedPalaceResult``（``resolve_palace_result`` 的回傳值）�
 Next.en = "nothing; a notebook displays them."
 Next.zh = "沒有；由筆記本顯示它們。"
 
+["palace/input_package"]
+summary.en = "The inputs of a meshed and configured run as one file of data only, for another computer to check and solve."
+summary.zh = "把已建立網格與 config 的執行所需的輸入，寫成一個只含資料的檔案，讓另一台電腦檢查並求解。"
+In.en = "a run folder with its mesh and config (``write_input_package``), or a package someone sent and the input id it must have (``check_input_package``)."
+In.zh = "含有網格與 config 的執行資料夾（``write_input_package``），或別人交來的套件與它必須具有的輸入 ID（``check_input_package``）。"
+Out.en = "an ``InputPackage``, what the package holds; then, from this computer's settings, a run folder with the package's inputs, the installed SCGSim's scripts and the record of the package it came from (``HandoffPlan``)."
+Out.zh = "``InputPackage``，也就是套件的內容；接著依這台電腦的設定產生執行資料夾，含套件的輸入、已安裝的 SCGSim 的腳本，以及來源套件的紀錄（``HandoffPlan``）。"
+Next.en = "the user runs Palace; ``results`` reads the folder it returns."
+Next.zh = "使用者執行 Palace；``results`` 讀取它回傳的資料夾。"
+
 ["aedt"]
 summary.en = "Prepare, run and read back AEDT (HFSS, Q3D, Q2D) calculations."
 summary.zh = "準備、執行並讀回 AEDT（HFSS、Q3D、Q2D）計算。"

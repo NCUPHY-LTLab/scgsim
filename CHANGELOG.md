@@ -16,6 +16,53 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.3.0
+
+### Added
+
+- Palace: someone else can solve your model with the settings of their own
+  computer, without running anything of yours. `sim.write_input_package(path)`
+  writes the mesh, the config and the records a result needs to one file that
+  holds data only: no script, setting, path or user name. The other person
+  checks it with `check_input_package(path, expected_input_id=...)`, which also
+  shows the size of the model, and writes a run folder with
+  `package.prepare_handoff(output_dir, ...)`; the scripts come from the SCGSim
+  installed there, and neither Gmsh, a layout library nor Palace is needed for
+  these two steps. `result.source_input` names the package a run came from.
+  [How to use it](https://ncuphy-ltlab.github.io/scgsim/v4.3.0/docs/guides/run-elsewhere.html#input-package)
+  ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
+- Palace: `prepare_handoff(expected_palace=...)` limits a handoff to one Palace
+  by the SHA-256 of its files. The run script compares them before the solve and
+  exits 4, without solving, when it finds another Palace.
+  [What it compares](https://ncuphy-ltlab.github.io/scgsim/v4.3.0/docs/reference/specs/execution-profiles.html#expected-palace)
+  ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
+
+### Fixed
+
+- Palace: the run script stops before Palace starts when `config.json`, the mesh
+  or another input is not the one the run was prepared with, or when the script
+  itself was edited or belongs to another run, and names the file. Before, Palace
+  solved the other input or ran with the other settings, and only the receipt or
+  the reading of the result said so. Prepare a run again to get the new check.
+  The computer that runs Palace needs `sha256sum` or `shasum` for it.
+  [The exit codes](https://ncuphy-ltlab.github.io/scgsim/v4.3.0/docs/reference/specs/execution-profiles.html#exit-codes)
+  ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
+- Palace: a setup command that changes the folder or a shell option, such as
+  `set -e`, or sets a variable the run script uses, or a shell option that comes
+  from the environment (`SHELLOPTS`), no longer changes which files
+  the script checks and solves, or whether it writes a receipt
+  ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
+- Palace: two convergence criteria on different terminals no longer have the
+  same name in a report. A terminal whose own name has a bracket, comma, colon
+  or quotation mark is now shown in quotation marks; other names are shown as
+  before, and no result changes.
+  ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
+- Palace: `metadata/mesh_manifest.json` and the route provenance no longer hold
+  the layout's cell name or the message Gmsh gave when its first algorithm
+  failed, which could name a folder of your computer. The message is in the mesh
+  quality report, as before.
+  ([#379](https://github.com/NCUPHY-LTLab/scgsim/issues/379))
+
 ## 4.2.2
 
 ### Fixed

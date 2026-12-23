@@ -11,6 +11,7 @@ One folder per stage, in the order the work flows:
   an Electrostatic run's capacitance matrices and field basis, an Eigenmode run's EPR and mode fields, a Driven
   run's S-parameters, and two fields compared at one sampling.
 - ``reports``: the result a user holds (``resolve_palace_result``) and the notebook views of it.
+- ``input_package``: the inputs of a run as one file of data only, which another computer checks and solves.
 
 A public entry point refuses state it cannot run from (no bound plan, a stage called out of order, a name that
 binds nothing) with an error that says which call fixes it.  A setting with a documented default, such as Route B
@@ -34,6 +35,9 @@ from .config.convergence import (
     SurfaceEpr,
 )
 from .config.driven_sweep import Linear, Log, Points
+from .input_package.check import check_input_package
+from .input_package.package import InputPackage
+from .input_package.problems import InputPackageError
 from .reports.driven import DrivenPhysicsReport, DrivenTrustReport
 from .reports.epr import show_epr
 from .reports.reports import inspect_run_trustworthiness
@@ -118,6 +122,8 @@ __all__ = [
     "FieldSamples",
     "FieldSampling",
     "GroundReference",
+    "InputPackage",
+    "InputPackageError",
     "Linear",
     "Log",
     "ModeFrequency",
@@ -157,6 +163,7 @@ __all__ = [
     "TypeCorrection",
     "UnitCorrection",
     "UnitFlags",
+    "check_input_package",
     "compare_fields",
     "epr_result",
     "inspect_run_trustworthiness",

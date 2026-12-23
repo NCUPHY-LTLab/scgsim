@@ -17,13 +17,14 @@ and the change of complex S-parameters (``SMatrix``, Driven)::
 A quantity with several numbers holds when every one does, and the run has converged when every criterion
 holds in the same pass for ``minimum_converged_passes`` passes in a row (``scgsim.contracts.palace_convergence``
 decides that).  ``ConvergenceDeclaration.declared`` checks what ``set_convergence`` can know: each quantity fits
-the problem, and the thresholds and the pass count are valid.  ``check_numerical`` checks the declaration
-against the numerical controls when ``write_config()`` runs; ``convergence_plan`` checks it against the config
-and turns it into the plan the run folder carries.
+the problem, and the thresholds and the pass count are valid.  When ``write_config()`` runs,
+``check_controls_fit`` checks the declaration against the numerical controls, and ``convergence_plan`` checks it
+against the config and turns it into the plan the run folder carries.
 """
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -40,10 +41,9 @@ from scgsim.contracts.palace_run_folder import (
 from scgsim.refusal import Declared, found_text
 
 from .index import SURFACE_INTERFACES
-from .numerical import NumericalControls
 
 _WHERE_SET_CONVERGENCE = "the call to set_convergence"
-_WHERE_NUMERICAL_OR_CONVERGENCE = "the calls to set_numerical and set_convergence"
+_MARKS_OF_A_LABEL = frozenset('[],:"')
 
 # The tests a quantity offers: a change for the solved quantities, a value for Palace's indicator.
 _CHANGE_TESTS: tuple[Test, ...] = ("percent_change", "absolute_change")
@@ -217,7 +217,16 @@ def _check_capacitance(quantity: Capacitance) -> None:
 
 def element_label(a: str, b: str) -> str:
     """How the report names element ``C[a][b]``."""
-    return f"C[{a}][{b}]"
+    return f"C[{terminal_label(a)}][{terminal_label(b)}]"
+
+
+def terminal_label(name: str) -> str:
+    """The terminal ``name`` in a label, in quotes where the label could be read as one of other terminals.
+
+    A person approves a criterion by its label, so ``C["a][b"][c]`` and ``C[a]["b][c"]`` have to differ.
+    """
+    unclear = name != name.strip() or not _MARKS_OF_A_LABEL.isdisjoint(name)
+    return json.dumps(name, ensure_ascii=False) if unclear else name
 
 
 @dataclass(frozen=True)
@@ -356,8 +365,10 @@ class SurfaceEpr:
 
         ``inset 1 um`` is the part of the surfaces that lies 1 um or more from the gap edge.
         """
-        inset = "" if self.margin_um is None else f", inset {self.margin_um:g} um"
-        return f"Surface EPR{inset}"
+        if self.margin_um is None:
+            return "Surface EPR"
+        # Every digit: the name is all a person who approves a declaration sees of the margin.
+        return f"Surface EPR, inset {repr(self.margin_um).removesuffix('.0')} um"
 
     @property
     def label(self) -> str:
@@ -369,10 +380,13 @@ class SurfaceEpr:
             + (
                 _selected("mode", self.modes)
                 if self.modes is not None
-                else _selected("excitation", self.terminals)
+                else _selected("excitation", self._terminal_labels())
             )
         )
         return f"{self.interface_kind}{selection}"
+
+    def _terminal_labels(self) -> tuple[str, ...]:
+        return tuple(terminal_label(name) for name in self.terminals or ())
 
     @property
     def surface_label(self) -> str:
@@ -519,17 +533,6 @@ class CriterionGroup:
     criteria: tuple[Criterion, ...]
 
 
-# Electrostatic resets an omitted tolerance. Eigenmode and Driven keep it.
-_PRESERVED_TOLERANCE = (
-    "build the simulation with numerical controls that leave amr_tolerance out, since "
-    "{}.set_numerical keeps an omitted amr_tolerance"
-)
-_WITHOUT_TOLERANCE = {
-    ELECTROSTATIC.name: "call set_numerical() without amr_tolerance",
-    EIGENMODE.name: _PRESERVED_TOLERANCE.format("EigenmodeSim"),
-    DRIVEN.name: _PRESERVED_TOLERANCE.format("DrivenSim"),
-}
-
 _QUANTITIES: dict[str, tuple[type, ...]] = {
     ELECTROSTATIC.name: (Capacitance, SurfaceEpr, ErrorIndicator),
     EIGENMODE.name: (ModeFrequency, SurfaceEpr, ErrorIndicator),
@@ -591,60 +594,6 @@ class ConvergenceDeclaration:
                 )
             )
         return cls(problem, flat, minimum_converged_passes)
-
-    @property
-    def passes_needed(self) -> int:
-        """The fewest solves in which the declaration can hold: one more than the passes in a row for a change."""
-        measures_change = any(item.test != "at_most" for item in self.criteria)
-        return self.minimum_converged_passes + (1 if measures_change else 0)
-
-    def check_numerical(
-        self, numerical: NumericalControls, *, amr_tolerance_stated: bool
-    ) -> None:
-        """Refuse numerical controls under which the declaration cannot decide when the run converged.
-
-        With a declaration, the criteria decide and Palace's ``Tol`` must never end the run, so a stated
-        ``amr_tolerance`` is refused with the ``ErrorIndicator`` criterion that replaces it.  The check reads
-        every pass, so ``save_adapt_iterations=False`` is refused.  A run of ``amr_max_passes`` refinements
-        solves ``amr_max_passes + 1`` times, which must reach ``passes_needed``.
-
-        Raises:
-            ValueError: one of those controls is refused.
-        """
-        if amr_tolerance_stated:
-            raise ValueError(
-                Declared("amr_tolerance", _WHERE_NUMERICAL_OR_CONVERGENCE).refusal(
-                    "is set together with set_convergence(), which decides when the run has converged: "
-                    f"{_WITHOUT_TOLERANCE[self.problem]}, and add the criterion "
-                    f"ErrorIndicator().below({numerical.amr_tolerance!r}) to set_convergence()"
-                )
-            )
-        if numerical.save_adapt_iterations is False:
-            raise ValueError(
-                Declared(
-                    "save_adapt_iterations=False", _WHERE_NUMERICAL_OR_CONVERGENCE
-                ).refusal(
-                    "keeps Palace from saving each pass, which set_convergence() reads: call "
-                    "set_numerical() without save_adapt_iterations, or with True"
-                )
-            )
-        solves = numerical.amr_max_passes
-        if isinstance(solves, int) and solves + 1 < self.passes_needed:
-            raise ValueError(
-                Declared(
-                    f"amr_max_passes={solves}", _WHERE_NUMERICAL_OR_CONVERGENCE
-                ).refusal(
-                    f"allows {solves + 1} solve(s), and the declaration needs at least {self.passes_needed} "
-                    f"to hold ({self.minimum_converged_passes} passes in a row"
-                    + (
-                        ", each compared with the pass before it"
-                        if self.passes_needed > self.minimum_converged_passes
-                        else ""
-                    )
-                    + f"): call set_numerical(amr_max_passes={self.passes_needed - 1}) or more, or lower "
-                    "minimum_converged_passes"
-                )
-            )
 
 
 def _check_fit(criterion: Criterion, problem: ProblemName, simulation: str) -> None:
@@ -797,4 +746,5 @@ __all__ = [
     "SurfaceEprKinds",
     "checked_criterion",
     "element_label",
+    "terminal_label",
 ]

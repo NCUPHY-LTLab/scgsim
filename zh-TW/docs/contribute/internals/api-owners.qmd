@@ -78,7 +78,7 @@ scgsim-id: "docs/contribute/internals/api-owners"
 
 ## Palace 名稱 {#palace-package-symbols}
 
-`scgsim.palace` 匯出 42 個名稱，以下依定義它們的模組分組：
+以下是定義 `scgsim.palace` 匯出名稱的模組；每個名稱都列在 [API 索引](../../reference/api-index.qmd#scgsim.palace)：
 
 | 定義模組 | 職責 | 名稱 |
 |---|---|---|
@@ -89,6 +89,7 @@ scgsim-id: "docs/contribute/internals/api-owners"
 | `scgsim.palace.results.convergence` | 求解器如何結束 | `SolverEnd` |
 | `scgsim.palace.results.resolved_records` | 回傳執行經檢查的記錄 | `PalaceCost`、`PalacePerformance`、`PalaceProvenance`、`PalaceReturnedReceipt`、`ParsedTable` |
 | `scgsim.palace.reports.resolved_result` | 使用者拿到的解析結果及其檢視 | `ResolvedPalaceResult`、`resolve_palace_result` |
+| `scgsim.palace.input_package` | 把執行的輸入寫成一個只含資料的檔案，並在另一台電腦上檢查與準備 | `InputPackage`、`InputPackageError`、`check_input_package` |
 | `scgsim.palace.results.epr`、`scgsim.palace.results.epr_records` | 分離的 EPR 數值與離線重新分析 | `PalaceEprResult`、`epr_result`、`reanalyze_epr`、`resolve_epr_result` |
 | `scgsim.palace.reports.epr` | 分離 EPR 結果的繪圖 | `show_epr` |
 | `scgsim.palace.results.driven`、`scgsim.palace.results.driven_records` | Driven 執行的分離結果：S 參數、表面 EPR 與自適應取樣 | `PalaceDrivenResult`、`DrivenSurfaceEpr`、`AdaptiveSampling` |
@@ -107,7 +108,7 @@ scgsim-id: "docs/contribute/internals/api-owners"
 |---|---|---|
 | `scgsim.palace.electrostatic`（`ElectrostaticSim`） | `scgsim.palace` | `scgsim.palace.simulation.electrostatic` |
 | `scgsim.palace.eigenmode`（`EigenmodeSim`） | `scgsim.palace` | `scgsim.palace.simulation.eigenmode` |
-| `scgsim.palace.handoff`（`HandoffPlan`、`HandoffProfile`、`prepare_handoff`） | 三者都沒有匯出。交接套件由模擬的方法 `sim.prepare_handoff(profile=..., executable=..., resources=...)` 準備，它回傳 `HandoffPlan`；`HandoffProfile` 是其 `profile` 值（`"direct-local"`、`"slurm-single-node"`、`"slurm-multi-node"`）的常值型別。 | `scgsim.palace.run.handoff`（內部） |
+| `scgsim.palace.handoff`（`HandoffPlan`、`HandoffProfile`、`prepare_handoff`） | 三者都沒有匯出。交接套件由模擬的方法 `sim.prepare_handoff(profile=..., executable=..., resources=...)` 準備，它回傳 `HandoffPlan`；`HandoffProfile` 是其 `profile` 值（`"direct-local"`、`"slurm-single-node"`、`"slurm-multi-node"`）的常值型別。另一台電腦的套件以 `package.prepare_handoff(output_dir, ...)` 準備，同樣回傳 `HandoffPlan`。 | `scgsim.palace.run.handoff`；`HandoffProfile` 在 `scgsim.palace.run.settings`（內部） |
 | `scgsim.palace.resolve`（`PalaceCost`、`PalacePerformance`、`PalaceProvenance`、`PalaceReturnedReceipt`、`ParsedTable`、`ResolvedPalaceResult`、`resolve_palace_result`） | `scgsim.palace`，七個都是 | 記錄在 `scgsim.palace.results.resolved_records`；`ResolvedPalaceResult` 與 `resolve_palace_result` 在 `scgsim.palace.reports.resolved_result` |
 | `scgsim.palace.report`（`PalaceFailureDiagnosis`、`PalaceResultSelection`、`PalaceTrustReport`、`PassCostRecord`、`PhysicsQuantitiesReport`、`inspect_run_trustworthiness`） | `scgsim.palace` | `inspect_run_trustworthiness` 在 `scgsim.palace.reports.reports`，`PalaceTrustReport` 在 `scgsim.palace.reports.trust`，`PhysicsQuantitiesReport` 在 `scgsim.palace.reports.views`，各記錄在 `scgsim.palace.results.inspection_records` |
 | `scgsim.palace.report`（`AmrPassSnapshot`） | 沒有匯出：可信度報告各回合的內部記錄 | `scgsim.palace.results.inspection_records`（內部） |

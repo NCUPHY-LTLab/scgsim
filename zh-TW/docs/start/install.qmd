@@ -38,7 +38,7 @@ uv run python -c 'import scgsim; from importlib.metadata import version; print(v
 
 ## 3. 選擇 extra {#extras}
 
-`scgsim` 後方中括號裡的名稱就是它的 extra：可選的部分，帶入某一類工作需要的函式庫。不加任何 extra 時，SCGSim 只能讀取回傳結果。
+`scgsim` 後方中括號裡的名稱就是它的 extra：可選的部分，帶入某一類工作需要的函式庫。不加任何 extra 時，SCGSim 可以讀取回傳結果，也可以[執行別人交給你的 Palace 輸入套件](../guides/run-elsewhere.qmd#run-a-package)。
 
 | Extra | 加入的套件 | 安裝它來 |
 |---|---|---|

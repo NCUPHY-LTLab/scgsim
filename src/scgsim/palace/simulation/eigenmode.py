@@ -24,10 +24,9 @@ from scgsim.palace.reports.resolved_result import ResolvedPalaceResult
 
 from ..config.config import build_eigenmode_config
 from ..config.config_records import EigenmodeSettings, PortConfigBuildResult
-from ..config.convergence_plan import PlanContext
 from ..config.files import MetadataFile
-from ..config.index import EprRequest, IndexEntry, check_epr_request
-from ..config.numerical import ProblemDefaults
+from ..config.index import EprRequest, check_epr_request
+from ..config.numerical import PROBLEM_DEFAULTS, ProblemDefaults
 from ..source.lumped_elements import (
     eigenmode_ports,
     eigenmode_realization,
@@ -69,10 +68,7 @@ class EigenmodeSim(PalaceSimulation):
     save_fields: int = 0
 
     problem = "Eigenmode"
-    # Nonconformal AMR, with the pass limit and its tolerance left for the user to choose.
-    numerical_defaults: ClassVar[ProblemDefaults] = ProblemDefaults(
-        order=1, amr_max_passes=None, amr_nonconformal=True, amr_tolerance=None
-    )
+    numerical_defaults: ClassVar[ProblemDefaults] = PROBLEM_DEFAULTS[problem]
 
     def set_epr_request(
         self,
@@ -234,9 +230,7 @@ class EigenmodeSim(PalaceSimulation):
             common, ports=self._resolved_ports, eigenmode=self._eigenmode_settings()
         )
         check_epr_request(self.epr_request, result.index_entries)
-        return self._finish_config(
-            result.config, self._metadata(result), result.index_entries
-        )
+        return self._finish_config(result.config, self._metadata(result))
 
     def _eigenmode_settings(self) -> EigenmodeSettings:
         """The mode controls as the config reads them, checked again in case an attribute was assigned."""
@@ -268,17 +262,6 @@ class EigenmodeSim(PalaceSimulation):
         )
 
     # ---- The core's questions ------------------------------------------------------------------------
-
-    def _plan_context(self, entries: Sequence[IndexEntry]) -> PlanContext:
-        """The Surface-EPR rows, the mode count and the EPR selection, for a convergence criterion."""
-        return PlanContext(
-            problem=self.problem,
-            entries=entries,
-            num_modes=self.num_modes,
-            surface_interfaces=None
-            if self.epr_request is None
-            else self.epr_request.surface_interfaces,
-        )
 
     def _lumped_ports(self, plan: GeometryPlanSnapshot) -> list[RequestedPort]:
         """Every lumped element of ``plan``, in its number's order: element n is ``P<n>``."""

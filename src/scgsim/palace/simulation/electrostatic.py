@@ -11,7 +11,6 @@ handoff seals and ``electrostatic_result()`` of the run applies.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -30,11 +29,10 @@ from ..config.config_records import (
     ElectrostaticSettings,
     TerminalBinding,
 )
-from ..config.convergence_plan import PlanContext
 from ..config.files import MetadataFile
-from ..config.index import IndexEntry
 from ..config.numerical import (
     PROBLEM_DEFAULT,
+    PROBLEM_DEFAULTS,
     NumericalControls,
     ProblemDefault,
     ProblemDefaults,
@@ -82,10 +80,7 @@ class ElectrostaticSim(PalaceSimulation):
     exterior_boundary_policy: Literal["none", "ground"] = "none"
 
     problem = "Electrostatic"
-    # AMR off by default, conformal when enabled, with a tolerance of 0.01.
-    numerical_defaults: ClassVar[ProblemDefaults] = ProblemDefaults(
-        order=1, amr_max_passes=0, amr_nonconformal=False, amr_tolerance=1e-2
-    )
+    numerical_defaults: ClassVar[ProblemDefaults] = PROBLEM_DEFAULTS[problem]
 
     def add_terminal(self, name: str, *, net_id: str) -> None:
         """Bind one exact conductor net to a named Electrostatic terminal; a repeated name replaces it.
@@ -243,7 +238,6 @@ class ElectrostaticSim(PalaceSimulation):
         return self._finish_config(
             result.config,
             metadata,
-            result.index_entries,
             removed=(SURFACE_EPR_CORRECTION,) if correction is None else (),
         )
 
@@ -275,10 +269,6 @@ class ElectrostaticSim(PalaceSimulation):
         )
 
     # ---- The core's questions ------------------------------------------------------------------------
-
-    def _plan_context(self, entries: Sequence[IndexEntry]) -> PlanContext:
-        """The terminals of the config, for a convergence criterion to be checked against."""
-        return PlanContext(problem=self.problem, entries=entries)
 
     def _lumped_ports(self, plan: GeometryPlanSnapshot) -> None:  # noqa: ARG002 -- the core asks every problem
         """None: an Electrostatic model cuts no lumped ports; each lumped element's sheet is cut to its open rectangle."""

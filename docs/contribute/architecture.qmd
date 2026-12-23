@@ -164,6 +164,14 @@ records (`ResolvedRunData`), and `palace/reports` builds what a person reads
 physics and benchmark views). Every public name is imported from
 `scgsim.palace`.
 
+A model can also be handed to another computer without a script.
+`palace/input_package` writes the inputs of a configured run to one file of
+data (`sim.write_input_package`), checks such a file with the checks of
+`palace/results` (`check_input_package`), and writes a run folder from it
+through `palace/run` (`InputPackage.prepare_handoff`), so a carried model skips
+the simulation classes but not the handoff's rules
+([how](internals/report-records.qmd#palace-input-package)).
+
 ## AEDT execution lifecycle {#aedt-execution-lifecycle}
 
 `python -m scgsim.aedt.run` calls `scgsim.aedt.runtime.transaction.main`.

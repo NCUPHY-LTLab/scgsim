@@ -5,7 +5,7 @@ Palace starts.  A long multi-node run is paid for by its time limit.  One bad no
 26 times slower than its neighbours', with its cores, its single-core speed and its network normal) can keep the
 whole job running to its limit, so the check costs about half a minute to save that.
 
-With the check on, the run script runs it after the setup commands, the resource-record check and the cleanup,
+With the check on, the run script runs it after the setup commands, the check of the run folder and the cleanup,
 and before Palace's dry run, through the copy of this module in the run folder (``NODE_CHECK_SCRIPT``)::
 
     timeout 120 srun python3 metadata/node_check.py probe metadata/node_check_probes <start>

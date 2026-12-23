@@ -12,10 +12,10 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+from palace_mesh_file_support import built_mesh, meshing_record, vertices_of
 from palace_sgb_support import (
     MATERIALS,
     effective_input,
-    regions_of,
     sidecar_of,
     surface_epr_specs,
 )
@@ -24,13 +24,15 @@ from scgsim.contracts.palace_run_folder import (
     BUILD_INPUT_SCHEMA,
     MESH,
     MESH_MANIFEST,
+    SOURCE_STACK,
+    geometry_sidecar,
     route_provenance,
 )
 from scgsim.geometry.source.surface_epr_specs import normalize_surface_epr_specs
 from scgsim.geometry.surface_epr.insets import inset_requests
 from scgsim.palace import DrivenSim, EigenmodeSim, ElectrostaticSim, Points
 from scgsim.palace.mesh.build import MeshBuildResult
-from scgsim.palace.mesh.manifest import build_mesh_manifest
+from scgsim.palace.mesh.manifest import SGB_RUNTIME_AUTHORITY, build_mesh_manifest
 from scgsim.palace.mesh.physical_groups import groups_from_sidecar
 from scgsim.palace.simulation.lifecycle import Stage
 from scgsim.palace.source.ports import LayoutPortBinding
@@ -42,18 +44,6 @@ DRIVEN_PORT = LayoutPortBinding(
     1, "P1", "metal", "9/0", (1.0, 0.0, 0.0), {"R": 50.0}, excited=True
 )
 DRIVEN_FREQUENCIES_GHZ = (2.0, 4.0, 6.0)
-# The mesher records the corner topology of the tetrahedra; a report estimates the unknowns of an ND problem from it.
-MESHING = {
-    "recipe": {"name": "feature", "version": "1"},
-    "statistics": {
-        "tetrahedral_topology": {
-            "vertices": 100,
-            "edges": 600,
-            "faces": 900,
-            "tetrahedra": 400,
-        }
-    },
-}
 
 
 def _banded_build(directory: Path) -> tuple[dict, dict]:
@@ -76,16 +66,17 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
     sidecar, groups = _banded_build(directory)
     run = directory / "run"
     (run / "metadata").mkdir(parents=True)
-    (run / MESH).write_text("$MeshFormat\n4.1 0 8\n$EndMeshFormat\n", encoding="utf-8")
     # The sidecar is in the run folder where the manifest records it, as mesh() leaves it: a result reads it.
     (run / "geometry").mkdir()
     sidecar_bytes = json.dumps(sidecar).encode("utf-8")
-    (run / "geometry/sidecar.json").write_bytes(sidecar_bytes)
+    (run / geometry_sidecar("B")).write_bytes(sidecar_bytes)
+    vertices = vertices_of(run)
+    (run / MESH).write_text(built_mesh(groups, vertices), encoding="utf-8")
     manifest = build_mesh_manifest(
         groups=groups,
         sidecar=sidecar,
         sidecar_file={
-            "path": "geometry/sidecar.json",
+            "path": geometry_sidecar("B"),
             "sha256": hashlib.sha256(sidecar_bytes).hexdigest(),
         },
         mesh_name=MESH,
@@ -98,16 +89,19 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
             "stack_sha256": "0" * 64,
             "surface_epr_specs_sha256": None,
         },
-        meshing={
-            **MESHING,
-            "statistics": {
-                **MESHING["statistics"],
-                "physical_regions": regions_of(groups),
-            },
-        },
+        meshing=meshing_record(groups, vertices),
     )
     (run / MESH_MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
-    (run / route_provenance("B")).write_text('{"route": "B"}\n', encoding="utf-8")
+    provenance = {
+        "scgsim_version": "4.3.0",
+        "route": "B",
+        "geometry_authority": SGB_RUNTIME_AUTHORITY,
+        "run_dir": ".",
+        "stack_path": SOURCE_STACK,
+        "xao_path": "geometry/semantic_geometry_route_b.xao",
+        "sidecar_path": geometry_sidecar("B"),
+    }
+    (run / route_provenance("B")).write_text(json.dumps(provenance), encoding="utf-8")
     sim.output_dir = run
     sim._materials = MATERIALS  # noqa: SLF001 -- stands for set_plan()
     # Stands for set_plan() of a plan prepared with these Surface-EPR specs, or with none.
@@ -140,7 +134,7 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
         provenance_path=run / route_provenance("B"),
         stack_path=run / "geometry/design.stack.json",
         xao_path=run / "geometry.xao",
-        sidecar_path=run / "geometry/sidecar.json",
+        sidecar_path=run / geometry_sidecar("B"),
         quality_report_path=run / "mesh/quality.json",
     )
     sim._stage = Stage.MESHED  # noqa: SLF001 -- stands for set_plan() and mesh()

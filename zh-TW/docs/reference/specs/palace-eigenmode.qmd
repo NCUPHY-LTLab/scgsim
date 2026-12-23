@@ -33,7 +33,7 @@ config_path = sim.write_config()
 | `set_eigenmode(*, num_modes=10, target=None, tolerance=1e-6, save=0)` | 模態數、開始搜尋的頻率（`target`，單位 Hz）、本徵值求解容差，以及要儲存幾個模態的場。 |
 | `set_epr_request(*, surface_interfaces=None, bulk_domain_ids=None, port_names=None)` | 要回報哪些參與比；見[EPR 要求選取什麼](#selection-and-physical-meaning)。 |
 | `set_route`、`set_mesh`、`set_numerical`、`set_convergence` | 與 Electrostatic 相同：[呼叫](palace-electrostatic-sgb.qmd#electrostatic-calls)、[網格設定](palace-electrostatic-sgb.qmd#palace-mesh-controls)、[收斂](palace-electrostatic-sgb.qmd#convergence-declaration)。 |
-| `input_summary()`、`mesh()`、`write_config()`、`prepare_handoff(...)` | 與 Electrostatic 相同。 |
+| `input_summary()`、`mesh()`、`write_config()`、`prepare_handoff(...)`、`write_input_package(path)` | 與 Electrostatic 相同。 |
 | `reuse_mesh(source, *, pass_number)` | 取代 `mesh()`：沿用一個已返回的 Eigenmode 執行在某一輪求解過的網格，以其他集總 R、L、C 再求解一次；見[重用已返回的網格](#reuse-mesh)。 |
 
 設定可以讀回：`sim.numerical`（一個 `NumericalControls`）、`sim.surface_epr_specs` （規劃的薄膜，或 `None`）與 `sim.epr_request`（`set_epr_request` 之前為 `None`）。單位：目標頻率為 Hz，長度為微米，電感為亨利。模型需要真空區域；一般的 Eigenmode 不需要 Surface EPR、集總元件或 EPR 要求。

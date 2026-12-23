@@ -106,7 +106,7 @@ def epr_result(
     surfaces = _entries_in(index, DIELECTRIC_SECTION)
     domains = _entries_in(index, ENERGY_SECTION)
     ports = _entries_in(index, LUMPED_PORT_SECTION)
-    request, selected = _selected_outputs(domains, index, ports, surfaces)
+    request, selected = selected_outputs(index)
     eig = result.tables["eig"].rows
     surface_table = (
         result.tables["surface-Q"].rows
@@ -493,13 +493,10 @@ def _row_index(row: Mapping[str, Any]) -> int:
     return int(row["m"] if "m" in row else row["i"])
 
 
-def _selected_outputs(
-    domains: Mapping[int, Mapping[str, Any]],
+def selected_outputs(
     index: Mapping[str, Any],
-    ports: Mapping[int, Mapping[str, Any]],
-    surfaces: Mapping[int, Mapping[str, Any]],
 ) -> tuple[Mapping[str, Any], dict[str, set[str]]]:
-    """Resolve explicit surface, bulk and port selections against the written index.
+    """The EPR request of the ``index`` map, and the surfaces, bulk domains and ports it selects there.
 
     A selected port is reported in ``junction`` when it has an inductance and in ``external`` when it has a
     resistance; ``port_names`` selects ports, whatever their circuit.
@@ -533,10 +530,16 @@ def _selected_outputs(
         )
     available = {
         "surface_interfaces": {
-            entry_rows(item)[0]["interface_type"] for item in surfaces.values()
+            entry_rows(item)[0]["interface_type"]
+            for item in _entries_in(index, DIELECTRIC_SECTION).values()
         },
-        "bulk_domain_ids": {item["entry_name"] for item in domains.values()},
-        "port_names": {item["port_name"] for item in ports.values()},
+        "bulk_domain_ids": {
+            item["entry_name"] for item in _entries_in(index, ENERGY_SECTION).values()
+        },
+        "port_names": {
+            item["port_name"]
+            for item in _entries_in(index, LUMPED_PORT_SECTION).values()
+        },
     }
     selected: dict[str, set[str]] = {}
     for name, configured in available.items():

@@ -102,6 +102,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     tmp_path: Path,
     *,
     problem: str = "Electrostatic",
+    sim=None,
     values: list | None = None,
     refine_s: list[float] | None = None,
     solve_s: list[float] | None = None,
@@ -122,7 +123,8 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
 ) -> SimpleNamespace:
     """Write the config and handoff of a six-pass run with its stand-in Palace; nothing runs yet.
 
-    ``adaptive`` makes a Driven run's sweep adaptive, declared by the error indicator alone, since Maximum
+    ``sim`` is a meshed simulation of ``problem`` with the terminals, port or modes of ``palace_convergence_support``,
+    in place of the one built there.  ``adaptive`` makes a Driven run's sweep adaptive, declared by the error indicator alone, since Maximum
     Delta S compares full solves.  ``logs`` is the text each pass prints as its solve starts.  ``save_fields``
     is an Electrostatic run's ``set_electrostatic(save_fields=...)`` and an Eigenmode run's
     ``set_eigenmode(save=...)``; an Eigenmode run has as many modes as each pass of ``values`` has frequencies.
@@ -130,13 +132,13 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     ``prepare_handoff``'s.
     """
     if problem == "Electrostatic":
-        sim = electrostatic(tmp_path / "model", correction=correction)
+        sim = sim or electrostatic(tmp_path / "model", correction=correction)
         sim.set_electrostatic(save_fields=save_fields)
         values = values or SETTLES_AT_4
         criteria = DECLARED
         write = write_electrostatic_pass
     elif problem == "Driven":
-        sim = driven(tmp_path / "model", adaptive=adaptive)
+        sim = sim or driven(tmp_path / "model", adaptive=adaptive)
         values = values or S11_SETTLES_AT_4
         criteria = (
             (ErrorIndicator().below(0.05),)
@@ -146,7 +148,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
         write = write_driven_pass
     else:
         values = values or [(5.0,), (5.2,), (5.2001,), (5.2001,), (5.2001,), (5.2001,)]
-        sim = eigenmode(tmp_path / "model", num_modes=len(values[0]))
+        sim = sim or eigenmode(tmp_path / "model", num_modes=len(values[0]))
         sim.set_eigenmode(num_modes=len(values[0]), target=5e9, save=save_fields)
         criteria = (ModeFrequency().within(percent=0.1), ErrorIndicator().below(0.05))
         write = write_eigenmode_pass
@@ -208,12 +210,26 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
         node_check=node_check,
     )
     return SimpleNamespace(
+        sim=sim,
         root=plan.run_dir,
         plan=plan,
         handoff_id=plan.handoff_id,
         pids_path=pids,
         python=isolated_python(tmp_path / "bin"),
         profile=profile,
+    )
+
+
+def run_of(run: SimpleNamespace, plan) -> SimpleNamespace:
+    """The run of another handoff ``plan``, with the Palace and the Python of ``run``."""
+    return SimpleNamespace(
+        **{
+            **vars(run),
+            "root": plan.run_dir,
+            "plan": plan,
+            "handoff_id": plan.handoff_id,
+            "profile": plan.profile,
+        }
     )
 
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from scgsim.contracts.palace_run_folder import (
+    EXPECTED_PALACE,
     HANDOFF_METADATA,
     RUN_METADATA,
     RUN_RECORD_SCHEMA_VERSION,
@@ -212,6 +213,12 @@ def validate_execution_identity(root: Path, handoff_metadata: dict[str, Any]) ->
         **(
             {"node_check_script": execution.get("node_check_script")}
             if "node_check_script" in handoff_metadata
+            else {}
+        ),
+        # Only a handoff that pins its Palace records which.
+        **(
+            {EXPECTED_PALACE: handoff_metadata[EXPECTED_PALACE]}
+            if EXPECTED_PALACE in handoff_metadata
             else {}
         ),
     }

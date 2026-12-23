@@ -46,6 +46,7 @@ handoff = sim.prepare_handoff(
 | `mesh()` | 建立 SGB 模型、檢查細微結構、產生網格並寫出 `palace.msh`。 |
 | `write_config()` | 為該網格寫出 Palace 的 `config.json`。 |
 | `prepare_handoff(profile=..., executable=..., resources=...)` | 寫出執行腳本與交接；它不啟動 Palace。見[執行設定檔](execution-profiles.qmd)。 |
+| `write_input_package(path)` | 取代 `prepare_handoff`：把輸入寫成一個不含腳本的檔案，交給別人執行。見[輸入套件](execution-profiles.qmd#input-package)。 |
 
 設定失敗的呼叫不會改變任何東西。改變了某個值的呼叫，會捨棄依賴它的網格、設定與交接，所以請再執行一次 `mesh()` 與 `write_config()`。
 
@@ -154,7 +155,7 @@ sim.set_convergence(
 
 | 物理量 | 適用於 | 每個回合（pass）讀取 |
 |---|---|---|
-| `Capacitance.element(a, b)`、`.diagonal()`、`.sub_diagonal(offset=1)`、`.off_diagonal()`、`.matrix()`、`.elements([(a, b), ...])` | `ElectrostaticSim` | `terminal-C.csv` 中 Maxwell 矩陣的元素 `C[a][b]`，以端子命名。`sub_diagonal` 依加入順序配對相隔 `offset` 的端子；`off_diagonal` 與 `matrix` 對每一對不同端子各取一次。 |
+| `Capacitance.element(a, b)`、`.diagonal()`、`.sub_diagonal(offset=1)`、`.off_diagonal()`、`.matrix()`、`.elements([(a, b), ...])` | `ElectrostaticSim` | `terminal-C.csv` 中 Maxwell 矩陣的元素 `C[a][b]`，以端子命名。`sub_diagonal` 依加入順序配對相隔 `offset` 的端子；`off_diagonal` 與 `matrix` 對每一對不同端子各取一次。端子名稱含有方括號、逗號、冒號或引號時，報告會為它加上引號：`C["pad, left"][ground]`。 |
 | `ModeFrequency(modes=None)` | `EigenmodeSim` | `eig.csv` 中每個選定模態的 `Re{f}`，單位 GHz；`None` 選取所有計算出的模態。 |
 | `SurfaceEpr(interface_kind, margin_um=None, modes=None, terminals=None)` | 兩者 | 一種介面類型的參與比：其整個表面各列的總和，或其在 `margin_um` 的邊距列總和。每個模態（`modes=`，Eigenmode）或每個激發（`terminals=`，Electrostatic）一個數；`None` 選取全部。`SurfaceEpr.each("MA", "MS", "SA")` 以同一門檻為每種類型宣告一個條件。 |
 | `ErrorIndicator()` | 兩者 | Palace 寫入 `error-indicators.csv` 的 `Norm`。 |

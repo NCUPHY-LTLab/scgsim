@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from scgsim.contracts.palace_convergence import ConvergenceCheck
+from scgsim.contracts.palace_run_folder import SourceInput
 from scgsim.palace.mesh.summary import MeshSummary, recorded_mesh_summary
 from scgsim.palace.results.convergence import SolverEnd
 
@@ -76,6 +77,8 @@ class PalaceProvenance:
 
     ``reused_mesh`` is the sealed record of where the run's mesh input comes from when it reuses a returned
     run's mesh (``EigenmodeSim.reuse_mesh``), None for a run that meshed its own ``palace.msh``.
+    ``source_input`` is the sealed record of the input package the run folder was prepared from, None for a run
+    prepared where it was meshed.
     """
 
     handoff_metadata: dict[str, Any]
@@ -88,6 +91,7 @@ class PalaceProvenance:
     palace_json: dict[str, Any]
     returned_receipt: dict[str, Any]
     reused_mesh: dict[str, Any] | None = None
+    source_input: SourceInput | None = None
 
 
 @dataclass(frozen=True)
@@ -113,6 +117,11 @@ class ResolvedRunData:
     provenance: PalaceProvenance
     convergence: ConvergenceCheck
     solver_end: SolverEnd
+
+    @property
+    def source_input(self) -> SourceInput | None:
+        """The input package the run was prepared from, its ``input_id`` first; None for a run prepared without one."""
+        return self.provenance.source_input
 
     def mesh_summary(self) -> MeshSummary:
         """Detach sealed mesh observations; estimates are not native solver DOF."""

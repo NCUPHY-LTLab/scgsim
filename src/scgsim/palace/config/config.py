@@ -16,8 +16,6 @@ from numbers import Real
 from typing import Any, NamedTuple
 
 from scgsim.contracts.palace_run_folder import (
-    DRIVEN,
-    EIGENMODE,
     ELECTROSTATIC,
     OUTPUT_DIR,
 )
@@ -38,7 +36,12 @@ from .config_records import (
 )
 from .driven_sweep import DrivenSweep
 from .index import EnergyEntry, IndexedRows, LumpedPortRows, PortEntry, SurfaceEprEntry
-from .numerical import build_output_formats, build_refinement, linear_solver
+from .numerical import (
+    NumericalControls,
+    build_output_formats,
+    build_refinement,
+    linear_solver,
+)
 from .surface_epr import build_surface_epr_postprocessing
 
 _WHERE_PLAN_CONDUCTORS = "the GeometryPlan's conductors"
@@ -46,12 +49,12 @@ _WHERE_PORTS_ON_LOSS = (
     "the calls to GeometryPlan.set_lumped_elements and GeometryPlan.set_surface_epr"
 )
 _WHERE_STACK_MATERIALS = "the stack file's materials"
-_WHERE_SAVED_FIELDS = "the calls to set_electrostatic and set_numerical"
 
 __all__ = [
     "build_driven_config",
     "build_eigenmode_config",
     "build_electrostatic_config",
+    "solve_sections",
 ]
 
 
@@ -86,36 +89,17 @@ def build_electrostatic_config(
     energy = _domain_energy_rows(domain_volumes, common.materials)
     config = _config(
         common,
-        solver={ELECTROSTATIC.name: {"Save": save}},
+        settings={"Save": save},
         boundaries=boundaries.boundaries,
         domains=_Domains(material_rows, energy),
         epr=epr,
     )
-    if save > 0:
-        _write_paraview_fields(config, common.numerical.output_paraview)
     return ElectrostaticConfigBuildResult(
         config=config,
         index_entries=[*boundaries.terminals, *energy.entries, *epr.entries],
         material_resolution=_material_resolution(domain_volumes, common.materials),
         ground_boundary_resolution=boundaries.ground_resolution,
     )
-
-
-def _write_paraview_fields(
-    config: dict[str, Any], output_paraview: bool | None
-) -> None:
-    """Set ``Problem.OutputFormats.Paraview`` true in a config that saves fields; refuse it switched off."""
-    if output_paraview is False:
-        raise ValueError(
-            Declared(
-                "saved fields need ParaView output: call set_numerical(output_paraview=True), or leave "
-                "output_paraview out, or set_electrostatic(save_fields=0)",
-                _WHERE_SAVED_FIELDS,
-            ).refusal(
-                "output_paraview=False writes no ParaView file, and the field basis reads Palace's ParaView files"
-            )
-        )
-    config["Problem"].setdefault("OutputFormats", {})["Paraview"] = True
 
 
 def build_eigenmode_config(
@@ -130,9 +114,7 @@ def build_eigenmode_config(
         ValueError: a port does not match its SGB group, a port is also a Surface-EPR loss group, the mesh has
             no PEC surface, a material is invalid, or a required Surface-EPR spec has no face.
     """
-    return _lumped_port_config(
-        common, ports, solver={EIGENMODE.name: _eigenmode_block(eigenmode)}
-    )
+    return _lumped_port_config(common, ports, _eigenmode_block(eigenmode))
 
 
 def build_driven_config(
@@ -149,18 +131,15 @@ def build_driven_config(
         ValueError: a port does not match its SGB group, a port is also a Surface-EPR loss group, the mesh has
             no PEC surface, a material is invalid, or a required Surface-EPR spec has no face.
     """
-    return _lumped_port_config(
-        common, ports, solver={DRIVEN.name: _driven_block(sweep)}
-    )
+    return _lumped_port_config(common, ports, _driven_block(sweep))
 
 
 def _lumped_port_config(
     common: ConfigInput,
     ports: Sequence[LayoutPortBinding],
-    *,
-    solver: dict[str, Any],
+    settings: dict[str, Any],
 ) -> PortConfigBuildResult:
-    """The config of a problem with lumped ports around its ``solver`` block, with its index entries and records."""
+    """The config of a problem with lumped ports and its solver ``settings``, with its index entries and records."""
     groups = common.groups
     domain_volumes = _domains_from_solution_volumes(groups.get("volumes", {}))
     material_rows = _materials_from_solution_volumes(domain_volumes, common.materials)
@@ -175,7 +154,7 @@ def _lumped_port_config(
         boundaries["LumpedPort"] = ports_rows.rows
     config = _config(
         common,
-        solver=solver,
+        settings=settings,
         boundaries=boundaries,
         domains=_Domains(material_rows, energy),
         epr=epr,
@@ -208,35 +187,22 @@ class _Domains:
 def _config(
     common: ConfigInput,
     *,
-    solver: dict[str, Any],
+    settings: dict[str, Any],
     boundaries: dict[str, Any],
     domains: _Domains,
     epr: IndexedRows[SurfaceEprEntry],
 ) -> dict[str, Any]:
-    """The config both problems write, in Palace's section order, around the problem's solver block."""
-    numerical = common.numerical
+    """The config every problem writes, in Palace's section order, with the problem's solver ``settings``."""
     if epr.rows:
         boundaries["Postprocessing"] = {"Dielectric": epr.rows}
     config: dict[str, Any] = {
-        "Problem": {
-            "Type": common.problem,
-            "Verbose": 3,
-            "Output": OUTPUT_DIR,
-            **build_output_formats(numerical),
-        },
-        "Model": {
-            "Mesh": common.mesh_path.name,
-            "L0": MODEL_L0_M,
-            "Refinement": build_refinement(
-                numerical, convergence_declared=common.convergence_declared
-            ),
-        },
-        "Solver": {
-            "Linear": linear_solver(numerical, problem=common.problem),
-            "Order": numerical.order,
-            "Device": numerical.device,
-            **solver,
-        },
+        **solve_sections(
+            common.numerical,
+            common.problem,
+            settings,
+            mesh=common.mesh_path.name,
+            convergence_declared=common.convergence_declared,
+        ),
         "Boundaries": boundaries,
         "Domains": {
             "Materials": domains.materials,
@@ -246,6 +212,50 @@ def _config(
     if _requires_internal_boundary_cracking(epr.entries):
         config["Model"]["CrackInternalBoundaryElements"] = True
     return config
+
+
+def solve_sections(
+    numerical: NumericalControls,
+    problem: str,
+    settings: Mapping[str, Any],
+    *,
+    mesh: str,
+    convergence_declared: bool,
+) -> dict[str, dict[str, Any]]:
+    """The ``Problem``, ``Model`` and ``Solver`` of a config: what the numerical controls decide, for any model.
+
+    ``settings`` is the problem's own block of ``Solver``, and ``mesh`` the name of the mesh to solve.  An
+    Electrostatic run that saves its fields writes ParaView files.  ``Model.CrackInternalBoundaryElements`` comes from
+    the Surface-EPR rows and is not here.
+
+    The config builders write these sections, and the check of an input package writes them again to compare them with
+    the config it finds.
+
+    Raises:
+        ValueError: fields are saved with ``output_paraview=False``, or ``amr_max_passes`` was never chosen.
+    """
+    fields_saved = problem == ELECTROSTATIC.name and settings["Save"] > 0
+    return {
+        "Problem": {
+            "Type": problem,
+            "Verbose": 3,
+            "Output": OUTPUT_DIR,
+            **build_output_formats(numerical, fields_saved=fields_saved),
+        },
+        "Model": {
+            "Mesh": mesh,
+            "L0": MODEL_L0_M,
+            "Refinement": build_refinement(
+                numerical, convergence_declared=convergence_declared
+            ),
+        },
+        "Solver": {
+            "Linear": linear_solver(numerical, problem=problem),
+            "Order": numerical.order,
+            "Device": numerical.device,
+            problem: settings,
+        },
+    }
 
 
 def _eigenmode_block(eigenmode: EigenmodeSettings) -> dict[str, Any]:
@@ -524,7 +534,11 @@ def _materials_from_solution_volumes(
     domain_volumes: Mapping[str, Mapping[str, Any]],
     materials: Mapping[str, Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Build Palace-domain material rows from explicit material records."""
+    """The ``Domains.Materials`` rows, one per solution volume, from the record of its material.
+
+    Raises:
+        ValueError: a volume names no material, its material has no usable constants, or two volumes share an attribute.
+    """
     if not isinstance(materials, Mapping) or not materials:
         raise ValueError(
             Declared(
