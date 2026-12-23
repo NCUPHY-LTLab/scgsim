@@ -230,15 +230,64 @@ elsewhere:
 3. Wait for the run to end. Under Slurm, `sbatch` returns as soon as the job
    is queued; the run has ended when the job has, and
    `metadata/palace_returned_run_receipt.json` then records how it ended.
-4. Copy the whole run folder back, with its `results/`, `logs/` and
-   `metadata/`, and put it under the name it was prepared with, beside its
-   `.tar.gz` archive. Reading the result checks that the archive beside the
-   folder is the one prepared with it, so it refuses a renamed folder, a
-   folder without its archive, and a copy of only the result tables.
+4. [Bring the result back](#bring-back), into the folder the run was prepared
+   in.
 
 If the solver rejects the input in its first check (Palace's `--dry-run` on
 `config.json`), Palace never starts solving and the receipt says the run
 stopped at that check, so a rejected input is not mistaken for a failed solve.
+
+### What to bring back {#bring-back}
+
+Keep the prepared run folder and the `.tar.gz` beside it on your computer. A
+run changes only three folders in it, `metadata/`, `logs/` and `results/`, so
+copy those three over the prepared folder:
+
+```bash
+# On the computer that prepared the run, in the folder that holds 4de138d3f97d/:
+rsync -a --exclude='paraview/' \
+  solver:runs/4de138d3f97d/{metadata,logs,results} 4de138d3f97d/
+```
+
+`paraview/` holds the saved fields, which can be many times larger than the
+rest. Without it everything can be read except the fields themselves:
+`electrostatic_field_basis()`, `eigenmode_fields()` and what is made with them.
+Leave out the `--exclude` to have them too.
+
+These files are enough for an Electrostatic, an Eigenmode and a Driven run.
+Everything else in the three folders is needed, because the run records the
+SHA-256 of its files and SCGSim checks them:
+
+| Folder | What it holds | What to copy |
+|---|---|---|
+| `metadata/` | How the run ended, and the records it is checked with | All of it, also over the files that are there: the run changed some |
+| `logs/` | Palace's output | All of it, also when the run went well |
+| `results/` | The result tables of every pass | All of it except `paraview/`. With `save_adapt_mesh=True` it also holds the refined meshes (`palace.meshgz`), which are needed. |
+
+The mesh, `config.json` and the archive stay the ones you prepared. If you no
+longer have the prepared folder, copy the whole run folder back with its
+archive, and keep the names they have.
+
+If a file is missing, `resolve_palace_result` names it:
+
+```text
+FileNotFoundError: returned file logs/palace-manual.log: is missing, and
+metadata/palace_returned_run_receipt.json records it: bring it back from the
+computer that ran Palace. Change it in the run folder Palace returned: fetch
+it again, or run the handoff again.
+```
+
+Copy into a folder that is as it was prepared. If you ran the handoff again and
+have already brought the first run back, remove that folder and extract its
+archive again before you copy: a file of the first run that the second one did
+not write would stay.
+
+Wait until the copy has finished before you read the run: a folder that changes
+while it is read is refused. Keep tables of your own out of `results/palace/`; a
+table there with only a header looks like a solve that has not ended, and the
+run is refused for it.
+
+It also refuses a run folder under another name, and one without its archive.
 
 ## Let someone else run your model {#input-package}
 
@@ -349,7 +398,9 @@ result.source_input["input_id"]  # the input ID you were given
 ```
 
 To give the result back, send the whole run folder, the `.tar.gz` beside it and
-`handoff.handoff_id`; the other person reads it with the same call.
+`handoff.handoff_id`; the other person reads it with the same call. Someone who
+only has to see the numbers needs one file instead:
+[the result summary](convergence-and-reports.qmd#result-summary).
 
 ### When SCGSim refuses {#package-refused}
 

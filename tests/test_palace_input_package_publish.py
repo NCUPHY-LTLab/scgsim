@@ -28,7 +28,7 @@ from palace_input_package_support import (
 from scgsim.contracts.palace_run_folder import CONFIG, sha256
 from scgsim.palace import InputPackageError
 from scgsim.palace.input_package import run_folder, write
-from scgsim.palace.input_package.publish import is_taken, publish
+from scgsim.publish import is_taken, publish
 
 
 @pytest.fixture(scope="module")

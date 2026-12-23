@@ -19,6 +19,7 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
     sha256,
 )
+from scgsim.publish import final_path, is_taken, publish
 from scgsim.refusal import Declared
 
 from .archive import write_archive
@@ -34,7 +35,6 @@ from .contents import (
 from .mesh_file import mesh_contents
 from .package import InputPackage
 from .problems import InputPackageError, Problems
-from .publish import final_path, is_taken, publish
 from .summary import convergence_summary, declared_convergence, package_size
 
 

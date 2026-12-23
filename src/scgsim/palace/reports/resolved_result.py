@@ -23,6 +23,7 @@ from scgsim.palace.reports.views import (
     PhysicsQuantitiesReport,
     SimulationBenchmarkReport,
 )
+from scgsim.palace.result_summary.write import write_resolved_summary
 from scgsim.palace.results.driven import driven_result
 from scgsim.palace.results.driven_records import PalaceDrivenResult
 from scgsim.palace.results.eigenmode_fields import EigenmodeFieldSet, eigenmode_fields
@@ -34,6 +35,7 @@ from scgsim.palace.results.electrostatic_fields import (
 from scgsim.palace.results.electrostatic_records import PalaceElectrostaticResult
 from scgsim.palace.results.epr import epr_result
 from scgsim.palace.results.epr_records import PalaceEprResult
+from scgsim.palace.results.folder_at_rest import folder_at_rest
 from scgsim.palace.results.resolve import read_resolved_run
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.semantics.surface_correction import SurfaceEprCorrection
@@ -43,7 +45,9 @@ def resolve_palace_result(
     run_dir: str | Path, *, expected_handoff_id: str
 ) -> ResolvedPalaceResult:
     """Validate and resolve a completed Palace manual-handoff run folder."""
-    run = read_resolved_run(run_dir, expected_handoff_id=expected_handoff_id)
+    root = Path(run_dir).expanduser().resolve()
+    with folder_at_rest(root):
+        run = read_resolved_run(root, expected_handoff_id=expected_handoff_id)
     return ResolvedPalaceResult(
         **{field.name: getattr(run, field.name) for field in fields(run)}
     )
@@ -119,6 +123,26 @@ class ResolvedPalaceResult(ResolvedRunData):
         ``.s<N>p`` file.  An adaptive sweep whose log says it reached its maximum number of samples is refused.
         """
         return driven_result(self)
+
+    def write_summary(self, path: str | Path, *, max_bytes: int | None = None) -> Path:
+        """Write the run's results as one JSON file that a program without SCGSim can read; return its path.
+
+        The file's format is ``scgsim.palace.result-summary.v1``: where the run came from, whether it converged,
+        its results in SI units and what it cost, with the numbers of ``electrostatic_result()``,
+        ``epr_result()`` or ``driven_result()`` digit for digit.  The run folder is read again, as
+        ``resolve_palace_result`` reads it, and must still hold this run.  A file that is there is not replaced.
+        ``max_bytes``, a whole number above 0, is the most the file may have: a larger summary is refused with its
+        size and nothing is written.  The file is complete when the call returns; on a file system without hard links,
+        a program that watches the folder can see it before that.  ``write_result_summary`` writes the summary of a
+        run that failed.
+
+        Raises:
+            FileExistsError: ``path`` is there already.
+            FileNotFoundError: the folder ``path`` goes in, or a returned file of the run, is not there.
+            ValueError: the summary is larger than ``max_bytes``, a file of the run changed since it ended or while
+                it was read, or the folder holds another run by now.
+        """
+        return write_resolved_summary(self, path, max_bytes=max_bytes)
 
     def show_run_trustworthiness(
         self, *, theme: str = "light", show_details: bool = False

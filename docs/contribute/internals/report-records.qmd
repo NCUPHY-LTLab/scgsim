@@ -316,8 +316,8 @@ only have the same name: two layouts of one study often share every name, and th
 face ids are made from the geometry. The builders write these ids too, so the
 comparison covers them.
 
-A finished package and the archive of a new run folder get their names from
-`publish.py`, by a hard link, which fails when the name is taken. A rename would
+A finished package, a result summary and the archive of a new run folder get
+their names from `scgsim/publish.py`, by a hard link, which fails when the name is taken. A rename would
 replace the other file, and looking first leaves a moment in which one can
 appear. Without hard links, the content is copied into a file that is created
 only when nothing has the name. The archive of a run folder gets its name before
@@ -328,6 +328,40 @@ is untouched.
 run folder has, as `reused_mesh.json` is for a reused mesh. The handoff ID, the
 receipt and `resolve_palace_result()` therefore bind it without a change to any
 other record.
+
+### The result summary {#palace-result-summary}
+
+`scgsim.palace.result_summary` writes the file of the
+[field reference](../../reference/specs/result-summary.qmd). Its format has one
+definition, the `TypedDict` classes of `records.py`: the writer's records are of
+those types, which Pyright checks, and `schema.py` derives the JSON Schema from
+them with `scgsim.contracts.record_schema`, the code that derives the
+sidecar's. A change of the definition fails the test that compares the digest
+pinned in `schema.py`; raise the version when a field changes its name, type or
+meaning, then run `scripts/generate_result_summary_schema.py`. The files in
+`tests/fixtures/palace_result_summary/` were written by the first release of
+version 1 and have to keep passing its schema, so they are not written again.
+
+The package calculates nothing. It reads the detached results
+(`electrostatic_result`, `epr_result`, `driven_result`), the convergence check
+and the receipt, and changes units by the factor the results use. A null goes
+through `NullReasons`, which refuses to finish a record with a null nobody gave
+a reason for. A new field that can hold any text fails
+`tests/test_palace_result_summary_schema.py` until its source has been checked:
+a failure's evidence, the receipt's command and the paths of the observed
+Palace name computers and folders, and are therefore left out.
+
+`results.unfinished_run` reads a run that did not complete through the checks
+of a completed one (`results.handoff_records`): the handoff's identity, every
+sealed input, the archive and every file the receipt records. Without a
+receipt, nothing vouches for the passes in the folder, so the summary lists
+none and calls the run `not_recorded`. When the run or resource record says that
+a run in the folder has ended, the missing receipt is refused instead: it was
+left behind, or the run was killed between those two records and the receipt, or
+after it was started again. The folder does not tell which.
+
+Each public call holds `results.folder_at_rest` around everything it reads, once.
+The readers inside do not look at the folder again.
 
 ### The node check {#palace-node-check}
 

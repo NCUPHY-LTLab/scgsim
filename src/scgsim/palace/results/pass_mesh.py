@@ -24,9 +24,9 @@ from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
     mesh_input,
-    read_json,
     sha256,
 )
+from scgsim.palace.results.artifacts import read_run_record
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.result_folder import output_record, receipt_bound_file
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
@@ -166,7 +166,7 @@ def _pass_record(
 ) -> dict[str, Any]:
     """The receipt-bound ``palace.json`` of pass ``pass_number``; it records that pass and the cells it solved on."""
     relative = (folder / NATIVE_METADATA_NAME).relative_to(run.run_dir).as_posix()
-    payload = read_json(receipt_bound_file(run, relative))
+    payload = read_run_record(receipt_bound_file(run, relative))
     problem = payload.get("Problem")
     if (
         not isinstance(problem, Mapping)

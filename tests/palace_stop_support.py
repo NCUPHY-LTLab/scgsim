@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from palace_convergence_support import (
     driven,
     eigenmode,
@@ -48,6 +49,8 @@ from scgsim.palace import (
     SurfaceEpr,
 )
 from scgsim.palace.results.tables import count_index_entries
+from scgsim.palace.run import convergence_runner, handoff
+from scgsim.palace.run.standalone_copy import write_standalone
 
 SETTLES_AT_4 = [
     (100.0, 300.0),
@@ -279,6 +282,22 @@ def finish_script(
 def log_name(run: SimpleNamespace) -> str:
     """The solver log of the run, as its profile names it."""
     return solver_log("manual" if run.profile == "direct-local" else "4242")
+
+
+def shorten_the_stop_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prepare runs whose runner waits 1 s and not a minute for the solver to end; the rest of it is the real one.
+
+    It is shortened while the run is prepared, because the run script refuses a runner changed afterwards.
+    """
+
+    def with_a_short_wait(module, path):
+        write_standalone(module, path)
+        wait = "\nSTOP_WAIT_S = 60.0\n"
+        text = path.read_text(encoding="utf-8")
+        assert (wait in text) == (module is convergence_runner)
+        path.write_text(text.replace(wait, "\nSTOP_WAIT_S = 1.0\n"), encoding="utf-8")
+
+    monkeypatch.setattr(handoff, "write_standalone", with_a_short_wait)
 
 
 def run_script(run: SimpleNamespace) -> int:

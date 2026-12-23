@@ -177,6 +177,58 @@ Capacitance matrix (fF): pad
 
 腳本第 6 步讀取矩陣的方式與[第一個模擬](../start/first-simulation.qmd#the-script)相同：`result.electrostatic_result()` 給出這次計算結果的電容矩陣，單位是法拉，每個值都以它的兩個端子命名。要保存每一個回合的數值，`result.electrostatic_result(palace_iteration=N)` 會讀出第 N 個回合（[結果裡有什麼](../reference/specs/palace-electrostatic-sgb.qmd#electrostatic-results)）。
 
+## 把結果交給網站 {#result-summary}
+
+網站或任何沒有 SCGSim 的程式，都打不開執行資料夾。請為它把結果寫成一個 JSON 檔：
+
+```python
+result.write_summary("launchers.json")
+```
+
+檔案說明這次計算從哪裡來、有沒有收斂、為什麼停止，並包含以 SI 單位表示的結果，以及計算用掉的時間與記憶體。數字和你在 Python 裡讀到的一模一樣。它不會寫出資料夾、電腦或使用者的名稱，但會有你的版圖與 plan 裡的名稱。
+
+以下是一次真實計算的檔案的一部分：兩個 launcher 由一段線相連，求解 5 個頻率，沒有宣告收斂條件（這種計算的做法見 [Palace 的 S 參數](s-parameters-palace.qmd)）。`s_real` 只列出第一個頻率：
+
+```json
+{
+  "schema": "scgsim.palace.result-summary.v1",
+  "run": {"status": "completed", "solve_started": true},
+  "convergence": {
+    "verdict": "not_declared",
+    "stop_reason": "pass_limit_reached",
+    "converged_at_pass": null,
+    "null_reasons": {
+      "converged_at_pass": "no convergence was declared for the run"
+    }
+  },
+  "physics": {
+    "ports": [
+      {"id": "chip/o_lumped_left", "reference_impedance_ohm": 50.0},
+      {"id": "chip/o_lumped_right", "reference_impedance_ohm": 50.0}
+    ],
+    "frequencies_hertz": [2000000000.0],
+    "s_real": [
+      [[-0.0035716760537596935, 0.9797162338480859],
+       [0.9797132331246539, -0.0036090612687410695]]
+    ]
+  }
+}
+```
+
+沒有的值是 `null`，旁邊會寫原因。請把 `verdict` 和數字一起顯示：這裡沒有人確認過 S 參數是否還在變化。
+
+請在呼叫返回之後再把檔案交給網站，這時檔案才是完整的。已經存在的檔案不會被取代。接收檔案的地方有大小限制時，`max_bytes=5_000_000` 會拒絕更大的檔案，並說明它有多大。計算失敗，或你只想把資料夾的內容轉交出去時，請直接從執行資料夾寫出檔案：
+
+```python
+from scgsim.palace import write_result_summary
+
+write_result_summary(
+    handoff.run_dir, "summary.json", expected_handoff_id=handoff.handoff_id
+)
+```
+
+[欄位參考](../reference/specs/result-summary.qmd)列出每個欄位與單位、計算可能停止的原因，以及 S 參數相位的正負號。
+
 ## 數值要連同狀態、條件與歷程一起保存 {#interpret-for-scq-use}
 
 「收斂」只表示你的條件成立了，不表示這個數值回答了你的問題。使用數值之前：
@@ -190,7 +242,7 @@ Capacitance matrix (fF): pad
 
 ## 開啟在別處執行的結果 {#palace-bind-the-independently-retained-preparation-id}
 
-在這裡準備、在另一台電腦上執行的模型，會以一個資料夾的形式回來。請保留它原本的名稱複製回來，放在 `prepare_handoff()` 寫在它旁邊的那個 `.tar.gz` 封存檔旁：資料夾會拿這個封存檔來核對。`resolve_palace_result` 只在它確實是你準備的那次執行時才會開啟。請傳入交接 ID（`prepare_handoff()` 回傳的 `handoff.handoff_id`，代表這次執行的身分），而且要從準備時另外保存的記錄中讀出，例如用 `Path(".artifacts/palace-preparation-handoff-id.txt").write_text(handoff.handoff_id)` 存下來。絕不要從你正要核對的資料夾裡取得預期的 ID。
+在這裡準備、在另一台電腦上執行的模型，會以一個資料夾的形式回來。[要帶回什麼](run-elsewhere.qmd#bring-back)列出它需要的檔案。請保留它原本的名稱，並放在 `prepare_handoff()` 寫在它旁邊的那個 `.tar.gz` 封存檔旁：資料夾會拿這個封存檔來核對。`resolve_palace_result` 只在它確實是你準備的那次執行時才會開啟。請傳入交接 ID（`prepare_handoff()` 回傳的 `handoff.handoff_id`，代表這次執行的身分），而且要從準備時另外保存的記錄中讀出，例如用 `Path(".artifacts/palace-preparation-handoff-id.txt").write_text(handoff.handoff_id)` 存下來。絕不要從你正要核對的資料夾裡取得預期的 ID。
 
 ```python
 from pathlib import Path
@@ -219,7 +271,7 @@ report = inspect_run_trustworthiness(returned_run_dir)
 display(report)
 ```
 
-它會對資料夾中有的那幾個回合顯示同樣的收斂表、記錄的狀態，失敗時也說明原因。最後一個可讀回合的結果會當成部分證據顯示，但不會讓執行變成完成。被系統終止的程式結束代碼是 137，常見原因是記憶體不足，但光憑代碼不能證明；報告會說明實際記錄了什麼。
+它會對資料夾中有的那幾個回合顯示同樣的收斂表、記錄的狀態，失敗時也說明原因。最後一個可讀回合的結果會當成部分證據顯示，但不會讓執行變成完成。被系統終止的程式結束代碼是 137，常見原因是記憶體不足，但光憑代碼不能證明；報告會說明實際記錄了什麼。[`write_result_summary`](#result-summary) 會把同樣的事實寫成檔案。
 
 ## AEDT 的結果 {#aedt-read-the-sealed-family-evidence}
 

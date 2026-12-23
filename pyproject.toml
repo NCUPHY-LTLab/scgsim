@@ -5,7 +5,7 @@ backend-path = ["."]
 
 [project]
 name = "scgsim"
-version = "4.3.3"
+version = "4.4.0"
 description = "Research-first electromagnetic simulation workflows for superconducting circuits."
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
@@ -65,6 +65,7 @@ scgsim = [
     "_agent_knowledge/docs/assets/*",
     "_agent_knowledge/docs/assets/**/*",
     "geometry/sgb/output/sidecar/*.json",
+    "palace/result_summary/*.json",
 ]
 
 [dependency-groups]

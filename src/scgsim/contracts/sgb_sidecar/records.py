@@ -12,7 +12,7 @@ what SGB computed from them (``cut_family``, ``band_family``, ``support_ring``, 
 ``carrier``).  *Emitted*
 are the shapes that entered the model and what is said about them (``vertex``, ``edge``, ``face``, ``volume``,
 ``group``, ``surface_epr_row``, ``mesh_feature``).  A record names a record of another table by its id, and the
-field's type says which table (``Ref``, :mod:`.markers`); the shared reader checks that every such id is a key
+field's type says which table (``Ref``, ``record_schema.markers``); the shared reader checks that every such id is a key
 of that table.  Ids are opaque: a reader compares them and looks them up, and never reads anything out of one.
 Each fact is stored once; orderings and copies a reader needs, such as anything by native tag, are computed
 from the tables by :mod:`.views`.
@@ -34,14 +34,15 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, TypedDict
 
-from .features import MeshFeature
-from .markers import (
+from scgsim.contracts.record_schema.markers import (
     Doc,
     Length,
     MinProperties,
     Pattern,
     open_record,
 )
+
+from .features import MeshFeature
 from .values import (
     BandedFaceKind,
     BandFamilyRef,

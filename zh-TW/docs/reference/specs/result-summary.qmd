@@ -1,0 +1,370 @@
+---
+title: "結果摘要：把一次計算寫成一個 JSON 檔"
+lang: zh-TW
+description: "result.write_summary() 寫給網站或其他程式的檔案：一份真實範例、每個欄位與單位、值為什麼會是 null、計算停止的原因，以及相位的正負號。"
+scgsim-kind: "contract"
+scgsim-status: "CONVERGING"
+scgsim-id: "docs/result-summary"
+---
+
+`result.write_summary("summary.json")` 把一次 Palace 計算寫成一個 JSON 檔：它從哪裡來、如何結束、有沒有收斂、結果是什麼，以及花了多少成本。程式不需要 SCGSim 就能讀取這個檔案，所以網站可以顯示在另一台電腦上求解的計算。本頁列出每個欄位。
+
+## 寫出檔案 {#write}
+
+| 你手上有 | 呼叫 |
+|---|---|
+| `resolve_palace_result` 給的結果 | `result.write_summary(path)` |
+| 執行資料夾，不論計算是否完成 | `write_result_summary(run_dir, path, expected_handoff_id=...)`，來自 `scgsim.palace` |
+
+```python
+result.write_summary("launchers.json")
+result.write_summary("launchers-small.json", max_bytes=5_000_000)
+```
+
+兩個呼叫都回傳路徑，也都不會取代已經存在的檔案。給了 `max_bytes`（大於 0 的整數）時，超過大小的檔案不會寫出，錯誤訊息會寫明它的大小與你的上限；沒給就沒有上限。對完成的計算，兩個呼叫寫出相同的檔案，也都會讀取執行資料夾，所以寫好之前請保留它。`write_result_summary` 也接受失敗的計算：檔案會說明[它如何結束](#run)，但沒有結果。檔案被改過的執行資料夾會被拒絕，和 `resolve_palace_result` 一樣。
+
+## 一份真實的檔案 {#example}
+
+這是一次 Driven 計算的檔案：兩個 launcher 由一段直線相連，後面各接一個 50 Ω 的埠，在 2 到 10 GHz 之間求解 5 個頻率。結果、網格大小、時間與記憶體都是 Palace 0.18.1 對這個模型的真實輸出。為了放進本頁，各串數字只列出 5 個頻率中的前 2 個，ID 只留開頭，兩個 SHA-256 則省略（`…`）。SCGSim 寫出的檔案沒有空格與換行。
+
+```json
+{
+  "schema": "scgsim.palace.result-summary.v1",
+  "scgsim_version": "4.4.0",
+  "source": {
+    "problem": "Driven",
+    "route": "B",
+    "handoff_id": "7e8ec975313b…",
+    "handoff_scgsim_version": "4.4.0",
+    "input_id": null,
+    "input_scgsim_version": null,
+    "null_reasons": {
+      "input_id": "the run was prepared without an input package",
+      "input_scgsim_version": "the run was prepared without an input package"
+    }
+  },
+  "palace": {
+    "version": "0.18.1",
+    "upstream_release": "0.18.1",
+    "executable_sha256": "…",
+    "binary_sha256": "…"
+  },
+  "run": {
+    "status": "completed",
+    "stage": "solver",
+    "solve_started": true,
+    "failure": null,
+    "null_reasons": {"failure": "the run completed"}
+  },
+  "convergence": {
+    "verdict": "not_declared",
+    "stop_reason": "pass_limit_reached",
+    "converged_at_pass": null,
+    "passes_allowed": 1,
+    "passes_in_a_row": null,
+    "criteria": [],
+    "passes": [
+      {"number": 1, "mesh_elements": 204000, "degrees_of_freedom": 280541, "tracked": []}
+    ],
+    "null_reasons": {
+      "converged_at_pass": "no convergence was declared for the run",
+      "passes_in_a_row": "no convergence was declared for the run"
+    }
+  },
+  "physics": {
+    "conventions": {
+      "time_dependence": "exp(+i*omega*t)",
+      "matrix_axes": ["frequency", "output_port", "input_port"],
+      "waves": "power waves, real reference impedance per port",
+      "s_unit": "dimensionless"
+    },
+    "ports": [
+      {"id": "chip/o_lumped_left", "reference_impedance_ohm": 50.0},
+      {"id": "chip/o_lumped_right", "reference_impedance_ohm": 50.0}
+    ],
+    "frequencies_hertz": [2000000000.0, 4000000000.0],
+    "s_real": [
+      [[-0.0035716760537596935, 0.9797162338480859],
+       [0.9797132331246539, -0.0036090612687410695]],
+      [[-0.013958193185654331, 0.9197379103238611],
+       [0.9197379184442943, -0.014077752937788193]]
+    ],
+    "s_imag": [
+      [[-0.017623816094362373, -0.19953999962888738],
+       [-0.19953814172963108, -0.017617126334381155]],
+      [[-0.03298472379508694, -0.39081879219693993],
+       [-0.3908188036540708, -0.0329338334473777]]
+    ]
+  },
+  "benchmark": {
+    "solve_time_second": 28.246844728,
+    "peak_node_memory_byte": 6251466752.0,
+    "peak_process_memory_byte": 834723840.0,
+    "process_count": 8,
+    "threads_per_process": 1
+  }
+}
+```
+
+## 整個檔案共同的規則 {#rules}
+
+- **單位。** 每個物理量都用 SI 單位，欄位名稱以單位結尾：`capacitance_farad`、`frequency_hertz`、`film_thickness_meter`。收斂條件追蹤的數值是例外：它們的單位隨條件而不同，所以另外寫在一個欄位（[criteria](#criteria)）。
+- **數字。** 每個數字都和 SCGSim 的結果在 Python 裡給出的一模一樣，沒有捨入。
+- **Null。** 沒有值的欄位是 `null`，絕不會是 0。它所在的那筆紀錄會有 `null_reasons`，依欄位名稱說明原因。沒有 null 的紀錄就沒有 `null_reasons`。
+- **名稱。** 端子、埠、Net 與表面使用你的版圖與 plan 裡的名稱。沒有任何文字寫出電腦、使用者或執行資料夾以外的資料夾。如果版圖裡有需要保密的名稱，它會出現在檔案裡。
+- **版本。** `schema` 是格式的名稱。欄位的意義改變時，結尾的數字會增加，所以程式遇到不認得的 `schema` 時應該拒絕。
+
+套件附有這個格式的 JSON Schema：[`result-summary.schema.json`](https://github.com/NCUPHY-LTLab/scgsim/blob/v{{< var version >}}/src/scgsim/palace/result_summary/result-summary.schema.json)。網站可以在顯示之前用它檢查檔案。Schema 檢查每個欄位的型別與範圍，不檢查欄位之間的規則：每個 null 都有原因，以及沒有完成的計算沒有 `physics`。
+
+`write_summary` 返回時，檔案已經完整。在不支援硬連結的檔案系統（例如 exFAT）上，監看資料夾的程式可能更早看到它，所以請在呼叫返回之後再把路徑交給那個程式。
+
+## 最上層 {#top-level}
+
+`convergence`、`physics` 與 `benchmark` 依序對應報表上的 *Convergence*、*Physics Quantities* 與 *Simulation Benchmark*。
+
+| 欄位 | 意義 |
+|---|---|
+| `schema` | `scgsim.palace.result-summary.v1` |
+| `scgsim_version` | 寫出這個檔案的 SCGSim |
+| `source` | 計算了什麼（[見下](#source)） |
+| `palace` | 找到的 Palace（[見下](#palace)） |
+| `run` | 計算如何結束（[見下](#run)） |
+| `convergence` | 判定、停止的原因，以及每個回合（pass）（[見下](#convergence)） |
+| `physics` | 結果：[Electrostatic](#electrostatic)、[Eigenmode](#eigenmode) 或 [Driven](#driven)；沒有完成的計算，以及自適應掃頻沒有收斂的 Driven 計算，是 `null` |
+| `benchmark` | 時間、記憶體與行程（[見下](#benchmark)）；沒有完成的計算是 `null` |
+
+: {tbl-colwidths="[26,74]"}
+
+### `source` {#source}
+
+| 欄位 | 意義 |
+|---|---|
+| `problem` | `Electrostatic`、`Eigenmode` 或 `Driven`；它也說明檔案裡的 `physics` 是哪一種 |
+| `route` | 金屬如何建模：`A` 是薄片，`B` 是實體（[Route A 與 Route B](../../concepts/routes.qmd)） |
+| `handoff_id` | `prepare_handoff()` 給這次準備好的計算的 ID |
+| `handoff_scgsim_version` | 準備這次計算的 SCGSim |
+| `input_id` | 這次計算所用[輸入套件](../../guides/run-elsewhere.qmd#input-package)的 ID；沒有用輸入套件時是 `null` |
+| `input_scgsim_version` | 寫出那個套件的 SCGSim；沒有用輸入套件時是 `null` |
+
+: {tbl-colwidths="[38,62]"}
+
+### `palace` {#palace}
+
+執行腳本在求解前記錄的 Palace。在這項檢查之前就結束的計算，四個欄位都是 `null`。
+
+| 欄位 | 意義 |
+|---|---|
+| `version` | Palace 印出的版本：版本號或 commit，例如 `0.18.1`。自行編譯的 Palace 印出其他文字時是 `null`，因為那可能含有路徑或名稱。 |
+| `upstream_release` | 這個版本對應的 Palace 發行版；SCGSim 不支援的版本是 `null` |
+| `executable_sha256` | 腳本啟動的程式的 SHA-256：Palace 的啟動腳本，或 Palace 程式本身 |
+| `binary_sha256` | 實際求解的 Palace 程式的 SHA-256；啟動腳本沒有指出可以讀取的程式時是 `null` |
+
+: {tbl-colwidths="[32,68]"}
+
+### `run` {#run}
+
+| 欄位 | 意義 |
+|---|---|
+| `status` | `completed`（完成）；`failed`（失敗）；或 `not_recorded`，表示執行資料夾裡沒有結束的紀錄 |
+| `stage` | 計算到達的最後一個階段：`node_check`（檢查節點）、`config_compatibility`（檢查 Palace 是否接受設定）或 `solver`（求解） |
+| `solve_started` | Palace 已經開始求解時是 `true` |
+| `failure` | 計算為什麼失敗（[見下](#failure)）；沒有失敗時是 `null` |
+
+: {tbl-colwidths="[26,74]"}
+
+計算還沒開始、還沒結束，或在腳本來得及記錄之前就被終止（例如取消的作業立刻被終止）時，資料夾是 `not_recorded`；從資料夾分不出是哪一種。取消時來得及記錄的計算是 `failed`。
+
+資料夾裡沒有收據，但旁邊的紀錄顯示計算已經結束時，`write_result_summary` 會拒絕：最可能是收據忘了帶回來，請把它補上。計算如果剛好在記錄結束方式的途中被強制終止，或是在已經有計算結束的資料夾裡重新執行後被強制終止，留下的資料夾也一樣。錯誤訊息會說明這兩種可能。
+
+#### `failure` {#failure}
+
+| 欄位 | 意義 |
+|---|---|
+| `cause` | 下表中的一個詞 |
+| `exit_code` | 失敗的那一步的結束代碼：檢查、Palace，或把 Palace 的輸出寫入記錄檔的程式。`convergence_stop` 一律給 Palace 的代碼，即使失敗的是監看收斂的程式。它不會是 0；沒有任何一步以錯誤結束，或不知道 Palace 自己的代碼時，是 `null`。 |
+| `explanation` | 用一句話說明原因 |
+
+: {tbl-colwidths="[24,76]"}
+
+| `cause` | 發生了什麼 | `exit_code` |
+|---|---|---|
+| `node_check` | 有節點沒有通過[求解前的檢查](../../guides/run-elsewhere.qmd#node-check) | 3 |
+| `config_compatibility` | Palace 拒絕了設定，或它不是這次計算指定的 Palace | 78；不是指定的 Palace 時是 4 |
+| `out_of_memory` | Slurm 回報作業用完了記憶體 | Palace 的代碼 |
+| `signal_killed` | Palace 被外部終止；常見原因是記憶體不足，但沒有證明 | 137 |
+| `convergence_stop` | 計算正在被停止，或收到停止的要求，但沒有以完成的計算結束，`stop_reason` 會說明是哪一種；或是 Palace 已經結束，監看收斂的程式自己卻失敗了 | Palace 的結束代碼，必須強制終止時是 137；該代碼為 0，或 `reason_not_recorded` 時是 `null` |
+| `solver_error` | Palace 以錯誤結束 | Palace 的代碼 |
+| `output_capture_error` | Palace 的輸出無法寫入記錄檔 | 寫記錄檔的程式的代碼 |
+| `unknown` | 以上都不是：每一步都沒有錯誤，但缺少輸出檔，或輸入在計算期間改變了 | `null` |
+
+: {tbl-colwidths="[34,34,32]"}
+
+在收斂時停止的計算是 `completed`，所以這裡沒有它的結束代碼，雖然 Palace 被停止時並不是以 0 結束。
+
+## `convergence` {#convergence}
+
+| 欄位 | 意義 |
+|---|---|
+| `verdict` | `converged`：你宣告的每個條件都連續成立了足夠的回合。`not_converged`：你宣告了條件，但沒有做到。`not_declared`：你沒有宣告條件。 |
+| `stop_reason` | 為什麼沒有再求解下一個回合（[見下](#stop-reasons)） |
+| `converged_at_pass` | 計算在第幾個回合收斂 |
+| `passes_allowed` | 上限允許的回合數：`amr_max_passes` 次細化，加上第一次求解 |
+| `passes_in_a_row` | 每個條件必須連續成立幾個回合（`minimum_converged_passes`） |
+| `criteria` | 你宣告的條件（[見下](#criteria)）；沒有宣告時是空的 |
+| `passes` | 依序列出求解過的回合（[見下](#passes)）。`physics` 是最後一個回合的結果。 |
+
+: {tbl-colwidths="[32,68]"}
+
+判定與原因是兩件事。求解完上限允許的所有回合時，`stop_reason` 是 `pass_limit_reached`，判定則三種都有可能。請把兩者都顯示出來。`not_converged` 表示電容的變化仍超過你的條件，或條件成立的連續回合數還不夠；`not_declared` 則表示沒有人確認過它是否還在變化（[數值要連同什麼一起保存](../../guides/convergence-and-reports.qmd#interpret-for-scq-use)）。
+
+### 計算為什麼停止 {#stop-reasons}
+
+| `stop_reason` | 發生了什麼 |
+|---|---|
+| `converged` | 宣告的條件已經成立了足夠的回合，SCGSim 因此停止 Palace |
+| `pass_limit_reached` | 允許的回合都求解了。不細化的計算只有一個回合，也以此結束。 |
+| `ended_before_pass_limit` | Palace 在上限之前自行結束，例如達到它自己的誤差容許值（`amr_tolerance`） |
+| `run_failed` | 計算在 Palace 完成之前失敗；[`failure`](#failure) 會說明原因 |
+| `stop_escalated` | SCGSim 在收斂時停止 Palace，但 Palace 沒有及時結束而被強制終止；計算是 `failed` |
+| `runner_terminated` | 排程器或人要求計算結束，計算先結束了 Palace |
+| `reason_not_recorded` | 監看收斂的程式結束時沒有留下紀錄，所以不知道原因 |
+| `not_started` | 計算在求解前的檢查就結束了 |
+
+: {tbl-colwidths="[39,61]"}
+
+計算也可能在 Palace 完成之後才失敗，例如記錄檔無法寫入。這時 `stop_reason` 仍是 Palace 停止的原因，例如 `pass_limit_reached`，[`failure`](#failure) 則說明哪裡失敗。最後一次求解的檔案不完整時，才會是 `run_failed`。
+
+`not_recorded` 的計算，`stop_reason` 是 `null`，`passes` 是空的：沒有結束的紀錄，就無法證明資料夾裡的回合屬於這次計算。這時如果宣告過收斂條件，`verdict` 是 `null`；沒有宣告過，則是 `not_declared`。
+
+### `criteria` {#criteria}
+
+| 欄位 | 意義 |
+|---|---|
+| `name` | 報告裡的條件名稱，例如 `C diagonal` |
+| `quantity` | `capacitance`、`mode_frequency`、`surface_epr`、`s_matrix` 或 `error_indicator` |
+| `value_unit` | 它追蹤的數值的單位：`farad`、`hertz` 或 `dimensionless` |
+| `test` | 拿什麼和門檻比較。`percent_change`：和前一個回合相比的變化，以新值的百分比表示。`absolute_change`：變化本身。`at_most`：數值本身。 |
+| `threshold` | 門檻。等於門檻時條件也成立；只有 `s_matrix` 必須低於門檻。 |
+| `threshold_unit` | `threshold` 與 `measured` 的單位：`percent`，或數值的單位 |
+
+: {tbl-colwidths="[26,74]"}
+
+### `passes` {#passes}
+
+| 欄位 | 意義 |
+|---|---|
+| `number` | 1 是在準備好的網格上求解；之後每個回合的網格更細 |
+| `mesh_elements` | 網格元素的數量 |
+| `degrees_of_freedom` | Palace 求解的未知數數量，也就是報表上的 DOFs |
+| `tracked` | 每個條件一筆，所以沒有宣告條件時是空的。失敗的計算也有，每個帶回的回合各有一份。 |
+
+: {tbl-colwidths="[26,74]"}
+
+清單列出直到最後一個帶回的回合為止的每個回合。使用 `save_adapt_iterations=False` 時，Palace 只保留最後一個回合，所以更早的回合，其他三個欄位都是 `null`，並附上這個原因。
+
+`tracked` 的每一筆有條件的名稱 `criterion`、它在這個回合是否成立 `holds`，以及它的 `values`。每個數值有名稱 `name`（例如 `C[pad][pad]`）、數值本身 `value`、拿來和門檻比較的 `measured`，以及是否成立 `holds`。比較變化的條件，第 1 個回合的 `measured` 是 `null`，因為前面沒有回合。對 `s_matrix`，`value` 是整段掃頻中最大的幅值，`measured` 是所有頻率中最大的變化。
+
+## Electrostatic 計算的 `physics` {#electrostatic}
+
+| 欄位 | 單位 | 意義 |
+|---|---|---|
+| `conventions` | | `matrix` 是 `maxwell`：第 [i][j] 項是端子 j 每 1 V 在端子 i 上的電荷，其他端子為 0 V。`matrix_axes` 依序寫出兩個索引：`charge_terminal`（電荷）與 `voltage_terminal`（電壓）。 |
+| `terminals` | | 每個端子的 `name` 與 `net`，順序與列、行相同 |
+| `reference` | | 保持在 0 V 的部分：接地的 `nets`、不屬於任何端子的 `conductors`，以及 `outer_boundary`；模型的外表面也保持在 0 V 時，它是 `true` |
+| `capacitance_farad` | F | 求解得到的 Maxwell 電容矩陣 |
+| `surface_correction` | | Surface-EPR 修正；沒有套用時是 `null` |
+
+: {tbl-colwidths="[36,10,54]"}
+
+`surface_correction` 列出每個表面在[修正](palace-electrostatic-sgb.qmd#electrostatic-surface-correction)前後的值。`record_sha256` 指出套用的是哪一份修正紀錄。`surfaces` 的每一筆有：
+
+| 欄位 | 單位 | 意義 |
+|---|---|---|
+| `name` | | 表面 |
+| `interface` | | `MA`（金屬－空氣）、`MS`（金屬－基板）或 `SA`（基板－空氣） |
+| `status` | | `corrected`（已修正）；`replaced`，表示同一塊金屬已修正的表面已經把它算進去；或 `kept_raw`，表示保留求解值 |
+| `factor` | 1 | 修正係數；`kept_raw` 時是 `null`，並附原因 |
+| `solved_energy_matrix_farad` | F | 求解得到的表面能量矩陣 |
+| `corrected_energy_matrix_farad` | F | 修正後的矩陣；`replaced` 時是 `null`，`kept_raw` 時等於求解值 |
+
+: {tbl-colwidths="[48,10,42]"}
+
+把各端子的電壓寫成向量 $v$，表面的矩陣 $M$ 給出其中的電能 $\tfrac12 v^\mathsf{T} M v$。除以 $\tfrac12 v^\mathsf{T} C v$（$C$ 是電容矩陣），就是這個表面的參與比。
+
+## Eigenmode 計算的 `physics` {#eigenmode}
+
+`modes` 的每一筆是一個模態：
+
+| 欄位 | 單位 | 意義 |
+|---|---|---|
+| `mode` | | Palace 給模態的編號，從 1 開始 |
+| `frequency_hertz` | Hz | 共振頻率 |
+| `quality_factor` | 1 | 由模型內的損耗得到的 Q，不含表面薄膜；模型沒有損耗時 Q 是無限大，所以是 `null` |
+| `junctions` | | 每個接面或其他電感薄片的 `name` 與 `participation`：它的電感中的能量除以模態的電能。正負號照 Palace 的輸出。 |
+| `interfaces` | | plan 有 Surface EPR 時，每個表面的參與比 |
+
+: {tbl-colwidths="[29,10,61]"}
+
+`interfaces` 的每一筆有：
+
+| 欄位 | 單位 | 意義 |
+|---|---|---|
+| `name`、`interface` | | 表面，以及 `MA`、`MS` 或 `SA` |
+| `margin_meter` | m | 0 是整個表面。其他值只計算距離間隙邊超過這個邊距的部分；同一個表面的各部分互相重疊，不能相加。 |
+| `participation` | 1 | 表面薄膜中的能量除以模態的電能，是求解得到的值 |
+| `film_thickness_meter` | m | 假設的薄膜厚度 |
+| `film_relative_permittivity` | 1 | 薄膜的相對介電常數 |
+| `film_loss_tangent` | 1 | 薄膜的損耗正切；沒有給時是 `null` |
+
+: {tbl-colwidths="[44,10,46]"}
+
+## Driven 計算的 `physics` {#driven}
+
+欄位的名稱與順序和 SCNSim 的結果文件相同，所以同一個網頁可以顯示兩者的 S 參數。
+
+| 欄位 | 單位 | 意義 |
+|---|---|---|
+| `conventions` | | 如何解讀這些數字。`time_dependence`：[相位的正負號](#phase)。`matrix_axes`：依序是三個索引 `frequency`（頻率）、`output_port`（波出來的埠）與 `input_port`（波進入的埠）。`waves`：使用功率波，每個埠有自己的實數參考阻抗。`s_unit`：S 沒有單位（`dimensionless`）。 |
+| `ports` | Ω | 每個埠的 `id` 與參考阻抗 `reference_impedance_ohm`，順序與列、行相同。沒有單一參考阻抗的埠（例如波導埠）是 `null`；SCGSim 目前求解的埠都有。 |
+| `frequencies_hertz` | Hz | 掃頻的各個頻率 |
+| `s_real`、`s_imag` | 1 | S 矩陣。`s_real[f][i][j]` 是在頻率 `f`、波從埠 `j` 進入時，從埠 `i` 出來的波的實部，索引從 0 開始。 |
+
+: {tbl-colwidths="[32,10,58]"}
+
+### 相位的正負號 {#phase}
+
+`time_dependence` 是 `exp(+i*omega*t)`，也就是 Palace 與微波工程使用的慣例。在這個慣例下，較晚到達的波相位較小，所以通過一段線的 S21 相位會隨頻率上升而下降。上面的範例在 2 GHz 是 −11.5°，在 4 GHz 是 −23.0°，相當於通過兩個 launcher 與 0.9 mm 的線延遲了 16 ps。
+
+SCNSim 寫的是 `exp(-i*omega*t)`。要把兩者畫在同一張圖，請把其中一方的每個 `s_imag` 變號。
+
+## `benchmark` {#benchmark}
+
+| 欄位 | 單位 | 意義 |
+|---|---|---|
+| `solve_time_second` | s | 從 Palace 啟動到最後一個回合結束的時間，包含所有回合 |
+| `peak_node_memory_byte` | B | 一台電腦的記憶體用量峰值，取最高的那一台 |
+| `peak_process_memory_byte` | B | 一個 Palace 行程的記憶體用量峰值，取最高的那一個 |
+| `process_count` | | MPI 行程的數量 |
+| `threads_per_process` | | 每個行程的 OpenMP 執行緒數量 |
+
+: {tbl-colwidths="[42,10,48]"}
+
+## 經常是 null 的欄位 {#often-null}
+
+| 欄位 | 什麼時候 |
+|---|---|
+| `source.input_id`、`source.input_scgsim_version` | 計算不是從輸入套件準備的 |
+| `run.failure` | 計算完成了 |
+| `convergence.converged_at_pass` | 計算沒有收斂，或沒有宣告收斂條件 |
+| `convergence.passes_in_a_row` | 沒有宣告收斂條件 |
+| 比較變化時的 `measured` | 第 1 個回合 |
+| `physics.surface_correction` | plan 沒有 Surface-EPR 修正 |
+| `quality_factor` | 模型沒有損耗 |
+
+## 檔案會有多大 {#size}
+
+只有頻率很多的 Driven 計算會寫出大檔案。S 矩陣的一項在每個頻率約占 44 位元組，所以 4 個埠（16 項）、10,001 個頻率的檔案約 7 MB。接收檔案的地方有大小限制時，請使用 `max_bytes`。
+
+## 檔案沒有什麼 {#not-included}
+
+檔案裡沒有場，也沒有圖片。它也不包含固體材料的參與比、模態與埠的耦合、Driven 計算的 Surface EPR，以及自適應掃頻的取樣點。這些請在 Python 裡從結果讀取。

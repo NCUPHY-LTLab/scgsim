@@ -52,6 +52,7 @@
     "docs/reference/specs/palace-electrostatic-sgb.qmd",
     "docs/reference/specs/physical-representation.qmd",
     "docs/reference/specs/report-model.qmd",
+    "docs/reference/specs/result-summary.qmd",
     "docs/reference/supported-calculations.qmd",
     "docs/reference/terms-and-units.qmd",
     "docs/start/choose-a-simulation.qmd",
@@ -105,6 +106,7 @@
     "zh-TW/docs/reference/specs/palace-electrostatic-sgb.qmd",
     "zh-TW/docs/reference/specs/physical-representation.qmd",
     "zh-TW/docs/reference/specs/report-model.qmd",
+    "zh-TW/docs/reference/specs/result-summary.qmd",
     "zh-TW/docs/reference/supported-calculations.qmd",
     "zh-TW/docs/reference/terms-and-units.qmd",
     "zh-TW/docs/start/choose-a-simulation.qmd",
@@ -283,6 +285,16 @@
             "StageResult",
             "inspect_run_trustworthiness",
             "resolve_palace_result"
+          ]
+        },
+        {
+          "title": "Hand a result to another program",
+          "title_zh": "把結果交給別的程式",
+          "gloss": "Write a run, completed or failed, as one JSON file that a program without SCGSim reads; a result has it as `write_summary()`.",
+          "gloss_zh": "把一次計算（完成或失敗）寫成一個 JSON 檔，給沒有 SCGSim 的程式讀取；結果物件上的對應方法是 `write_summary()`。",
+          "page": "specs/result-summary.qmd",
+          "names": [
+            "write_result_summary"
           ]
         },
         {

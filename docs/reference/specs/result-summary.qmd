@@ -1,0 +1,448 @@
+---
+title: "Result summary: a run as one JSON file"
+description: "The file result.write_summary() writes for a website or another program: a real example, every field with its unit, why a value can be null, the reasons a run stopped, and the sign of the phase."
+scgsim-kind: "contract"
+scgsim-status: "CONVERGING"
+scgsim-id: "docs/result-summary"
+---
+
+`result.write_summary("summary.json")` writes one Palace run as one JSON file:
+where it came from, how it ended, whether it converged, its results and what it
+cost. A program reads the file without SCGSim, so a website can show a run
+that was solved on another computer. This page lists every field.
+
+## Write the file {#write}
+
+| You have | Call |
+|---|---|
+| A result, from `resolve_palace_result` | `result.write_summary(path)` |
+| A run folder, whether its run completed or not | `write_result_summary(run_dir, path, expected_handoff_id=...)`, from `scgsim.palace` |
+
+```python
+result.write_summary("launchers.json")
+result.write_summary("launchers-small.json", max_bytes=5_000_000)
+```
+
+Both calls return the path. They do not replace a file that is there. With
+`max_bytes`, a whole number above 0, a file that would be larger is not
+written, and the error states its size and your limit; without it there is no
+limit. For a completed run both calls write the same file, and both read the
+run folder, so keep it until the file is written.
+`write_result_summary` also takes a run that failed: its file says
+[how it ended](#run) and holds no results. A run folder whose files were changed
+is refused, as `resolve_palace_result` refuses it.
+
+## A real file {#example}
+
+This is the file of a Driven run: two launchers joined by a straight line, with
+a 50 Ω port behind each, solved at 5 frequencies from 2 to 10 GHz. Its results,
+mesh size, time and memory are what Palace 0.18.1 returned for this model. To
+fit the page, the lists of numbers stop after the first 2 of the 5 frequencies,
+the ID is cut and the two SHA-256 values are left out (`…`). SCGSim writes the
+file without spaces and line breaks.
+
+```json
+{
+  "schema": "scgsim.palace.result-summary.v1",
+  "scgsim_version": "4.4.0",
+  "source": {
+    "problem": "Driven",
+    "route": "B",
+    "handoff_id": "7e8ec975313b…",
+    "handoff_scgsim_version": "4.4.0",
+    "input_id": null,
+    "input_scgsim_version": null,
+    "null_reasons": {
+      "input_id": "the run was prepared without an input package",
+      "input_scgsim_version": "the run was prepared without an input package"
+    }
+  },
+  "palace": {
+    "version": "0.18.1",
+    "upstream_release": "0.18.1",
+    "executable_sha256": "…",
+    "binary_sha256": "…"
+  },
+  "run": {
+    "status": "completed",
+    "stage": "solver",
+    "solve_started": true,
+    "failure": null,
+    "null_reasons": {"failure": "the run completed"}
+  },
+  "convergence": {
+    "verdict": "not_declared",
+    "stop_reason": "pass_limit_reached",
+    "converged_at_pass": null,
+    "passes_allowed": 1,
+    "passes_in_a_row": null,
+    "criteria": [],
+    "passes": [
+      {"number": 1, "mesh_elements": 204000, "degrees_of_freedom": 280541, "tracked": []}
+    ],
+    "null_reasons": {
+      "converged_at_pass": "no convergence was declared for the run",
+      "passes_in_a_row": "no convergence was declared for the run"
+    }
+  },
+  "physics": {
+    "conventions": {
+      "time_dependence": "exp(+i*omega*t)",
+      "matrix_axes": ["frequency", "output_port", "input_port"],
+      "waves": "power waves, real reference impedance per port",
+      "s_unit": "dimensionless"
+    },
+    "ports": [
+      {"id": "chip/o_lumped_left", "reference_impedance_ohm": 50.0},
+      {"id": "chip/o_lumped_right", "reference_impedance_ohm": 50.0}
+    ],
+    "frequencies_hertz": [2000000000.0, 4000000000.0],
+    "s_real": [
+      [[-0.0035716760537596935, 0.9797162338480859],
+       [0.9797132331246539, -0.0036090612687410695]],
+      [[-0.013958193185654331, 0.9197379103238611],
+       [0.9197379184442943, -0.014077752937788193]]
+    ],
+    "s_imag": [
+      [[-0.017623816094362373, -0.19953999962888738],
+       [-0.19953814172963108, -0.017617126334381155]],
+      [[-0.03298472379508694, -0.39081879219693993],
+       [-0.3908188036540708, -0.0329338334473777]]
+    ]
+  },
+  "benchmark": {
+    "solve_time_second": 28.246844728,
+    "peak_node_memory_byte": 6251466752.0,
+    "peak_process_memory_byte": 834723840.0,
+    "process_count": 8,
+    "threads_per_process": 1
+  }
+}
+```
+
+## What holds in the whole file {#rules}
+
+- **Units.** Every quantity is in its SI unit, and the field's name ends in it:
+  `capacitance_farad`, `frequency_hertz`, `film_thickness_meter`. The numbers a
+  convergence criterion follows are the exception: their unit depends on the
+  criterion, so it stands in a field of its own
+  ([criteria](#criteria)).
+- **Numbers.** Each number is the one SCGSim's result gives in Python, digit
+  for digit; nothing is rounded.
+- **Null.** A field that has no value is `null`, never 0. The record it is in
+  then has `null_reasons`, which gives the reason by the field's name. A record
+  without a null has no `null_reasons`.
+- **Names.** Terminals, ports, Nets and surfaces have the names of your layout
+  and your plan. No text names a computer, a user or a folder outside the run
+  folder. If a name in your layout is confidential, it is in the file.
+- **Versions.** `schema` names the format. When the meaning of a field changes,
+  the number at its end rises, so a program should refuse a `schema` it does
+  not know.
+
+A JSON Schema of the format comes with the package:
+[`result-summary.schema.json`](https://github.com/NCUPHY-LTLab/scgsim/blob/v{{< var version >}}/src/scgsim/palace/result_summary/result-summary.schema.json).
+A website can check a file with it before showing it. The schema checks the
+type and the range of each field. It does not check the rules between fields:
+that each null has a reason, and that a run that did not complete has no
+`physics`.
+
+The file is complete when `write_summary` returns. A program that watches the
+folder can see it earlier on a file system without hard links, such as exFAT,
+so tell it the path after the call.
+
+## The top level {#top-level}
+
+`convergence`, `physics` and `benchmark` hold what the report shows under
+*Convergence*, *Physics Quantities* and *Simulation Benchmark*.
+
+| Field | Meaning |
+|---|---|
+| `schema` | `scgsim.palace.result-summary.v1` |
+| `scgsim_version` | The SCGSim that wrote this file |
+| `source` | What was calculated ([below](#source)) |
+| `palace` | The Palace that was found ([below](#palace)) |
+| `run` | How the run ended ([below](#run)) |
+| `convergence` | The verdict, the reason it stopped, and every pass ([below](#convergence)) |
+| `physics` | The results: [Electrostatic](#electrostatic), [Eigenmode](#eigenmode) or [Driven](#driven); `null` for a run that did not complete, and for a Driven run whose adaptive sweep did not converge |
+| `benchmark` | Time, memory and processes ([below](#benchmark)); `null` for a run that did not complete |
+
+: {tbl-colwidths="[26,74]"}
+
+### `source` {#source}
+
+| Field | Meaning |
+|---|---|
+| `problem` | `Electrostatic`, `Eigenmode` or `Driven`; it also says which kind of `physics` the file has |
+| `route` | How metal is modeled: `A` as sheets, `B` as solids ([Route A and Route B](../../concepts/routes.qmd)) |
+| `handoff_id` | The ID `prepare_handoff()` gave the prepared run |
+| `handoff_scgsim_version` | The SCGSim that prepared the run |
+| `input_id` | The ID of the [input package](../../guides/run-elsewhere.qmd#input-package) the run was prepared from; `null` without one |
+| `input_scgsim_version` | The SCGSim that wrote that package; `null` without one |
+
+: {tbl-colwidths="[38,62]"}
+
+### `palace` {#palace}
+
+What the run script recorded about Palace before the solve. The four fields
+are `null` for a run that ended before that check.
+
+| Field | Meaning |
+|---|---|
+| `version` | The version Palace printed: a release number or a commit, such as `0.18.1`. It is `null` when a Palace you built prints anything else, which could hold a path or a name. |
+| `upstream_release` | The Palace release this version is; `null` for a version SCGSim does not support |
+| `executable_sha256` | The SHA-256 of the program the script started: Palace's launcher script or the Palace program |
+| `binary_sha256` | The SHA-256 of the Palace program that solves; `null` when a launcher script did not name one it could be read from |
+
+: {tbl-colwidths="[32,68]"}
+
+### `run` {#run}
+
+| Field | Meaning |
+|---|---|
+| `status` | `completed`; `failed`; or `not_recorded`, when the run folder has no record of an end |
+| `stage` | The last stage the run reached: `node_check` (the check of the nodes), `config_compatibility` (the check that Palace takes the configuration) or `solver` (the solve) |
+| `solve_started` | `true` when Palace was started to solve |
+| `failure` | Why the run failed ([below](#failure)); `null` unless it failed |
+
+: {tbl-colwidths="[26,74]"}
+
+A folder is `not_recorded` when its run has not started, has not ended, or was
+ended before the script could write how, as when a cancelled job is killed at
+once. The folder does not tell these apart. A run that was cancelled and had
+time to record it is `failed`.
+
+`write_result_summary` refuses a folder without a receipt when the records
+beside it say that a run has ended: the receipt was probably left on the other
+computer, so bring it back. A run leaves the same folder when it is killed just
+as its end is being recorded, or after you started it again in the folder of a
+run that had ended. The error names both causes.
+
+#### `failure` {#failure}
+
+| Field | Meaning |
+|---|---|
+| `cause` | One of the words below |
+| `exit_code` | The exit code of the step that failed: the check, Palace, or the program that writes Palace's output to the log. For `convergence_stop` it is Palace's, also when the program that watches the convergence failed itself. It is never 0, and `null` when no step ended with an error or Palace's own code is not known. |
+| `explanation` | The cause in a sentence |
+
+: {tbl-colwidths="[24,76]"}
+
+| `cause` | What happened | `exit_code` |
+|---|---|---|
+| `node_check` | A node failed the [check before the solve](../../guides/run-elsewhere.qmd#node-check) | 3 |
+| `config_compatibility` | Palace refused the configuration, or it was not the Palace the run was prepared for | 78, or 4 for another Palace |
+| `out_of_memory` | Slurm reported that the job ran out of memory | Palace's |
+| `signal_killed` | Palace was killed from outside; running out of memory is a common reason and is not proven | 137 |
+| `convergence_stop` | The run was being stopped, or was told to stop, and did not end as a completed run, as `stop_reason` says; or the program that watches the convergence failed after Palace had ended | The one Palace ended with, 137 when it had to be killed; `null` when that was 0, or for `reason_not_recorded` |
+| `solver_error` | Palace ended with an error | Palace's |
+| `output_capture_error` | Palace's output could not be written to the log | That of the program that writes the log |
+| `unknown` | None of these: every step ended without an error, but an output is missing or an input changed while the run went on | `null` |
+
+: {tbl-colwidths="[34,34,32]"}
+
+A run stopped at convergence is `completed`, so it has no exit code here,
+although Palace itself does not end with 0 when it is stopped.
+
+## `convergence` {#convergence}
+
+| Field | Meaning |
+|---|---|
+| `verdict` | `converged`: every criterion you declared held for enough passes in a row. `not_converged`: you declared criteria and that did not happen. `not_declared`: you declared none. |
+| `stop_reason` | Why no further pass was solved ([below](#stop-reasons)) |
+| `converged_at_pass` | The pass at which the run had converged |
+| `passes_allowed` | The passes the limit allows: `amr_max_passes` refinements and the first solve |
+| `passes_in_a_row` | How many passes in a row every criterion must hold (`minimum_converged_passes`) |
+| `criteria` | The criteria you declared ([below](#criteria)); empty when you declared none |
+| `passes` | The passes solved, in order ([below](#passes)). `physics` holds the results of the last one. |
+
+: {tbl-colwidths="[32,68]"}
+
+The verdict and the reason are two things. A run that solved every pass its
+limit allows has `stop_reason` `pass_limit_reached`, and its verdict can be any
+of the three. Show both. In a `not_converged` run the capacitance was still
+changing by more than your criteria allow, or they had not held for enough
+passes; in a `not_declared` run nobody checked whether it was still changing
+([what to keep with a number](../../guides/convergence-and-reports.qmd#interpret-for-scq-use)).
+
+### Why a run stopped {#stop-reasons}
+
+| `stop_reason` | What happened |
+|---|---|
+| `converged` | SCGSim stopped Palace because the declared criteria had held for enough passes |
+| `pass_limit_reached` | Every allowed pass was solved. A run without refinement has one pass and ends here. |
+| `ended_before_pass_limit` | Palace ended by itself before the limit, as it does when its own error tolerance (`amr_tolerance`) is met |
+| `run_failed` | The run failed before Palace had finished; [`failure`](#failure) says how |
+| `stop_escalated` | SCGSim stopped Palace at convergence, but Palace did not end in time and was killed; the run is `failed` |
+| `runner_terminated` | The run was told to end, by the scheduler or a person, and ended Palace first |
+| `reason_not_recorded` | The program that watches the convergence ended without a record, so the reason is not known |
+| `not_started` | The run ended in a check before the solve |
+
+: {tbl-colwidths="[39,61]"}
+
+A run can also fail after Palace has finished, for example because its log
+could not be written. Its `stop_reason` is then still why Palace stopped, such
+as `pass_limit_reached`, and [`failure`](#failure) says what failed. When the
+files of the last solve are incomplete, it is `run_failed`.
+
+For a run that is `not_recorded`, `stop_reason` is `null` and `passes` is empty:
+without a record of the end, nothing shows that the passes in the folder are the
+run's. `verdict` is then `null` if you declared a convergence, and
+`not_declared` if you did not.
+
+### `criteria` {#criteria}
+
+| Field | Meaning |
+|---|---|
+| `name` | The criterion as the reports name it, such as `C diagonal` |
+| `quantity` | `capacitance`, `mode_frequency`, `surface_epr`, `s_matrix` or `error_indicator` |
+| `value_unit` | The unit of the values it follows: `farad`, `hertz` or `dimensionless` |
+| `test` | What is compared with the threshold. `percent_change`: the change since the pass before, in percent of the new value. `absolute_change`: that change itself. `at_most`: the value. |
+| `threshold` | The threshold. A criterion holds up to and including it; `s_matrix` holds only below it. |
+| `threshold_unit` | The unit of `threshold` and of `measured`: `percent`, or the unit of the value |
+
+: {tbl-colwidths="[26,74]"}
+
+### `passes` {#passes}
+
+| Field | Meaning |
+|---|---|
+| `number` | 1 is the solve on the prepared mesh; each later pass has a finer one |
+| `mesh_elements` | The mesh elements |
+| `degrees_of_freedom` | The unknowns Palace solved for, the DOFs of the report |
+| `tracked` | One entry per criterion, so none when you declared none. A failed run has it too, for each pass it returned. |
+
+: {tbl-colwidths="[26,74]"}
+
+The list has every pass up to the last one the run returned. With
+`save_adapt_iterations=False` Palace keeps only the last pass, so the three
+other fields of each earlier one are `null`, with that reason.
+
+Each entry of `tracked` has the name of the `criterion`, whether it `holds` at
+this pass, and its `values`. A value has a `name` such as `C[pad][pad]`, the
+`value` itself, what was `measured` for the comparison with the threshold, and
+whether it `holds`. `measured` is `null` at pass 1 for a change, since there is
+no pass before it. For `s_matrix`, `value` is the largest magnitude in the
+sweep, and `measured` the largest change at any frequency.
+
+## `physics` of an Electrostatic run {#electrostatic}
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `conventions` | | `matrix` is `maxwell`: entry [i][j] is the charge on terminal i per volt on terminal j, with the other terminals at 0 V. `matrix_axes` names the two indices in this order, `charge_terminal` and `voltage_terminal`. |
+| `terminals` | | `name` and `net` of each terminal, in the order of the rows and columns |
+| `reference` | | What is held at 0 V: the ground `nets`, the `conductors` that are in no terminal, and `outer_boundary`, `true` when the outer faces of the model are held at 0 V too |
+| `capacitance_farad` | F | The Maxwell capacitance matrix, as solved |
+| `surface_correction` | | The Surface-EPR correction; `null` when none was applied |
+
+: {tbl-colwidths="[36,10,54]"}
+
+`surface_correction` gives each surface before and after the
+[correction](palace-electrostatic-sgb.qmd#electrostatic-surface-correction).
+`record_sha256` names the correction record that was applied. Each entry of
+`surfaces` has:
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `name` | | The surface |
+| `interface` | | `MA` (metal to air), `MS` (metal to substrate) or `SA` (substrate to air) |
+| `status` | | `corrected`; `replaced`, when the corrected surfaces of the same metal already count this one; or `kept_raw`, when the solved value stays |
+| `factor` | 1 | The correction factor; `null` for `kept_raw`, with the reason |
+| `solved_energy_matrix_farad` | F | The energy matrix of the surface, as solved |
+| `corrected_energy_matrix_farad` | F | The same after the correction; `null` for `replaced`. For `kept_raw` it is the solved one. |
+
+: {tbl-colwidths="[48,10,42]"}
+
+With the terminal voltages as the vector $v$, a matrix $M$ of a surface gives
+the electric energy in it, $\tfrac12 v^\mathsf{T} M v$. Divided by
+$\tfrac12 v^\mathsf{T} C v$, with $C$ the capacitance matrix, that is the
+surface's participation.
+
+## `physics` of an Eigenmode run {#eigenmode}
+
+`modes` has one entry for each mode:
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `mode` | | Palace's number of the mode, from 1 |
+| `frequency_hertz` | Hz | The resonant frequency |
+| `quality_factor` | 1 | Q from the losses in the model, without the surface films; `null` when the model loses nothing, since Q is then infinite |
+| `junctions` | | For each junction or other inductive sheet, its `name` and its `participation`: the energy in its inductance over the mode's electric energy. The sign is Palace's. |
+| `interfaces` | | The participation of each surface, when the plan has Surface EPR |
+
+: {tbl-colwidths="[29,10,61]"}
+
+Each entry of `interfaces` has:
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `name`, `interface` | | The surface, and `MA`, `MS` or `SA` |
+| `margin_meter` | m | 0 for the whole surface. Otherwise only the part farther than this from the gap edges is counted; the parts of one surface overlap, so do not add them. |
+| `participation` | 1 | The energy in the surface's film over the mode's electric energy, as solved |
+| `film_thickness_meter` | m | The thickness of the film that was assumed |
+| `film_relative_permittivity` | 1 | Its relative permittivity |
+| `film_loss_tangent` | 1 | Its loss tangent; `null` when none was given |
+
+: {tbl-colwidths="[44,10,46]"}
+
+## `physics` of a Driven run {#driven}
+
+The fields have the names and the order of SCNSim's result document, so one
+page can show the S-parameters of both.
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `conventions` | | How to read the numbers. `time_dependence`: [the sign of the phase](#phase). `matrix_axes`: the three indices in order, `frequency`, `output_port` and `input_port`. `waves`: the waves are power waves, each port with its own real reference impedance. `s_unit`: S has no unit (`dimensionless`). |
+| `ports` | Ω | The `id` of each port and its `reference_impedance_ohm`, in the order of the rows and columns. The impedance is `null` for a port without a single one, such as a wave port; the ports SCGSim solves today all have one. |
+| `frequencies_hertz` | Hz | The frequencies of the sweep |
+| `s_real`, `s_imag` | 1 | The S-matrix. `s_real[f][i][j]` is the real part at frequency `f` of the wave out of port `i` for a wave into port `j`, counted from 0. |
+
+: {tbl-colwidths="[32,10,58]"}
+
+### The sign of the phase {#phase}
+
+`time_dependence` is `exp(+i*omega*t)`, the convention of Palace and of
+microwave engineering. With it, a wave that arrives later has a smaller phase,
+so the phase of S21 through a line falls as the frequency rises. In the example
+above it is −11.5° at 2 GHz and −23.0° at 4 GHz, a delay of 16 ps through two
+launchers and 0.9 mm of line.
+
+SCNSim writes `exp(-i*omega*t)`. To put the two in one plot, change the sign of
+every `s_imag` of one of them.
+
+## `benchmark` {#benchmark}
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `solve_time_second` | s | From the start of Palace to the end of the last pass, all passes together |
+| `peak_node_memory_byte` | B | The peak memory of one computer, of the one where it was highest |
+| `peak_process_memory_byte` | B | The peak memory of one Palace process, of the one where it was highest |
+| `process_count` | | The MPI processes |
+| `threads_per_process` | | The OpenMP threads of each process |
+
+: {tbl-colwidths="[42,10,48]"}
+
+## Fields that are often null {#often-null}
+
+| Field | When |
+|---|---|
+| `source.input_id`, `source.input_scgsim_version` | The run was not prepared from an input package |
+| `run.failure` | The run completed |
+| `convergence.converged_at_pass` | The run did not converge, or no convergence was declared |
+| `convergence.passes_in_a_row` | No convergence was declared |
+| `measured` of a change | At pass 1 |
+| `physics.surface_correction` | The plan has no Surface-EPR correction |
+| `quality_factor` | The model loses nothing |
+
+## How large the file gets {#size}
+
+Only a Driven run with many frequencies makes a large file. An S-matrix entry
+takes about 44 bytes at each frequency, so with 4 ports, which are 16 entries,
+and 10,001 frequencies the file is about 7 MB. Use `max_bytes` when the place
+that takes the file has a limit.
+
+## What the file does not hold {#not-included}
+
+The file has no fields and no pictures. It also leaves out the participation of
+the solid materials and the coupling of a mode to a port, the Surface EPR of a
+Driven run and the samples of its adaptive sweep. Read those from the result
+in Python.
