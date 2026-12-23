@@ -10,6 +10,9 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
+from datetime import timedelta
+from enum import IntEnum
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -352,6 +355,222 @@ def test_the_pin_is_part_of_the_handoff_id(tmp_path):
         for value in (first, second)
     ]
     assert len(set(wrapped)) == 2
+
+
+SLURM = {"nodes": 1, "ntasks": 2, "cpus_per_task": 1}
+
+
+@pytest.mark.parametrize(
+    ("launcher", "words"),
+    [
+        (..., "srun"),
+        ("mpirun", "mpirun"),
+        (["srun", "--mpi=pmix"], "srun --mpi=pmix"),
+        (["env", "A=1", "srun"], "env A=1 srun"),
+        ("MPI=my mpi/srun", "'MPI=my mpi/srun'"),
+        ("/opt/my mpi/mpirun", "'/opt/my mpi/mpirun'"),
+        ("my mpi/bin/srun", "'my mpi/bin/srun'"),
+        ("my -debug/bin/srun", "'my -debug/bin/srun'"),
+        (["/opt/my mpi/mpirun"], "'/opt/my mpi/mpirun'"),
+        ("-mpi/bin/srun", "./-mpi/bin/srun"),
+    ],
+)
+def test_a_launcher_is_a_program_or_a_list_with_its_options(tmp_path, launcher, words):
+    """Without one ``srun`` starts Palace; each word of a list is one word of the command."""
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+    plan = sim.prepare_handoff(
+        profile="slurm-single-node",
+        executable="palace",
+        resources=SLURM if launcher is ... else {**SLURM, "launcher": launcher},
+    )
+    line = f'\ntimeout --foreground 0 {words} "$PALACE_EXECUTABLE" "$PALACE_CONFIG"\n'
+    assert line in plan.script_path.read_text()
+
+
+def launch_lines(folder: Path, launcher: object) -> tuple[str, str]:
+    """What the node check's line and the solve's line of a script in ``folder`` print when Bash runs them.
+
+    The launcher is a stand-in in ``folder``, also found on ``PATH``, that prints the words it got.  A setup command
+    defines functions, one of them named ``exec``, and has Bash remember another path for two of the launchers, as
+    a site's own setup file may.
+    """
+    functions = (
+        "srun() { echo a function; }; mpirun() { echo a function; }; exec() { echo a function; }; "
+        "hash -p /bin/false srun; hash -p /bin/false mpirun"
+    )
+    sim = electrostatic(folder)
+    sim.write_config()
+    plan = sim.prepare_handoff(
+        profile="slurm-single-node",
+        executable="palace",
+        resources={**SLURM, "launcher": launcher},
+        setup_commands=[functions],
+        node_check=True,
+    )
+    program = folder / (launcher if isinstance(launcher, str) else launcher[0])
+    program.parent.mkdir(parents=True, exist_ok=True)
+    program.write_text('#!/bin/sh\necho "the launcher got $*"\n')
+    program.chmod(0o755)
+    environment = {
+        **os.environ,
+        "PATH": f"{folder}:{os.environ['PATH']}",
+        "PALACE_EXECUTABLE": "echo",
+        "PALACE_CONFIG": "c.json",
+    }
+    probe, solve = (
+        subprocess.run(
+            ["bash", "-c", f"{functions}\n{line}"],
+            cwd=folder,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for line in plan.script_path.read_text().splitlines()
+        if "node_check.py probe" in line or line.endswith('"$PALACE_CONFIG"')
+    )
+    return probe, solve
+
+
+def can_start_a_launcher() -> bool:
+    """Whether this computer has Bash and a ``timeout`` with the option the solve needs."""
+    timeout = shutil.which("timeout")
+    if timeout is None or shutil.which("bash") is None:
+        return False
+    return subprocess.run([timeout, "--foreground", "0", "true"]).returncode == 0
+
+
+@pytest.mark.skipif(
+    not can_start_a_launcher(), reason="the script starts both with timeout, in Bash"
+)
+@pytest.mark.parametrize(
+    ("launcher", "options"),
+    [
+        ("srun", ""),
+        (["mpirun", "-np", "2"], "-np 2 "),
+        ("mpi=pmix/bin/srun", ""),
+        (["mpi=pmix/bin/srun"], ""),
+        (["mpi=pmix/bin/srun", "--mpi=pmix"], "--mpi=pmix "),
+        (["mpi=pmix/bin/srun", "mode=fast"], "mode=fast "),
+        (["mpi=pmix/bin/srun", "run"], "run "),
+        ("-mpi/bin/srun", ""),
+        (["-mpi/bin/srun", "-n", "2"], "-n 2 "),
+        ("-my mpi/bin/srun", ""),
+        ("time", ""),
+        (["time", "-f", "%e", "srun"], "-f %e srun "),
+        (["exec", "srun"], "srun "),
+        (["test", "srun"], "srun "),
+    ],
+)
+def test_the_node_check_and_the_solve_start_the_same_launcher(
+    tmp_path, launcher, options
+):
+    """The first word is a program for both; Bash alone would run a function, set a variable or read its own word.
+
+    The launcher is a shell script, as many are: its shell reads a path with ``-`` in front as options.
+    """
+    probe, solve = launch_lines(tmp_path, launcher)
+    assert probe.startswith(f"the launcher got {options}python3 metadata/node_check.py")
+    assert solve == f"the launcher got {options}echo c.json\n"
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        {"partition": "debug\0"},
+        {"open_mode": "append\0"},
+        {"mem": None},
+        {"chdir": Path("/scratch/run")},
+        {"chdir": "/scratch/\udcff"},
+        {"launcher": "./bin/\ud800\udc00/srun"},
+        {"launcher": Path("/opt/mpi/mpirun")},
+        {"time": timedelta(hours=1)},
+        {"nice": float("inf")},
+        {"open_mode": 10**5000},
+        {"open_mode": IntEnum("Tag", {"PRIOR": 10**5000}).PRIOR},
+        {"partition": ["debug", "long"]},
+        {"launcher": ["srun", None]},
+        {"par\0tition": "debug"},
+        {"account": "a\nb"},
+        {"threads": 0},
+        {"processes": "two"},
+        {"launcher": "srun --mpi=pmix"},
+    ],
+)
+def test_a_refused_resource_leaves_an_earlier_run_as_it_is(tmp_path, refused):
+    """The files of the run before, its results and logs too, are removed only once every setting is accepted."""
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+    settings = {"profile": "slurm-single-node", "executable": "palace"}
+    plan = sim.prepare_handoff(**settings, resources=SLURM)
+    folder = plan.script_path.parent
+    for name in ("results/palace/domain-E.csv", "logs/palace-7.log"):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text("of the run before")
+    before = {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+    with pytest.raises((TypeError, ValueError)):
+        sim.prepare_handoff(**settings, resources={**SLURM, **refused})
+    after = {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+    assert after == before
+
+
+def test_the_script_and_the_record_write_a_value_alike(tmp_path):
+    """A whole number too large for a float has its digits in both, and a member of an enum its value."""
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+    plan = sim.prepare_handoff(
+        profile="slurm-single-node",
+        executable="palace",
+        resources={
+            **SLURM,
+            "comment": 10**400,
+            "nice": IntEnum("Nice", {"LOW": 100}).LOW,
+        },
+    )
+    script = plan.script_path.read_text()
+    record = (plan.script_path.parent / HANDOFF_METADATA).read_text()
+    for name, digits in (("comment", 10**400), ("nice", 100)):
+        assert f"#SBATCH --{name}={digits}\n" in script
+        assert f'"{name}": {digits}' in record
+
+
+@pytest.mark.parametrize(
+    ("launcher", "message"),
+    [
+        ("srun --mpi=pmix", r'a list, such as \["srun", "--mpi=pmix"\]; found'),
+        (["srun --mpi=pmix"], r'a list, such as \["srun", "--mpi=pmix"\]; found'),
+        ("env MPI=1 srun", "a program with options as a list"),
+        ("srun ", "a program with options as a list"),
+        ("\tsrun", "a program with options as a list"),
+        (["--mpi=pmix"], "a program with options as a list"),
+        (["-n", "2"], "a program with options as a list"),
+        ("MPI_MODE=pmix", r'with env, such as \["env", "NAME=value", "srun"\]; found'),
+        (["MPI_MODE=pmix", "srun"], "set a variable for it with env"),
+        ("srun\n--mpi=pmix", "must be non-empty single-line text"),
+        ("/opt/mpi\n/srun", "must be non-empty single-line text"),
+        (["srun", "--ntasks=1\0002"], "without a NUL character"),
+        ("", "must be non-empty single-line text"),
+        ([], "is empty: leave it out for srun"),
+        (["srun", ""], "a word of resources.launcher"),
+        ({"srun": "--mpi=pmix"}, "must be text or a number"),
+        (4, "must be non-empty single-line text"),
+    ],
+)
+def test_a_launcher_no_job_could_start_is_refused_before_anything_is_written(
+    tmp_path, launcher, message
+):
+    """The script would look for a program called ``srun --mpi=pmix``, and only once the job has started."""
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+    before = sorted(tmp_path.rglob("*"))
+    with pytest.raises((TypeError, ValueError), match=message):
+        sim.prepare_handoff(
+            profile="slurm-single-node",
+            executable="palace",
+            resources={**SLURM, "launcher": launcher},
+        )
+    assert sorted(tmp_path.rglob("*")) == before
 
 
 @pytest.mark.parametrize(

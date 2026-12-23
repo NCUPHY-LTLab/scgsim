@@ -83,7 +83,7 @@ gives
 export OMP_NUM_THREADS=1
 PALACE_PROCESSES=16
 PALACE_THREADS=1
-srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
+timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 ```
 
 **`slurm-multi-node`**:
@@ -93,14 +93,37 @@ gives the same script with `#SBATCH --nodes=2`, `--ntasks=64` and
 
 Every other key of `resources` becomes an `#SBATCH` line, as `time` does here,
 sorted by name, so the order you give them in changes neither the script nor
-the handoff ID;
-`launcher`, `command_style`, `threads` and `processes` are the script's own,
-and `output`, `error` and `open_mode` stay bound to the run's log.
-Submit the script with `sbatch`. `srun` is the launcher (set another with
-`launcher`), so the Slurm profiles take the Palace binary and
-`command_style="binary"`; the wrapper is refused there. `OMP_NUM_THREADS` is
-`cpus_per_task` unless you give `threads`. The executable, launcher and setup
-commands must suit the target host; SCGSim does not guess an MPI setup.
+the handoff ID. A value is text or a number and is written as you give it:
+`sbatch` needs quotes around one with a space, such as
+`"chdir": "'/scratch/my run'"`. `launcher`, `command_style`, `threads` and
+`processes` are the script's own, and `output`, `error` and `open_mode` stay
+bound to the run's log.
+
+Submit the script with `sbatch`. `srun` is the launcher, so the Slurm profiles
+take the Palace binary and `command_style="binary"`; the wrapper is refused
+there. Set another launcher with `launcher`: a string for a program alone, or a
+list for one with options, such as `"launcher": ["srun", "--mpi=pmix"]`.
+
+- **The string, or the first word of the list, is the program:** its name or its
+  path. A word with a `/` is taken as a path as it is, spaces included, so
+  `"/usr/bin/srun --mpi=pmix"` is not refused and fails when the job starts.
+- **A program starts it, not the shell:** `timeout`, for the node check with a
+  limit and for the solve without one (`0`), or, for a solve with a declared
+  convergence, the Python program that watches its passes. So a path is used as it
+  is, a name is looked up on `PATH`, and neither is ever a shell function that a
+  setup command defined. Define no function with the name of a command the script
+  uses itself, such as `timeout`.
+- **A launcher script of your own** begins with a `#!` line.
+- **To set a variable for the launcher,** begin the list with `env`:
+  `["env", "NAME=value", "srun"]`.
+- **The launcher has to start `ntasks` processes.** SCGSim cannot tell that from
+  its words: without `srun`, `["env", "NAME=value"]` starts Palace as one process.
+  The [node check](#node-check) counts the processes and stops such a job before
+  the solve; on `slurm-single-node`, turn it on with `node_check=True`.
+
+`OMP_NUM_THREADS` is `cpus_per_task` unless you give `threads`. The executable,
+launcher and setup commands must suit the target host; SCGSim does not guess an
+MPI setup.
 
 Before the solve, each script runs Palace with `--dry-run` on the copied
 `config.json`; if Palace refuses it, nothing is solved and the receipt records
