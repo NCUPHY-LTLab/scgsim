@@ -36,6 +36,23 @@ uv run python -c 'import scgsim; from importlib.metadata import version; print(v
 
 檢查：命令會印出 `{{< var version >}}`，且沒有匯入錯誤。
 
+### Linux：Gmsh 需要的系統函式庫 {#gmsh-libraries}
+
+產生網格的 Gmsh 會載入幾個系統的繪圖與字型函式庫，不開視窗時也一樣。桌面環境通常已經有這些函式庫，伺服器或容器則常常沒有。請確認 Gmsh 能載入：
+
+```bash
+uv run python -c 'import gmsh; print(gmsh.__version__)'
+```
+
+如果出現 `libGLU.so.1: cannot open shared object file` 這類錯誤，請安裝這些函式庫。在 Debian 與 Ubuntu 上：
+
+```bash
+sudo apt-get install libglu1-mesa libgl1 libxrender1 libxcursor1 libxfixes3 \
+  libxext6 libxft2 libfontconfig1 libxinerama1 libgomp1
+```
+
+沒有管理員權限時，請把函式庫放在自己的資料夾，並在啟動 Python 之前把 `LD_LIBRARY_PATH` 設成該資料夾。
+
 ## 3. 選擇 extra {#extras}
 
 `scgsim` 後方中括號裡的名稱就是它的 extra：可選的部分，帶入某一類工作需要的函式庫。不加任何 extra 時，SCGSim 可以讀取回傳結果，也可以[執行別人交給你的 Palace 輸入套件](../guides/run-elsewhere.qmd#run-a-package)。
