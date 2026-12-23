@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -15,6 +16,13 @@ from scgsim.diagnostics import diagnostic_stage, worker_config
 from scgsim.refusal import found_text, internal
 
 from .physical_groups import Groups
+
+_LIBRARY_PATHS = (
+    "LD_LIBRARY_PATH",
+    "DYLD_LIBRARY_PATH",
+    "DYLD_FALLBACK_LIBRARY_PATH",
+)
+"""Where the system looks for shared libraries, on Linux and on macOS: Gmsh needs the ones its caller found."""
 
 
 def lower_mesh_in_worker(
@@ -128,6 +136,8 @@ def _run_private_worker(
         detail = f"terminated by signal {-completed.returncode}"
     else:
         detail = f"exited with status {completed.returncode}"
+    if errors := stderr_path.read_text(encoding="utf-8", errors="replace").strip():
+        detail += f" ({errors.splitlines()[-1]})"
     raise RuntimeError(
         internal(
             f"private {worker_name} {detail}; diagnostics are in {LOGS_DIR}/{stdout_path.name} and {LOGS_DIR}/{stderr_path.name}"
@@ -136,9 +146,10 @@ def _run_private_worker(
 
 
 def _private_worker_environment() -> dict[str, str]:
-    """Return a deterministic native-library environment for private workers."""
+    """A fixed environment, with the caller's library paths: a Gmsh that loads for the caller loads here too."""
     return {
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        **{name: os.environ[name] for name in _LIBRARY_PATHS if name in os.environ},
     }

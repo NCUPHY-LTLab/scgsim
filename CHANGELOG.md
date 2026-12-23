@@ -25,6 +25,12 @@ heading decides which number of the version rises:
   `["srun", "--mpi=pmix"]`. Before, the script looked for a program with that
   whole name, so the job failed only after it had started on the cluster.
   ([#413](https://github.com/NCUPHY-LTLab/scgsim/issues/413))
+- Palace: a Gmsh that finds its system libraries through `LD_LIBRARY_PATH` now
+  also loads in the process that writes `palace.msh`. Before, this process did
+  not get the variable, and the error did not name the missing library; it
+  names it now. The installation page lists the libraries Gmsh needs on Linux.
+  [System libraries](https://ncuphy-ltlab.github.io/scgsim/v4.3.2/docs/start/install.html#gmsh-libraries)
+  ([#414](https://github.com/NCUPHY-LTLab/scgsim/issues/414))
 
 ## 4.3.1
 
