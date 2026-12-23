@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -371,6 +372,9 @@ SLURM = {"nodes": 1, "ntasks": 2, "cpus_per_task": 1}
         ("my mpi/bin/srun", "'my mpi/bin/srun'"),
         ("my -debug/bin/srun", "'my -debug/bin/srun'"),
         (["/opt/my mpi/mpirun"], "'/opt/my mpi/mpirun'"),
+        ("-mpi/bin/srun", "./-mpi/bin/srun"),
+        (Path("/opt/mpi/mpirun"), "/opt/mpi/mpirun"),
+        ((Path("/opt/mpi/mpirun"), "-np", "2"), "/opt/mpi/mpirun -np 2"),
     ],
 )
 def test_a_launcher_is_a_program_or_a_list_with_its_options(tmp_path, launcher, words):
@@ -382,7 +386,7 @@ def test_a_launcher_is_a_program_or_a_list_with_its_options(tmp_path, launcher, 
         executable="palace",
         resources=SLURM if launcher is ... else {**SLURM, "launcher": launcher},
     )
-    line = f'\n( exec -- {words} "$PALACE_EXECUTABLE" "$PALACE_CONFIG" )\n'
+    line = f'\ntimeout --foreground 0 {words} "$PALACE_EXECUTABLE" "$PALACE_CONFIG"\n'
     assert line in plan.script_path.read_text()
 
 
@@ -390,9 +394,13 @@ def launch_lines(folder: Path, launcher: object) -> tuple[str, str]:
     """What the node check's line and the solve's line of a script in ``folder`` print when Bash runs them.
 
     The launcher is a stand-in in ``folder``, also found on ``PATH``, that prints the words it got.  A setup command
-    defines functions named as two of the launchers, as a site's own setup file may.
+    defines functions, one of them named ``exec``, and has Bash remember another path for two of the launchers, as
+    a site's own setup file may.
     """
-    functions = "srun() { echo a function; }; mpirun() { echo a function; }"
+    functions = (
+        "srun() { echo a function; }; mpirun() { echo a function; }; exec() { echo a function; }; "
+        "hash -p /bin/false srun; hash -p /bin/false mpirun"
+    )
     sim = electrostatic(folder)
     sim.write_config()
     plan = sim.prepare_handoff(
@@ -422,7 +430,7 @@ def launch_lines(folder: Path, launcher: object) -> tuple[str, str]:
             check=True,
         ).stdout
         for line in plan.script_path.read_text().splitlines()
-        if "node_check.py probe" in line or '"$PALACE_CONFIG" )' in line
+        if "node_check.py probe" in line or line.endswith('"$PALACE_CONFIG"')
     )
     return probe, solve
 
@@ -440,6 +448,8 @@ def launch_lines(folder: Path, launcher: object) -> tuple[str, str]:
         (["mpi=pmix/bin/srun", "--mpi=pmix"], "--mpi=pmix "),
         (["mpi=pmix/bin/srun", "mode=fast"], "mode=fast "),
         (["mpi=pmix/bin/srun", "run"], "run "),
+        ("-mpi/bin/srun", ""),
+        (["-mpi/bin/srun", "-n", "2"], "-n 2 "),
         ("time", ""),
         (["time", "-f", "%e", "srun"], "-f %e srun "),
         (["exec", "srun"], "srun "),
@@ -459,6 +469,11 @@ def test_the_node_check_and_the_solve_start_the_same_launcher(
     "refused",
     [
         {"partition": "debug\0"},
+        {"open_mode": "append\0"},
+        {"mem": None},
+        {"time": timedelta(hours=1)},
+        {"partition": ["debug", "long"]},
+        {"launcher": ["srun", None]},
         {"par\0tition": "debug"},
         {"account": "a\nb"},
         {"threads": 0},
@@ -483,6 +498,19 @@ def test_a_refused_resource_leaves_an_earlier_run_as_it_is(tmp_path, refused):
     assert after == before
 
 
+def test_a_path_among_the_resources_is_its_text(tmp_path):
+    """The script and the handoff id are those of the same path given as text."""
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+    settings = {"profile": "slurm-single-node", "executable": "palace"}
+    plans = [
+        sim.prepare_handoff(**settings, resources={**SLURM, "chdir": folder})
+        for folder in (Path("/scratch/run"), "/scratch/run")
+    ]
+    assert plans[0].handoff_id == plans[1].handoff_id
+    assert "\n#SBATCH --chdir=/scratch/run\n" in plans[1].script_path.read_text()
+
+
 @pytest.mark.parametrize(
     ("launcher", "message"),
     [
@@ -495,13 +523,14 @@ def test_a_refused_resource_leaves_an_earlier_run_as_it_is(tmp_path, refused):
         (["-n", "2"], "a program with options as a list"),
         ("MPI_MODE=pmix", r'with env, such as \["env", "NAME=value", "srun"\]; found'),
         (["MPI_MODE=pmix", "srun"], "set a variable for it with env"),
-        ("srun\n--mpi=pmix", r'a list, such as \["srun", "--mpi=pmix"\]'),
+        ("srun\n--mpi=pmix", "must be non-empty single-line text"),
         ("/opt/mpi\n/srun", "must be non-empty single-line text"),
         (["srun", "--ntasks=1\0002"], "without a NUL character"),
         ("", "must be non-empty single-line text"),
         ([], "is empty: leave it out for srun"),
         (["srun", ""], "a word of resources.launcher"),
-        (4, "must be a string or a list of strings"),
+        ({"srun": "--mpi=pmix"}, "must be text, a path or a number"),
+        (4, "must be non-empty single-line text"),
     ],
 )
 def test_a_launcher_no_job_could_start_is_refused_before_anything_is_written(

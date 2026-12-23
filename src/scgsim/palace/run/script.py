@@ -62,9 +62,10 @@ def render_script(
     if convergence_declared:
         command = f'python3 {CONVERGENCE_RUNNER} "$(pwd)" -- {command}'
     elif execution.launcher():
-        # exec starts the program of that name, as the node check and the convergence runner do; Bash alone would
-        # first take a function of a setup command, a word of its own such as time, or a path with = as a variable.
-        command = f"( exec -- {command} )"
+        # timeout looks the launcher up, as it does for the node check, here with no limit (0).  Bash would first take
+        # a function or a hashed path of a setup command, a word of its own such as time, or a path with = as a
+        # variable.  --foreground leaves the solve in the script's process group, where Ctrl-C reaches it.
+        command = f"timeout --foreground 0 {command}"
     config_schema = single_line(str(config_schema), "palace_identity.config_schema")
     mesh = single_line(mesh, "mesh input")
     lines = _script_start_lines(

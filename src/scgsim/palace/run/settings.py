@@ -7,6 +7,8 @@ through it.
 
 from __future__ import annotations
 
+import math
+import os
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -76,9 +78,7 @@ class ExecutionSettings:
         if self.profile == "direct-local":
             return {}
         return {
-            single_line(key, "a name in resources"): single_line(
-                str(value), f"resource {key}"
-            )
+            key: single_line(str(value), f"resource {key}")
             for key, value in self.resources.items()
             if key not in _NOT_SBATCH_OPTIONS
         }
@@ -152,7 +152,7 @@ def _command_style(resources: Mapping[str, Any]) -> str:
 
 
 def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The resources of ``profile``, with every count the profile needs, sorted by name.
+    """The resources of ``profile`` as text and numbers, with every count the profile needs, sorted by name.
 
     The Slurm directives are written in this order, so equal resources give the same script and handoff id.
     """
@@ -162,7 +162,14 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
                 "handoff requires caller-supplied resources", WHERE_HANDOFF_CALL
             ).refusal(found_text(resources))
         )
-    result = dict(sorted(resources.items(), key=lambda item: str(item[0])))
+    result = {
+        single_line(key, "a name in resources"): [
+            _text_or_number(word, "a word of resources.launcher") for word in value
+        ]
+        if key == "launcher" and isinstance(value, list | tuple)
+        else _text_or_number(value, f"resources.{key}")
+        for key, value in sorted(resources.items(), key=lambda item: str(item[0]))
+    }
     if profile == "direct-local":
         positive_int(result.get("threads", 1), "resources.threads")
         positive_int(result.get("processes", 1), "resources.processes")
@@ -209,46 +216,57 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
     return result
 
 
-def _launcher_words(launcher: Any) -> list[str]:
+def _text_or_number(value: Any, field: str) -> str | int | float:
+    """``value`` as the script and the handoff's JSON records can both hold it; a path becomes its text."""
+    if isinstance(value, os.PathLike):
+        value = os.fspath(value)
+    if isinstance(value, str):
+        return single_line(value, field)
+    if isinstance(value, int | float) and math.isfinite(value):
+        return value
+    raise TypeError(
+        Declared(field, WHERE_HANDOFF_CALL).refusal(
+            f"must be text, a path or a number, {found_text(value)}"
+        )
+    )
+
+
+def _launcher_words(launcher: str | list[str]) -> list[str]:
     """The program that starts the ranks and its options, one word each; a string is the program alone.
 
-    A word that begins with ``-`` is an option of some program.  The program is a name or, with a ``/``, a path.
-    A path is taken as it is.  A name has no space and no ``=``:
+    The program is a name or, with a ``/``, a path.  A path is taken as it is, one that begins with ``-`` as
+    ``./-``, so that no program reads it as an option.  A name has no space, no ``=`` and no ``-`` in front:
     such a word is a command with its options, or a variable, and the script would look for a program of that whole
     name only once the job has started.  Whether a program starts one process per rank cannot be read from its
     words (``env`` or ``nohup`` starts one); the node check counts the processes that it did start.
     """
     declared = Declared("resources.launcher", WHERE_HANDOFF_CALL)
-    if isinstance(launcher, str):
+    if not isinstance(launcher, list):
         launcher = [launcher]
-    if not isinstance(launcher, Sequence):
-        raise TypeError(
-            declared.refusal(
-                f"must be a string or a list of strings, {found_text(type(launcher).__name__)}"
-            )
-        )
     if not launcher:
         raise ValueError(
             declared.refusal(f"is empty: leave it out for srun; {found_text(launcher)}")
         )
-    program = str(launcher[0])
-    if program.startswith("-") or (
-        "/" not in program and re.search(r"\S\s|\s\S", program)
-    ):
+    program, *options = (
+        single_line(word, "a word of resources.launcher") for word in launcher
+    )
+    if "/" in program:
+        return [f"./{program}" if program.startswith("-") else program, *options]
+    if program.startswith("-") or re.search(r"\s", program):
         raise ValueError(
             declared.refusal(
                 "must begin with one program: give a program with options as a list, such as "
                 f'["srun", "--mpi=pmix"]; {found_text(program)}'
             )
         )
-    if "/" not in program and "=" in program:
+    if "=" in program:
         raise ValueError(
             declared.refusal(
                 "must begin with one program: set a variable for it with env, such as "
                 f'["env", "NAME=value", "srun"]; {found_text(program)}'
             )
         )
-    return [single_line(word, "a word of resources.launcher") for word in launcher]
+    return [program, *options]
 
 
 def _node_check_setting(

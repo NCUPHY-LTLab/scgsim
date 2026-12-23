@@ -66,8 +66,8 @@ model (the setting lines `PALACE_PROCESSES` and `PALACE_THREADS` come from
 |---|---|---|
 | `"direct-local"`, `{"command_style": "wrapper", "processes": 4, "threads": 1}` | `run_palace.sh` | `"$PALACE_EXECUTABLE" -np "$PALACE_PROCESSES" -nt "$PALACE_THREADS" "$PALACE_CONFIG"` |
 | `"direct-local"`, `{"command_style": "binary", "processes": 1, "threads": 1}` | `run_palace.sh` | `"$PALACE_EXECUTABLE" "$PALACE_CONFIG"` |
-| `"slurm-single-node"`, `{"nodes": 1, "ntasks": 16, "cpus_per_task": 1, "time": "01:00:00"}` | `run_palace.sbatch` | `( exec -- srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG" )` |
-| `"slurm-multi-node"`, `{"nodes": 2, "ntasks": 32, "cpus_per_task": 1, "mem": "64G", "time": "02:00:00"}` | `run_palace.sbatch` | `( exec -- srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG" )` |
+| `"slurm-single-node"`, `{"nodes": 1, "ntasks": 16, "cpus_per_task": 1, "time": "01:00:00"}` | `run_palace.sbatch` | `timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"` |
+| `"slurm-multi-node"`, `{"nodes": 2, "ntasks": 32, "cpus_per_task": 1, "mem": "64G", "time": "02:00:00"}` | `run_palace.sbatch` | `timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"` |
 
 For the Slurm profiles, every allocation key becomes an `#SBATCH` line, and
 the scheduler's output goes to the run's log. The single-node example above,
@@ -96,7 +96,7 @@ PALACE_EXECUTABLE=palace-x86_64.bin
 PALACE_PROCESSES=16
 PALACE_THREADS=1
 PALACE_COMMAND_STYLE=binary
-( exec -- srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG" )
+timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 ```
 
 The rules behind the table:
@@ -107,7 +107,8 @@ The rules behind the table:
   program itself (`palace-<arch>.bin` in Palace's installation).
 - `"binary"` on `direct-local` adds no MPI launcher: Palace runs as one
   process. Use `"wrapper"` to run several processes on one computer.
-- Under Slurm, `srun` starts the Palace program inside the job. The Slurm
+- Under Slurm, `srun` starts the Palace program inside the job. The `0` in front
+  of it means that `timeout` sets no time limit. The Slurm
   profiles take only `"binary"`; `resources={"launcher": ...}` replaces `srun`;
   always write one with options as a list, `["srun", "--mpi=pmix"]`: a string
   is taken as one program.

@@ -83,7 +83,7 @@ gives
 export OMP_NUM_THREADS=1
 PALACE_PROCESSES=16
 PALACE_THREADS=1
-( exec -- srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG" )
+timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 ```
 
 **`slurm-multi-node`**:
@@ -100,10 +100,11 @@ Submit the script with `sbatch`. `srun` is the launcher, so the Slurm profiles
 take the Palace binary and `command_style="binary"`; the wrapper is refused
 there. Set another launcher with `launcher`: a string for a program alone, or a
 list for one with options, such as `"launcher": ["srun", "--mpi=pmix"]`. The
-string, or the first word of the list, is the program: its name or its path. It
-is always started as a program (`exec`), never as a shell function of that name
-that a setup command defined, and a launcher script of your own begins with a
-`#!` line. A word with a `/` is taken as a path as it is, spaces included, so
+string, or the first word of the list, is the program: its name or its path. The
+script starts it with `timeout`, for the node check with a limit and for the
+solve without one (`0`). So both start the same program from `PATH`, never a
+shell function of that name that a setup command defined. A launcher script of
+your own begins with a `#!` line. A word with a `/` is taken as a path as it is, spaces included, so
 `"/usr/bin/srun --mpi=pmix"` is not refused and fails when the job starts. To
 set a variable for the launcher, begin the list with `env`:
 `["env", "NAME=value", "srun"]`. The launcher has to start `ntasks` processes.
