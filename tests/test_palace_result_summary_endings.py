@@ -25,13 +25,13 @@ from palace_stop_support import (
     prepared_run,
     rewrite_json,
     run_script,
+    shorten_the_stop_wait,
     start_script,
     wait_for,
 )
 from test_palace_pinned_palace import palace_on, pin_of, prepared
 
 from scgsim.contracts.palace_run_folder import (
-    CONVERGENCE_RUNNER,
     HANDOFF_METADATA,
     MESH,
     NATIVE_METADATA,
@@ -212,21 +212,11 @@ def test_a_node_that_failed_its_check_is_not_named(tmp_path):
     assert "node17" not in (tmp_path / "summary.json").read_text(encoding="utf-8")
 
 
-def test_a_solver_that_ignores_the_stop_is_escalated(tmp_path):
+def test_a_solver_that_ignores_the_stop_is_escalated(tmp_path, monkeypatch):
     """The run had converged and Palace had to be killed: the verdict stays, the run failed."""
+    shorten_the_stop_wait(monkeypatch)
     run = prepared_run(tmp_path, ignore_sigterm=True, refine_s=STOPPED_AFTER_4)
-    runner = run.root / CONVERGENCE_RUNNER
-    # The real runner with its wait shortened, so the test does not wait the minute out.
-    runner.write_text(
-        runner.read_text().replace("\nSTOP_WAIT_S = 60.0\n", "\nSTOP_WAIT_S = 1.0\n"),
-        encoding="utf-8",
-    )
     assert run_script(run) != 0
-    # The script the handoff sealed is the original's; its change is the test's, not the run's.
-    runner.write_text(
-        runner.read_text().replace("\nSTOP_WAIT_S = 1.0\n", "\nSTOP_WAIT_S = 60.0\n"),
-        encoding="utf-8",
-    )
     summary = summary_of(run, tmp_path)
     assert outcome(summary) == ("failed", "converged", "stop_escalated")
     assert failure_of(summary) == ("convergence_stop", 137)
