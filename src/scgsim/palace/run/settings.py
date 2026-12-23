@@ -184,12 +184,12 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
 def _launcher_words(launcher: Any) -> list[str]:
     """The program that starts the ranks and its options, one word each.
 
-    A string is the program alone.  One with a space is refused and not split: the script would look for a program of
-    that whole name once the job has started, and a path can have a space itself.
+    A string is the program alone, and its path can have a space.  One that reads as a command with options is
+    refused: the script would look for a program of that whole name, and only once the job has started.
     """
     declared = Declared("resources.launcher", WHERE_HANDOFF_CALL)
     if isinstance(launcher, str):
-        if len(launcher.split()) > 1:
+        if _reads_as_a_command(launcher.split()):
             raise ValueError(
                 declared.refusal(
                     f"is one string with a space in it, which names one program: give the program and each option as "
@@ -209,6 +209,13 @@ def _launcher_words(launcher: Any) -> list[str]:
             declared.refusal("is empty: leave it out for srun, or name a launcher")
         )
     return [single_line(word, "a word of resources.launcher") for word in launcher]
+
+
+def _reads_as_a_command(words: Sequence[str]) -> bool:
+    """Whether the words of a launcher string are a program and its arguments, not a path with a space in it."""
+    return len(words) > 1 and (
+        "/" not in words[0] or any(word.startswith("-") for word in words[1:])
+    )
 
 
 def _node_check_setting(
