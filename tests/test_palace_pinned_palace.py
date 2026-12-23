@@ -433,16 +433,16 @@ def launch_lines(folder: Path, launcher: object) -> tuple[str, str]:
     return probe, solve
 
 
-def has_the_script_s_timeout() -> bool:
-    """Whether this computer has a ``timeout`` with the option the solve needs."""
+def can_start_a_launcher() -> bool:
+    """Whether this computer has Bash and a ``timeout`` with the option the solve needs."""
     timeout = shutil.which("timeout")
-    if timeout is None:
+    if timeout is None or shutil.which("bash") is None:
         return False
     return subprocess.run([timeout, "--foreground", "0", "true"]).returncode == 0
 
 
 @pytest.mark.skipif(
-    not has_the_script_s_timeout(), reason="the script starts both with timeout"
+    not can_start_a_launcher(), reason="the script starts both with timeout, in Bash"
 )
 @pytest.mark.parametrize(
     ("launcher", "options"),
@@ -456,6 +456,7 @@ def has_the_script_s_timeout() -> bool:
         (["mpi=pmix/bin/srun", "run"], "run "),
         ("-mpi/bin/srun", ""),
         (["-mpi/bin/srun", "-n", "2"], "-n 2 "),
+        ("-my mpi/bin/srun", ""),
         ("time", ""),
         (["time", "-f", "%e", "srun"], "-f %e srun "),
         (["exec", "srun"], "srun "),
@@ -465,7 +466,10 @@ def has_the_script_s_timeout() -> bool:
 def test_the_node_check_and_the_solve_start_the_same_launcher(
     tmp_path, launcher, options
 ):
-    """The first word is a program for both; Bash alone would run a function, set a variable or read its own word."""
+    """The first word is a program for both; Bash alone would run a function, set a variable or read its own word.
+
+    The launcher is a shell script, as many are: its shell reads a path with ``-`` in front as options.
+    """
     probe, solve = launch_lines(tmp_path, launcher)
     assert probe.startswith(f"the launcher got {options}python3 metadata/node_check.py")
     assert solve == f"the launcher got {options}echo c.json\n"
@@ -479,6 +483,7 @@ def test_the_node_check_and_the_solve_start_the_same_launcher(
         {"mem": None},
         {"chdir": Path("/scratch/run")},
         {"chdir": "/scratch/\udcff"},
+        {"launcher": "./bin/\ud800\udc00/srun"},
         {"launcher": Path("/opt/mpi/mpirun")},
         {"time": timedelta(hours=1)},
         {"nice": float("inf")},

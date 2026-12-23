@@ -222,20 +222,23 @@ def _text_or_number(value: Any, field: str) -> str | int | float:
         raise TypeError(
             declared.refusal(f"must be text or a number, {found_text(value)}")
         )
+    if isinstance(value, str):
+        # Before JSON, which would make one character of two surrogates, and with it another path.
+        single_line(value, field)
     try:
-        recorded = json.loads(json.dumps(value, allow_nan=False))
+        return json.loads(json.dumps(value, allow_nan=False))
     except ValueError as error:
         raise ValueError(
             declared.refusal(f"cannot be written into the run's records: {error}")
         ) from error
-    return single_line(recorded, field) if isinstance(recorded, str) else recorded
 
 
 def _launcher_words(launcher: str | list[str]) -> list[str]:
     """The program that starts the ranks and its options, one word each; a string is the program alone.
 
-    The program is a name or, with a ``/``, a path.  A path is taken as it is, one that begins with ``-`` as
-    ``./-``, so that no program reads it as an option.  A name has no space, no ``=`` and no ``-`` in front:
+    The program is a name or, with a ``/``, a path.  A path is taken as it is.  One that begins with ``-`` is written
+    ``./-``, the same file: a launcher that is a script is started as ``/bin/sh <path>``, and the shell would read
+    the path as its options.  A name has no space, no ``=`` and no ``-`` in front:
     such a word is a command with its options, or a variable, and the script would look for a program of that whole
     name only once the job has started.  Whether a program starts one process per rank cannot be read from its
     words (``env`` or ``nohup`` starts one); the node check counts the processes that it did start.

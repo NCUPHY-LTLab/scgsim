@@ -27,12 +27,12 @@ heading decides which number of the version rises:
 - Palace: the first word of `launcher` is always the program, for the node check
   and for the solve. The Slurm script now starts a solve without a declared
   convergence as it starts the node check, with `timeout`, here without a limit:
-  `timeout --foreground 0 srun ...`. Before, Bash read a path with a `=`, such as `mpi=pmix/bin/srun`, as a variable, a name such
-  as `time` as its own word, and a name that a setup command had given to a shell
-  function as that function, so the solve could start without the launcher. To set
-  a variable for the launcher, write `["env", "NAME=value", "srun"]`; without
-  `env` it reached the launcher only in a run with neither a node check nor a
-  declared convergence.
+  `timeout --foreground 0 srun ...`. Before, Bash read a path with a `=`, such
+  as `mpi=pmix/bin/srun`, as a variable, a name such as `time` as its own word,
+  and a name that a setup command had given to a shell function as that function,
+  so the solve could start without the launcher. To set a variable for the
+  launcher, write `["env", "NAME=value", "srun"]`; without `env` it reached the
+  launcher only in a run with neither a node check nor a declared convergence.
 - Palace: `prepare_handoff()` checks every value of `resources` before it removes
   the files of an earlier run in the same folder. Before, a refused `threads`,
   `processes` or `#SBATCH` value, or a `pathlib.Path`, left that run without its
