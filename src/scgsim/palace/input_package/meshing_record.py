@@ -11,7 +11,7 @@ import math
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, fields
-from itertools import chain, product
+from itertools import chain
 from numbers import Real
 from typing import Any
 
@@ -35,6 +35,7 @@ from scgsim.palace.source.transforms import validate_positive_number
 from scgsim.refusal import found_text
 
 from .contents import is_sha256
+from .element_nodes import element_nodes
 from .problems import require_equal
 
 _OWN_RECIPES = {
@@ -176,39 +177,22 @@ def _require_statistics_fields(statistics: Mapping[str, Any], order: int) -> Non
 
 
 def _require_reference_points(kind: Mapping[str, Any]) -> None:
-    """The nodes of the element Gmsh numbers its elements by: the corners, then the others, at equal steps.
+    """The nodes of the element are stated in the order Gmsh numbers them.
 
     A view of the fields puts the nodes of a curved element in place with them.
     """
     dimension, order = kind["dimension"], kind["order"]
     steps = [order * place for place in kind["reference_coordinates"]]
-    points = [
-        tuple(steps[start : start + dimension])
-        for start in range(0, len(steps), dimension)
-    ]
-    corners = [(0,) * dimension]
-    corners += [
-        tuple(order * (axis == step) for axis in range(dimension))
-        for step in range(dimension)
-    ]
-    every = {
-        point
-        for point in product(range(order + 1), repeat=dimension)
-        if sum(point) <= order
-    }
-    rounded = [tuple(map(round, point)) for point in points]
-    exact = all(
+    fits = len(steps) == dimension * math.comb(order + dimension, dimension) and all(
         math.isclose(step, whole, abs_tol=1e-9)
-        for step, whole in zip(chain(*points), chain(*rounded), strict=True)
+        for step, whole in zip(
+            steps, chain(*element_nodes(dimension, order)), strict=True
+        )
     )
-    if not (
-        exact
-        and rounded[: len(corners)] == corners
-        and len(rounded) == len(every)
-        and set(rounded) == every
-    ):
+    if not fits:
         raise ValueError(
-            f"meshing.statistics.element_types.reference_coordinates: not the nodes of a {kind['name']!r}"
+            "meshing.statistics.element_types.reference_coordinates: not the nodes of a "
+            f"{kind['name']!r} in the order of Gmsh"
         )
 
 
@@ -257,6 +241,9 @@ def _require_recipe(recipe: Mapping[str, Any]) -> None:
         if not isinstance(recipe[field], str):
             found = found_text(recipe[field], "a text")
             raise ValueError(f"meshing.recipe.{field}: {found}")
+    if not isinstance(recipe["parameters"], dict):
+        found = found_text(recipe["parameters"], "a table by name")
+        raise ValueError(f"meshing.recipe.parameters: {found}")
     own = _own_recipe(recipe)
     if own is None:
         names, versions = zip(*_OWN_RECIPES, strict=True)
@@ -294,13 +281,13 @@ def _own_recipe(recipe: Mapping[str, Any]) -> Any:
 def _reports_only(meshing: Mapping[str, Any]) -> bool:
     """Whether the recipe is ``GmshDefaultRecipe`` or one derived from it: ``mesh()`` repairs no mesh of these.
 
-    What a recipe of the user's own is derived from shows in what it inherits, or in the reason to stop.
+    What a recipe of the user's own is derived from shows only in the reason to stop.  Where its mesh is clean the
+    record does not say, so a repaired one is taken: the recipe can have the name or the version of
+    ``GmshDefaultRecipe`` and be derived from another.
     """
-    recipe = meshing["recipe"]
-    return (
-        recipe["name"] == GmshDefaultRecipe.name
-        or recipe["version"] == GmshDefaultRecipe.version
-        or (_own_recipe(recipe) is None and meshing["stop"] == STOP_REPORT_ONLY)
+    own = _own_recipe(meshing["recipe"])
+    return own is GmshDefaultRecipe or (
+        own is None and meshing["stop"] == STOP_REPORT_ONLY
     )
 
 

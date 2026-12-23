@@ -6,6 +6,7 @@ A package goes to other people, so what SCGSim writes about the computer it ran 
 from __future__ import annotations
 
 import json
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
@@ -66,7 +67,8 @@ def with_own_sizes(directory: Path, note: str) -> EigenmodeSim:
 def own_sizes(tmp_path_factory):
     """The package of such a simulation."""
     directory = tmp_path_factory.mktemp("own")
-    sim = with_own_sizes(directory / "model", "sizes/fine")
+    note = "sizes/fine, with a tolerance of +/-sigma"
+    sim = with_own_sizes(directory / "model", note)
     return packed(sim, directory / "input.tar.gz")
 
 
@@ -74,8 +76,11 @@ PATHS = (
     "/data/me/chip.gds",
     "//server/chips",
     "///data",
+    "/-scratch/chip.gds",
+    "/+/chip.gds",
     "\\data\\chip.gds",
     "\\\\server\\chips",
+    "\\\\\\\\server\\\\chips",
     "C:\\chip.gds",
     "c:/chip.gds",
     "D:\\",
@@ -150,7 +155,15 @@ def with_texts(package: Packed, directory: Path, texts: list[str]) -> Packed:
 
 def test_a_path_of_a_computer_is_refused_wherever_it_is(own_sizes, tmp_path):
     """Every form of a path, after everything that can stand before it; the place of each is named."""
-    texts = [before + path for before in BEFORE for path in PATHS]
+    signs = {"+/-", "-/+"}  # Of a tolerance.
+    texts = [
+        before + path
+        for before in BEFORE
+        for path in PATHS
+        if before[-1:] + path[:2] not in signs
+    ]
+    texts += ['sizes from r"/data/chip.gds"', "Path(b'/data')", 'r"\\data\\chip.gds"']
+    texts += ['sizes from "/ data/chip.gds"', "'/ data/chip.gds'"]
     texts += ["sizes/../../chip.gds", "chips\\..\\..\\chip.gds", "chips/.."]
     texts += ["-I/home/me/chips", "chips/Users/me/chip.gds"]
     refusal = with_texts(own_sizes, tmp_path, texts).refusal(max_problems=len(texts))
@@ -158,6 +171,23 @@ def test_a_path_of_a_computer_is_refused_wherever_it_is(own_sizes, tmp_path):
     place = f"{MESH_MANIFEST}#/meshing/recipe/parameters/note/"
     named = {problem["path"].removeprefix(place) for problem in refusal.problems}
     assert [text for number, text in enumerate(texts) if str(number) not in named] == []
+
+
+def test_a_path_is_refused_after_any_mark_of_unicode(own_sizes, tmp_path):
+    """Such as the quotation marks of a language; only a mark of a unit or a name can have a slash of its own after it."""
+    marks = [
+        mark
+        for mark in map(chr, range(0x110000))
+        if unicodedata.category(mark)[0] in "PS" and mark not in "$%\u00b0_/"
+    ]
+    for path in ("/data/chip.gds", "/ data/chip.gds"):
+        texts = [f"sizes from {mark}{path}" for mark in marks]
+        changed = with_texts(own_sizes, tmp_path, texts)
+        refusal = changed.refusal(max_problems=len(texts))
+        assert {problem["code"] for problem in refusal.problems} == {
+            "not_allowed_value"
+        }
+        assert refusal.problem_count == len(texts) > 5000
 
 
 def test_a_name_that_is_a_path_is_refused(own_sizes, tmp_path):
@@ -195,15 +225,39 @@ def test_a_text_that_is_no_path_of_a_computer_is_accepted(own_sizes, tmp_path):
             "1.0/2",
             "a//b",
         ),
-        *("|S11|/|S21|", "(a+b)/c", "C[a][b]/C[b][b]", "+/-5 %", "C'/C", "f(x))/2"),
+        *(
+            "|S11|/|S21|",
+            "(a+b)/c",
+            "C[a][b]/C[b][b]",
+            "+/-5 %",
+            "+/- 0.1",
+            "-/+",
+            "x +/-.5",
+            "tolerance +/-sigma",
+            # As the record of a Surface-EPR correction has them.
+            "near [0, x0/2), middle [x0/2, x0), where MA/MS end",
+            'joined by "/"',
+            "C'/C",
+            "f(x))/2",
+        ),
         *("a ~ b", "~air", "$x", "P1..P2", "...", ".../fine", "pad./plane"),
     ]
     with_texts(own_sizes, tmp_path, texts).check()
 
 
-def test_a_simulation_whose_recipe_names_a_file_writes_no_package(tmp_path):
+@pytest.mark.parametrize(
+    "note",
+    [
+        "../local/mesh-sizing.json",
+        'sizes from r"/data/mesh-sizing.json"',
+        'sizes from "/ data/mesh-sizing.json"',
+        "sizes from \u201c/ data/mesh-sizing.json\u201d",
+        "sizes from /-data/mesh-sizing.json",
+    ],
+)
+def test_a_simulation_whose_recipe_names_a_file_writes_no_package(tmp_path, note):
     """The manifest has every parameter of the recipe; the message says which one to change."""
-    sim = with_own_sizes(tmp_path / "model", "../local/mesh-sizing.json")
+    sim = with_own_sizes(tmp_path / "model", note)
     with pytest.raises(InputPackageError, match="path of a computer") as refusal:
         sim.write_input_package(tmp_path / "input.tar.gz")
     (problem,) = refusal.value.problems

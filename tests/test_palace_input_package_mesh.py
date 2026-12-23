@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+import tracemalloc
 from math import sqrt
 from pathlib import Path
 
+import numpy as np
 import pytest
 from palace_mesh_file_support import mesh_text
 from palace_saved_mesh_support import (
@@ -26,8 +28,20 @@ from palace_saved_mesh_support import (
 from scgsim.palace.input_package.mesh_file import (
     MeshContents,
     MeshGroup,
+    MeshSurfaces,
     mesh_contents,
 )
+
+
+def counted(contents: MeshContents) -> tuple:
+    """The solved elements, the elements of each group before refinement, and the order of them."""
+    groups = {key: group.elements for key, group in contents.groups.items()}
+    return contents.tetrahedra, groups, contents.order
+
+
+def whole(contents: MeshContents) -> tuple:
+    """All of ``contents``, with its surfaces as lists, which compare as one value."""
+    return *contents._replace(surfaces=None), *map(np.ndarray.tolist, contents.surfaces)
 
 
 def blocks(data: bytes, size: int):
@@ -111,7 +125,18 @@ BUILT_STATISTICS = {
     "tetrahedral_topology": {"vertices": 4, "edges": 6, "faces": 4, "tetrahedra": 1},
     "corner_chord_edge_lengths": LENGTHS,
 }
-BUILT_CONTENTS = MeshContents(4, 1, {(2, 1): FACE, (3, 2): VOLUME}, 1, BUILT_STATISTICS)
+BUILT_PLACES = np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)], dtype=float)
+BUILT_CONTENTS = MeshContents(
+    4,
+    1,
+    {(2, 1): FACE, (3, 2): VOLUME},
+    1,
+    MeshSurfaces(
+        BUILT_PLACES,
+        np.array([(1, 0, 1, 2), (1, 0, 1, 3), (1, 0, 2, 3), (1, 1, 2, 3)]),
+    ),
+    BUILT_STATISTICS,
+)
 
 
 def test_the_statistics_count_a_shared_corner_edge_and_face_once():
@@ -230,7 +255,8 @@ def test_a_mesh_that_could_be_read_otherwise_is_refused(old, new):
     changed = BUILT.replace(old, new, 1).encode()
     assert changed != good
     for size in (1, 7, 1 << 20):
-        assert mesh_contents("palace.msh", blocks(good, size)) == BUILT_CONTENTS
+        found = mesh_contents("palace.msh", blocks(good, size))
+        assert whole(found) == whole(BUILT_CONTENTS)
         with pytest.raises(ValueError, match=r"^(does not|has|ends)"):
             mesh_contents("palace.msh", blocks(changed, size))
 
@@ -266,7 +292,15 @@ def test_a_mesh_of_second_order_is_counted():
         "element_types": types,
         "physical_regions": regions,
     }
-    assert found == BUILT_CONTENTS._replace(nodes=10, order=2, statistics=statistics)
+    expected = BUILT_CONTENTS._replace(
+        nodes=10,
+        order=2,
+        surfaces=BUILT_CONTENTS.surfaces._replace(places=found.surfaces.places),
+        statistics=statistics,
+    )
+    assert whole(found) == whole(expected)
+    assert (found.surfaces.places[:4] == BUILT_PLACES).all()
+    assert len(found.surfaces.places) == 10
     for twice in (
         "1 2 3 4 5 6 7 8 9 9",
         "1 2 3 3 5 6 7 8 9 10",
@@ -370,12 +404,45 @@ def test_the_elements_name_each_node_and_no_other(elements):
 def test_a_saved_mesh_counts_the_elements_that_are_solved(tetrahedra, size):
     """Of a refined mesh the elements that were refined are not solved; before that there was one, with its 4 faces."""
     text = refined_mesh(tetrahedra)
-    expected = MeshContents(
-        None, tetrahedra, {(3, 1): MeshGroup(1), (2, 2): MeshGroup(4)}
-    )
-    assert mesh_contents("palace.mesh", blocks(text, size)) == expected
+    expected = tetrahedra, {(3, 1): 1, (2, 2): 4}, 1
+    found = mesh_contents("palace.mesh", blocks(text, size))
+    assert counted(found) == expected
     for packed in (member(text), compressed(text)):
-        assert mesh_contents("palace.meshgz", blocks(packed, size)) == expected
+        assert whole(mesh_contents("palace.meshgz", blocks(packed, size))) == whole(
+            found
+        )
+
+
+@pytest.mark.parametrize("order", [1, 2])
+def test_a_saved_mesh_can_number_its_nodes_in_any_way(order):
+    """A few nodes with numbers near the largest there can be take no more memory than the first few numbers."""
+    regions = [
+        {"dimension": 3, "attribute": 1, "element_count": 20},
+        {"dimension": 2, "attribute": 2, "element_count": 60},
+    ]
+    most = 2**31 - 1
+    text = refined_mesh(97, regions, order=order)
+    sparse = refined_mesh(
+        97,
+        regions,
+        order=order,
+        number_of=lambda node: most - 10_000_019 * (200 - node),
+    )
+    assert len(sparse) > len(text)
+    tracemalloc.start()
+    found = mesh_contents("palace.mesh", blocks(sparse, 1 << 20))
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert whole(found) == whole(mesh_contents("palace.mesh", blocks(text, 1 << 20)))
+    assert peak < 20e6
+
+
+def test_the_surfaces_of_a_saved_mesh_are_the_ones_before_refinement():
+    """The four faces of the first element with its corners, and not with the nodes refinement made between them."""
+    found = mesh_contents("palace.mesh", blocks(refined_mesh(15), 100)).surfaces
+    assert found.places[:4].tolist() == BUILT_PLACES.tolist()
+    faces = [[2, 0, 1, 2], [2, 0, 1, 3], [2, 0, 2, 3], [2, 1, 2, 3]]
+    assert found.triangles.tolist() == faces
 
 
 REFINED = refined_mesh(15)
@@ -480,7 +547,7 @@ def test_the_elements_of_a_saved_mesh_are_a_mesh(spoil, order):
     """Two elements with a face in common, of which the first is refined and the other one is spoiled."""
     text = refined_mesh(9, TWO, order=order)
     found = mesh_contents("palace.mesh", blocks(text, 1 << 20))
-    assert found.groups == {(3, 1): MeshGroup(2), (2, 2): MeshGroup(6)}
+    assert counted(found) == (9, {(3, 1): 2, (2, 2): 6}, order)
     require_refused(spoil(text))
 
 
@@ -524,17 +591,8 @@ def test_a_mesh_mfem_wrote_is_read():
     path = Path(__file__).parent / "fixtures" / "mfem_second_order.mesh"
     text = path.read_text(encoding="ascii").encode()
     text = text.replace(b"dimension\n3\n", b"dimension\n3\n\nrank\n0\n")
-    assert mesh_contents("palace.mesh", blocks(text, 1 << 20)) == MeshContents(
-        nodes=None,
-        tetrahedra=9,
-        groups={
-            (3, 1): MeshGroup(1),
-            (3, 2): MeshGroup(1),
-            (2, 3): MeshGroup(6),
-            (2, 4): MeshGroup(1),
-        },
-        order=2,
-    )
+    found = mesh_contents("palace.mesh", blocks(text, 1 << 20))
+    assert counted(found) == (9, {(3, 1): 1, (3, 2): 1, (2, 3): 6, (2, 4): 1}, 2)
     for spoil in (
         "a part of a surface missing",
         "a node between two others not stated",

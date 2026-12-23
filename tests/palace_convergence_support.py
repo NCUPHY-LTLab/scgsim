@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from palace_mesh_file_support import built_mesh, meshing_record
+from palace_mesh_file_support import built_mesh, meshing_record, vertices_of
 from palace_sgb_support import (
     MATERIALS,
     effective_input,
@@ -66,11 +66,12 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
     sidecar, groups = _banded_build(directory)
     run = directory / "run"
     (run / "metadata").mkdir(parents=True)
-    (run / MESH).write_text(built_mesh(groups), encoding="utf-8")
     # The sidecar is in the run folder where the manifest records it, as mesh() leaves it: a result reads it.
     (run / "geometry").mkdir()
     sidecar_bytes = json.dumps(sidecar).encode("utf-8")
     (run / geometry_sidecar("B")).write_bytes(sidecar_bytes)
+    vertices = vertices_of(run)
+    (run / MESH).write_text(built_mesh(groups, vertices), encoding="utf-8")
     manifest = build_mesh_manifest(
         groups=groups,
         sidecar=sidecar,
@@ -88,7 +89,7 @@ def meshed(sim, directory: Path, *, surface_epr: bool = True, correction=None):
             "stack_sha256": "0" * 64,
             "surface_epr_specs_sha256": None,
         },
-        meshing=meshing_record(groups),
+        meshing=meshing_record(groups, vertices),
     )
     (run / MESH_MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
     provenance = {
