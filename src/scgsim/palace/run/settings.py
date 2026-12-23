@@ -219,7 +219,8 @@ def _text_or_number(value: Any, field: str) -> str | int | float:
     """``value``, which the script and the handoff's JSON records can both hold."""
     if isinstance(value, str):
         return single_line(value, field)
-    if isinstance(value, int | float) and math.isfinite(value):
+    # Asked of a float only: a whole number can be too large to become one.
+    if isinstance(value, int) or (isinstance(value, float) and math.isfinite(value)):
         return value
     raise TypeError(
         Declared(field, WHERE_HANDOFF_CALL).refusal(

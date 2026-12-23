@@ -107,10 +107,12 @@ list for one with options, such as `"launcher": ["srun", "--mpi=pmix"]`.
 - **The string, or the first word of the list, is the program:** its name or its
   path. A word with a `/` is taken as a path as it is, spaces included, so
   `"/usr/bin/srun --mpi=pmix"` is not refused and fails when the job starts.
-- **The script starts it with `timeout`,** for the node check with a limit and for
-  the solve without one (`0`). So both start the same program from `PATH`, never a
-  shell function of that name that a setup command defined. Define no function
-  with the name of a command the script uses itself, such as `timeout`.
+- **A program starts it, not the shell:** `timeout`, for the node check with a
+  limit and for the solve without one (`0`), or, for a solve with a declared
+  convergence, the Python program that watches its passes. So a path is used as it
+  is, a name is looked up on `PATH`, and neither is ever a shell function that a
+  setup command defined. Define no function with the name of a command the script
+  uses itself, such as `timeout`.
 - **A launcher script of your own** begins with a `#!` line.
 - **To set a variable for the launcher,** begin the list with `env`:
   `["env", "NAME=value", "srun"]`.

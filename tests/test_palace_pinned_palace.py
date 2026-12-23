@@ -432,8 +432,16 @@ def launch_lines(folder: Path, launcher: object) -> tuple[str, str]:
     return probe, solve
 
 
+def has_the_script_s_timeout() -> bool:
+    """Whether this computer has a ``timeout`` with the option the solve needs."""
+    timeout = shutil.which("timeout")
+    if timeout is None:
+        return False
+    return subprocess.run([timeout, "--foreground", "0", "true"]).returncode == 0
+
+
 @pytest.mark.skipif(
-    shutil.which("timeout") is None, reason="the script starts both with timeout"
+    not has_the_script_s_timeout(), reason="the script starts both with timeout"
 )
 @pytest.mark.parametrize(
     ("launcher", "options"),
@@ -472,6 +480,7 @@ def test_the_node_check_and_the_solve_start_the_same_launcher(
         {"chdir": "/scratch/\udcff"},
         {"launcher": Path("/opt/mpi/mpirun")},
         {"time": timedelta(hours=1)},
+        {"nice": float("inf")},
         {"partition": ["debug", "long"]},
         {"launcher": ["srun", None]},
         {"par\0tition": "debug"},
@@ -496,6 +505,20 @@ def test_a_refused_resource_leaves_an_earlier_run_as_it_is(tmp_path, refused):
         sim.prepare_handoff(**settings, resources={**SLURM, **refused})
     after = {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
     assert after == before
+
+
+def test_a_whole_number_of_any_size_is_written_as_it_is(tmp_path):
+    """One too large for a float is no reason to stop: the script and the record write its digits."""
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+    plan = sim.prepare_handoff(
+        profile="slurm-single-node",
+        executable="palace",
+        resources={**SLURM, "comment": 10**400},
+    )
+    assert f"#SBATCH --comment={10**400}\n" in plan.script_path.read_text()
+    record = (plan.script_path.parent / HANDOFF_METADATA).read_text()
+    assert f'"comment": {10**400}' in record
 
 
 @pytest.mark.parametrize(

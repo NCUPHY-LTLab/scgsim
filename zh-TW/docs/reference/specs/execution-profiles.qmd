@@ -72,7 +72,7 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 請以 `sbatch` 提交腳本。`srun` 是啟動器，所以 Slurm 設定檔使用 Palace 執行檔與 `command_style="binary"`；包裝腳本在這裡會被拒絕。要換啟動器時用 `launcher`：只有程式名稱時寫成字串，帶選項時寫成清單，例如 `"launcher": ["srun", "--mpi=pmix"]`。
 
 - **字串或清單的第一項就是程式：** 可以是名稱或路徑。這一項含有 `/` 時，會整個當成路徑，空白也算在內，所以 `"/usr/bin/srun --mpi=pmix"` 不會被拒絕，要到作業開始時才失敗。
-- **腳本用 `timeout` 啟動它：** 節點檢查有時間上限，求解則沒有（`0`）。所以兩者啟動的都是 `PATH` 上的同一個程式，不會是設定命令定義的同名 shell 函式。請不要定義和腳本自己使用的命令同名的函式，例如 `timeout`。
+- **啟動它的是程式，不是 shell：** 節點檢查用有時間上限的 `timeout`，求解用沒有上限的 `timeout`（`0`）；宣告了收斂條件的求解，則由監看各回合的 Python 程式啟動。所以路徑會照原樣使用，名稱會在 `PATH` 上尋找，兩者都不會是設定命令定義的 shell 函式。請不要定義和腳本自己使用的命令同名的函式，例如 `timeout`。
 - **你自己寫的啟動腳本：** 第一行要是 `#!`。
 - **要替啟動器設定環境變數：** 清單以 `env` 開頭，例如 `["env", "NAME=value", "srun"]`。
 - **啟動器必須啟動 `ntasks` 個程序：** SCGSim 無法從字面判斷。少了 `srun` 的 `["env", "NAME=value"]` 只會以一個程序啟動 Palace。[節點檢查](#node-check)會數實際啟動的程序，並在求解前停止這種作業；`slurm-single-node` 要用 `node_check=True` 開啟它。
