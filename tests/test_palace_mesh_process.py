@@ -69,25 +69,34 @@ def test_the_process_gets_nothing_else_of_its_callers_environment(
     assert not {"SOME_TOKEN", "LD_LIBRARY_PATH"} & set(environment)
 
 
-def test_a_failure_names_the_last_error(tmp_path, started):
-    """The missing library is in the error, with the log that has the rest."""
+def test_a_failure_names_the_missing_library(tmp_path, started):
+    """It is in the error, with the logs that have the rest, and nothing asks to report it."""
     error = failure_of(tmp_path / "run")
-    assert f"exited with status 1 ({MISSING}); its output is in logs/" in error
+    assert "exited with status 1; its output is in logs/" in error
+    assert error.endswith(f"which ends with:\nTraceback\n{MISSING}")
     assert "report it to SCGSim" not in error
     assert len(started) == 1
 
 
+NOTE = "Preparation diagnostics failed: OSError, OSError."
+
+
 @pytest.mark.parametrize(
-    ("log", "shown"),
+    ("log", "end"),
     [
         ("x" * 3_000_000 + " the reason", "xxx the reason"),
+        (f"Traceback\n{MISSING}\n{NOTE}\n", f"\n{MISSING}\n{NOTE}"),
         (f"Traceback\n{MISSING}\n" + " \n" * 5_000 + "\u00a0" * 5_000, MISSING),
+        ("x" * 1_999 + MISSING + "\n" * 1_999, MISSING),
     ],
-    ids=["a long last line without an end", "blank lines and spaces after it"],
+    ids=[
+        "a long line without an end",
+        "a note of the diagnostics after the error",
+        "blank text after it",
+        "the error across two pieces that are read",
+    ],
 )
-def test_a_failure_repeats_the_end_of_the_last_line_that_says_something(
-    tmp_path, monkeypatch, log, shown
-):
+def test_a_failure_repeats_the_end_of_the_log(tmp_path, monkeypatch, log, end):
     """However long the log or its last line is, the error stays short."""
 
     def fail(arguments, *, stderr, **_options):
@@ -96,7 +105,7 @@ def test_a_failure_repeats_the_end_of_the_last_line_that_says_something(
 
     monkeypatch.setattr(subprocess, "run", fail)
     error = failure_of(tmp_path / "run")
-    assert f"{shown}); its output is in" in error
+    assert error.endswith(end)
     assert len(error) < 3000
 
 
@@ -119,7 +128,7 @@ def test_gmsh_itself_is_loaded_with_the_library_path_of_the_caller(
     monkeypatch.chdir(tmp_path / study)
     monkeypatch.setenv("LD_LIBRARY_PATH", library_path)
     error = failure_of(tmp_path / "run")
-    assert f"(OSError: {folder}/libGLU.so.1: file too short)" in error
+    assert error.endswith(f"OSError: {folder}/libGLU.so.1: file too short")
 
 
 def test_loading_gmsh_is_a_stage_of_the_preparation_diagnostics(tmp_path):

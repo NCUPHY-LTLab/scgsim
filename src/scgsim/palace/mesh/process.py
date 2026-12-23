@@ -25,7 +25,7 @@ _LIBRARY_PATHS = (
 """Where the system looks for shared libraries, on Linux and on macOS: Gmsh needs the ones its caller found."""
 
 _MOST_ERROR_CHARACTERS = 2000
-"""The most of a worker's last error an exception repeats; the log has it whole."""
+"""The most of the end of a worker's log an exception repeats; the log has it whole."""
 
 
 def lower_mesh_in_worker(
@@ -143,12 +143,11 @@ def _run_private_worker(
         detail = f"terminated by signal {-completed.returncode}"
     else:
         detail = f"exited with status {completed.returncode}"
-    if error := _last_line(stderr_path):
-        detail += f" ({error})"
+    message = f"{worker_name} {detail}; its output is in {LOGS_DIR}/{stdout_path.name} and {LOGS_DIR}/{stderr_path.name}"
+    if errors := _end_of(stderr_path):
+        message += f", which ends with:\n{errors}"
     # Not one of SCGSim's own invariants: a library that is missing here ends the process too.
-    raise RuntimeError(
-        f"{worker_name} {detail}; its output is in {LOGS_DIR}/{stdout_path.name} and {LOGS_DIR}/{stderr_path.name}"
-    )
+    raise RuntimeError(message)
 
 
 def _private_worker_environment() -> dict[str, str]:
@@ -161,14 +160,11 @@ def _private_worker_environment() -> dict[str, str]:
     }
 
 
-def _last_line(log: Path) -> str:
-    """The end of the last line of ``log`` that is not blank, empty when it has none."""
-    last = line = ""
+def _end_of(log: Path) -> str:
+    """The end of ``log`` without the blank text after it, empty when it has nothing else."""
+    end = ""
     with log.open(encoding="utf-8", errors="replace") as stream:
-        while piece := stream.readline(_MOST_ERROR_CHARACTERS):
-            line = (line + piece)[-_MOST_ERROR_CHARACTERS:]
+        while piece := stream.read(_MOST_ERROR_CHARACTERS):
             if piece.strip():
-                last = line
-            if piece.endswith("\n"):
-                line = ""
-    return last.strip()
+                end = (end + piece)[-2 * _MOST_ERROR_CHARACTERS :]
+    return end.strip()[-_MOST_ERROR_CHARACTERS:]
