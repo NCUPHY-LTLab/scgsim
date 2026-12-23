@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -352,6 +354,151 @@ def test_the_pin_is_part_of_the_handoff_id(tmp_path):
         for value in (first, second)
     ]
     assert len(set(wrapped)) == 2
+
+
+SLURM = {"nodes": 1, "ntasks": 2, "cpus_per_task": 1}
+
+
+@pytest.mark.parametrize(
+    ("launcher", "line"),
+    [
+        (..., 'srun "$PALACE_EXECUTABLE"'),
+        ("mpirun", 'mpirun "$PALACE_EXECUTABLE"'),
+        (["srun", "--mpi=pmix"], 'srun --mpi=pmix "$PALACE_EXECUTABLE"'),
+        (["env", "A=1", "srun"], 'env A=1 srun "$PALACE_EXECUTABLE"'),
+        ("MPI=my mpi/srun", "'MPI=my mpi/srun' \"$PALACE_EXECUTABLE\""),
+        ("/opt/my mpi/mpirun", "'/opt/my mpi/mpirun' \"$PALACE_EXECUTABLE\""),
+        ("my mpi/bin/srun", "'my mpi/bin/srun' \"$PALACE_EXECUTABLE\""),
+        ("my -debug/bin/srun", "'my -debug/bin/srun' \"$PALACE_EXECUTABLE\""),
+        (["/opt/my mpi/mpirun"], "'/opt/my mpi/mpirun' \"$PALACE_EXECUTABLE\""),
+    ],
+)
+def test_a_launcher_is_a_program_or_a_list_with_its_options(tmp_path, launcher, line):
+    """Without one ``srun`` starts Palace; each word of a list is one word of the command."""
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+    plan = sim.prepare_handoff(
+        profile="slurm-single-node",
+        executable="palace",
+        resources=SLURM if launcher is ... else {**SLURM, "launcher": launcher},
+    )
+    assert f'\n{line} "$PALACE_CONFIG"\n' in plan.script_path.read_text()
+
+
+def launch_lines(folder: Path, launcher: object) -> tuple[str, str]:
+    """What the node check's line and the solve's line of a script in ``folder`` print when Bash runs them.
+
+    The launcher is a stand-in in ``folder``, also found on ``PATH``, that prints the words it got.
+    """
+    sim = electrostatic(folder)
+    sim.write_config()
+    plan = sim.prepare_handoff(
+        profile="slurm-single-node",
+        executable="palace",
+        resources={**SLURM, "launcher": launcher},
+        node_check=True,
+    )
+    program = folder / (launcher if isinstance(launcher, str) else launcher[0])
+    program.parent.mkdir(parents=True, exist_ok=True)
+    program.write_text('#!/bin/sh\necho "the launcher got $*"\n')
+    program.chmod(0o755)
+    environment = {
+        **os.environ,
+        "PATH": f"{folder}:{os.environ['PATH']}",
+        "PALACE_EXECUTABLE": "echo",
+        "PALACE_CONFIG": "c.json",
+    }
+    probe, solve = (
+        subprocess.run(
+            ["bash", "-c", line],
+            cwd=folder,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for line in plan.script_path.read_text().splitlines()
+        if "node_check.py probe" in line or line.endswith('"$PALACE_CONFIG"')
+    )
+    return probe, solve
+
+
+@pytest.mark.parametrize(
+    ("launcher", "options"),
+    [
+        ("mpi=pmix/bin/srun", ""),
+        (["mpi=pmix/bin/srun"], ""),
+        (["mpi=pmix/bin/srun", "--mpi=pmix"], "--mpi=pmix "),
+        (["mpi=pmix/bin/srun", "mode=fast"], "mode=fast "),
+        (["mpi=pmix/bin/srun", "run"], "run "),
+        ("time", ""),
+        (["time", "-f", "%e", "srun"], "-f %e srun "),
+        (["exec", "srun"], "srun "),
+        (["mpirun", "-np", "2"], "-np 2 "),
+    ],
+)
+def test_the_node_check_and_the_solve_start_the_same_launcher(
+    tmp_path, launcher, options
+):
+    """The first word is a program for both, although Bash would take it as a variable or as a word of its own."""
+    probe, solve = launch_lines(tmp_path, launcher)
+    assert probe.startswith(f"the launcher got {options}python3 metadata/node_check.py")
+    assert solve == f"the launcher got {options}echo c.json\n"
+
+
+def test_every_word_of_bash_is_started_as_a_program(tmp_path):
+    """Whatever this Bash has as a keyword or a builtin gets ``env``, so none of them runs in place of a program."""
+    listed = subprocess.run(
+        ["bash", "-c", "compgen -k; compgen -b"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+    for word in listed.stdout.split():
+        plan = sim.prepare_handoff(
+            profile="slurm-single-node",
+            executable="palace",
+            resources={**SLURM, "launcher": word},
+        )
+        line = f'\nenv {shlex.quote(word)} "$PALACE_EXECUTABLE" "$PALACE_CONFIG"\n'
+        assert line in plan.script_path.read_text(), word
+
+
+@pytest.mark.parametrize(
+    ("launcher", "message"),
+    [
+        ("srun --mpi=pmix", r'a list, such as \["srun", "--mpi=pmix"\]; found'),
+        (["srun --mpi=pmix"], r'a list, such as \["srun", "--mpi=pmix"\]; found'),
+        ("env MPI=1 srun", "a program with options as a list"),
+        ("srun ", "a program with options as a list"),
+        ("\tsrun", "a program with options as a list"),
+        ("MPI_MODE=pmix", r'with env, such as \["env", "NAME=value", "srun"\]; found'),
+        (["MPI_MODE=pmix", "srun"], "set a variable for it with env"),
+        ("srun\n--mpi=pmix", r'a list, such as \["srun", "--mpi=pmix"\]'),
+        ("/opt/mpi\n/srun", "must be non-empty single-line text"),
+        (["srun", "--ntasks=1\0002"], "without a NUL character"),
+        ("", "must be non-empty single-line text"),
+        ([], "is empty: leave it out for srun"),
+        (["srun", ""], "a word of resources.launcher"),
+        (4, "must be a string or a list of strings"),
+    ],
+)
+def test_a_launcher_no_job_could_start_is_refused_before_anything_is_written(
+    tmp_path, launcher, message
+):
+    """The script would look for a program called ``srun --mpi=pmix``, and only once the job has started."""
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+    before = sorted(tmp_path.rglob("*"))
+    with pytest.raises((TypeError, ValueError), match=message):
+        sim.prepare_handoff(
+            profile="slurm-single-node",
+            executable="palace",
+            resources={**SLURM, "launcher": launcher},
+        )
+    assert sorted(tmp_path.rglob("*")) == before
 
 
 @pytest.mark.parametrize(

@@ -16,6 +16,22 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.3.3
+
+### Fixed
+
+- Palace: `prepare_handoff()` refuses a Slurm `launcher` written as one string
+  with options, such as `"srun --mpi=pmix"`, and shows the list to write,
+  `["srun", "--mpi=pmix"]`. Before, the script looked for a program with that
+  whole name, so the job failed only after it had started on the cluster.
+- Palace: the first word of `launcher` is always the program, for the node check
+  and for the solve. Before, Bash read a path with a `=`, such as
+  `mpi=pmix/bin/srun`, as a variable, and a name such as `time` as its own
+  word, so the solve could start without the launcher. To set a variable for the
+  launcher, write `["env", "NAME=value", "srun"]`; without `env` it reached the
+  launcher only in a run with neither a node check nor a declared convergence.
+  ([#413](https://github.com/NCUPHY-LTLab/scgsim/issues/413))
+
 ## 4.3.2
 
 ### Fixed

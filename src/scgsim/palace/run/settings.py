@@ -54,6 +54,12 @@ class ExecutionSettings:
             resources.get("threads", resources.get("cpus_per_task", 1)), "threads"
         )
 
+    def launcher(self) -> list[str]:
+        """The words that start Palace once per rank: none for ``direct-local``, else ``launcher`` or ``srun``."""
+        if self.profile == "direct-local":
+            return []
+        return _launcher_words(self.resources.get("launcher", "srun"))
+
     def processes(self) -> int:
         """The MPI processes: ``processes``, else Slurm's ``ntasks``, else 1."""
         resources = self.resources
@@ -132,6 +138,7 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
         positive_int(result.get("threads", 1), "resources.threads")
         positive_int(result.get("processes", 1), "resources.processes")
     else:
+        _launcher_words(result.get("launcher", "srun"))
         positive_int(result.get("ntasks"), "resources.ntasks")
         positive_int(result.get("cpus_per_task"), "resources.cpus_per_task")
         nodes = positive_int(result.get("nodes"), "resources.nodes")
@@ -172,6 +179,45 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
             )
         )
     return result
+
+
+def _launcher_words(launcher: Any) -> list[str]:
+    """The program that starts the ranks and its options, one word each; a string is the program alone.
+
+    The program is a name or, with a ``/``, a path.  A path is taken as it is.  A name has no space and no ``=``:
+    such a word is a command with its options, or a variable, and the script would look for a program of that whole
+    name only once the job has started.  Whether a program starts one process per rank cannot be read from its
+    words (``env`` or ``nohup`` starts one); the node check counts the processes that it did start.
+    """
+    declared = Declared("resources.launcher", WHERE_HANDOFF_CALL)
+    if isinstance(launcher, str):
+        launcher = [launcher]
+    if not isinstance(launcher, Sequence):
+        raise TypeError(
+            declared.refusal(
+                f"must be a string or a list of strings, {found_text(type(launcher).__name__)}"
+            )
+        )
+    if not launcher:
+        raise ValueError(
+            declared.refusal(f"is empty: leave it out for srun; {found_text(launcher)}")
+        )
+    program = str(launcher[0])
+    if "/" not in program and re.search(r"\S\s|\s\S", program):
+        raise ValueError(
+            declared.refusal(
+                "must begin with one program: give a program with options as a list, such as "
+                f'["srun", "--mpi=pmix"]; {found_text(program)}'
+            )
+        )
+    if "/" not in program and "=" in program:
+        raise ValueError(
+            declared.refusal(
+                "must begin with one program: set a variable for it with env, such as "
+                f'["env", "NAME=value", "srun"]; {found_text(program)}'
+            )
+        )
+    return [single_line(word, "a word of resources.launcher") for word in launcher]
 
 
 def _node_check_setting(
@@ -280,16 +326,17 @@ def positive_int(value: Any, field: str) -> int:
 
 
 def single_line(value: str, field: str) -> str:
-    """Require non-empty single-line text for a shell or resource field."""
+    """Require non-empty single-line text for a shell or resource field, without a NUL, which a shell leaves out."""
     if (
         not isinstance(value, str)
         or not value.strip()
         or "\n" in value
         or "\r" in value
+        or "\0" in value
     ):
         raise ValueError(
             Declared(f"{field}", WHERE_HANDOFF_CALL).refusal(
-                "must be non-empty single-line text"
+                "must be non-empty single-line text without a NUL character"
             )
         )
     return value
