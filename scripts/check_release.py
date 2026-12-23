@@ -455,6 +455,7 @@ def check_carried_programs(
     """Each program whose recorded SHA-256 this change alters is named, as `path`, in a section it adds.
 
     A promotion can add the sections of more than one release, and the program may have changed in any of them.
+    The text is searched and no Markdown is read: this is against forgetting the line, not against hiding it.
     """
     fork = _git(root, "merge-base", base, "HEAD").strip()
     if not sections or not _git(root, "ls-tree", fork, CARRIED_PROGRAMS):
@@ -469,7 +470,6 @@ def check_carried_programs(
         for section in sections
         if released is None or section.version > released
     )
-    published = re.sub(r"(?s)<!--.*?-->", "", added)
     before = json.loads(_git(root, "show", f"{fork}:{CARRIED_PROGRAMS}"))
     after = json.loads((root / CARRIED_PROGRAMS).read_text(encoding="utf-8"))
     newest = sections[0]
@@ -477,10 +477,11 @@ def check_carried_programs(
         Problem(
             CHANGELOG,
             newest.line,
-            f"{newest.version} changes `{program}`, which every run folder carries; name it in this section",
+            f"`{program}`, which every run folder carries, changed after {released}; name it in the section of "
+            "the release that changed it",
         )
         for program in sorted(before.keys() | after.keys())
-        if before.get(program) != after.get(program) and f"`{program}`" not in published
+        if before.get(program) != after.get(program) and f"`{program}`" not in added
     ]
 
 

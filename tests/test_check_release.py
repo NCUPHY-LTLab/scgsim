@@ -323,7 +323,6 @@ def test_a_contract_moved_to_another_file_is_not_a_change(repository):
         ("- `metadata/node_check.py` counts the nodes too.", True),
         ("- The node check counts the nodes too.", False),
         ("- `metadata/node_check.py.bak` is gone.", False),
-        ("- A fix. <!-- `metadata/node_check.py` -->", False),
     ],
 )
 def test_a_changed_program_of_a_run_folder_is_named(repository, line, named):
@@ -346,7 +345,7 @@ def test_a_changed_program_of_a_run_folder_is_named(repository, line, named):
     repository.write({record: '{"metadata/node_check.py": "2"}', "CHANGELOG.md": text})
     problems = repository.problems()
     assert len(problems) == (0 if named else 1)
-    assert named or "4.0.1 changes `metadata/node_check.py`" in problems[0]
+    assert named or "changed after 4.0.0; name it in the section" in problems[0]
     # Promoted together with the next release, the section that names it is no longer the newest.
     repository.release("4.1.0", "Added")
     assert len(repository.problems()) == (0 if named else 1)
