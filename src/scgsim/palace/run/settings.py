@@ -8,7 +8,6 @@ through it.
 from __future__ import annotations
 
 import re
-import shlex
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, get_args
@@ -187,7 +186,8 @@ def _launcher_words(launcher: Any) -> list[str]:
 
     A string is the program alone, its name or its path.  A path can have a space; a name with one is a command
     with its options, and is refused: the script would look for a program of that whole name, and only once the job
-    has started.
+    has started.  Whether a program starts one process per rank cannot be read from its words (``env`` or ``nohup``
+    starts one); the node check counts the processes that it did start.
     """
     declared = Declared("resources.launcher", WHERE_HANDOFF_CALL)
     if isinstance(launcher, str):
@@ -205,30 +205,11 @@ def _launcher_words(launcher: Any) -> list[str]:
                 f"must be a string or a list of strings, {found_text(type(launcher).__name__)}"
             )
         )
-    words = [single_line(word, "a word of resources.launcher") for word in launcher]
-    if not any(_is_a_program(word) for word in words):
+    if not launcher:
         raise ValueError(
-            declared.refusal(
-                f"names no program: leave it out for srun, or name one; {found_text(launcher)}"
-            )
+            declared.refusal(f"is empty: leave it out for srun; {found_text(launcher)}")
         )
-    return words
-
-
-_STARTS_THE_NEXT_WORD = {"time", "coproc", "command", "eval", "exec"}
-"""Words the shell reads itself: before a program they start it, and without one they start Palace alone."""
-
-
-def _is_a_program(word: str) -> bool:
-    """Whether the shell takes ``word`` of a launcher as a program, or as the argument of one.
-
-    An option is none, nor is a variable set for the program that follows.  The script quotes a word with a space,
-    so the shell takes ``MPI=my mpi/srun`` as a path.
-    """
-    sets_a_variable = re.match(r"[A-Za-z_]\w*\+?=", word) and shlex.quote(word) == word
-    return not (
-        sets_a_variable or word.startswith("-") or word in _STARTS_THE_NEXT_WORD
-    )
+    return [single_line(word, "a word of resources.launcher") for word in launcher]
 
 
 def _node_check_setting(

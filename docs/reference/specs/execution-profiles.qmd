@@ -103,7 +103,11 @@ list for one with options, such as `"launcher": ["srun", "--mpi=pmix"]`. A
 string with a `/` is taken as the path of one program, spaces included, so
 `"/usr/bin/srun --mpi=pmix"` is not refused and fails when the job starts. To
 set a variable for the launcher, begin the list with `env`:
-`["env", "NAME=value", "srun"]`.
+`["env", "NAME=value", "srun"]`. The launcher has to start `ntasks` processes.
+SCGSim cannot tell that from its words: without `srun`, `["env", "NAME=value"]`
+starts Palace as one process. The [node check](#node-check) counts the processes
+and stops such a job before the solve; on `slurm-single-node`, turn it on with
+`node_check=True`.
 `OMP_NUM_THREADS` is `cpus_per_task` unless you give `threads`. The executable,
 launcher and setup commands must suit the target host; SCGSim does not guess an
 MPI setup.
