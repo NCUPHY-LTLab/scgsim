@@ -51,8 +51,8 @@ PALACE_COMMAND_STYLE=wrapper
 |---|---|---|
 | `"direct-local"`、`{"command_style": "wrapper", "processes": 4, "threads": 1}` | `run_palace.sh` | `"$PALACE_EXECUTABLE" -np "$PALACE_PROCESSES" -nt "$PALACE_THREADS" "$PALACE_CONFIG"` |
 | `"direct-local"`、`{"command_style": "binary", "processes": 1, "threads": 1}` | `run_palace.sh` | `"$PALACE_EXECUTABLE" "$PALACE_CONFIG"` |
-| `"slurm-single-node"`、`{"nodes": 1, "ntasks": 16, "cpus_per_task": 1, "time": "01:00:00"}` | `run_palace.sbatch` | `srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"` |
-| `"slurm-multi-node"`、`{"nodes": 2, "ntasks": 32, "cpus_per_task": 1, "mem": "64G", "time": "02:00:00"}` | `run_palace.sbatch` | `srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"` |
+| `"slurm-single-node"`、`{"nodes": 1, "ntasks": 16, "cpus_per_task": 1, "time": "01:00:00"}` | `run_palace.sbatch` | `( exec -- srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG" )` |
+| `"slurm-multi-node"`、`{"nodes": 2, "ntasks": 32, "cpus_per_task": 1, "mem": "64G", "time": "02:00:00"}` | `run_palace.sbatch` | `( exec -- srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG" )` |
 
 在 Slurm 設定下，每個資源鍵都會成為一行 `#SBATCH`，排程器的輸出也寫進這次執行的紀錄檔。上表的單節點例子再加上一條設定命令時，準備方式如下；寫出的 `run_palace.sbatch` 在檢查執行資料夾的各行之間，含有下面這些行：
 
@@ -78,7 +78,7 @@ PALACE_EXECUTABLE=palace-x86_64.bin
 PALACE_PROCESSES=16
 PALACE_THREADS=1
 PALACE_COMMAND_STYLE=binary
-srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
+( exec -- srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG" )
 ```
 
 上表背後的規則：

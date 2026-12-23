@@ -25,11 +25,16 @@ heading decides which number of the version rises:
   `["srun", "--mpi=pmix"]`. Before, the script looked for a program with that
   whole name, so the job failed only after it had started on the cluster.
 - Palace: the first word of `launcher` is always the program, for the node check
-  and for the solve. Before, Bash read a path with a `=`, such as
-  `mpi=pmix/bin/srun`, as a variable, and a name such as `time` as its own
-  word, so the solve could start without the launcher. To set a variable for the
-  launcher, write `["env", "NAME=value", "srun"]`; without `env` it reached the
-  launcher only in a run with neither a node check nor a declared convergence.
+  and for the solve, which the Slurm script now starts with `exec`. Before, Bash
+  read a path with a `=`, such as `mpi=pmix/bin/srun`, as a variable, a name such
+  as `time` as its own word, and a name that a setup command had given to a shell
+  function as that function, so the solve could start without the launcher. To set
+  a variable for the launcher, write `["env", "NAME=value", "srun"]`; without
+  `env` it reached the launcher only in a run with neither a node check nor a
+  declared convergence.
+- Palace: `prepare_handoff()` checks every value of `resources` before it removes
+  the files of an earlier run in the same folder. Before, a refused `threads`,
+  `processes` or `#SBATCH` value left that run without its results and logs.
   ([#413](https://github.com/NCUPHY-LTLab/scgsim/issues/413))
 
 ## 4.3.2

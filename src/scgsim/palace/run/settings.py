@@ -25,6 +25,17 @@ _NODE_CHECKED_PROFILES = {"slurm-multi-node"}
 """The profiles whose script checks the nodes unless the caller says otherwise: a job of several nodes, where
 one bad node holds the whole job to its time limit."""
 
+_NOT_SBATCH_OPTIONS = {
+    "launcher",
+    "command_style",
+    "threads",
+    "processes",
+    "output",
+    "error",
+    "open_mode",
+}
+"""Resource keys the script uses itself, or binds to the solver log, rather than passing to ``sbatch``."""
+
 
 @dataclass(frozen=True)
 class ExecutionSettings:
@@ -60,6 +71,18 @@ class ExecutionSettings:
             return []
         return _launcher_words(self.resources.get("launcher", "srun"))
 
+    def sbatch_options(self) -> dict[str, str]:
+        """The resources that are options of ``sbatch``: none for ``direct-local``."""
+        if self.profile == "direct-local":
+            return {}
+        return {
+            single_line(key, "a name in resources"): single_line(
+                str(value), f"resource {key}"
+            )
+            for key, value in self.resources.items()
+            if key not in _NOT_SBATCH_OPTIONS
+        }
+
     def processes(self) -> int:
         """The MPI processes: ``processes``, else Slurm's ``ntasks``, else 1."""
         resources = self.resources
@@ -79,7 +102,7 @@ def execution_settings(  # noqa: PLR0913 -- the settings of the established publ
     node_check_slowdown_limit: float = SLOWDOWN_LIMIT,
     expected_palace: Mapping[str, str] | None = None,
 ) -> ExecutionSettings:
-    """Check the settings ``prepare_handoff`` was called with.
+    """Check the settings ``prepare_handoff`` was called with, before it removes an earlier run's files.
 
     Raises:
         ValueError: a setting is missing, unknown or out of range, or does not fit the profile.
@@ -88,7 +111,7 @@ def execution_settings(  # noqa: PLR0913 -- the settings of the established publ
     checked_profile = _profile(profile)
     checked_executable = single_line(executable, "executable")
     checked_resources = _resources(checked_profile, resources)
-    return ExecutionSettings(
+    settings = ExecutionSettings(
         profile=checked_profile,
         executable=checked_executable,
         resources=checked_resources,
@@ -103,6 +126,12 @@ def execution_settings(  # noqa: PLR0913 -- the settings of the established publ
         ),
         expected_palace=_palace_pin(_command_style(checked_resources), expected_palace),
     )
+    # What the script takes from the resources is refused here too.
+    settings.threads()
+    settings.processes()
+    settings.launcher()
+    settings.sbatch_options()
+    return settings
 
 
 def _profile(profile: str) -> HandoffProfile:
@@ -138,7 +167,6 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
         positive_int(result.get("threads", 1), "resources.threads")
         positive_int(result.get("processes", 1), "resources.processes")
     else:
-        _launcher_words(result.get("launcher", "srun"))
         positive_int(result.get("ntasks"), "resources.ntasks")
         positive_int(result.get("cpus_per_task"), "resources.cpus_per_task")
         nodes = positive_int(result.get("nodes"), "resources.nodes")
