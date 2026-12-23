@@ -190,26 +190,29 @@ def _launcher_words(launcher: Any) -> list[str]:
     """
     declared = Declared("resources.launcher", WHERE_HANDOFF_CALL)
     if isinstance(launcher, str):
-        program = single_line(launcher, "resources.launcher")
-        if "/" not in program and re.search(r"\s", program):
+        if "/" not in launcher and re.search(r"\s", launcher):
             raise ValueError(
                 declared.refusal(
                     "is one string, which names one program: give a program with options as a list, such as "
-                    f'["srun", "--mpi=pmix"]; {found_text(program)}'
+                    f'["srun", "--mpi=pmix"]; {found_text(launcher)}'
                 )
             )
-        return [program]
+        launcher = [launcher]
     if not isinstance(launcher, Sequence):
         raise TypeError(
             declared.refusal(
                 f"must be a string or a list of strings, {found_text(type(launcher).__name__)}"
             )
         )
-    if not launcher:
+    words = [single_line(word, "a word of resources.launcher") for word in launcher]
+    # The shell takes such words before a program as variables for it, and with no program starts Palace itself.
+    if all(re.match(r"[A-Za-z_]\w*\+?=", word) for word in words):
         raise ValueError(
-            declared.refusal("is empty: leave it out for srun, or name a launcher")
+            declared.refusal(
+                f"names no program: leave it out for srun, or name one; {found_text(launcher)}"
+            )
         )
-    return [single_line(word, "a word of resources.launcher") for word in launcher]
+    return words
 
 
 def _node_check_setting(
@@ -318,16 +321,17 @@ def positive_int(value: Any, field: str) -> int:
 
 
 def single_line(value: str, field: str) -> str:
-    """Require non-empty single-line text for a shell or resource field."""
+    """Require non-empty single-line text for a shell or resource field, without a NUL, which a shell leaves out."""
     if (
         not isinstance(value, str)
         or not value.strip()
         or "\n" in value
         or "\r" in value
+        or "\0" in value
     ):
         raise ValueError(
             Declared(f"{field}", WHERE_HANDOFF_CALL).refusal(
-                "must be non-empty single-line text"
+                "must be non-empty single-line text without a NUL character"
             )
         )
     return value
