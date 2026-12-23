@@ -206,6 +206,19 @@ go to 0. The section, from its first line to its last item, is the notes of its
 GitHub Release, so write its links as full URLs; for a documentation page, this
 version's: `https://ncuphy-ltlab.github.io/scgsim/v<version>/docs/...`.
 
+**Name what other software holds or reads.** A platform that runs SCGSim's
+programs on other computers admits them by SHA-256 and reads SCGSim's files by
+field, so it has to learn of a change from `CHANGELOG.md`. Write one line, with
+the name, when a release changes one of these:
+
+- a program a run folder carries: `metadata/node_check.py`,
+  `metadata/record_palace_return.py` or `metadata/run_palace_until_converged.py`.
+  `tests/test_palace_carried_programs.py` holds the SHA-256 of each and fails
+  until the release's section names the changed one;
+- the fields of an input package's `input_package.json`;
+- the fields of a returned receipt, or what a status or an exit code means;
+- the fields of a result summary, from 4.4.0 on.
+
 **A changed contract is Breaking.** A result or run contract states its version
 in `src/` in one of three forms: a string `<name>.v<N>` (or
 `scgsim.<name>/<N>`), a module constant whose name ends in `SCHEMA_VERSION` or
