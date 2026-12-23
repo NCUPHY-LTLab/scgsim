@@ -41,7 +41,13 @@ def main(arguments: list[str] | None = None) -> int:
             )
         )
     with worker_diagnostics(diagnostic_config):
-        _load_gmsh()
+        try:
+            _load_gmsh()
+        except (ImportError, OSError) as error:
+            # An exit prints this line alone, without the notes that a full disk adds to an exception.
+            raise SystemExit(
+                f"Gmsh does not load: {type(error).__name__}: {error}"
+            ) from error
         os.chdir(run_dir)
         return _run_request(request, result_path)
 

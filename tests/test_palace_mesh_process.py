@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import resource
 import subprocess
 import sys
 from pathlib import Path
@@ -128,7 +129,29 @@ def test_gmsh_itself_is_loaded_with_the_library_path_of_the_caller(
     monkeypatch.chdir(tmp_path / study)
     monkeypatch.setenv("LD_LIBRARY_PATH", library_path)
     error = failure_of(tmp_path / "run")
-    assert error.endswith(f"OSError: {folder}/libGLU.so.1: file too short")
+    reason = f"Gmsh does not load: OSError: {folder}/libGLU.so.1: file too short"
+    assert error.endswith(f"which ends with:\n{reason}")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the names are those of Linux")
+def test_a_missing_library_is_named_when_the_diagnostics_cannot_be_written(
+    tmp_path, monkeypatch
+):
+    """The real process, whose profile is larger than a file may be: Python has a long note on that to print too."""
+    (tmp_path / "libGLU.so.1").touch()
+    monkeypatch.setenv("LD_LIBRARY_PATH", str(tmp_path))
+    times = tmp_path.joinpath(*["d" * 200] * 12)
+    limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+    try:
+        with preparation_diagnostics(times, profile=True):
+            resource.setrlimit(resource.RLIMIT_FSIZE, (4096, limits[1]))
+            error = failure_of(tmp_path / "run")
+            resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+    profiles = sorted(path.stat().st_size for path in times.glob("*.pstats"))
+    assert profiles[0] <= 4096 < profiles[1]
+    assert error.endswith(f"OSError: {tmp_path}/libGLU.so.1: file too short")
 
 
 def test_loading_gmsh_is_a_stage_of_the_preparation_diagnostics(tmp_path):
