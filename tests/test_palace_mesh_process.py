@@ -41,23 +41,16 @@ def started(monkeypatch) -> list[dict[str, str]]:
 
 
 @pytest.mark.parametrize(
-    ("name", "folders"),
-    [
-        ("LD_LIBRARY_PATH", ("/opt/my libs:lib;./more", "/opt/my libs:{}/lib:{}/more")),
-        ("LD_LIBRARY_PATH", ("$ORIGIN/lib:", "$ORIGIN/lib:{}")),
-        ("DYLD_LIBRARY_PATH", ("lib:/opt/a;b", "{}/lib:/opt/a;b")),
-        ("DYLD_FALLBACK_LIBRARY_PATH", ("/opt/lib", "/opt/lib")),
-    ],
+    "name", ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"]
 )
-def test_the_process_gets_the_library_folders_of_its_caller(
+@pytest.mark.parametrize("folders", ["lib:$deps;/opt/my libs:", ""])
+def test_the_process_gets_the_library_path_of_its_caller_as_it_is(
     tmp_path, monkeypatch, started, name, folders
 ):
-    """It starts in the run folder, so a folder named from where its caller is becomes absolute."""
-    given, passed = folders
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv(name, given)
+    """Only the system knows how to read one, also an empty one, so it is passed on unread."""
+    monkeypatch.setenv(name, folders)
     failure_of(tmp_path / "run")
-    assert started[0][name] == passed.replace("{}", str(tmp_path))
+    assert started[0][name] == folders
 
 
 def test_the_process_gets_nothing_else_of_its_callers_environment(
@@ -81,27 +74,57 @@ def test_a_failure_names_the_last_error(tmp_path, started):
     assert len(started) == 1
 
 
-def test_a_failure_repeats_only_the_end_of_a_long_error(tmp_path, monkeypatch):
-    """A last line of any length, with no end of its own, does not become the length of the error."""
+@pytest.mark.parametrize(
+    ("log", "shown"),
+    [
+        ("x" * 3_000_000 + " the reason", "xxx the reason"),
+        (f"Traceback\n{MISSING}\n" + " \n" * 5_000 + " " * 5_000, MISSING),
+    ],
+    ids=["a long last line without an end", "blank lines and spaces after it"],
+)
+def test_a_failure_repeats_the_end_of_the_last_line_that_says_something(
+    tmp_path, monkeypatch, log, shown
+):
+    """However long the log or its last line is, the error stays short."""
 
-    def write_without_end(arguments, *, stderr, **_options):
-        stderr.write("x" * 3_000_000 + " the reason")
+    def fail(arguments, *, stderr, **_options):
+        stderr.write(log)
         return subprocess.CompletedProcess(arguments, returncode=1)
 
-    monkeypatch.setattr(subprocess, "run", write_without_end)
+    monkeypatch.setattr(subprocess, "run", fail)
     error = failure_of(tmp_path / "run")
-    assert "xxx the reason); diagnostics are in" in error
+    assert f"{shown}); diagnostics are in" in error
     assert len(error) < 3000
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="the names are those of Linux")
-def test_gmsh_itself_is_loaded_with_the_library_folders_of_the_caller(
+@pytest.mark.parametrize(
+    ("study", "library_path", "folder"),
+    [
+        ("study", "./lib", "./lib"),
+        ("study", "$deps", "$deps"),
+        ("study:one", "/nowhere:lib", "lib"),
+    ],
+)
+def test_gmsh_itself_is_loaded_with_the_library_path_of_the_caller(
+    tmp_path, monkeypatch, study, library_path, folder
+):
+    """The real process: a broken ``libGLU.so.1`` in a folder named from where the caller is, is the one it finds."""
+    libraries = tmp_path / study / folder
+    libraries.mkdir(parents=True)
+    (libraries / "libGLU.so.1").touch()
+    monkeypatch.chdir(tmp_path / study)
+    monkeypatch.setenv("LD_LIBRARY_PATH", library_path)
+    error = failure_of(tmp_path / "run")
+    assert f"(OSError: {folder}/libGLU.so.1: file too short)" in error
+
+
+def test_the_process_loads_no_python_code_from_its_callers_folder(
     tmp_path, monkeypatch
 ):
-    """The real process: a broken ``libGLU.so.1`` in a relative folder of the caller is the one it finds."""
-    (tmp_path / "lib").mkdir()
-    (tmp_path / "lib" / "libGLU.so.1").touch()
+    """The real process reaches the mesh, although the caller's folder has a ``gmsh.py`` and a ``json.py``."""
+    for name in ("gmsh.py", "json.py"):
+        (tmp_path / name).write_text("raise SystemExit('taken from the caller')")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("LD_LIBRARY_PATH", "lib")
     error = failure_of(tmp_path / "run")
-    assert f"OSError: {tmp_path}/lib/libGLU.so.1: file too short" in error
+    assert "module.msh" in error

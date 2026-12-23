@@ -8,7 +8,6 @@ through it.
 from __future__ import annotations
 
 import re
-import shlex
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, get_args
@@ -185,18 +184,18 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
 def _launcher_words(launcher: Any) -> list[str]:
     """The program that starts the ranks and its options, one word each.
 
-    A string is the program alone, and its path can have a space.  One that reads as a command with options is
-    refused: the script would look for a program of that whole name, and only once the job has started.
+    A string is the program alone, its name or its path.  A path can have a space; a name with one is a command
+    with its options, and is refused: the script would look for a program of that whole name, and only once the job
+    has started.
     """
     declared = Declared("resources.launcher", WHERE_HANDOFF_CALL)
     if isinstance(launcher, str):
         program = single_line(launcher, "resources.launcher")
-        if _reads_as_a_command(program):
+        if "/" not in program and len(program.split()) > 1:
             raise ValueError(
                 declared.refusal(
-                    f"is one string, which names one program: give the program and each option as a word of a list, "
-                    f"such as {_example_words(program)}, or a path with a space as a list of one; "
-                    f"{found_text(program)}"
+                    "is one string, which names one program: give a program with options as a list, such as "
+                    f'["srun", "--mpi=pmix"]; {found_text(program)}'
                 )
             )
         return [program]
@@ -211,24 +210,6 @@ def _launcher_words(launcher: Any) -> list[str]:
             declared.refusal("is empty: leave it out for srun, or name a launcher")
         )
     return [single_line(word, "a word of resources.launcher") for word in launcher]
-
-
-def _reads_as_a_command(launcher: str) -> bool:
-    """Whether a launcher string is a program with arguments, and not the path of a program.
-
-    Folders can have a space in their names, so it is one only when the program's own name, after the last slash,
-    has a space, or when an option follows a bare name: ``srun --container-image=/images/palace``.
-    """
-    name = launcher.rpartition("/")[2]
-    return bool(re.search(r"\s", name) or re.match(r"\s*[^\s/]+\s+-[^\s/]", launcher))
-
-
-def _example_words(launcher: str) -> list[str]:
-    """The words of ``launcher`` as a shell reads them, or a general example when it cannot be read so."""
-    try:
-        return shlex.split(launcher)
-    except ValueError:
-        return ["srun", "--mpi=pmix"]
 
 
 def _node_check_setting(

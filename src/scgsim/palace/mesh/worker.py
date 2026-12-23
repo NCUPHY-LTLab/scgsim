@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -16,9 +17,15 @@ from scgsim.refusal import found_text, internal
 def main(arguments: list[str] | None = None) -> int:
     """Read one explicit request and write its JSON-serializable mesh result."""
     values = sys.argv[1:] if arguments is None else arguments
-    if len(values) != 2:
-        raise SystemExit("usage: python -m scgsim.palace.mesh.worker REQUEST RESULT")
-    request_path, result_path = (Path(value) for value in values)
+    if len(values) != 3:
+        raise SystemExit(
+            "usage: python -m scgsim.palace.mesh.worker REQUEST RESULT RUN_DIR"
+        )
+    request_path, result_path, run_dir = (Path(value) for value in values)
+    # A library path can name folders from where the caller is, so Gmsh's libraries are loaded before leaving it.
+    import gmsh  # noqa: F401, PLC0415
+
+    os.chdir(run_dir)
     request = json.loads(request_path.read_text(encoding="utf-8"))
     if not isinstance(request, Mapping):
         raise TypeError(

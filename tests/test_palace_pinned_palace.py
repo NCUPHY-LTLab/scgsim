@@ -365,7 +365,7 @@ SLURM = {"nodes": 1, "ntasks": 2, "cpus_per_task": 1}
         (["srun", "--mpi=pmix"], 'srun --mpi=pmix "$PALACE_EXECUTABLE"'),
         ("/opt/my mpi/mpirun", "'/opt/my mpi/mpirun' \"$PALACE_EXECUTABLE\""),
         ("my mpi/bin/srun", "'my mpi/bin/srun' \"$PALACE_EXECUTABLE\""),
-        ("/opt/MPI - new/srun", "'/opt/MPI - new/srun' \"$PALACE_EXECUTABLE\""),
+        ("my -debug/bin/srun", "'my -debug/bin/srun' \"$PALACE_EXECUTABLE\""),
         (["/opt/my mpi/mpirun"], "'/opt/my mpi/mpirun' \"$PALACE_EXECUTABLE\""),
     ],
 )
@@ -384,18 +384,8 @@ def test_a_launcher_is_a_program_or_a_list_with_its_options(tmp_path, launcher, 
 @pytest.mark.parametrize(
     ("launcher", "message"),
     [
-        ("srun --mpi=pmix", r"a list, such as \['srun', '--mpi=pmix'\]"),
-        (
-            "/usr/bin/srun --mpi=pmix",
-            r"a list, such as \['/usr/bin/srun', '--mpi=pmix'\]",
-        ),
-        ("env MPI=1 srun", "a path with a space as a list of one"),
-        (
-            "srun --container-image=/images/palace",
-            r"'--container-image=/images/palace'\]",
-        ),
-        ('srun --comment="two words"', r"\['srun', '--comment=two words'\]"),
-        ('srun --comment="open', r"such as \['srun', '--mpi=pmix'\]"),
+        ("srun --mpi=pmix", r'a list, such as \["srun", "--mpi=pmix"\]; found'),
+        ("env MPI=1 srun", "names one program"),
         ("", "must be non-empty single-line text"),
         ([], "is empty: leave it out for srun"),
         (["srun", ""], "a word of resources.launcher"),
