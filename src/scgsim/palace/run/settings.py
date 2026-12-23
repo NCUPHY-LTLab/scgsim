@@ -7,6 +7,7 @@ through it.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -24,6 +25,17 @@ HandoffProfile = Literal["direct-local", "slurm-single-node", "slurm-multi-node"
 _NODE_CHECKED_PROFILES = {"slurm-multi-node"}
 """The profiles whose script checks the nodes unless the caller says otherwise: a job of several nodes, where
 one bad node holds the whole job to its time limit."""
+
+_NOT_SBATCH_OPTIONS = {
+    "launcher",
+    "command_style",
+    "threads",
+    "processes",
+    "output",
+    "error",
+    "open_mode",
+}
+"""Resource keys the script uses itself, or binds to the solver log, rather than passing to ``sbatch``."""
 
 
 @dataclass(frozen=True)
@@ -54,6 +66,22 @@ class ExecutionSettings:
             resources.get("threads", resources.get("cpus_per_task", 1)), "threads"
         )
 
+    def launcher(self) -> list[str]:
+        """The words that start Palace once per rank: none for ``direct-local``, else ``launcher`` or ``srun``."""
+        if self.profile == "direct-local":
+            return []
+        return _launcher_words(self.resources.get("launcher", "srun"))
+
+    def sbatch_options(self) -> dict[str, str]:
+        """The resources that are options of ``sbatch``: none for ``direct-local``."""
+        if self.profile == "direct-local":
+            return {}
+        return {
+            key: single_line(str(value), f"resource {key}")
+            for key, value in self.resources.items()
+            if key not in _NOT_SBATCH_OPTIONS
+        }
+
     def processes(self) -> int:
         """The MPI processes: ``processes``, else Slurm's ``ntasks``, else 1."""
         resources = self.resources
@@ -73,7 +101,7 @@ def execution_settings(  # noqa: PLR0913 -- the settings of the established publ
     node_check_slowdown_limit: float = SLOWDOWN_LIMIT,
     expected_palace: Mapping[str, str] | None = None,
 ) -> ExecutionSettings:
-    """Check the settings ``prepare_handoff`` was called with.
+    """Check the settings ``prepare_handoff`` was called with, before it removes an earlier run's files.
 
     Raises:
         ValueError: a setting is missing, unknown or out of range, or does not fit the profile.
@@ -82,7 +110,7 @@ def execution_settings(  # noqa: PLR0913 -- the settings of the established publ
     checked_profile = _profile(profile)
     checked_executable = single_line(executable, "executable")
     checked_resources = _resources(checked_profile, resources)
-    return ExecutionSettings(
+    settings = ExecutionSettings(
         profile=checked_profile,
         executable=checked_executable,
         resources=checked_resources,
@@ -97,6 +125,12 @@ def execution_settings(  # noqa: PLR0913 -- the settings of the established publ
         ),
         expected_palace=_palace_pin(_command_style(checked_resources), expected_palace),
     )
+    # What the script takes from the resources is refused here too.
+    settings.threads()
+    settings.processes()
+    settings.launcher()
+    settings.sbatch_options()
+    return settings
 
 
 def _profile(profile: str) -> HandoffProfile:
@@ -117,7 +151,7 @@ def _command_style(resources: Mapping[str, Any]) -> str:
 
 
 def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The resources of ``profile``, with every count the profile needs, sorted by name.
+    """The resources of ``profile`` as text and numbers, with every count the profile needs, sorted by name.
 
     The Slurm directives are written in this order, so equal resources give the same script and handoff id.
     """
@@ -127,7 +161,14 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
                 "handoff requires caller-supplied resources", WHERE_HANDOFF_CALL
             ).refusal(found_text(resources))
         )
-    result = dict(sorted(resources.items(), key=lambda item: str(item[0])))
+    result = {
+        single_line(key, "a name in resources"): [
+            _text_or_number(word, "a word of resources.launcher") for word in value
+        ]
+        if key == "launcher" and isinstance(value, list | tuple)
+        else _text_or_number(value, f"resources.{key}")
+        for key, value in sorted(resources.items(), key=lambda item: str(item[0]))
+    }
     if profile == "direct-local":
         positive_int(result.get("threads", 1), "resources.threads")
         positive_int(result.get("processes", 1), "resources.processes")
@@ -172,6 +213,63 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
             )
         )
     return result
+
+
+def _text_or_number(value: Any, field: str) -> str | int | float:
+    """``value`` as the handoff's JSON records hold it, for the script as well: an enum member is its value there."""
+    declared = Declared(field, WHERE_HANDOFF_CALL)
+    if not isinstance(value, str | int | float):
+        raise TypeError(
+            declared.refusal(f"must be text or a number, {found_text(value)}")
+        )
+    if isinstance(value, str):
+        # Before JSON, which would make one character of two surrogates, and with it another path.
+        single_line(value, field)
+    try:
+        return json.loads(json.dumps(value, allow_nan=False))
+    except ValueError as error:
+        raise ValueError(
+            declared.refusal(f"cannot be written into the run's records: {error}")
+        ) from error
+
+
+def _launcher_words(launcher: str | list[str]) -> list[str]:
+    """The program that starts the ranks and its options, one word each; a string is the program alone.
+
+    The program is a name or, with a ``/``, a path.  A path is taken as it is.  One that begins with ``-`` is written
+    ``./-``, the same file: a launcher that is a script is started as ``/bin/sh <path>``, and the shell would read
+    the path as its options.  A name has no space, no ``=`` and no ``-`` in front:
+    such a word is a command with its options, or a variable, and the script would look for a program of that whole
+    name only once the job has started.  Whether a program starts one process per rank cannot be read from its
+    words (``env`` or ``nohup`` starts one); the node check counts the processes that it did start.
+    """
+    declared = Declared("resources.launcher", WHERE_HANDOFF_CALL)
+    if not isinstance(launcher, list):
+        launcher = [launcher]
+    if not launcher:
+        raise ValueError(
+            declared.refusal(f"is empty: leave it out for srun; {found_text(launcher)}")
+        )
+    program, *options = (
+        single_line(word, "a word of resources.launcher") for word in launcher
+    )
+    if "/" in program:
+        return [f"./{program}" if program.startswith("-") else program, *options]
+    if program.startswith("-") or re.search(r"\s", program):
+        raise ValueError(
+            declared.refusal(
+                "must begin with one program: give a program with options as a list, such as "
+                f'["srun", "--mpi=pmix"]; {found_text(program)}'
+            )
+        )
+    if "=" in program:
+        raise ValueError(
+            declared.refusal(
+                "must begin with one program: set a variable for it with env, such as "
+                f'["env", "NAME=value", "srun"]; {found_text(program)}'
+            )
+        )
+    return [program, *options]
 
 
 def _node_check_setting(
@@ -280,16 +378,19 @@ def positive_int(value: Any, field: str) -> int:
 
 
 def single_line(value: str, field: str) -> str:
-    """Require non-empty single-line text for a shell or resource field."""
+    """Require non-empty single-line text for a shell or resource field.
+
+    A shell leaves a NUL out, and the script, which is UTF-8, cannot hold a surrogate: Python's stand-in for a byte
+    of a file name that is no text.
+    """
     if (
         not isinstance(value, str)
         or not value.strip()
-        or "\n" in value
-        or "\r" in value
+        or re.search("[\n\r\0\ud800-\udfff]", value)
     ):
         raise ValueError(
             Declared(f"{field}", WHERE_HANDOFF_CALL).refusal(
-                "must be non-empty single-line text"
+                "must be non-empty single-line text without a NUL character or a byte that is no text"
             )
         )
     return value
