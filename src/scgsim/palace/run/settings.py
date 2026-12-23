@@ -8,6 +8,7 @@ through it.
 from __future__ import annotations
 
 import re
+import shlex
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, get_args
@@ -189,15 +190,16 @@ def _launcher_words(launcher: Any) -> list[str]:
     """
     declared = Declared("resources.launcher", WHERE_HANDOFF_CALL)
     if isinstance(launcher, str):
-        if _reads_as_a_command(launcher.split()):
+        program = single_line(launcher, "resources.launcher")
+        if _reads_as_a_command(program):
             raise ValueError(
                 declared.refusal(
-                    f"is one string with a space in it, which names one program: give the program and each option as "
-                    f"a word of a list, {launcher.split()}, or a path with a space as a list of one; "
-                    f"{found_text(launcher)}"
+                    f"is one string, which names one program: give the program and each option as a word of a list, "
+                    f"such as {_example_words(program)}, or a path with a space as a list of one; "
+                    f"{found_text(program)}"
                 )
             )
-        return [single_line(launcher, "resources.launcher")]
+        return [program]
     if not isinstance(launcher, Sequence):
         raise TypeError(
             declared.refusal(
@@ -211,11 +213,22 @@ def _launcher_words(launcher: Any) -> list[str]:
     return [single_line(word, "a word of resources.launcher") for word in launcher]
 
 
-def _reads_as_a_command(words: Sequence[str]) -> bool:
-    """Whether the words of a launcher string are a program and its arguments, not a path with a space in it."""
-    return len(words) > 1 and (
-        "/" not in words[0] or any(word.startswith("-") for word in words[1:])
-    )
+def _reads_as_a_command(launcher: str) -> bool:
+    """Whether a launcher string is a program with arguments, and not the path of a program.
+
+    Folders can have a space in their names, so it is one only when the program's own name, after the last slash,
+    has a space, or when an option follows a bare name: ``srun --container-image=/images/palace``.
+    """
+    name = launcher.rpartition("/")[2]
+    return bool(re.search(r"\s", name) or re.match(r"\s*[^\s/]+\s+-[^\s/]", launcher))
+
+
+def _example_words(launcher: str) -> list[str]:
+    """The words of ``launcher`` as a shell reads them, or a general example when it cannot be read so."""
+    try:
+        return shlex.split(launcher)
+    except ValueError:
+        return ["srun", "--mpi=pmix"]
 
 
 def _node_check_setting(
