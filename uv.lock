@@ -2693,7 +2693,7 @@ wheels = [
 
 [[package]]
 name = "scgsim"
-version = "4.3.1"
+version = "4.3.2"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },
