@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from scgsim.diagnostics import preparation_diagnostics
 from scgsim.palace.mesh.process import lower_mesh_in_worker
 
 MISSING = "OSError: libGLU.so.1: cannot open shared object file"
@@ -118,6 +120,19 @@ def test_gmsh_itself_is_loaded_with_the_library_path_of_the_caller(
     monkeypatch.setenv("LD_LIBRARY_PATH", library_path)
     error = failure_of(tmp_path / "run")
     assert f"(OSError: {folder}/libGLU.so.1: file too short)" in error
+
+
+def test_loading_gmsh_is_a_stage_of_the_preparation_diagnostics(tmp_path):
+    """The real process: the stage is there with its time, before the one that reads the mesh and fails here."""
+    with preparation_diagnostics(tmp_path / "times"):
+        failure_of(tmp_path / "run")
+    stages = {
+        (row["stage"], row["event"]): row["elapsed_wall_s"]
+        for path in (tmp_path / "times").glob("*.jsonl")
+        for row in map(json.loads, path.read_text().splitlines())
+    }
+    assert stages["palace.mesh.worker_load_gmsh", "end"] > 0
+    assert ("palace.mesh.worker", "error") in stages
 
 
 def test_the_process_loads_no_python_code_from_its_callers_folder(

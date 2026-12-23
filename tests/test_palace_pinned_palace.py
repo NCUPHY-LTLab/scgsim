@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -364,6 +365,7 @@ SLURM = {"nodes": 1, "ntasks": 2, "cpus_per_task": 1}
         ("mpirun", 'mpirun "$PALACE_EXECUTABLE"'),
         (["srun", "--mpi=pmix"], 'srun --mpi=pmix "$PALACE_EXECUTABLE"'),
         (["env", "A=1", "srun"], 'env A=1 srun "$PALACE_EXECUTABLE"'),
+        ("MPI=my mpi/srun", "'MPI=my mpi/srun' \"$PALACE_EXECUTABLE\""),
         ("/opt/my mpi/mpirun", "'/opt/my mpi/mpirun' \"$PALACE_EXECUTABLE\""),
         ("my mpi/bin/srun", "'my mpi/bin/srun' \"$PALACE_EXECUTABLE\""),
         ("my -debug/bin/srun", "'my -debug/bin/srun' \"$PALACE_EXECUTABLE\""),
@@ -380,6 +382,38 @@ def test_a_launcher_is_a_program_or_a_list_with_its_options(tmp_path, launcher, 
         resources=SLURM if launcher is ... else {**SLURM, "launcher": launcher},
     )
     assert f'\n{line} "$PALACE_CONFIG"\n' in plan.script_path.read_text()
+
+
+@pytest.mark.parametrize("launcher", ["mpi=pmix/bin/srun", ["mpi=pmix/bin/srun"]])
+def test_a_launcher_whose_path_looks_like_a_variable_is_started(tmp_path, launcher):
+    """Bash would set ``mpi`` and start Palace without it; the solve and the node check both start the launcher."""
+    sim = electrostatic(tmp_path)
+    sim.write_config()
+    plan = sim.prepare_handoff(
+        profile="slurm-single-node",
+        executable="palace",
+        resources={**SLURM, "launcher": launcher},
+        node_check=True,
+    )
+    program = tmp_path / "mpi=pmix/bin/srun"
+    program.parent.mkdir(parents=True)
+    program.write_text('#!/bin/sh\necho "the launcher got $*"\n')
+    program.chmod(0o755)
+    started = [
+        subprocess.run(
+            ["bash", "-c", line],
+            cwd=tmp_path,
+            env={**os.environ, "PALACE_EXECUTABLE": "echo", "PALACE_CONFIG": "c.json"},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for line in plan.script_path.read_text().splitlines()
+        if "mpi=pmix" in line
+    ]
+    probe, solve = started
+    assert probe.startswith("the launcher got python3 metadata/node_check.py probe")
+    assert solve == "the launcher got echo c.json\n"
 
 
 @pytest.mark.parametrize(
