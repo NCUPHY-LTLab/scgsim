@@ -18,6 +18,7 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
 )
 from scgsim.palace import resolve_palace_result, write_result_summary
+from scgsim.palace.result_summary import write
 from scgsim.palace.results import recorded_passes, resolve, unfinished_run
 from scgsim.palace.results.artifacts import recorded_bytes
 from scgsim.palace.results.folder_at_rest import folder_at_rest
@@ -194,4 +195,32 @@ def test_a_pass_that_changes_while_the_summary_is_made_is_refused(
     monkeypatch.setattr(recorded_passes, "recorded_bytes", read_then_replace)
     with pytest.raises(ValueError, match=CHANGED):
         result.write_summary(tmp_path / "s.json")
+    assert not (tmp_path / "s.json").exists()
+
+
+@runs_the_script
+@pytest.mark.parametrize("writer", ["write_summary", "write_result_summary"])
+def test_a_log_that_changes_once_the_run_is_read_is_refused(
+    tmp_path, monkeypatch, writer
+):
+    """An Electrostatic summary does not open the log again, but it says of a whole run that its files are intact."""
+    run = prepared_run(tmp_path, declare=False)
+    assert run_script(run) == 0, run.log
+    result = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    log = run.root / read_json(run.root / RETURNED_RECEIPT)["log"]["path"]
+
+    def read_then_change(*args, **options):
+        read = unfinished_run.read_returned_run(*args, **options)
+        log.write_text("another run\n", encoding="utf-8")
+        return read
+
+    monkeypatch.setattr(write, "read_returned_run", read_then_change)
+    with pytest.raises(ValueError, match=CHANGED) as refusal:
+        if writer == "write_summary":
+            result.write_summary(tmp_path / "s.json")
+        else:
+            write_result_summary(
+                run.root, tmp_path / "s.json", expected_handoff_id=run.handoff_id
+            )
+    assert log.name in str(refusal.value)
     assert not (tmp_path / "s.json").exists()

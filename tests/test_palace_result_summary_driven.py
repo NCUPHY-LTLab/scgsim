@@ -26,6 +26,7 @@ from palace_driven_runs_support import (
 from palace_result_summary_support import read_summary
 
 from scgsim.palace import ResolvedPalaceResult
+from scgsim.palace.result_summary.summary import result_summary
 from scgsim.palace.result_summary.write import summary_bytes
 from scgsim.palace.results import driven
 from scgsim.palace.results.artifacts import FileHash, recorded_bytes
@@ -60,10 +61,16 @@ def recorded(result: ResolvedPalaceResult) -> ResolvedPalaceResult:
     )
 
 
+def written(result: ResolvedPalaceResult, path: Path) -> Path:
+    """The summary as a file.  The fixtures keep part of a run folder, which ``write_summary`` reads as a whole."""
+    path.write_bytes(summary_bytes(result_summary(result)))
+    return path
+
+
 def summary_of(run: str, tmp_path: Path) -> dict:
     """The checked summary of a fixture run."""
     result = recorded(fixture_result(copied_run(run, tmp_path)))
-    return read_summary(result.write_summary(tmp_path / f"{run}.json"), tmp_path)
+    return read_summary(written(result, tmp_path / f"{run}.json"), tmp_path)
 
 
 def transmission(physics: dict) -> tuple[list[float], list[complex]]:
@@ -145,7 +152,7 @@ def test_a_sweep_that_did_not_converge_gives_no_s_parameters_and_says_which_port
     result = recorded(fixture_result(root))
     with pytest.raises(ValueError) as refusal:
         result.driven_result()
-    summary = read_summary(result.write_summary(tmp_path / "s.json"), tmp_path)
+    summary = read_summary(written(result, tmp_path / "s.json"), tmp_path)
     assert summary["physics"] is None
     assert summary["null_reasons"] == {"physics": str(refusal.value)}
     assert "chip/o_lumped_left" in summary["null_reasons"]["physics"]
@@ -159,8 +166,7 @@ def test_a_log_that_changed_after_the_run_was_read_is_refused(tmp_path):
     with (root / LOG).open("a", encoding="utf-8") as log:
         log.write("\n")
     with pytest.raises(ValueError, match="changed after"):
-        result.write_summary(tmp_path / "s.json")
-    assert not (tmp_path / "s.json").exists()
+        result_summary(result)
 
 
 def test_a_log_is_read_from_the_bytes_that_were_compared(tmp_path, monkeypatch):

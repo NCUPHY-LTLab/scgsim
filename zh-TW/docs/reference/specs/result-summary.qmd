@@ -21,7 +21,7 @@ result.write_summary("launchers.json")
 result.write_summary("launchers-small.json", max_bytes=5_000_000)
 ```
 
-兩個呼叫都回傳路徑，也都不會取代已經存在的檔案。給了 `max_bytes`（大於 0 的整數）時，超過大小的檔案不會寫出，錯誤訊息會寫明它的大小與你的上限；沒給就沒有上限。對完成的計算，兩個呼叫寫出相同的檔案。`write_result_summary` 也接受失敗的計算：檔案會說明[它如何結束](#run)，但沒有結果。檔案被改過的執行資料夾會被拒絕，和 `resolve_palace_result` 一樣。
+兩個呼叫都回傳路徑，也都不會取代已經存在的檔案。給了 `max_bytes`（大於 0 的整數）時，超過大小的檔案不會寫出，錯誤訊息會寫明它的大小與你的上限；沒給就沒有上限。對完成的計算，兩個呼叫寫出相同的檔案，也都會讀取執行資料夾，所以寫好之前請保留它。`write_result_summary` 也接受失敗的計算：檔案會說明[它如何結束](#run)，但沒有結果。檔案被改過的執行資料夾會被拒絕，和 `resolve_palace_result` 一樣。
 
 ## 一份真實的檔案 {#example}
 
@@ -220,9 +220,9 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `stop_reason` | 發生了什麼 |
 |---|---|
 | `converged` | 宣告的條件已經成立了足夠的回合，SCGSim 因此停止 Palace |
-| `pass_limit_reached` | 允許的回合都求解了。不細化的計算只有一個回合，也以此結束。 |
+| `pass_limit_reached` | 允許的回合都求解了。不細化的計算只有一個回合，也以此結束。求解完所有回合後才失敗的計算（例如記錄檔無法寫入）也是這個原因。 |
 | `ended_before_pass_limit` | Palace 在上限之前自行結束，例如達到它自己的誤差容許值（`amr_tolerance`） |
-| `run_failed` | 計算在求解期間或之後失敗；[`failure`](#failure) 會說明原因 |
+| `run_failed` | 計算在求解期間失敗，或在求解後失敗而無法確定允許的回合都求解了；[`failure`](#failure) 會說明原因 |
 | `stop_escalated` | SCGSim 在收斂時停止 Palace，但 Palace 沒有及時結束而被強制終止；計算是 `failed` |
 | `runner_terminated` | 排程器或人要求計算結束，計算先結束了 Palace |
 | `reason_not_recorded` | 監看收斂的程式結束時沒有留下紀錄，所以不知道原因 |

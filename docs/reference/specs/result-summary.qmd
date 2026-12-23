@@ -26,7 +26,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 Both calls return the path. They do not replace a file that is there. With
 `max_bytes`, a whole number above 0, a file that would be larger is not
 written, and the error states its size and your limit; without it there is no
-limit. For a completed run both calls write the same file.
+limit. For a completed run both calls write the same file, and both read the
+run folder, so keep it until the file is written.
 `write_result_summary` also takes a run that failed: its file says
 [how it ended](#run) and holds no results. A run folder whose files were changed
 is refused, as `resolve_palace_result` refuses it.
@@ -262,9 +263,9 @@ passes; in a `not_declared` run nobody checked whether it was still changing
 | `stop_reason` | What happened |
 |---|---|
 | `converged` | SCGSim stopped Palace because the declared criteria had held for enough passes |
-| `pass_limit_reached` | Every allowed pass was solved. A run without refinement has one pass and ends here. |
+| `pass_limit_reached` | Every allowed pass was solved. A run without refinement has one pass and ends here. A run that failed after that, for example because its log could not be written, has this reason too. |
 | `ended_before_pass_limit` | Palace ended by itself before the limit, as it does when its own error tolerance (`amr_tolerance`) is met |
-| `run_failed` | The run failed during the solve or after it; [`failure`](#failure) says how |
+| `run_failed` | The run failed during the solve, or after it without a record that every allowed pass was solved; [`failure`](#failure) says how |
 | `stop_escalated` | SCGSim stopped Palace at convergence, but Palace did not end in time and was killed; the run is `failed` |
 | `runner_terminated` | The run was told to end, by the scheduler or a person, and ended Palace first |
 | `reason_not_recorded` | The program that watches the convergence ended without a record, so the reason is not known |

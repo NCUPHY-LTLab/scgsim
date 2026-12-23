@@ -19,6 +19,7 @@ from .records import ResultSummary
 from .summary import result_summary
 
 _WHERE_RUN_CALL = "the call to write_result_summary"
+_WHERE_RESULT = "the call to write_summary"
 _WHERE_PATH = "the path of the summary"
 _WHERE_LIMIT = "the max_bytes of the summary"
 
@@ -46,32 +47,59 @@ def write_result_summary(
             read, or the summary is larger than ``max_bytes``; nothing is written.
     """
     target = _checked_target(path, max_bytes)
-    run = read_returned_run(
-        run_dir, expected_handoff_id=expected_handoff_id, where=_WHERE_RUN_CALL
-    )
-    return write_run_summary(run, target, max_bytes=max_bytes)
-
-
-def write_run_summary(
-    run: ResolvedRunData | UnfinishedRunData,
-    path: str | Path,
-    *,
-    max_bytes: int | None = None,
-) -> Path:
-    """Write the summary of a run that has been read to the new file ``path``, as ``write_result_summary`` does."""
-    target = _checked_target(path, max_bytes)
-    with folder_at_rest(run.run_dir):
+    root = Path(run_dir).expanduser().resolve()
+    # One look over the reading and all that is taken from the folder for the summary.
+    with folder_at_rest(root):
+        run = read_returned_run(
+            root, expected_handoff_id=expected_handoff_id, where=_WHERE_RUN_CALL
+        )
         content = summary_bytes(result_summary(run))
+    return _write_new(content, target, max_bytes)
+
+
+def write_resolved_summary(
+    resolved: ResolvedRunData, path: str | Path, *, max_bytes: int | None = None
+) -> Path:
+    """Write the summary of a run that was read before, as ``write_result_summary`` does; return the path.
+
+    The run folder is read again, since anything may have happened to it, and must still hold the same run: a
+    handoff that was run once more in the same folder has another receipt.
+    """
+    target = _checked_target(path, max_bytes)
+    root, records = resolved.run_dir, resolved.provenance
+    with folder_at_rest(root):
+        run = read_returned_run(
+            root,
+            expected_handoff_id=records.handoff_metadata["handoff_id"],
+            where=_WHERE_RESULT,
+        )
+        if (
+            isinstance(run, UnfinishedRunData)
+            or run.provenance.returned_receipt != records.returned_receipt
+        ):
+            raise ValueError(
+                Declared(f"run folder {root}", _WHERE_RESULT).refusal(
+                    "holds another run than the one this result was read from: read it with "
+                    "resolve_palace_result again"
+                )
+            )
+        content = summary_bytes(result_summary(run))
+    return _write_new(content, target, max_bytes)
+
+
+def _write_new(content: bytes, target: Path, max_bytes: int | None) -> Path:
+    """Write ``content`` to the new file ``target`` when it is within ``max_bytes``."""
     if max_bytes is not None and len(content) > max_bytes:
         raise ValueError(
             Declared("result summary", _WHERE_LIMIT).refusal(
                 f"is {len(content)} bytes, more than the {max_bytes} bytes allowed; nothing was written"
             )
         )
+    # Not named after the target, whose name may be as long as the file system allows.
     with tempfile.TemporaryDirectory(
-        prefix=f".{target.name}.", dir=target.parent, ignore_cleanup_errors=True
+        prefix=".scgsim-", dir=target.parent, ignore_cleanup_errors=True
     ) as temporary:
-        staged = Path(temporary) / target.name
+        staged = Path(temporary) / "summary.json"
         staged.write_bytes(content)
         try:
             publish(staged, target)
@@ -111,4 +139,4 @@ def _in_the_way(target: Path) -> str:
     )
 
 
-__all__ = ["summary_bytes", "write_result_summary", "write_run_summary"]
+__all__ = ["summary_bytes", "write_resolved_summary", "write_result_summary"]

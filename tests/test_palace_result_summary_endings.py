@@ -322,7 +322,9 @@ def test_a_runner_killed_after_its_record_is_not_a_palace_that_was_killed(
     assert run_script(run) == 137
     assert decision_of(run).solver.exit_code == palace
     summary = summary_of(run, tmp_path)
-    assert outcome(summary)[::2] == ("failed", "run_failed")
+    # A Palace that ended well had solved every pass by then.
+    reason = "run_failed" if palace else "pass_limit_reached"
+    assert outcome(summary)[::2] == ("failed", reason)
     assert failure_of(summary) == failure
     assert ("itself with status 137" in summary["run"]["failure"]["explanation"]) is (
         palace == 0
@@ -364,6 +366,11 @@ def test_a_log_that_could_not_be_written_gives_the_code_of_its_writer(
     summary = summary_of(run, tmp_path)
     assert summary["run"]["solve_started"] is (step == "solve")
     assert failure_of(summary) == ("output_capture_error", code)
+    # Palace had solved what it was to solve, which stays true.
+    reason = "converged" if refine_s else "pass_limit_reached"
+    assert summary["convergence"]["stop_reason"] == (
+        reason if step == "solve" else "not_started"
+    )
 
 
 @pytest.mark.parametrize("refine_s", [[0.3] * 6, STOPPED_AFTER_4])
@@ -573,32 +580,45 @@ def test_a_receipt_that_contradicts_a_record_beside_it_is_refused(
 
 
 @pytest.mark.parametrize(
-    ("relative", "same"),
+    ("relative", "same", "declare", "refused"),
     [
-        (output_table("terminal-C"), "same"),
-        (NATIVE_METADATA, "same"),
-        (output_table("terminal-C"), "iteration5/terminal-C.csv"),
-        (f"{OUTPUT_DIR}/iteration5/terminal-C.csv", "../iteration4/terminal-C.csv"),
+        (output_table("terminal-C"), "same", False, True),
+        (output_table("terminal-C"), "iteration5/terminal-C.csv", False, True),
+        (NATIVE_METADATA, "same", False, False),
+        (
+            f"{OUTPUT_DIR}/iteration5/terminal-C.csv",
+            "../iteration4/terminal-C.csv",
+            False,
+            False,
+        ),
+        (
+            f"{OUTPUT_DIR}/iteration5/terminal-C.csv",
+            "../iteration4/terminal-C.csv",
+            True,
+            True,
+        ),
     ],
 )
-def test_a_file_replaced_by_a_link_to_the_same_content_is_the_same_file(
-    tmp_path, relative, same
+def test_a_file_replaced_by_a_link_never_hides_a_pass(
+    tmp_path, relative, same, declare, refused
 ):
-    """A tool that saves space does it after the run was read; only Palace's own links say something of a pass."""
-    run = prepared_run(tmp_path)
+    """A tool that saves space makes such links; Palace has links of its own, so the run is refused or the same."""
+    run = prepared_run(tmp_path, declare=declare)
     assert run_script(run) == 0, run.log
     result = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
-    result.write_summary(tmp_path / "before.json")
-    file = run.root / relative
+    before = result.write_summary(tmp_path / "before.json").read_bytes()
+    file, after = run.root / relative, tmp_path / "after.json"
     if same == "same":
         shutil.copyfile(file, file.with_name(same))
     assert (file.parent / same).read_bytes() == file.read_bytes()
     file.unlink()
     file.symlink_to(same)
-    result.write_summary(tmp_path / "after.json")
-    assert (tmp_path / "after.json").read_bytes() == (
-        tmp_path / "before.json"
-    ).read_bytes()
+    if refused:
+        with pytest.raises(ValueError, match="results/palace"):
+            result.write_summary(after)
+        assert not after.exists()
+    else:
+        assert result.write_summary(after).read_bytes() == before
 
 
 def test_a_table_added_to_a_returned_pass_is_not_read(tmp_path):
@@ -617,13 +637,13 @@ def test_a_table_added_to_a_returned_pass_is_not_read(tmp_path):
 
 
 def test_a_table_of_the_user_s_own_leaves_the_passes_as_they_are(completed, tmp_path):
-    """A header-only table at the top level is how a solve under way looks; the receipt does not have this one."""
+    """The receipt does not have it.  One with only a header is how a solve under way looks, which is refused."""
     result = resolve_palace_result(
         completed.root, expected_handoff_id=completed.handoff_id
     )
     result.write_summary(tmp_path / "before.json")
     own = completed.root / OUTPUT_DIR / "unrelated.csv"
-    own.write_text("my notes\n", encoding="utf-8")
+    own.write_text("my notes\n1\n", encoding="utf-8")
     try:
         result.write_summary(tmp_path / "after.json")
     finally:
@@ -635,29 +655,47 @@ def test_a_table_of_the_user_s_own_leaves_the_passes_as_they_are(completed, tmp_
     assert [item["number"] for item in passes] == [1, 2, 3, 4, 5, 6]
 
 
+@pytest.mark.parametrize(
+    ("relative", "named"),
+    [
+        (f"{OUTPUT_DIR}/iteration2/palace.json", "iteration2/palace.json"),
+        ("logs/palace-manual.log", "palace-manual.log"),
+        (RETURNED_RECEIPT, "receipt"),
+    ],
+)
 @pytest.mark.parametrize("change", ["changed", "removed"])
-def test_a_pass_that_changed_after_the_run_was_read_is_refused(
-    completed, tmp_path, change
+def test_a_file_that_changed_after_the_run_was_read_is_refused(
+    completed, tmp_path, relative, named, change
 ):
-    """The result was read before the change; its summary reads the passes again and does not mix the two."""
+    """The result was read before the change; its summary reads the folder again and does not mix the two."""
     result = resolve_palace_result(
         completed.root, expected_handoff_id=completed.handoff_id
     )
-    path = completed.root / OUTPUT_DIR / "iteration2" / "palace.json"
+    path = completed.root / relative
     original = path.read_bytes()
     if change == "removed":
         path.unlink()
     else:
-        path.write_bytes(original.replace(b'"MeshElements": 1', b'"MeshElements": 2'))
+        path.write_bytes(original.replace(b"1", b"2"))
     try:
-        with pytest.raises(
-            (FileNotFoundError, ValueError), match="iteration2/palace.json"
-        ):
+        with pytest.raises((FileNotFoundError, ValueError), match=named):
             result.write_summary(tmp_path / "s.json")
     finally:
         path.write_bytes(original)
     assert list(tmp_path.iterdir()) == []
     result.write_summary(tmp_path / "s.json")
+
+
+def test_the_result_of_a_run_that_was_repeated_in_its_folder_is_refused(tmp_path):
+    """The handoff is the same one and the folder is whole, but its numbers are of the second run."""
+    run = prepared_run(tmp_path, declare=False)
+    assert run_script(run) == 0, run.log
+    first = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    assert run_script(run) == 0, run.log
+    second = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    with pytest.raises(ValueError, match="another run than the one"):
+        first.write_summary(tmp_path / "s.json")
+    second.write_summary(tmp_path / "s.json")
 
 
 def test_another_handoff_s_folder_is_refused(failed, tmp_path):

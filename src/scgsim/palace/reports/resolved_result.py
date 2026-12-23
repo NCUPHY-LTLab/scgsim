@@ -23,7 +23,7 @@ from scgsim.palace.reports.views import (
     PhysicsQuantitiesReport,
     SimulationBenchmarkReport,
 )
-from scgsim.palace.result_summary.write import write_run_summary
+from scgsim.palace.result_summary.write import write_resolved_summary
 from scgsim.palace.results.driven import driven_result
 from scgsim.palace.results.driven_records import PalaceDrivenResult
 from scgsim.palace.results.eigenmode_fields import EigenmodeFieldSet, eigenmode_fields
@@ -126,18 +126,20 @@ class ResolvedPalaceResult(ResolvedRunData):
 
         The file's format is ``scgsim.palace.result-summary.v1``: where the run came from, whether it converged,
         its results in SI units and what it cost, with the numbers of ``electrostatic_result()``,
-        ``epr_result()`` or ``driven_result()`` digit for digit.  A file that is there is not replaced.
-        ``max_bytes``, a whole number above 0, is the most the file may have: a larger summary is refused with its size and nothing is
-        written.  The file is complete when the call returns; on a file system without hard links, a program that
-        watches the folder can see it before that.  ``write_result_summary`` writes the summary of a run that failed.
+        ``epr_result()`` or ``driven_result()`` digit for digit.  The run folder is read again, as
+        ``resolve_palace_result`` reads it, and must still hold this run.  A file that is there is not replaced.
+        ``max_bytes``, a whole number above 0, is the most the file may have: a larger summary is refused with its
+        size and nothing is written.  The file is complete when the call returns; on a file system without hard links,
+        a program that watches the folder can see it before that.  ``write_result_summary`` writes the summary of a
+        run that failed.
 
         Raises:
             FileExistsError: ``path`` is there already.
             FileNotFoundError: the folder ``path`` goes in, or a returned file of the run, is not there.
-            ValueError: the summary is larger than ``max_bytes``, or a file of the run changed since it ended or while
-                it was read.
+            ValueError: the summary is larger than ``max_bytes``, a file of the run changed since it ended or while
+                it was read, or the folder holds another run by now.
         """
-        return write_run_summary(self, path, max_bytes=max_bytes)
+        return write_resolved_summary(self, path, max_bytes=max_bytes)
 
     def show_run_trustworthiness(
         self, *, theme: str = "light", show_details: bool = False

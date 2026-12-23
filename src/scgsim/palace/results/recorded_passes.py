@@ -1,9 +1,9 @@
 """The passes a run returned, read from the files its receipt records and from no other.
 
-The result summary reads the pass tables again after the run was read.  By then the folder may have been copied over
-once more, or hold tables of the user's own.  So each recorded table and ``palace.json`` is compared with the receipt
-and put into a temporary folder of the same shape; the passes are then found and read there, by the code that reads a
-run folder.  That nothing changes meanwhile is the caller's to hold (``folder_at_rest``).
+The folder may hold tables of the user's own, or of another run it was copied over.  So each recorded table and
+``palace.json`` is compared with the receipt and put into a temporary folder of the same shape; the passes are then
+found and read there, by the code that reads a run folder.  That nothing changes meanwhile is the caller's to hold
+(``folder_at_rest``).
 """
 
 from __future__ import annotations
@@ -58,15 +58,9 @@ def read_recorded_passes(
         FileNotFoundError: a table or a ``palace.json`` the receipt records is not there.
         ValueError: one of them is not, byte for byte, the one recorded.
     """
-    # Reading a completed run whose solver ended by itself refused a top level of links.
-    final_solve = (
-        receipt["status"] == "completed" and receipt["ending"] == "solver_ended"
-    )
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         copy = Path(temporary)
-        _copy_recorded_tables(
-            root, copy, receipt["output_files"], final_solve=final_solve
-        )
+        _copy_recorded_tables(root, copy, receipt["output_files"])
         collected = collect_amr_passes(
             copy, problem, None, None, mode_count=configured_mode_count(config)
         )
@@ -78,17 +72,13 @@ def read_recorded_passes(
 
 
 def _copy_recorded_tables(
-    root: Path,
-    copy: Path,
-    output_files: Sequence[Mapping[str, Any]],
-    *,
-    final_solve: bool,
+    root: Path, copy: Path, output_files: Sequence[Mapping[str, Any]]
 ) -> None:
     """Put the recorded tables and ``palace.json`` files of ``root`` into ``copy``, Palace's links as links.
 
     Palace links the tables at the top level to those of the last pass while it refines, which tells them from the
-    tables of a solve of its own; with ``final_solve`` they are of one.  Every other link is not Palace's: some tool
-    put it in the place of the file, whose content it has.
+    tables of a solve of its own.  Every other link is not Palace's: some tool put it in the place of the file,
+    whose content it has.
     """
     recorded = extract_hash_map(
         [dict(entry) for entry in output_files if entry.get("present") is True]
@@ -104,8 +94,7 @@ def _copy_recorded_tables(
         target.parent.mkdir(parents=True, exist_ok=True)
         linked = confined_path(root, relative)
         if (
-            not final_solve
-            and source.is_symlink()
+            source.is_symlink()
             and PurePosixPath(relative).parent == PurePosixPath(OUTPUT_DIR)
             and name != NATIVE_METADATA_NAME
             and linked.relative_to(root.resolve()).as_posix() in recorded

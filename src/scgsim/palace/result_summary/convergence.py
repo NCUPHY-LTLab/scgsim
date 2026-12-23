@@ -130,10 +130,12 @@ def _stop_reason(
         return "reason_not_recorded"
     if end.ending != "solver_ended":
         return end.ending
-    if isinstance(run, UnfinishedRunData):
-        return "run_failed"
     folders = () if returned is None else returned.folders
     at_limit = ended_at_pass_limit(end, folders[-1].number if folders else None)
+    if isinstance(run, UnfinishedRunData):
+        # A pass before the limit may only be the last one whose files are there, so nothing is said of it.
+        palace_failed = run.failure is None or run.failure.solver_exit_code != 0
+        return "pass_limit_reached" if at_limit and not palace_failed else "run_failed"
     if at_limit is None:
         return why.null("stop_reason", _unknown_limit(end))
     return "pass_limit_reached" if at_limit else "ended_before_pass_limit"

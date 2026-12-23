@@ -360,6 +360,13 @@ def test_a_folder_that_is_not_there_is_refused(solved, tmp_path):
         solved.result.write_summary(tmp_path / "missing" / "s.json")
 
 
+def test_a_name_as_long_as_a_file_system_allows_is_written(solved, tmp_path):
+    """255 bytes on most of them: nothing beside the file is named after it."""
+    path = tmp_path / f"{'s' * 250}.json"
+    assert solved.result.write_summary(path).read_bytes() == solved.path.read_bytes()
+    assert list(tmp_path.iterdir()) == [path]
+
+
 def test_the_file_is_compact_json_with_one_line(solved):
     """No spaces between the parts, which would double an S-matrix, and a newline at the end."""
     text = solved.path.read_text(encoding="utf-8")
