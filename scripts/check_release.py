@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import json
 import re
 import subprocess
 import sys
@@ -29,6 +30,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CHANGELOG = "CHANGELOG.md"
+# The SHA-256 of each program a run folder carries, by its path there. Software that
+# runs them elsewhere admits them by it, so a release that changes one names it.
+CARRIED_PROGRAMS = "scripts/carried_programs.json"
 
 # Each CHANGELOG category and the number of the version it raises; the most severe
 # category of a section decides. Breaking: code that used SCGSim must change, or
@@ -218,6 +222,7 @@ def check(root: Path, base: str | None = None) -> list[Problem]:
     problems += check_changelog(sections, version, line)
     if base is not None:
         problems += check_change(root, base, version, line)
+        problems += check_carried_programs(root, base, sections)
     return problems
 
 
@@ -442,6 +447,44 @@ def check_change(
             for identity, (before, after) in changed_contracts(root, fork).items()
         ]
     return problems
+
+
+def check_carried_programs(
+    root: Path, base: str, sections: list[Section]
+) -> list[Problem]:
+    """Each program whose recorded SHA-256 this change alters is named, as `path`, in a section it adds.
+
+    The pull request of each release holds this for its own section, against the release before it.  A promotion of
+    more than one release only asks again whether any of their sections has the path; a base without the record, as
+    before the first promotion that brings it, asks nothing.
+    The text is searched and no Markdown is read: this is against forgetting the line, not against hiding it.
+    """
+    fork = _git(root, "merge-base", base, "HEAD").strip()
+    if not sections or not _git(root, "ls-tree", fork, CARRIED_PROGRAMS):
+        return []
+    released = Version.parse(
+        tomllib.loads(_git(root, "show", f"{fork}:pyproject.toml"))["project"][
+            "version"
+        ]
+    )
+    added = "\n".join(
+        section.body
+        for section in sections
+        if released is None or section.version > released
+    )
+    before = json.loads(_git(root, "show", f"{fork}:{CARRIED_PROGRAMS}"))
+    after = json.loads((root / CARRIED_PROGRAMS).read_text(encoding="utf-8"))
+    newest = sections[0]
+    return [
+        Problem(
+            CHANGELOG,
+            newest.line,
+            f"`{program}`, which every run folder carries, changed after {released}; name it in the section of "
+            "the release that changed it",
+        )
+        for program in sorted(before.keys() | after.keys())
+        if before.get(program) != after.get(program) and f"`{program}`" not in added
+    ]
 
 
 def _contract_problem(
