@@ -17,6 +17,7 @@ import pytest
 from palace_convergence_support import driven, eigenmode, electrostatic, meshed
 from palace_input_package_support import (
     PROBLEMS,
+    RECORD,
     Files,
     Packed,
     change_json,
@@ -383,11 +384,6 @@ NEVER_WRITTEN = {
         "amr_update_fraction",
     ),
     "no mode": ("Eigenmode", in_config("Solver", "Eigenmode", N=0), "num_modes"),
-    "no target": (
-        "Eigenmode",
-        {CONFIG: lambda config: config["Solver"]["Eigenmode"].pop("Target")},
-        "Target",
-    ),
     "a target that is no frequency": (
         "Eigenmode",
         in_config("Solver", "Eigenmode", Target=-5.0),
@@ -481,6 +477,20 @@ def test_a_package_of_a_config_no_simulation_writes_is_refused(
         problems = repacked(package, tmp_path, change).refusal().problems
     assert {problem["code"] for problem in problems} == {"inconsistent_records"}
     assert message in " ".join(problem["message"] for problem in problems)
+
+
+def test_a_package_4_3_0_wrote_without_a_target_is_still_read(packages, tmp_path):
+    """``write_config()`` of 4.3.0 did not ask for one: Palace refuses that config, and SCGSim still reads it."""
+
+    def as_written_by_4_3_0(files: Files) -> None:
+        change_json(CONFIG, lambda c: c["Solver"]["Eigenmode"].pop("Target"))(files)
+        change_json(RECORD, lambda r: r.update(scgsim_version="4.3.0"))(files)
+        state_contents(files)
+
+    old = repacked(packages["Eigenmode"], tmp_path, as_written_by_4_3_0)
+    package = old.check()
+    assert package.input_id == old.input_id
+    assert package.problem == "Eigenmode"
 
 
 def at(record: Any, place: tuple) -> Any:
