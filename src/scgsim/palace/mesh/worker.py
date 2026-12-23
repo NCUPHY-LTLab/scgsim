@@ -19,7 +19,7 @@ def main(arguments: list[str] | None = None) -> int:
     values = sys.argv[1:] if arguments is None else arguments
     if len(values) != 3:
         raise SystemExit(
-            "usage: python -m scgsim.palace.mesh.worker REQUEST RESULT RUN_DIR"
+            "usage: python -m scgsim.palace.mesh.worker REQUEST RESULT RUN_DIR, the first two as absolute paths"
         )
     request_path, result_path, run_dir = (Path(value) for value in values)
     request = json.loads(request_path.read_text(encoding="utf-8"))
