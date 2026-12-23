@@ -42,6 +42,27 @@ uv run python -c 'import scgsim; from importlib.metadata import version; print(v
 
 Check: the command prints `{{< var version >}}` without an import error.
 
+### On Linux: the system libraries Gmsh needs {#gmsh-libraries}
+
+Gmsh, which makes the mesh, loads a few graphics and font libraries of the
+system, also when it opens no window. A desktop usually has them; a server or a
+container often does not. Check that Gmsh loads:
+
+```bash
+uv run python -c 'import gmsh; print(gmsh.__version__)'
+```
+
+If this ends with an error such as `libGLU.so.1: cannot open shared object file`,
+install the libraries. On Debian and Ubuntu:
+
+```bash
+sudo apt-get install libglu1-mesa libgl1 libxrender1 libxcursor1 libxfixes3 \
+  libxext6 libxft2 libfontconfig1 libxinerama1 libgomp1
+```
+
+Without administrator rights, put the libraries in a folder of your own and set
+`LD_LIBRARY_PATH` to it before you start Python.
+
 ## 3. Choose the extras {#extras}
 
 The words in brackets after `scgsim` are its extras: optional parts that bring

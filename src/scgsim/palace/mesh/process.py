@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -15,6 +16,16 @@ from scgsim.diagnostics import diagnostic_stage, worker_config
 from scgsim.refusal import found_text, internal
 
 from .physical_groups import Groups
+
+_LIBRARY_PATHS = (
+    "LD_LIBRARY_PATH",
+    "DYLD_LIBRARY_PATH",
+    "DYLD_FALLBACK_LIBRARY_PATH",
+)
+"""Where the system looks for shared libraries, on Linux and on macOS: Gmsh needs the ones its caller found."""
+
+_MOST_ERROR_CHARACTERS = 2000
+"""The most of the end of a worker's log an exception repeats; the log has it whole."""
 
 
 def lower_mesh_in_worker(
@@ -66,10 +77,12 @@ def _run_gmsh_worker(*, request: Mapping[str, Any], run_dir: Path) -> Mapping[st
         _run_private_worker(
             arguments=(
                 sys.executable,
+                "-P",  # what the caller's folder holds is not Python code for the worker
                 "-m",
                 "scgsim.palace.mesh.worker",
                 str(request_path),
                 str(result_path),
+                str(run_dir),
             ),
             run_dir=run_dir,
             worker_name="gmsh_mesh_worker",
@@ -97,7 +110,10 @@ def _run_gmsh_worker(*, request: Mapping[str, Any], run_dir: Path) -> Mapping[st
 def _run_private_worker(
     *, arguments: Sequence[str], run_dir: Path, worker_name: str
 ) -> None:
-    """Execute one private IPC worker and retain only its diagnostic logs."""
+    """Execute one private IPC worker and retain only its diagnostic logs.
+
+    It starts in the folder of its caller, so that a library path means the same folders to both.
+    """
     logs = run_dir / LOGS_DIR
     logs.mkdir(parents=True, exist_ok=True)
     stdout_path = logs / f"{worker_name}.stdout.log"
@@ -116,7 +132,6 @@ def _run_private_worker(
             env=worker_environment,
             shell=False,
             start_new_session=True,
-            cwd=run_dir,
             stdin=subprocess.DEVNULL,
             stdout=stdout,
             stderr=stderr,
@@ -128,17 +143,28 @@ def _run_private_worker(
         detail = f"terminated by signal {-completed.returncode}"
     else:
         detail = f"exited with status {completed.returncode}"
-    raise RuntimeError(
-        internal(
-            f"private {worker_name} {detail}; diagnostics are in {LOGS_DIR}/{stdout_path.name} and {LOGS_DIR}/{stderr_path.name}"
-        )
-    )
+    message = f"{worker_name} {detail}; its output is in {LOGS_DIR}/{stdout_path.name} and {LOGS_DIR}/{stderr_path.name}"
+    if errors := _end_of(stderr_path):
+        message += f", which ends with:\n{errors}"
+    # Not one of SCGSim's own invariants: a library that is missing here ends the process too.
+    raise RuntimeError(message)
 
 
 def _private_worker_environment() -> dict[str, str]:
-    """Return a deterministic native-library environment for private workers."""
+    """A fixed environment, with the caller's library paths: a Gmsh that loads for the caller loads here too."""
     return {
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        **{name: os.environ[name] for name in _LIBRARY_PATHS if name in os.environ},
     }
+
+
+def _end_of(log: Path) -> str:
+    """The end of ``log`` without the blank text after it, empty when it has nothing else."""
+    end = ""
+    with log.open(encoding="utf-8", errors="replace") as stream:
+        while piece := stream.read(_MOST_ERROR_CHARACTERS):
+            if piece.strip():
+                end = (end + piece)[-2 * _MOST_ERROR_CHARACTERS :]
+    return end.strip()[-_MOST_ERROR_CHARACTERS:]
