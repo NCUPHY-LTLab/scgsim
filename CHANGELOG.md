@@ -23,8 +23,8 @@ heading decides which number of the version rises:
 - Palace Eigenmode: `write_config()` refuses a simulation without a target
   frequency and names the call that sets it, `set_eigenmode(target=...)` in
   hertz. Palace requires the target, so such a model was refused only on the
-  computer that was to solve it. `check_input_package()` refuses an input
-  package without one.
+  computer that was to solve it. An input package that 4.3.0 wrote without one
+  can still be read.
   ([#389](https://github.com/NCUPHY-LTLab/scgsim/issues/389))
 
 ## 4.3.0
