@@ -43,6 +43,8 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
 )
 from scgsim.palace import resolve_palace_result, write_result_summary
+from scgsim.palace.results import recorded_passes
+from scgsim.palace.results.artifacts import FileHash, recorded_bytes
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
@@ -487,15 +489,62 @@ def test_a_changed_decision_of_a_failed_run_is_refused(failed, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_a_table_added_to_a_recorded_pass_is_refused(tmp_path):
+def test_a_table_added_to_a_returned_pass_is_not_read(tmp_path):
     """Pass 1 returned no error indicator; one brought in from another run would let a criterion hold."""
     run = prepared_run(tmp_path, fail_after=2)
     table = "error-indicators.csv"
     (tmp_path / "solve" / "pass1" / table).rename(tmp_path / table)
     assert run_script(run) == 2
+    before = summary_of(run, tmp_path)
     shutil.copyfile(tmp_path / table, run.root / OUTPUT_DIR / "iteration1" / table)
-    with pytest.raises(ValueError, match=f"iteration1/{table}"):
-        summary_of(run, tmp_path)
+    (tmp_path / "summary.json").unlink()
+    assert summary_of(run, tmp_path) == before
+    indicator = before["convergence"]["passes"][0]["tracked"][-1]
+    assert indicator["holds"] is False
+    assert indicator["values"][0]["value"] is None
+
+
+def test_a_table_of_the_user_s_own_leaves_the_passes_as_they_are(completed, tmp_path):
+    """A header-only table at the top level is how a solve under way looks; the receipt does not have this one."""
+    result = resolve_palace_result(
+        completed.root, expected_handoff_id=completed.handoff_id
+    )
+    result.write_summary(tmp_path / "before.json")
+    own = completed.root / OUTPUT_DIR / "unrelated.csv"
+    own.write_text("my notes\n", encoding="utf-8")
+    try:
+        result.write_summary(tmp_path / "after.json")
+    finally:
+        own.unlink()
+    assert (tmp_path / "after.json").read_bytes() == (
+        tmp_path / "before.json"
+    ).read_bytes()
+    passes = json.loads((tmp_path / "after.json").read_text())["convergence"]["passes"]
+    assert [item["number"] for item in passes] == [1, 2, 3, 4, 5, 6]
+
+
+def test_a_file_that_changes_while_the_summary_is_made_changes_nothing(
+    tmp_path, monkeypatch
+):
+    """Every pass file is spoiled right after its one read, as a copy that starts again would do it."""
+    run = prepared_run(tmp_path)
+    assert run_script(run) == 0, run.log
+    result = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    result.write_summary(tmp_path / "before.json")
+    read = []
+
+    def read_then_spoil(root: Path, relative: str, recorded: FileHash) -> bytes:
+        content = recorded_bytes(root, relative, recorded)
+        (root / relative).write_text("{}", encoding="utf-8")
+        read.append(relative)
+        return content
+
+    monkeypatch.setattr(recorded_passes, "recorded_bytes", read_then_spoil)
+    result.write_summary(tmp_path / "after.json")
+    assert f"{OUTPUT_DIR}/iteration2/palace.json" in read
+    assert (tmp_path / "after.json").read_bytes() == (
+        tmp_path / "before.json"
+    ).read_bytes()
 
 
 @pytest.mark.parametrize("change", ["changed", "removed"])
@@ -531,22 +580,20 @@ def test_another_handoff_s_folder_is_refused(failed, tmp_path):
         )
 
 
-def test_a_pass_the_receipt_does_not_record_is_refused(failed, tmp_path):
-    """A pass folder put into the results of a failed run is not listed as one of its passes."""
+def test_a_pass_the_receipt_does_not_record_is_not_listed(failed, tmp_path):
+    """A pass folder put into the results of a failed run is not one of its passes."""
     results = failed.root / OUTPUT_DIR
-    added = results / "iteration2"
+    added = results / "iteration3"
     added.mkdir()
     payload = json.loads((results / "iteration1" / "palace.json").read_text())
-    payload["Problem"]["Iteration"] = 2
+    payload["Problem"]["Iteration"] = 3
     (added / "palace.json").write_text(json.dumps(payload), encoding="utf-8")
     try:
-        with pytest.raises(ValueError, match="iteration2/palace.json"):
-            write_result_summary(
-                failed.root, tmp_path / "s.json", expected_handoff_id=failed.handoff_id
-            )
+        passes = summary_of(failed, tmp_path)["convergence"]["passes"]
     finally:
         (added / "palace.json").unlink()
         added.rmdir()
+    assert [item["number"] for item in passes] == [1, 2]
 
 
 def test_a_folder_that_lost_its_receipt_is_not_taken_for_one_that_never_ended(

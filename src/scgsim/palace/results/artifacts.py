@@ -6,6 +6,7 @@ receipt recorder uses too; this module adds the typed field readers ``results`` 
 
 from __future__ import annotations
 
+import hashlib
 import math
 from collections.abc import Mapping
 from pathlib import Path
@@ -82,6 +83,24 @@ def require_receipt_file(root: Path, relative: str) -> None:
                 f"is missing, and {RETURNED_RECEIPT} records it: bring it back from the computer that ran Palace"
             )
         )
+
+
+def recorded_bytes(root: Path, relative: str, recorded: FileHash) -> bytes:
+    """The bytes of a returned file, read once and shown to be the ones the receipt records.
+
+    Raises:
+        FileNotFoundError: the file is not there.
+        ValueError: its size or SHA-256 is another one.
+    """
+    require_receipt_file(root, relative)
+    content = confined_path(root, relative).read_bytes()
+    if FileHash(len(content), hashlib.sha256(content).hexdigest()) != recorded:
+        raise ValueError(
+            Declared(f"returned file {relative}", RETURNED_RUN_FOLDER).refusal(
+                f"changed after {RETURNED_RECEIPT} was written: its size or SHA-256 is not the one recorded there"
+            )
+        )
+    return content
 
 
 def compute_hash_entry(path: Path) -> FileHash:

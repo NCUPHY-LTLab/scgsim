@@ -20,10 +20,11 @@ from scgsim.contracts.palace_convergence import (
 )
 from scgsim.palace.results.convergence import SolverEnd, ended_at_pass_limit
 from scgsim.palace.results.inspection_records import AmrPassSnapshot
-from scgsim.palace.results.recorded_passes import recorded_passes
+from scgsim.palace.results.recorded_passes import (
+    RecordedPasses,
+    read_recorded_passes,
+)
 from scgsim.palace.results.resolved_records import ResolvedRunData
-from scgsim.palace.results.snapshots import collect_amr_passes
-from scgsim.palace.results.tables import configured_mode_count
 from scgsim.palace.results.unfinished_run import UnfinishedRunData
 from scgsim.refusal import internal
 
@@ -63,15 +64,18 @@ def summary_convergence(
     run: ResolvedRunData | UnfinishedRunData,
 ) -> SummaryConvergence:
     """The declared convergence of ``run`` with its passes; a run that declared none has its passes' sizes only."""
-    check, end = run.convergence, run.solver_end
-    folders = _returned_passes(run)
-    plan = _declared_plan(run)
+    end, plan = run.solver_end, _declared_plan(run)
+    returned = _returned_passes(run, plan)
+    # Without a declared convergence there is nothing to check, whatever became of the run.
+    check = ConvergenceCheck.not_declared() if plan is None else None
+    if returned is not None:
+        check = returned.check
     why = NullReasons()
     convergence: SummaryConvergence = {
         "verdict": why.null("verdict", _NO_RECEIPT)
         if check is None
         else check.verdict.state,
-        "stop_reason": _stop_reason(run, folders, why),
+        "stop_reason": _stop_reason(run, returned, why),
         "converged_at_pass": _converged_at(check, why),
         "passes_allowed": why.null(
             "passes_allowed", "the configuration states no pass limit"
@@ -84,7 +88,7 @@ def summary_convergence(
         "criteria": []
         if plan is None
         else [_criterion(criterion) for criterion in plan.criteria],
-        "passes": _passes(run, check, folders),
+        "passes": _passes(returned),
     }
     return why.attached(convergence)
 
@@ -113,7 +117,7 @@ def _converged_at(check: ConvergenceCheck | None, why: NullReasons) -> int | Non
 
 def _stop_reason(
     run: ResolvedRunData | UnfinishedRunData,
-    folders: tuple[PassFolder, ...],
+    returned: RecordedPasses | None,
     why: NullReasons,
 ) -> SummaryStopReason | None:
     """Why no further pass was solved: the receipt's ending, with a solver that ended by itself told apart."""
@@ -128,6 +132,7 @@ def _stop_reason(
         return end.ending
     if isinstance(run, UnfinishedRunData):
         return "run_failed"
+    folders = () if returned is None else returned.folders
     at_limit = ended_at_pass_limit(end, folders[-1].number if folders else None)
     if at_limit is None:
         return why.null("stop_reason", _unknown_limit(end))
@@ -167,57 +172,36 @@ def _threshold_factor(criterion: PlannedCriterion) -> float:
 
 
 def _returned_passes(
-    run: ResolvedRunData | UnfinishedRunData,
-) -> tuple[PassFolder, ...]:
-    """The passes the run returned, read from the files its receipt records; none for a run without a receipt."""
+    run: ResolvedRunData | UnfinishedRunData, plan: ConvergencePlan | None
+) -> RecordedPasses | None:
+    """The passes the run returned with the check of ``plan``; None for a run without a receipt to vouch for them."""
     if isinstance(run, ResolvedRunData):
         records, output_files = run.provenance, run.returned_receipt.output_files
     elif run.returned_receipt is None:
-        return ()
+        return None
     else:
         records, output_files = run.prepared, run.returned_receipt["output_files"]
-    return recorded_passes(
+    return read_recorded_passes(
         run.run_dir,
         records.handoff_metadata["problem"],
         records.config,
-        records.index_map,
         output_files,
+        plan,
     )
 
 
-def _passes(
-    run: ResolvedRunData | UnfinishedRunData,
-    check: ConvergenceCheck | None,
-    folders: tuple[PassFolder, ...],
-) -> list[SummaryPass]:
+def _passes(returned: RecordedPasses | None) -> list[SummaryPass]:
     """Every pass up to the last returned one: the size of its mesh and what the criteria read there."""
-    if not folders:
+    if returned is None or not returned.folders:
         return []
-    returned = {folder.number: folder for folder in folders}
-    sizes = _pass_sizes(run)
-    criteria = (
-        {} if check is None else {item.number: item.criteria for item in check.passes}
-    )
+    folders = {folder.number: folder for folder in returned.folders}
+    criteria = {item.number: item.criteria for item in returned.check.passes}
     return [
-        _pass(returned[number], sizes.get(number), criteria.get(number, ()))
-        if number in returned
+        _pass(folders[number], returned.sizes.get(number), criteria.get(number, ()))
+        if number in folders
         else _pass_without_record(number)
-        for number in range(1, max(returned) + 1)
+        for number in range(1, max(folders) + 1)
     ]
-
-
-def _pass_sizes(
-    run: ResolvedRunData | UnfinishedRunData,
-) -> dict[int, AmrPassSnapshot]:
-    """The trust report's snapshot of each pass, by its number; only the sizes are read from it."""
-    if isinstance(run, ResolvedRunData):
-        problem, config = run.problem, run.provenance.config
-    else:
-        problem, config = run.prepared.problem, run.prepared.config
-    collected = collect_amr_passes(
-        run.run_dir, problem, None, None, mode_count=configured_mode_count(config)
-    )
-    return {item.pass_number: item for item in collected.passes}
 
 
 def _pass_without_record(number: int) -> SummaryPass:

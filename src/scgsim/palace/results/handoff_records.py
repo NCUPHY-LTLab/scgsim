@@ -62,7 +62,7 @@ _HANDOFF_FILES = (
 
 _SCHEMA_FILES = (INDEX_MAP, MESH_MANIFEST)
 
-PREPARED_RUN_STATUS = "not_run"
+_PREPARED_RUN_STATUS = "not_run"
 _PREPARED_RESOURCE_STATUS = "not_submitted"
 """The status of the run and the resource record from the handoff until the recorder writes the receipt's."""
 
@@ -172,6 +172,14 @@ def check_handoff_identity(
     validate_resource_identity(resource, handoff)
 
 
+def has_returned_record(records: HandoffRecords) -> bool:
+    """Whether the run record or the resource record is one the recorder changed, so that the run has ended."""
+    return (
+        records.run_metadata.get("status") != _PREPARED_RUN_STATUS
+        or records.resource_record.get("status") != _PREPARED_RESOURCE_STATUS
+    )
+
+
 def require_returned_records(records: HandoffRecords) -> None:
     """Refuse a record that is still the prepared one in a folder whose receipt says the run has ended.
 
@@ -180,7 +188,7 @@ def require_returned_records(records: HandoffRecords) -> None:
     as for any other file left behind.
     """
     for relative, record, prepared in (
-        (RUN_METADATA, records.run_metadata, PREPARED_RUN_STATUS),
+        (RUN_METADATA, records.run_metadata, _PREPARED_RUN_STATUS),
         (RESOURCE_RECORD, records.resource_record, _PREPARED_RESOURCE_STATUS),
     ):
         if record.get("status") == prepared:

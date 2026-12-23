@@ -12,21 +12,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from scgsim.contracts.palace_convergence import ConvergenceCheck, ConvergencePlan
+from scgsim.contracts.palace_convergence import ConvergencePlan
 from scgsim.contracts.palace_run_folder import RETURNED_RECEIPT
 from scgsim.palace.results.artifacts import read_optional_json
 from scgsim.palace.results.convergence import (
     SolverEnd,
-    check_passes,
     inspected_end,
     passes_allowed,
     read_plan,
 )
 from scgsim.palace.results.handoff_records import (
-    PREPARED_RUN_STATUS,
     HandoffRecords,
     check_handoff_files,
     check_handoff_identity,
+    has_returned_record,
     read_handoff_records,
     require_file,
     require_handoff_id,
@@ -51,9 +50,7 @@ class UnfinishedRunData:
 
     ``failure`` says why a failed run failed; it is None, as ``returned_receipt`` is, for a folder without a
     receipt: its run was not started, has not ended, or was ended before its script could record how.
-    ``convergence_plan`` is the convergence the run declared, None for one that declared none, and ``convergence``
-    the check of the passes a failed run returned.  The check is None for a folder without a receipt whose run
-    declared a convergence, because nothing vouches for the passes in it.
+    ``convergence_plan`` is the convergence the run declared, None for one that declared none.
     """
 
     run_dir: Path
@@ -61,7 +58,6 @@ class UnfinishedRunData:
     returned_receipt: dict[str, Any] | None
     failure: PalaceFailureDiagnosis | None
     convergence_plan: ConvergencePlan | None
-    convergence: ConvergenceCheck | None
     solver_end: SolverEnd
 
 
@@ -107,16 +103,12 @@ def _checked_unfinished_run(
             root, receipt["convergence_decision"], "convergence_decision"
         )
     check_handoff_files(root, prepared)
-    plan = read_plan(root, prepared.handoff_metadata, prepared.problem)
     return UnfinishedRunData(
         run_dir=root,
         prepared=prepared,
         returned_receipt=receipt,
         failure=failure_diagnosis(root, receipt, receipt_paths),
-        convergence_plan=plan,
-        convergence=None
-        if receipt is None and plan is not None
-        else check_passes(plan, root),
+        convergence_plan=read_plan(root, prepared.handoff_metadata, prepared.problem),
         solver_end=inspected_end(root, receipt, passes_allowed(prepared.config)),
     )
 
@@ -126,8 +118,8 @@ def _check_recorded_state(
 ) -> None:
     """The receipt says the run failed, or is not there because nothing was recorded, as the run record agrees."""
     if receipt is None:
-        if prepared.run_metadata.get("status") != PREPARED_RUN_STATUS:
-            # The recorder writes the receipt first and the run record's status after it.
+        if has_returned_record(prepared):
+            # The recorder writes the receipt first and changes these two after it.
             require_file(root / RETURNED_RECEIPT)
         return
     if receipt.get("status") != "failed":

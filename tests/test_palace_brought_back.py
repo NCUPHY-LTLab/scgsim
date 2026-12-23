@@ -161,6 +161,25 @@ def test_a_saved_adapted_mesh_comes_back_with_the_results(parent, tmp_path):  # 
         assert missing in str(refusal.value)
 
 
+@pytest.mark.parametrize("returned", [RUN_METADATA, RESOURCE_RECORD])
+def test_a_receipt_left_behind_with_one_of_the_records_is_named(
+    ran, tmp_path, returned
+):
+    """The one record that came back says the run ended, so the folder is not taken for a run without an end."""
+    other = {RUN_METADATA: RESOURCE_RECORD, RESOURCE_RECORD: RUN_METADATA}[returned]
+    folder = brought_back(
+        ran.root,
+        ran.prepared,
+        tmp_path / "here",
+        left_behind={RETURNED_RECEIPT, other},
+    )
+    with pytest.raises(FileNotFoundError) as refusal:
+        write_result_summary(
+            folder, tmp_path / "s.json", expected_handoff_id=ran.run.handoff_id
+        )
+    assert RETURNED_RECEIPT in str(refusal.value)
+
+
 def test_a_failed_run_brought_back_has_a_summary(tmp_path):
     """The same set serves a failed run: its summary is written from it, and a file left behind is named."""
     run = prepared_run(tmp_path, fail_after=2)

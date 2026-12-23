@@ -14,6 +14,7 @@ reached its maximum number of samples in the pass of the result is refused, nami
 
 from __future__ import annotations
 
+import io
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -25,13 +26,13 @@ from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA_NAME,
     PORT_S_MAGNITUDE_COLUMN,
     PORT_S_PHASE_COLUMN,
-    confined_path,
 )
 from scgsim.palace.config.driven_sweep import DrivenSweep
 from scgsim.palace.results.artifacts import (
     FileHash,
     checked_number,
     expect_mapping,
+    recorded_bytes,
 )
 from scgsim.palace.results.driven_records import (
     AdaptiveSampling,
@@ -48,7 +49,6 @@ from scgsim.palace.results.inspection_records import (
     SurfaceEprRecord,
     SurfaceMarginEprRecord,
 )
-from scgsim.palace.results.recorded_passes import require_unchanged
 from scgsim.palace.results.resolved_records import ParsedTable, ResolvedRunData
 from scgsim.palace.results.surface_readers import (
     read_surface_bindings,
@@ -283,10 +283,12 @@ def _adaptive_sampling(
     log = run.returned_receipt.log
     if log is None:
         raise ValueError(internal("a resolved run has no returned log record"))
-    require_unchanged(run.run_dir, log["path"], FileHash(log["bytes"], log["sha256"]))
+    content = recorded_bytes(
+        run.run_dir, log["path"], FileHash(log["bytes"], log["sha256"])
+    )
     result_pass = _result_pass(run)
     logged = _logged_sampling(
-        confined_path(run.run_dir, log["path"]).read_text(encoding="utf-8"), excitations
+        io.TextIOWrapper(io.BytesIO(content), encoding="utf-8").read(), excitations
     ).get(result_pass, {})
     sampling = []
     for number, port in zip(excitations, ports, strict=True):

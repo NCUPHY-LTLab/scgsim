@@ -285,7 +285,8 @@ A value that is missing is `null`, with the reason beside it. Show the
 `verdict` next to the numbers: here nobody asked whether the S-parameters had
 stopped changing.
 
-A file that is there is not replaced. If the place that takes the file has a
+Give the file to the website after the call returns: it is complete then. A file
+that is there is not replaced. If the place that takes the file has a
 limit, `max_bytes=5_000_000` refuses a larger one and says how large it is.
 For a run that failed, or a folder you only want to pass on, write the file
 from the run folder:
