@@ -1,9 +1,9 @@
 """The passes a run returned, read from the files its receipt records and from no other.
 
-The result summary reads the pass tables again after the run was read.  In between, or while it reads, the folder
-may be copied over once more, and it may hold tables of the user's own.  So each recorded table and ``palace.json``
-is read once, compared with the receipt, and put into a temporary folder of the same shape; the passes are then
-found and read there, by the code that reads a run folder.
+The result summary reads the pass tables again after the run was read.  By then the folder may have been copied over
+once more, or hold tables of the user's own.  So each recorded table and ``palace.json`` is compared with the receipt
+and put into a temporary folder of the same shape; the passes are then found and read there, by the code that reads a
+run folder.  That nothing changes meanwhile is the caller's to hold (``folder_at_rest``).
 """
 
 from __future__ import annotations

@@ -134,7 +134,8 @@ class ResolvedPalaceResult(ResolvedRunData):
         Raises:
             FileExistsError: ``path`` is there already.
             FileNotFoundError: the folder ``path`` goes in, or a returned file of the run, is not there.
-            ValueError: the summary is larger than ``max_bytes``, or a returned file changed since the run ended.
+            ValueError: the summary is larger than ``max_bytes``, or a file of the run changed since it ended or while
+                it was read.
         """
         return write_run_summary(self, path, max_bytes=max_bytes)
 

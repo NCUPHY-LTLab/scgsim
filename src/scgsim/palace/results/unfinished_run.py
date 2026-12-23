@@ -21,6 +21,7 @@ from scgsim.palace.results.convergence import (
     passes_allowed,
     read_plan,
 )
+from scgsim.palace.results.folder_at_rest import folder_at_rest
 from scgsim.palace.results.handoff_records import (
     HandoffRecords,
     check_handoff_files,
@@ -69,14 +70,22 @@ def read_returned_run(
     Raises:
         FileNotFoundError: a file the handoff, the receipt or a completed run needs is missing.
         TypeError: a record holds a value of another type than SCGSim writes.
-        ValueError: the folder is of another handoff, a file changed, or the receipt was written after the fact
-            and verifies nothing.
+        ValueError: the folder is of another handoff, a file changed since the run ended or while the folder was
+            read, or the receipt was written after the fact and verifies nothing.
     """
     require_handoff_id(expected_handoff_id, where)
     root = Path(run_dir).expanduser().resolve()
-    receipt = read_optional_json(root / RETURNED_RECEIPT)
-    if receipt is not None and receipt.get("status") == "completed":
-        return read_resolved_run(root, expected_handoff_id=expected_handoff_id)
+    with folder_at_rest(root):
+        receipt = read_optional_json(root / RETURNED_RECEIPT)
+        if receipt is not None and receipt.get("status") == "completed":
+            return read_resolved_run(root, expected_handoff_id=expected_handoff_id)
+        return _read_unfinished_run(root, receipt, expected_handoff_id)
+
+
+def _read_unfinished_run(
+    root: Path, receipt: dict[str, Any] | None, expected_handoff_id: str
+) -> UnfinishedRunData:
+    """The checked run; an error says besides which folder is read."""
     try:
         return _checked_unfinished_run(root, receipt, expected_handoff_id)
     except (FileNotFoundError, TypeError, ValueError) as error:

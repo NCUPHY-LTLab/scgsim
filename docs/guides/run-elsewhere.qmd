@@ -271,6 +271,11 @@ computer that ran Palace. Change it in the run folder Palace returned: fetch
 it again, or run the handoff again.
 ```
 
+Wait until the copy has finished before you read the run: a folder that changes
+while it is read is refused. Keep tables of your own out of `results/palace/`; a
+table there with only a header looks like a solve that has not ended, and the
+run is refused for it.
+
 It also refuses a run folder under another name, and one without its archive.
 
 ## Let someone else run your model {#input-package}

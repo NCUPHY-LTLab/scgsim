@@ -26,6 +26,7 @@ from scgsim.palace.results.artifacts import (
     to_float,
 )
 from scgsim.palace.results.convergence import passes_allowed, returned_convergence
+from scgsim.palace.results.folder_at_rest import folder_at_rest
 from scgsim.palace.results.handoff_records import (
     HandoffRecords,
     check_handoff_files,
@@ -72,7 +73,8 @@ def read_resolved_run(
     require_handoff_id(expected_handoff_id, _WHERE_RESOLVE_CALL)
     root = Path(run_dir).expanduser().resolve()
     try:
-        return _checked_run(root, expected_handoff_id)
+        with folder_at_rest(root):
+            return _checked_run(root, expected_handoff_id)
     except (FileNotFoundError, TypeError, ValueError) as error:
         # Each check names what disagrees; every one of them is acted on the same way.
         error.add_note(

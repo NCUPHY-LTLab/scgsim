@@ -6,6 +6,7 @@ import json
 import tempfile
 from pathlib import Path
 
+from scgsim.palace.results.folder_at_rest import folder_at_rest
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.unfinished_run import (
     UnfinishedRunData,
@@ -41,8 +42,8 @@ def write_result_summary(
     Raises:
         FileExistsError: ``path`` is there already.
         FileNotFoundError: a file of the run folder is missing, or the folder ``path`` goes in is not there.
-        ValueError: the folder is of another handoff or a file in it changed, or the summary is larger than
-            ``max_bytes``; nothing is written.
+        ValueError: the folder is of another handoff, a file in it changed since the run ended or while it was
+            read, or the summary is larger than ``max_bytes``; nothing is written.
     """
     target = _checked_target(path, max_bytes)
     run = read_returned_run(
@@ -59,7 +60,8 @@ def write_run_summary(
 ) -> Path:
     """Write the summary of a run that has been read to the new file ``path``, as ``write_result_summary`` does."""
     target = _checked_target(path, max_bytes)
-    content = summary_bytes(result_summary(run))
+    with folder_at_rest(run.run_dir):
+        content = summary_bytes(result_summary(run))
     if max_bytes is not None and len(content) > max_bytes:
         raise ValueError(
             Declared("result summary", _WHERE_LIMIT).refusal(

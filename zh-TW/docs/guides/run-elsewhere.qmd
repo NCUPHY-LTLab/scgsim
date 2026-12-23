@@ -170,6 +170,8 @@ computer that ran Palace. Change it in the run folder Palace returned: fetch
 it again, or run the handoff again.
 ```
 
+請等複製完成後再讀取：讀取期間有檔案改變時，會拒絕這個資料夾。也請不要把自己的表格放進 `results/palace/`：那裡只有表頭的表格，看起來就像還沒結束的求解，計算會因此被拒絕。
+
 改過名的執行資料夾，以及旁邊沒有封存檔的資料夾，也會被拒絕。
 
 ## 讓別人執行你的模型 {#input-package}

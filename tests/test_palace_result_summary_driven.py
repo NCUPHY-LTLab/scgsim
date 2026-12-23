@@ -157,13 +157,11 @@ def test_a_log_that_changed_after_the_run_was_read_is_refused(tmp_path):
     assert not (tmp_path / "s.json").exists()
 
 
-def test_a_log_that_changes_while_the_summary_is_made_changes_nothing(
-    tmp_path, monkeypatch
-):
-    """The bytes that are compared with the receipt are the ones that are read; the log is spoiled after that."""
+def test_a_log_is_read_from_the_bytes_that_were_compared(tmp_path, monkeypatch):
+    """``driven_result()`` is called at any time after the run was read; the log is spoiled after its one read."""
     root = copied_run(ADAPTIVE_RUN, tmp_path)
     result = recorded(fixture_result(root))
-    result.write_summary(tmp_path / "before.json")
+    before = result.driven_result().adaptive_sampling
 
     def read_then_spoil(folder: Path, relative: str, entry: FileHash) -> bytes:
         content = recorded_bytes(folder, relative, entry)
@@ -171,11 +169,8 @@ def test_a_log_that_changes_while_the_summary_is_made_changes_nothing(
         return content
 
     monkeypatch.setattr(driven, "recorded_bytes", read_then_spoil)
-    result.write_summary(tmp_path / "after.json")
+    assert result.driven_result().adaptive_sampling == before
     assert (root / LOG).read_bytes() == b""
-    assert (tmp_path / "after.json").read_bytes() == (
-        tmp_path / "before.json"
-    ).read_bytes()
 
 
 def test_a_sweep_of_4_ports_and_10001_points_has_the_size_the_docs_state(tmp_path):

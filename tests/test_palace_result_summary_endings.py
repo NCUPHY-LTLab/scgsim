@@ -43,8 +43,6 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
 )
 from scgsim.palace import resolve_palace_result, write_result_summary
-from scgsim.palace.results import recorded_passes
-from scgsim.palace.results.artifacts import FileHash, recorded_bytes
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
@@ -521,30 +519,6 @@ def test_a_table_of_the_user_s_own_leaves_the_passes_as_they_are(completed, tmp_
     ).read_bytes()
     passes = json.loads((tmp_path / "after.json").read_text())["convergence"]["passes"]
     assert [item["number"] for item in passes] == [1, 2, 3, 4, 5, 6]
-
-
-def test_a_file_that_changes_while_the_summary_is_made_changes_nothing(
-    tmp_path, monkeypatch
-):
-    """Every pass file is spoiled right after its one read, as a copy that starts again would do it."""
-    run = prepared_run(tmp_path)
-    assert run_script(run) == 0, run.log
-    result = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
-    result.write_summary(tmp_path / "before.json")
-    read = []
-
-    def read_then_spoil(root: Path, relative: str, recorded: FileHash) -> bytes:
-        content = recorded_bytes(root, relative, recorded)
-        (root / relative).write_text("{}", encoding="utf-8")
-        read.append(relative)
-        return content
-
-    monkeypatch.setattr(recorded_passes, "recorded_bytes", read_then_spoil)
-    result.write_summary(tmp_path / "after.json")
-    assert f"{OUTPUT_DIR}/iteration2/palace.json" in read
-    assert (tmp_path / "after.json").read_bytes() == (
-        tmp_path / "before.json"
-    ).read_bytes()
 
 
 @pytest.mark.parametrize("change", ["changed", "removed"])
