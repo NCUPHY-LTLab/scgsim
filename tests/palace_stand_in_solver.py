@@ -25,7 +25,9 @@ the descriptors it inherited beyond its output streams before its rank has ended
 tells when it ends.  Like an MPI rank, the rank ends by itself shortly after its launcher is gone.  ``behind_wrapper`` puts it behind a shell script that starts it as a child and passes
 no signal on, as Palace's own ``palace`` wrapper does with ``prterun`` (issue 248, the stop check with real
 Palace): a signal to the solver's first process then reaches the wrapper only.  A schedule (JSON beside the
-script) sets the pass tables, the pauses, a failure after a pass, and whether it ignores SIGTERM.  It writes
+script) sets the pass tables, the pauses, a failure after a pass, and whether it ignores SIGTERM.  A test can add
+``version``, what it prints as its version, and ``keep_iterations`` false, to keep the last pass only, as Palace does
+with ``SaveAdaptIterations`` false.  It writes
 the ids of itself, the runner, its rank and its wrapper to ``pids`` in the schedule, so a test can check that
 none of them is left.
 """
@@ -59,7 +61,7 @@ RANK = "import os, signal, time\n" + (
 def main(arguments):
     arguments = [a for a in arguments if a != "-serial"]
     if arguments[:1] == ["--version"]:
-        print("Palace version: 0.18.1")
+        print("Palace version: " + SCHEDULE.get("version", "0.18.1"))
         print("Schema version: 1-7-0")
         return 0
     if arguments[:1] == ["--dry-run"]:
@@ -120,6 +122,8 @@ def main(arguments):
             time.sleep(SCHEDULE["finish_s"])
             break
         print(f"Adaptive mesh refinement (AMR) iteration {number}:", flush=True)
+        if not SCHEDULE.get("keep_iterations", True):
+            continue
         folder = results / f"iteration{number}"
         folder.mkdir()
         tables = sorted(results.glob("*.csv"))

@@ -101,7 +101,7 @@ def _verified_receipt_files(root: Path, receipt: dict[str, Any]) -> frozenset[st
     verified: set[str] = set()
     seen: set[str] = set()
     for index, entry in enumerate(output_entries):
-        relative = _verify_receipt_file_record(root, entry, f"output_files[{index}]")
+        relative = verify_receipt_file_record(root, entry, f"output_files[{index}]")
         if relative in seen:
             raise ValueError(
                 Declared("returned receipt", RETURNED_RUN_FOLDER).refusal(
@@ -119,13 +119,13 @@ def _verified_receipt_files(root: Path, receipt: dict[str, Any]) -> frozenset[st
                 "returned receipt log must be a mapping", RETURNED_RUN_FOLDER
             ).refusal(found_text(log))
         )
-    log_relative = _verify_receipt_file_record(root, log, "log")
+    log_relative = verify_receipt_file_record(root, log, "log")
     if log["present"] is True:
         verified.add(log_relative)
     return frozenset(verified)
 
 
-def _verify_receipt_file_record(root: Path, entry: Any, label: str) -> str:
+def verify_receipt_file_record(root: Path, entry: Any, label: str) -> str:
     """Check one recorded artifact, keeping absent and present files distinct."""
     if not isinstance(entry, dict):
         raise TypeError(

@@ -8,8 +8,6 @@ they are in SI units, by the same factor the results use, so the tracked frequen
 
 from __future__ import annotations
 
-from collections.abc import Collection
-from pathlib import Path
 from typing import NamedTuple
 
 from scgsim.contracts.palace_convergence import (
@@ -19,21 +17,15 @@ from scgsim.contracts.palace_convergence import (
     PassFolder,
     PlannedCriterion,
     ValueAtPass,
-    returned_passes,
-)
-from scgsim.contracts.palace_run_folder import (
-    NATIVE_METADATA_NAME,
-    OUTPUT_DIR,
-    RETURNED_RECEIPT,
 )
 from scgsim.palace.results.convergence import SolverEnd, ended_at_pass_limit
 from scgsim.palace.results.inspection_records import AmrPassSnapshot
+from scgsim.palace.results.recorded_passes import recorded_passes
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.snapshots import collect_amr_passes
 from scgsim.palace.results.tables import configured_mode_count
 from scgsim.palace.results.unfinished_run import UnfinishedRunData
-from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
-from scgsim.refusal import Declared, internal
+from scgsim.refusal import internal
 
 from .null_reasons import NullReasons
 from .records import (
@@ -49,7 +41,7 @@ from .records import (
 
 _NOT_DECLARED = "no convergence was declared for the run"
 _NO_RECEIPT = "the run folder has no record of an end, so its passes are not read"
-_FAILED = "the run failed, so no value it tracked is given"
+_NO_RECORD = "the run folder has no readable record of this pass; with save_adapt_iterations=False Palace keeps only the last"
 
 
 class _Unit(NamedTuple):
@@ -72,7 +64,7 @@ def summary_convergence(
 ) -> SummaryConvergence:
     """The declared convergence of ``run`` with its passes; a run that declared none has its passes' sizes only."""
     check, end = run.convergence, run.solver_end
-    folders = _bound_passes(run)
+    folders = _returned_passes(run)
     plan = _declared_plan(run)
     why = NullReasons()
     convergence: SummaryConvergence = {
@@ -174,44 +166,23 @@ def _threshold_factor(criterion: PlannedCriterion) -> float:
 # ---- The passes -------------------------------------------------------------------------------------------
 
 
-def _bound_passes(
+def _returned_passes(
     run: ResolvedRunData | UnfinishedRunData,
 ) -> tuple[PassFolder, ...]:
-    """The passes the run returned, each recorded by the receipt; none for a run without one.
-
-    Raises:
-        ValueError: the results folder holds a pass the receipt does not record, so nothing says it is this run's.
-    """
-    recorded = _recorded_files(run)
-    if recorded is None:
-        return ()
-    passes = returned_passes(run.run_dir / OUTPUT_DIR).passes
-    for folder in passes:
-        relative = _metadata_path(folder.path, run.run_dir)
-        if relative not in recorded:
-            raise ValueError(
-                Declared(f"result file {relative}", RETURNED_RUN_FOLDER).refusal(
-                    f"is not among the outputs {RETURNED_RECEIPT} records, so the pass is not known to be of this run"
-                )
-            )
-    return passes
-
-
-def _recorded_files(
-    run: ResolvedRunData | UnfinishedRunData,
-) -> Collection[str] | None:
-    """The returned files the receipt records, whose hashes reading the run compared; None without a receipt."""
+    """The passes the run returned, read from the files its receipt records; none for a run without a receipt."""
     if isinstance(run, ResolvedRunData):
-        return {
-            entry["path"]
-            for entry in run.returned_receipt.output_files
-            if entry.get("present") is True
-        }
-    return None if run.returned_receipt is None else run.receipt_paths
-
-
-def _metadata_path(folder: Path, root: Path) -> str:
-    return (folder / NATIVE_METADATA_NAME).relative_to(root).as_posix()
+        records, output_files = run.provenance, run.returned_receipt.output_files
+    elif run.returned_receipt is None:
+        return ()
+    else:
+        records, output_files = run.prepared, run.returned_receipt["output_files"]
+    return recorded_passes(
+        run.run_dir,
+        records.handoff_metadata["problem"],
+        records.config,
+        records.index_map,
+        output_files,
+    )
 
 
 def _passes(
@@ -219,22 +190,19 @@ def _passes(
     check: ConvergenceCheck | None,
     folders: tuple[PassFolder, ...],
 ) -> list[SummaryPass]:
-    """Every returned pass with the size of its mesh and what the criteria read there."""
+    """Every pass up to the last returned one: the size of its mesh and what the criteria read there."""
     if not folders:
         return []
+    returned = {folder.number: folder for folder in folders}
     sizes = _pass_sizes(run)
     criteria = (
         {} if check is None else {item.number: item.criteria for item in check.passes}
     )
     return [
-        _pass(
-            folder,
-            sizes.get(folder.number),
-            None
-            if isinstance(run, UnfinishedRunData)
-            else criteria.get(folder.number, ()),
-        )
-        for folder in folders
+        _pass(returned[number], sizes.get(number), criteria.get(number, ()))
+        if number in returned
+        else _pass_without_record(number)
+        for number in range(1, max(returned) + 1)
     ]
 
 
@@ -252,12 +220,24 @@ def _pass_sizes(
     return {item.pass_number: item for item in collected.passes}
 
 
+def _pass_without_record(number: int) -> SummaryPass:
+    """A pass Palace solved before a later one, of which the run folder holds nothing that can be read."""
+    why = NullReasons()
+    summary: SummaryPass = {
+        "number": number,
+        "mesh_elements": why.null("mesh_elements", _NO_RECORD),
+        "degrees_of_freedom": why.null("degrees_of_freedom", _NO_RECORD),
+        "tracked": why.null("tracked", _NO_RECORD),
+    }
+    return why.attached(summary)
+
+
 def _pass(
     folder: PassFolder,
     size: AmrPassSnapshot | None,
-    criteria: tuple[CriterionAtPass, ...] | None,
+    criteria: tuple[CriterionAtPass, ...],
 ) -> SummaryPass:
-    """One pass; ``criteria`` is None for a run that failed, whose tracked values are not given."""
+    """One returned pass."""
     why = NullReasons()
     unread = folder.identity_problem or "Palace's record of the pass does not give it"
     elements = None if size is None else size.mesh_elements
@@ -270,9 +250,7 @@ def _pass(
         "degrees_of_freedom": why.null("degrees_of_freedom", unread)
         if unknowns is None
         else unknowns,
-        "tracked": why.null("tracked", _FAILED)
-        if criteria is None
-        else [_tracked(item) for item in criteria],
+        "tracked": [_tracked(item) for item in criteria],
     }
     return why.attached(summary)
 

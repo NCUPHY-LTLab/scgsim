@@ -6,6 +6,7 @@ from it; nothing is calculated here but a change of unit.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from importlib.metadata import version
 from typing import Any, assert_never, cast
@@ -21,6 +22,7 @@ from .convergence import summary_convergence
 from .null_reasons import NullReasons
 from .physics import run_physics
 from .records import (
+    PALACE_VERSION_PATTERN,
     RESULT_SUMMARY_SCHEMA,
     Problem,
     ResultSummary,
@@ -124,9 +126,13 @@ def _palace(receipt: Mapping[str, Any] | None) -> SummaryPalace:
     binary = observed.get("runtime_binary_sha256") or observed.get(
         "announced_binary_sha256"
     )
+    printed = observed.get("native_git_tag")
     palace: SummaryPalace = {
-        "version": observed.get("native_git_tag")
-        or why.null("version", "Palace did not print one version"),
+        "version": printed
+        if printed is not None and re.search(PALACE_VERSION_PATTERN, printed)
+        else why.null(
+            "version", "Palace did not print one version that is a release or a commit"
+        ),
         "upstream_release": observed.get("supported_upstream_release")
         or why.null(
             "upstream_release", "the version is not of a release SCGSim supports"

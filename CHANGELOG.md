@@ -50,6 +50,9 @@ heading decides which number of the version rises:
   Palace had ended with an error; when the program that writes the log was
   killed, it said that Palace had been killed.
   ([#387](https://github.com/NCUPHY-LTLab/scgsim/issues/387))
+- Palace: `driven_result()` of a run with an adaptive sweep refuses a solver log
+  that changed after the run was read, instead of reading the later one.
+  ([#387](https://github.com/NCUPHY-LTLab/scgsim/issues/387))
 
 ## 4.3.2
 

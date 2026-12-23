@@ -28,7 +28,11 @@ from scgsim.contracts.palace_run_folder import (
     confined_path,
 )
 from scgsim.palace.config.driven_sweep import DrivenSweep
-from scgsim.palace.results.artifacts import checked_number, expect_mapping
+from scgsim.palace.results.artifacts import (
+    FileHash,
+    checked_number,
+    expect_mapping,
+)
 from scgsim.palace.results.driven_records import (
     AdaptiveSampling,
     DrivenSurfaceEpr,
@@ -44,6 +48,7 @@ from scgsim.palace.results.inspection_records import (
     SurfaceEprRecord,
     SurfaceMarginEprRecord,
 )
+from scgsim.palace.results.recorded_passes import require_unchanged
 from scgsim.palace.results.resolved_records import ParsedTable, ResolvedRunData
 from scgsim.palace.results.surface_readers import (
     read_surface_bindings,
@@ -278,6 +283,7 @@ def _adaptive_sampling(
     log = run.returned_receipt.log
     if log is None:
         raise ValueError(internal("a resolved run has no returned log record"))
+    require_unchanged(run.run_dir, log["path"], FileHash(log["bytes"], log["sha256"]))
     result_pass = _result_pass(run)
     logged = _logged_sampling(
         confined_path(run.run_dir, log["path"]).read_text(encoding="utf-8"), excitations

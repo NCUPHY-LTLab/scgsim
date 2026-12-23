@@ -176,14 +176,15 @@ def require_returned_records(records: HandoffRecords) -> None:
     """Refuse a record that is still the prepared one in a folder whose receipt says the run has ended.
 
     The recorder changes both beside the receipt, so one that did not change was left on the computer that ran
-    Palace when the rest was brought back.
+    Palace when the rest was brought back.  The returned file is what is missing, so it is a ``FileNotFoundError``
+    as for any other file left behind.
     """
     for relative, record, prepared in (
         (RUN_METADATA, records.run_metadata, PREPARED_RUN_STATUS),
         (RESOURCE_RECORD, records.resource_record, _PREPARED_RESOURCE_STATUS),
     ):
         if record.get("status") == prepared:
-            raise ValueError(
+            raise FileNotFoundError(
                 Declared(f"returned file {relative}", RETURNED_RUN_FOLDER).refusal(
                     f"is still the one written when the run was prepared (status {prepared!r}), and "
                     f"{RETURNED_RECEIPT} says the run has ended: bring the file back from the computer that ran "

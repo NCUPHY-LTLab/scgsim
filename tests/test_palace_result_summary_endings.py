@@ -32,6 +32,7 @@ from palace_stop_support import (
 from test_palace_pinned_palace import palace_on, pin_of, prepared
 
 from scgsim.contracts.palace_run_folder import (
+    CONVERGENCE_DECISION,
     HANDOFF_METADATA,
     MESH,
     NATIVE_METADATA,
@@ -137,12 +138,51 @@ def test_a_palace_that_ends_before_the_limit_is_told_apart(tmp_path):
     assert len(summary["convergence"]["passes"]) == 3
 
 
+def test_a_pass_palace_did_not_keep_is_listed_without_its_numbers(tmp_path):
+    """Palace without ``SaveAdaptIterations`` leaves the last of six passes: the other five are there, and say why."""
+    run = prepared_run(tmp_path, declare=False)
+    rewrite_json(
+        tmp_path / "bin" / "palace.json",
+        lambda schedule: schedule.update(keep_iterations=False),
+    )
+    assert run_script(run) == 0, run.log
+    passes = summary_of(run, tmp_path)["convergence"]["passes"]
+    assert [item["number"] for item in passes] == [1, 2, 3, 4, 5, 6]
+    assert passes[-1]["mesh_elements"] > 0
+    for item in passes[:-1]:
+        assert item["mesh_elements"] is item["degrees_of_freedom"] is None
+        assert "save_adapt_iterations=False" in item["null_reasons"]["mesh_elements"]
+
+
+@pytest.mark.parametrize(
+    ("printed", "written"),
+    [
+        ("v0.18.1-78-g0dc74cdf-dirty", "v0.18.1-78-g0dc74cdf-dirty"),
+        ("/home/alice/build/palace", None),
+        ("alice-workstation", None),
+    ],
+)
+def test_a_version_that_is_no_release_or_commit_is_not_repeated(
+    tmp_path, printed, written
+):
+    """A Palace someone built can print anything, a folder or a name too, and the file must hold neither."""
+    run = prepared_run(tmp_path)
+    rewrite_json(
+        tmp_path / "bin" / "palace.json",
+        lambda schedule: schedule.update(version=printed),
+    )
+    assert run_script(run) == 0, run.log
+    palace = summary_of(run, tmp_path)["palace"]
+    assert palace["version"] == written
+    assert ("version" in palace["null_reasons"]) == (written is None)
+
+
 # ---- Failed runs ---------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("problem", ["Electrostatic", "Eigenmode", "Driven"])
 def test_a_solver_that_fails_gives_its_exit_code_and_no_results(tmp_path, problem):
-    """Palace exits 2 in pass 2: the passes it solved are listed by size, and no number of theirs is given."""
+    """Palace exits 2 in pass 2: what the criteria read at the passes it solved is given, and no result."""
     run = prepared_run(tmp_path, problem=problem, fail_after=2)
     assert run_script(run) == 2
     summary = summary_of(run, tmp_path)
@@ -158,12 +198,20 @@ def test_a_solver_that_fails_gives_its_exit_code_and_no_results(tmp_path, proble
         },
     }
     no_results(summary, "the run failed")
-    passes = summary["convergence"]["passes"]
-    assert [(item["number"], item["tracked"]) for item in passes] == [
-        (1, None),
-        (2, None),
-    ]
-    assert passes[0]["mesh_elements"] == 500
+    convergence = summary["convergence"]
+    assert [item["number"] for item in convergence["passes"]] == [1, 2]
+    names = [item["name"] for item in convergence["criteria"]]
+    for item in convergence["passes"]:
+        assert [read["criterion"] for read in item["tracked"]] == names
+        assert all(
+            value["value"] is not None
+            for read in item["tracked"]
+            for value in read["values"]
+        )
+    if problem == "Electrostatic":
+        first = convergence["passes"][0]["tracked"][0]["values"][0]
+        assert (first["name"], first["value"]) == ("C[pad][pad]", 1e-13)
+    assert convergence["passes"][0]["mesh_elements"] == 500
 
 
 def test_a_solver_killed_from_outside_is_failed(tmp_path):
@@ -422,6 +470,57 @@ def test_a_changed_file_of_a_failed_run_is_refused_too(failed, tmp_path, changed
     finally:
         path.write_bytes(original)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_changed_decision_of_a_failed_run_is_refused(failed, tmp_path):
+    """The receipt records the runner's decision apart from the outputs; it is held to its hash all the same."""
+    path = failed.root / CONVERGENCE_DECISION
+    original = path.read_bytes()
+    path.write_bytes(original + b"\n")
+    try:
+        with pytest.raises(ValueError, match="palace_convergence_decision.json"):
+            write_result_summary(
+                failed.root, tmp_path / "s.json", expected_handoff_id=failed.handoff_id
+            )
+    finally:
+        path.write_bytes(original)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_table_added_to_a_recorded_pass_is_refused(tmp_path):
+    """Pass 1 returned no error indicator; one brought in from another run would let a criterion hold."""
+    run = prepared_run(tmp_path, fail_after=2)
+    table = "error-indicators.csv"
+    (tmp_path / "solve" / "pass1" / table).rename(tmp_path / table)
+    assert run_script(run) == 2
+    shutil.copyfile(tmp_path / table, run.root / OUTPUT_DIR / "iteration1" / table)
+    with pytest.raises(ValueError, match=f"iteration1/{table}"):
+        summary_of(run, tmp_path)
+
+
+@pytest.mark.parametrize("change", ["changed", "removed"])
+def test_a_pass_that_changed_after_the_run_was_read_is_refused(
+    completed, tmp_path, change
+):
+    """The result was read before the change; its summary reads the passes again and does not mix the two."""
+    result = resolve_palace_result(
+        completed.root, expected_handoff_id=completed.handoff_id
+    )
+    path = completed.root / OUTPUT_DIR / "iteration2" / "palace.json"
+    original = path.read_bytes()
+    if change == "removed":
+        path.unlink()
+    else:
+        path.write_bytes(original.replace(b'"MeshElements": 1', b'"MeshElements": 2'))
+    try:
+        with pytest.raises(
+            (FileNotFoundError, ValueError), match="iteration2/palace.json"
+        ):
+            result.write_summary(tmp_path / "s.json")
+    finally:
+        path.write_bytes(original)
+    assert list(tmp_path.iterdir()) == []
+    result.write_summary(tmp_path / "s.json")
 
 
 def test_another_handoff_s_folder_is_refused(failed, tmp_path):

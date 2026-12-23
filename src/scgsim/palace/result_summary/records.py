@@ -35,6 +35,10 @@ ResultSummaryVersion = Literal["scgsim.palace.result-summary.v1"]
 RESULT_SUMMARY_SCHEMA: Final[ResultSummaryVersion] = "scgsim.palace.result-summary.v1"
 
 Sha256 = Annotated[str, Pattern("^[0-9a-f]{64}$")]
+PALACE_VERSION_PATTERN: Final = (
+    r"^(v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+-g[0-9a-f]{7,40})?|[0-9a-f]{7,40})(-dirty)?$"
+)
+"""A release number, a commit, or a commit after a release, as ``git describe`` writes them and Palace prints them."""
 Count = Annotated[int, Minimum(0)]
 Positive = Annotated[float, ExclusiveMinimum(0)]
 NonNegative = Annotated[float, Minimum(0)]
@@ -127,7 +131,13 @@ class SummarySource(_Nullable):
 class SummaryPalace(_Nullable):
     """The Palace the run script found, as it was recorded before the solve."""
 
-    version: Annotated[str | None, Doc("What Palace printed as its version.")]
+    version: Annotated[
+        str | None,
+        Pattern(PALACE_VERSION_PATTERN),
+        Doc(
+            "The release number or commit Palace printed as its version; null when it printed anything else."
+        ),
+    ]
     upstream_release: Annotated[
         str | None,
         Doc("The Palace release that version is, when SCGSim recognizes it."),
@@ -241,7 +251,7 @@ class SummaryPass(_Nullable):
     tracked: Annotated[
         list[TrackedCriterion] | None,
         Doc(
-            "What each declared criterion read, in the order of criteria; null for a failed run."
+            "What each declared criterion read, in the order of criteria; null for a pass without a record."
         ),
     ]
 

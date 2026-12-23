@@ -31,8 +31,7 @@ FREE_TEXTS = {
     "input_scgsim_version",
     "explanation",
     "null_reasons",
-    # What Palace prints as its version, and the release SCGSim knows it by.
-    "version",
+    # The Palace release SCGSim knows the version by.
     "upstream_release",
     # Names the user gave in the layout and the plan, or SCGSim made of them.
     "name",

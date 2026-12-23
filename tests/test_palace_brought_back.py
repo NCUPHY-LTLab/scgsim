@@ -117,7 +117,7 @@ def test_a_file_left_behind_is_named(ran, tmp_path, missing):
     folder = brought_back(
         ran.root, ran.prepared, tmp_path / "here", left_behind={missing}
     )
-    with pytest.raises((FileNotFoundError, ValueError)) as refusal:
+    with pytest.raises(FileNotFoundError) as refusal:
         resolve_palace_result(folder, expected_handoff_id=ran.run.handoff_id)
     assert missing in str(refusal.value)
 
@@ -135,7 +135,7 @@ def test_the_files_of_a_declared_convergence_are_needed_too(tmp_path, problem):
         folder = brought_back(
             run.root, prepared, tmp_path / f"here{number}", left_behind={missing}
         )
-        with pytest.raises((FileNotFoundError, ValueError)) as refusal:
+        with pytest.raises(FileNotFoundError) as refusal:
             resolve_palace_result(folder, expected_handoff_id=run.handoff_id)
         assert missing in str(refusal.value)
 
@@ -171,11 +171,13 @@ def test_a_failed_run_brought_back_has_a_summary(tmp_path):
         folder, tmp_path / "s.json", expected_handoff_id=run.handoff_id
     )
     assert read_summary(path, tmp_path)["run"]["status"] == "failed"
-    for number, missing in enumerate((RUN_METADATA, RESOURCE_RECORD, LOG)):
+    for number, missing in enumerate(
+        (RUN_METADATA, RESOURCE_RECORD, LOG, CONVERGENCE_DECISION)
+    ):
         partial = brought_back(
             run.root, prepared, tmp_path / f"partial{number}", left_behind={missing}
         )
-        with pytest.raises((FileNotFoundError, ValueError)) as refusal:
+        with pytest.raises(FileNotFoundError) as refusal:
             write_result_summary(
                 partial, tmp_path / "none.json", expected_handoff_id=run.handoff_id
             )

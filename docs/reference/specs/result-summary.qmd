@@ -139,7 +139,14 @@ file without spaces and line breaks.
 
 A JSON Schema of the format comes with the package:
 [`result-summary.schema.json`](https://github.com/NCUPHY-LTLab/scgsim/blob/v{{< var version >}}/src/scgsim/palace/result_summary/result-summary.schema.json).
-A website can check a file with it before showing it.
+A website can check a file with it before showing it. The schema checks the
+type and the range of each field. It does not check the rules between fields:
+that each null has a reason, and that a run that did not complete has no
+`physics`.
+
+The file is complete when `write_summary` returns. A program that watches the
+folder can see it earlier on a file system without hard links, such as exFAT,
+so tell it the path after the call.
 
 ## The top level {#top-level}
 
@@ -179,7 +186,7 @@ are `null` for a run that ended before that check.
 
 | Field | Meaning |
 |---|---|
-| `version` | The version Palace prints |
+| `version` | The version Palace printed: a release number or a commit, such as `0.18.1`. It is `null` when a Palace you built prints anything else, which could hold a path or a name. |
 | `upstream_release` | The Palace release this version is; `null` for a version SCGSim does not support |
 | `executable_sha256` | The SHA-256 of the program the script started: Palace's launcher script or the Palace program |
 | `binary_sha256` | The SHA-256 of the Palace program that solves; `null` when a launcher script did not name one it could be read from |
@@ -263,9 +270,10 @@ run is a number whose change nobody checked
 
 : {tbl-colwidths="[39,61]"}
 
-For a run that is `not_recorded`, `verdict` and `stop_reason` are `null` and
-`passes` is empty: without a record of the end, nothing shows that the passes in
-the folder are the run's.
+For a run that is `not_recorded`, `stop_reason` is `null` and `passes` is empty:
+without a record of the end, nothing shows that the passes in the folder are the
+run's. `verdict` is then `null` if you declared a convergence, and
+`not_declared` if you did not.
 
 ### `criteria` {#criteria}
 
@@ -287,9 +295,13 @@ the folder are the run's.
 | `number` | 1 is the solve on the prepared mesh; each later pass has a finer one |
 | `mesh_elements` | The mesh elements |
 | `degrees_of_freedom` | The unknowns Palace solved for, the DOFs of the report |
-| `tracked` | One entry per criterion, so none when you declared none; `null` for a run that failed |
+| `tracked` | One entry per criterion, so none when you declared none. A failed run has it too, for each pass it returned. |
 
 : {tbl-colwidths="[26,74]"}
+
+The list has every pass up to the last one the run returned. With
+`save_adapt_iterations=False` Palace keeps only the last pass, so the three
+other fields of each earlier one are `null`, with that reason.
 
 Each entry of `tracked` has the name of the `criterion`, whether it `holds` at
 this pass, and its `values`. A value has a `name` such as `C[pad][pad]`, the

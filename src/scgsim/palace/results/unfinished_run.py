@@ -35,6 +35,7 @@ from scgsim.palace.results.handoff_records import (
 from scgsim.palace.results.inspection import (
     failure_diagnosis,
     validate_inspection_receipt,
+    verify_receipt_file_record,
 )
 from scgsim.palace.results.inspection_records import PalaceFailureDiagnosis
 from scgsim.palace.results.receipt_contract import validate_returned_state_agreement
@@ -58,7 +59,6 @@ class UnfinishedRunData:
     run_dir: Path
     prepared: HandoffRecords
     returned_receipt: dict[str, Any] | None
-    receipt_paths: frozenset[str]
     failure: PalaceFailureDiagnosis | None
     convergence_plan: ConvergencePlan | None
     convergence: ConvergenceCheck | None
@@ -102,13 +102,16 @@ def _checked_unfinished_run(
     receipt_paths = validate_inspection_receipt(
         root, prepared.handoff_metadata, receipt
     )
+    if receipt is not None and receipt.get("convergence_decision") is not None:
+        verify_receipt_file_record(
+            root, receipt["convergence_decision"], "convergence_decision"
+        )
     check_handoff_files(root, prepared)
     plan = read_plan(root, prepared.handoff_metadata, prepared.problem)
     return UnfinishedRunData(
         run_dir=root,
         prepared=prepared,
         returned_receipt=receipt,
-        receipt_paths=receipt_paths,
         failure=failure_diagnosis(root, receipt, receipt_paths),
         convergence_plan=plan,
         convergence=None

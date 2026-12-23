@@ -342,7 +342,7 @@
           "additionalProperties": {"type": "string"},
           "minProperties": 1
         },
-        "version": {"description": "What Palace printed as its version.", "type": ["string", "null"]},
+        "version": {"description": "The release number or commit Palace printed as its version; null when it printed anything else.", "type": ["string", "null"], "pattern": "^(v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9]+-g[0-9a-f]{7,40})?|[0-9a-f]{7,40})(-dirty)?$"},
         "upstream_release": {"description": "The Palace release that version is, when SCGSim recognizes it.", "type": ["string", "null"]},
         "executable_sha256": {"description": "The program the run script started: Palace's wrapper or its binary.", "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
         "binary_sha256": {"description": "The Palace binary that solves.", "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"}
@@ -364,7 +364,7 @@
         "mesh_elements": {"description": "The mesh elements.", "type": ["integer", "null"], "minimum": 0},
         "degrees_of_freedom": {"description": "The unknowns Palace solved for.", "type": ["integer", "null"], "minimum": 0},
         "tracked": {
-          "description": "What each declared criterion read, in the order of criteria; null for a failed run.",
+          "description": "What each declared criterion read, in the order of criteria; null for a pass without a record.",
           "type": ["array", "null"],
           "items": {"$ref": "#/$defs/TrackedCriterion"}
         }

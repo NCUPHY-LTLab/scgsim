@@ -144,6 +144,17 @@ def test_a_sweep_that_did_not_converge_gives_no_s_parameters_and_says_which_port
     assert summary["benchmark"]["solve_time_second"] > 0
 
 
+def test_a_log_that_changed_after_the_run_was_read_is_refused(tmp_path):
+    """Only the log says how an adaptive sweep converged, so a later log is not read in place of the returned one."""
+    root = copied_run(ADAPTIVE_RUN, tmp_path)
+    result = recorded(fixture_result(root))
+    with (root / LOG).open("a", encoding="utf-8") as log:
+        log.write("\n")
+    with pytest.raises(ValueError, match="changed after"):
+        result.write_summary(tmp_path / "s.json")
+    assert not (tmp_path / "s.json").exists()
+
+
 def test_a_sweep_of_4_ports_and_10001_points_has_the_size_the_docs_state(tmp_path):
     """The reference states it so that a page can set its limit: 16 entries, each two numbers, at 10,001 points."""
     summary = summary_of(ADAPTIVE_RUN, tmp_path)

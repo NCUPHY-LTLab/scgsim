@@ -114,7 +114,9 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 - **名稱。** 端子、埠、Net 與表面使用你的版圖與 plan 裡的名稱。沒有任何文字寫出電腦、使用者或執行資料夾以外的資料夾。如果版圖裡有需要保密的名稱，它會出現在檔案裡。
 - **版本。** `schema` 是格式的名稱。欄位的意義改變時，結尾的數字會增加，所以程式遇到不認得的 `schema` 時應該拒絕。
 
-套件附有這個格式的 JSON Schema：[`result-summary.schema.json`](https://github.com/NCUPHY-LTLab/scgsim/blob/v{{< var version >}}/src/scgsim/palace/result_summary/result-summary.schema.json)。網站可以在顯示之前用它檢查檔案。
+套件附有這個格式的 JSON Schema：[`result-summary.schema.json`](https://github.com/NCUPHY-LTLab/scgsim/blob/v{{< var version >}}/src/scgsim/palace/result_summary/result-summary.schema.json)。網站可以在顯示之前用它檢查檔案。Schema 檢查每個欄位的型別與範圍，不檢查欄位之間的規則：每個 null 都有原因，以及沒有完成的計算沒有 `physics`。
+
+`write_summary` 返回時，檔案已經完整。在不支援硬連結的檔案系統（例如 exFAT）上，監看資料夾的程式可能更早看到它，所以請在呼叫返回之後再把路徑交給那個程式。
 
 ## 最上層 {#top-level}
 
@@ -152,7 +154,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 | 欄位 | 意義 |
 |---|---|
-| `version` | Palace 印出的版本 |
+| `version` | Palace 印出的版本：版本號或 commit，例如 `0.18.1`。自行編譯的 Palace 印出其他文字時是 `null`，因為那可能含有路徑或名稱。 |
 | `upstream_release` | 這個版本對應的 Palace 發行版；SCGSim 不支援的版本是 `null` |
 | `executable_sha256` | 腳本啟動的程式的 SHA-256：Palace 的啟動腳本，或 Palace 程式本身 |
 | `binary_sha256` | 實際求解的 Palace 程式的 SHA-256；啟動腳本沒有指出可以讀取的程式時是 `null` |
@@ -228,7 +230,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 : {tbl-colwidths="[39,61]"}
 
-`not_recorded` 的計算，`verdict` 與 `stop_reason` 是 `null`，`passes` 是空的：沒有結束的紀錄，就無法證明資料夾裡的回合屬於這次計算。
+`not_recorded` 的計算，`stop_reason` 是 `null`，`passes` 是空的：沒有結束的紀錄，就無法證明資料夾裡的回合屬於這次計算。這時如果宣告過收斂條件，`verdict` 是 `null`；沒有宣告過，則是 `not_declared`。
 
 ### `criteria` {#criteria}
 
@@ -250,9 +252,11 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `number` | 1 是在準備好的網格上求解；之後每個回合的網格更細 |
 | `mesh_elements` | 網格元素的數量 |
 | `degrees_of_freedom` | Palace 求解的未知數數量，也就是報表上的 DOFs |
-| `tracked` | 每個條件一筆，所以沒有宣告條件時是空的；失敗的計算是 `null` |
+| `tracked` | 每個條件一筆，所以沒有宣告條件時是空的。失敗的計算也有，每個帶回的回合各有一份。 |
 
 : {tbl-colwidths="[26,74]"}
+
+清單列出直到最後一個帶回的回合為止的每個回合。使用 `save_adapt_iterations=False` 時，Palace 只保留最後一個回合，所以更早的回合，其他三個欄位都是 `null`，並附上這個原因。
 
 `tracked` 的每一筆有條件的名稱 `criterion`、它在這個回合是否成立 `holds`，以及它的 `values`。每個數值有名稱 `name`（例如 `C[pad][pad]`）、數值本身 `value`、拿來和門檻比較的 `measured`，以及是否成立 `holds`。比較變化的條件，第 1 個回合的 `measured` 是 `null`，因為前面沒有回合。對 `s_matrix`，`value` 是整段掃頻中最大的幅值，`measured` 是所有頻率中最大的變化。
 
