@@ -21,6 +21,7 @@ from scgsim.contracts.palace_run_folder import (
     OUTPUT_DIR,
     RECORDER,
     RETURNED_RECEIPT,
+    RUN_LOCK,
     RUN_METADATA,
     RUNTIME_COMPATIBILITY,
     PalacePin,
@@ -256,21 +257,29 @@ def _compatibility_probe(config_schema: str, execution: ExecutionSettings) -> st
     )
 
 
+_LOCK_DESCRIPTOR = 187
+"""A number a setup command is unlikely to use: taking over 9 would let go of a lock that one holds there."""
 _IN_USE_EXIT_CODE = 75
-"""What ``flock`` is told to exit with when another run has the lock; any other failure of it is a lock not to be had."""
+"""What ``flock`` is told to exit with when another run has the lock."""
 _ONE_RUN_AT_A_TIME = (
-    f"{{ exec 9>>{HANDOFF_METADATA}; }} 2>/dev/null",
-    f"flock --nonblock --conflict-exit-code {_IN_USE_EXIT_CODE} 9 2>/dev/null",
-    f'[[ $? -ne {_IN_USE_EXIT_CODE} ]] || {{ echo "another run, or a Palace that a stopped run left behind, is using '
-    "$SCGSIM_RUN_DIR, so Palace was not started and no file was changed. Wait until it ends, or prepare another run folder."
-    '" >&2; exit 2; }',
+    f"{{ exec {_LOCK_DESCRIPTOR}>>{RUN_LOCK}; }} || {{ echo "
+    f'"cannot write {RUN_LOCK} in $SCGSIM_RUN_DIR, so Palace was not started" >&2; exit 2; }}',
+    f"flock --nonblock --conflict-exit-code {_IN_USE_EXIT_CODE} {_LOCK_DESCRIPTOR} 2>/dev/null",
+    "case $? in",
+    "  0) ;;",
+    f'  {_IN_USE_EXIT_CODE}) echo "another run, or a Palace that a stopped run left behind, is using $SCGSIM_RUN_DIR, '
+    'so Palace was not started and no file was changed. Wait until it ends, or prepare another run folder." >&2; '
+    "exit 2 ;;",
+    '  *) echo "this computer or file system has no flock, so another run of $SCGSIM_RUN_DIR would not be noticed" '
+    ">&2 ;;",
+    "esac",
 )
 """Refuse a second run of the run folder while the first one is running: both would write the same files.
 
-The lock is on a file the folder has, opened to append and never written.  It ends with the last process that holds
-it, so a job that Slurm killed leaves none behind.  It comes after the setup commands, so that nothing they leave
-running holds it, and before anything of the first run is removed.  Where ``flock`` is missing or the file system has
-no locks the script goes on, as it cannot tell.
+The lock ends with the last process that holds it, so a job that Slurm killed leaves none behind.  It comes after the
+setup commands, so that nothing they leave running holds it, and before anything of the first run is removed.  A lock
+file that cannot be written ends the script: the receipt goes into the same folder.  Where ``flock`` is missing or
+the file system has no locks the script says so and goes on, because it would otherwise run nowhere there.
 """
 
 

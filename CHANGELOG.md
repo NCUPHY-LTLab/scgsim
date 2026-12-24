@@ -40,13 +40,15 @@ heading decides which number of the version rises:
   ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
 - Palace: a run started in a run folder where another one is still going on, such
   as a job submitted twice, now stops with exit code 2 before it changes a file
-  or starts Palace. Until now, both wrote the same files, and the node check could
-  count the ranks of one for the other.
+  or starts Palace. The run script holds a lock on a new empty file,
+  `metadata/palace_run.lock`, while it runs. Until now, both wrote the same
+  files, and the node check could count the ranks of one for the other.
   [One run at a time](https://ncuphy-ltlab.github.io/scgsim/v4.5.0/docs/reference/specs/execution-profiles.html#one-run-at-a-time)
   ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
 - The programs every Palace run folder carries changed: `metadata/node_check.py`
-  as described above; in `metadata/record_palace_return.py` and
-  `metadata/run_palace_until_converged.py` only a comment did.
+  as described above; `metadata/record_palace_return.py` and
+  `metadata/run_palace_until_converged.py` only in the list of the run folder's
+  files that each carries.
   ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
 
 ## 4.4.0

@@ -28,6 +28,7 @@ outputs from here.  A path is relative to the run folder, in POSIX form::
     results/palace/                     OUTPUT_DIR: what Palace writes, see ``PalaceProblem``
     metadata/palace_convergence_decision.json  CONVERGENCE_DECISION, written by the runner during the solve
     metadata/palace_returned_run_receipt.json  RETURNED_RECEIPT, written by the recorder after the solve
+    metadata/palace_run.lock            RUN_LOCK, the empty file the run script locks while it runs
     metadata/palace_field_manifest.json  FIELD_MANIFEST, written by the recorder when the config saves fields
 
 The receipt recorder (``scgsim.palace.run.returned_receipt``), the convergence runner
@@ -102,6 +103,9 @@ NODE_CHECK_PROBES = "metadata/node_check_probes"
 """The folder each rank writes its measurement in during the node check; the check removes it once it has read
 it, so only ``NODE_CHECK_RECORD`` stays."""
 RETURNED_RECEIPT = "metadata/palace_returned_run_receipt.json"
+RUN_LOCK = "metadata/palace_run.lock"
+"""The empty file the run script holds a lock on while it runs, so that a second run of the folder is refused.  The
+file stays after the run; the lock does not."""
 FIELD_MANIFEST = "metadata/palace_field_manifest.json"
 """The recorder's record of the ParaView field files Palace saved (``scgsim.contracts.palace_field_manifest``)."""
 RUNTIME_COMPATIBILITY = "metadata/palace_runtime_compatibility.json"
