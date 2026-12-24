@@ -173,25 +173,30 @@ def test_a_run_folder_whose_lock_cannot_be_written_is_refused(tmp_path, options)
 
 
 @pytest.mark.parametrize(
-    ("error", "exit_code", "said"),
+    ("call", "error", "exit_code", "said"),
     [
-        (errno.ENOSYS, 0, "the file system has no locks"),
-        (errno.ENOLCK, 0, "the file system has no locks"),
-        (errno.EIO, 2, "could not be locked"),
-        (errno.EBADF, 2, "could not be locked"),
+        ("fcntl.flock", errno.ENOSYS, 0, "the file system has no locks"),
+        ("fcntl.flock", errno.ENOLCK, 0, "the file system has no locks"),
+        ("fcntl.flock", errno.EIO, 2, "could not be locked"),
+        ("fcntl.flock", errno.EBADF, 2, "could not be locked"),
+        ("os.stat", errno.ESTALE, 2, "could not be locked"),
+        ("os.fstat", errno.EIO, 2, "could not be locked"),
     ],
 )
 def test_only_a_file_system_without_locks_lets_a_run_go_on_without_one(
-    tmp_path, error, exit_code, said
+    tmp_path, call, error, exit_code, said
 ):
     """Any other failure may hide a run that is going on, so nothing is removed or started."""
     run = prepared_run(tmp_path)
     python = run.python / "python3"
     failing = (
-        "import fcntl, runpy, sys\n"
-        "def flock(*_):\n"
-        f"    raise OSError({error}, 'the lock failed')\n"
-        "fcntl.flock = flock\n"
+        "import fcntl, os, runpy, sys\n"
+        f"real = {call}\n"
+        "def fails(file, *rest, **options):\n"
+        f"    if file == 0 or str(file).endswith('{RUN_LOCK}'):\n"
+        f"        raise OSError({error}, 'the call failed')\n"
+        "    return real(file, *rest, **options)\n"
+        f"{call} = fails\n"
         "sys.argv = sys.argv[1:]\n"
         "runpy.run_path(sys.argv[0], run_name='__main__')\n"
     )

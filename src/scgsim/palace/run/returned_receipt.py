@@ -162,10 +162,10 @@ def _run_lock_refusal(root: Path) -> str | None:
     """
     import fcntl  # noqa: PLC0415 -- Windows has none, where this module is imported but no run script runs.
 
-    if not _run_lock_is_the_input(root):
-        _say_unlocked(root, "this Bash or python3 cannot hold a lock")
-        return None
     try:
+        if not _run_lock_is_the_input(root):
+            _say_unlocked(root, "this Bash or python3 cannot hold a lock")
+            return None
         fcntl.flock(_STANDARD_INPUT, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         return (
@@ -183,11 +183,16 @@ def _run_lock_is_the_input(root: Path) -> bool:
     """Whether the script's open ``RUN_LOCK`` arrived as the standard input.
 
     A ``python3`` that starts another one passes the standard input on, and closes any other file it was given.
+    An error of the file system is the caller's to refuse: it does not say that no lock can be held.
     """
     try:
-        return os.path.samestat(os.fstat(_STANDARD_INPUT), os.stat(root / RUN_LOCK))
-    except OSError:
-        return False
+        given, lock = os.fstat(_STANDARD_INPUT), os.stat(root / RUN_LOCK)
+    except OSError as error:
+        # The script gave no input, or made no lock file.
+        if error.errno in {errno.EBADF, errno.ENOENT}:
+            return False
+        raise
+    return os.path.samestat(given, lock)
 
 
 def _say_unlocked(root: Path, reason: str) -> None:

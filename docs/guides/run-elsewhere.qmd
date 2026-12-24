@@ -242,11 +242,12 @@ elsewhere:
 3. Wait for the run to end. Under Slurm, `sbatch` returns as soon as the job
    is queued; the run has ended when the job has, and
    `metadata/palace_returned_run_receipt.json` then records how it ended. A
-   run folder takes one run at a time: a job submitted twice by mistake
-   [stops at once](../reference/specs/execution-profiles.qmd#one-run-at-a-time)
-   with exit code 2, and the first one goes on. The job that stopped says so
-   in its own log and writes no receipt. The receipt in the folder is another
-   job's, which its `job_identity` names.
+   run folder takes
+   [one run at a time](../reference/specs/execution-profiles.qmd#one-run-at-a-time).
+   If you submit it twice by mistake, cancel the second job: one that starts
+   while the first is running stops with exit code 2, says so in its own log and
+   writes no receipt, but one that starts later runs again and replaces the
+   first result. The receipt's `job_identity` names the job the results are of.
 4. [Bring the result back](#bring-back), into the folder the run was prepared
    in.
 

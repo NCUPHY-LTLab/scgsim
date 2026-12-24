@@ -39,8 +39,8 @@ heading decides which number of the version rises:
   lack of memory looked like a bad node.
   ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
 - Palace: a run started in a run folder where another one is still going on, such
-  as a job submitted twice, now stops with exit code 2 before it changes a file
-  or starts Palace. The run script holds a lock on a new empty file,
+  as a job submitted twice, now stops with exit code 2 after its setup commands,
+  before it changes a file or starts Palace. The run script holds a lock on a new empty file,
   `metadata/palace_run.lock`, while it runs. Until now, both wrote the same
   files, and the node check could count the ranks of one for the other.
   [One run at a time](https://ncuphy-ltlab.github.io/scgsim/v4.5.0/docs/reference/specs/execution-profiles.html#one-run-at-a-time)

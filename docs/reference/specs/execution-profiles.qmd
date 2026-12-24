@@ -157,10 +157,11 @@ only, [pin it](#expected-palace).
 Two runs of one run folder would write the same files, and neither could be
 trusted. So a script that finds another run going on in its folder, such as a
 job submitted twice, stops with exit code 2 after its setup commands, before it
-changes a file or starts Palace. Submit it again once the first run and the
-programs it started have ended, also when that run was killed. Jobs that run
-side by side each take a run folder of their own, from their own
-`prepare_handoff()`.
+changes a file or starts Palace. What a setup command itself writes in the
+folder is up to you. Submit it again once the first run and the programs it
+started have ended, also when that run was killed: the new run replaces the
+results of the earlier one. Jobs that run side by side each take a run folder of
+their own, from their own `prepare_handoff()`.
 
 While it runs, the script holds a lock on `metadata/palace_run.lock`, an empty
 file it creates and leaves there. Where the file system has no locks, or the
