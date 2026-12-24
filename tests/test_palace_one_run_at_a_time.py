@@ -124,7 +124,24 @@ def test_a_run_starts_where_few_files_may_be_open(tmp_path, open_files, locked):
     )
     completed = run_once_more(run, f"ulimit -Sn {open_files}")
     assert completed.returncode == 0, completed.stderr
-    assert ("this Bash cannot hold a lock" in completed.stderr) == (not locked)
+    assert ("cannot hold a lock" in completed.stderr) == (not locked)
+
+
+def test_a_python3_that_starts_another_one_takes_the_lock_too(tmp_path):
+    """Such a launcher closes the files it was given, except the standard ones."""
+    run = prepared_run(tmp_path)
+    (run.python / "python3").write_text(
+        f"#!{sys.executable} -IS\n"
+        "import subprocess, sys\n"
+        "command = [sys.executable, '-I', '-S', *sys.argv[1:]]\n"
+        "sys.exit(subprocess.call(command))\n"
+    )
+    completed = run_once_more(run)
+    assert completed.returncode == 0, completed.stderr
+    assert "cannot hold a lock" not in completed.stderr
+    with (run.root / RUN_LOCK).open("ab") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert run_once_more(run).returncode == 2
 
 
 def test_a_run_folder_whose_lock_cannot_be_written_is_refused(tmp_path):

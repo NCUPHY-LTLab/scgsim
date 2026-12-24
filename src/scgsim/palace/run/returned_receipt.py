@@ -122,16 +122,11 @@ def _check_record_and_inputs(argv: list[str]) -> int:
         description="Check that the run folder holds its handoff's record and inputs before Palace starts.",
     )
     parser.add_argument("run_dir", type=Path, help="The run folder of the handoff.")
-    parser.add_argument(
-        "--lock-descriptor", type=int, help=f"The {RUN_LOCK} the script has open."
-    )
-    args = parser.parse_args(argv)
-    root = args.run_dir.expanduser().resolve()
-    if args.lock_descriptor is not None:
-        refusal = _run_lock_refusal(root, args.lock_descriptor)
-        if refusal is not None:
-            print(refusal, file=sys.stderr)
-            return 2
+    root = parser.parse_args(argv).run_dir.expanduser().resolve()
+    refusal = _run_lock_refusal(root)
+    if refusal is not None:
+        print(refusal, file=sys.stderr)
+        return 2
     problem = _resource_record_problem(root)
     if problem is not None:
         print(
@@ -152,22 +147,26 @@ def _check_record_and_inputs(argv: list[str]) -> int:
     return 0
 
 
+_STANDARD_INPUT = 0
 _NO_LOCKS = {errno.ENOLCK, errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOTSUP}
 """How a file system says that it has no locks.  NFS says ``ENOLCK`` when its lock service cannot be reached or has
 none to give, and says it to every run."""
 
 
-def _run_lock_refusal(root: Path, descriptor: int) -> str | None:
+def _run_lock_refusal(root: Path) -> str | None:
     """Take the lock of the run folder, or say why this run must not go on: two runs would write the same files.
 
     The lock is on ``RUN_LOCK`` as the script opened it.  So it outlasts this process, through the solve and the
     receipt, and ends with the last process that has the file open: a job that Slurm killed leaves none behind.
-    Where the file system has no locks the run goes on, because it would otherwise run nowhere there.
+    Where no lock can be had the run says so and goes on, because it would otherwise run nowhere there.
     """
     import fcntl  # noqa: PLC0415 -- Windows has none, where this module is imported but no run script runs.
 
+    if not _run_lock_is_the_input(root):
+        _say_unlocked(root, "this Bash or python3 cannot hold a lock")
+        return None
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(_STANDARD_INPUT, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         return (
             f"another run, or a Palace that a stopped run left behind, is using {root}, so Palace was not started "
@@ -176,11 +175,27 @@ def _run_lock_refusal(root: Path, descriptor: int) -> str | None:
     except OSError as error:
         if error.errno not in _NO_LOCKS:
             return f"{RUN_LOCK} in {root} could not be locked ({error}), so Palace was not started."
-        print(
-            f"the file system has no locks ({error}), so another run of {root} would not be noticed",
-            file=sys.stderr,
-        )
+        _say_unlocked(root, f"the file system has no locks ({error})")
     return None
+
+
+def _run_lock_is_the_input(root: Path) -> bool:
+    """Whether the script's open ``RUN_LOCK`` arrived as the standard input.
+
+    A ``python3`` that starts another one passes the standard input on, and closes any other file it was given.
+    """
+    try:
+        return os.path.samestat(os.fstat(_STANDARD_INPUT), os.stat(root / RUN_LOCK))
+    except OSError:
+        return False
+
+
+def _say_unlocked(root: Path, reason: str) -> None:
+    """Say in the run's log that nothing keeps a second run out of the folder."""
+    print(
+        f"{reason}, so another run of {root} would not be noticed",
+        file=sys.stderr,
+    )
 
 
 def _resource_record_problem(root: Path) -> str | None:
