@@ -38,9 +38,11 @@ heading decides which number of the version rises:
   log also says how much memory a rank needs. A rank that Slurm had ended for
   lack of memory looked like a bad node.
   ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
-- Palace: when two jobs ran from one run folder at the same time, against the
-  documentation, the node check could count the ranks of one for the other. Each
-  job now counts only its own. One run folder still takes one job at a time.
+- Palace: a run started in a run folder where another one is still going on, such
+  as a job submitted twice, now stops with exit code 2 before it changes a file
+  or starts Palace. Until now, both wrote the same files, and the node check could
+  count the ranks of one for the other.
+  [One run at a time](https://ncuphy-ltlab.github.io/scgsim/v4.5.0/docs/reference/specs/execution-profiles.html#one-run-at-a-time)
   ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
 - The programs every Palace run folder carries changed: `metadata/node_check.py`
   as described above; in `metadata/record_palace_return.py` and

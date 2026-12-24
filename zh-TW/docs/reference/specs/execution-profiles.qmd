@@ -86,12 +86,18 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 []{#palace-identity}腳本也會記錄它遇到的是哪個 Palace，這些都是只記錄、不被任何檢查要求的事實：Palace 對 `--version` 印出的版本標記，以及給它的執行檔的 SHA-256。`command_style="binary"` 時，那個執行檔就是 binary，也會記下檔名。Palace 的 wrapper 在執行命令前會先印出它，即 `>> <binary> --version`，腳本會記下那個 binary 的檔名與 SHA-256。這是 wrapper 自己的陳述：SCGSim 不監看實際執行的是哪個行程；wrapper 沒有指出唯一一個存在的檔案時，就不記錄 binary。記錄在 `metadata/palace_runtime_compatibility.json`；取出的 Electrostatic 結果以 `provenance["runtime_identity"]` 帶著它。如果只接受某一份 Palace，請[指定它](#expected-palace)。
 
+## 一次只能有一個執行 {#one-run-at-a-time}
+
+同一個執行資料夾同時執行兩次，會寫進相同的檔案，兩次的結果都不可信。所以腳本發現資料夾裡有另一次執行還在進行時（例如同一個作業提交了兩次），會在設定命令之後、改動任何檔案或啟動 Palace 之前，以代碼 2 停下。等前一次執行結束後再提交即可，前一次是被強制結束的也一樣。要同時執行的作業，請各自用 `prepare_handoff()` 準備自己的執行資料夾。
+
+腳本用資料夾裡一個檔案的鎖（`flock`）判斷有沒有另一次執行。電腦沒有這個命令時（例如 macOS），或檔案系統不會把鎖傳給其他電腦時，腳本看不到另一次執行，會繼續往下執行；這時請自己避免重複執行。
+
 ## 腳本的結束代碼 {#exit-codes}
 
 | 結束代碼 | 發生什麼 | 收據 |
 |---|---|---|
 | 0 | 執行完成。 | `status="completed"` |
-| 2 | 執行資料夾不完整、資源紀錄缺少或屬於另一次執行、腳本、旁邊的輔助程式或某個輸入檔不是準備這次執行時的那一份、某個設定命令失敗，或從輸入套件準備的執行遇到 [PETSc 選項檔](#package-petsc)。Palace 沒有啟動。 | 沒有 |
+| 2 | 另一次執行[正在使用這個執行資料夾](#one-run-at-a-time)、執行資料夾不完整、資源紀錄缺少或屬於另一次執行、腳本、旁邊的輔助程式或某個輸入檔不是準備這次執行時的那一份、某個設定命令失敗，或從輸入套件準備的執行遇到 [PETSc 選項檔](#package-petsc)。Palace 沒有啟動。 | 沒有 |
 | 3 | [節點檢查](#node-check)不通過。Palace 沒有啟動。 | `execution_stage="node_check"` |
 | 3 | Palace 沒有回報錯誤就結束，但執行不完整：缺少某個輸出檔，或某個輸入在 Palace 執行期間改變。 | `execution_stage="solver"` |
 | 4 | 找到的 Palace 不是 [`expected_palace`](#expected-palace) 指定的那一份。沒有求解。 | `execution_stage="config_compatibility"` |
@@ -154,12 +160,11 @@ SCGSim 本身不需要這樣指定：交接 ID 已經涵蓋準備它的 SCGSim �
 它在設定命令、執行資料夾的檢查和清除前一次的輸出之後執行，在 dry run 之前。啟動 Palace 的啟動器（`srun`，或你設定的 `launcher`）會在每個 rank 上各啟動一次 `metadata/node_check.py`，所以每個 rank 量到的，正是 Palace 的 rank 會拿到的節點、核與綁定。以上面的 `slurm-multi-node` 例子，腳本執行
 
 ```sh
-NODE_CHECK_PROBES="metadata/node_check_probes/${SLURM_JOB_ID:-manual}"
-mkdir -p "$NODE_CHECK_PROBES"
+mkdir -p metadata/node_check_probes
 NODE_CHECK_START=$(( $(date +%s) + 25 ))
-timeout 120 srun python3 metadata/node_check.py probe "$NODE_CHECK_PROBES" "$NODE_CHECK_START"
+timeout 120 srun python3 metadata/node_check.py probe metadata/node_check_probes "$NODE_CHECK_START"
 NODE_CHECK_LAUNCH_EXIT=$?
-python3 metadata/node_check.py judge "$(pwd)" --probes "$NODE_CHECK_PROBES" --ranks 64 --cores-per-rank 1 --slowdown-limit 3.0 --launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"
+python3 metadata/node_check.py judge "$(pwd)" --ranks 64 --cores-per-rank 1 --slowdown-limit 3.0 --launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"
 ```
 
 每個 rank 記錄自己的節點、rank 編號，以及可以使用的邏輯 CPU。到了共同的開始時間（啟動後 25 秒，讓每個 rank 都已啟動），所有 rank 同時量一段 1500 萬次的單核純 Python 迴圈，10 秒後再量 512 MiB 緩衝區的四次複製；這段時間每個 rank 用掉略多於 1 GiB。請用 `mem` 或 `mem_per_cpu` 為每個 rank 至少要這麼多記憶體：在 Slurm 會強制執行記憶體上限的叢集上，超過的 rank 會被 Slurm 結束，檢查就因為缺少這個 rank 而不通過。在單一節點的 Slurm 上，4 個 rank 要 `"mem": "4G"` 時就這樣不通過，要 `"5G"` 時通過。啟動器最多執行 120 秒，到時還沒回報的 rank 就算缺少。符合下列任一條，檢查就不通過：
@@ -212,7 +217,7 @@ handoff = sim.prepare_handoff(
 python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" -np "$PALACE_PROCESSES" -nt "$PALACE_THREADS" "$PALACE_CONFIG" 2>&1 | tee -a "$PALACE_LOG"
 ```
 
-在 Slurm 上，`--` 之後的命令是 `srun` 那一行，記錄檔由 Slurm 寫出。收斂時被停止的工作仍以完成結束，腳本以 0 結束，雖然求解器被停止時的結束代碼不是 0。一個執行資料夾一次只執行一次：同一資料夾執行兩次會寫進同一個結果資料夾，兩者都不可信。同時執行的工作，各自使用自己的 `prepare_handoff()` 產生的執行資料夾。執行器如何監看並停止 Palace，見[內部實作](../../contribute/internals/report-records.qmd#convergence-runner)。
+在 Slurm 上，`--` 之後的命令是 `srun` 那一行，記錄檔由 Slurm 寫出。收斂時被停止的工作仍以完成結束，腳本以 0 結束，雖然求解器被停止時的結束代碼不是 0。執行器如何監看並停止 Palace，見[內部實作](../../contribute/internals/report-records.qmd#convergence-runner)。
 
 `slurm-single-node` 已在 Slurm 上以收斂宣告執行過；以 `scancel` 結束的工作不留收據，所以結果讀取會拒絕它的資料夾。`slurm-multi-node` 走同一條路徑，但尚未在多於一個節點上執行過。
 

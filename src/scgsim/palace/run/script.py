@@ -85,6 +85,7 @@ def render_script(
     lines.extend(_run_lines(execution, mesh=mesh))
     if from_input_package:
         lines.extend(_NO_PETSC_OPTIONS)
+    lines.extend(_ONE_RUN_AT_A_TIME)
     # After the setup commands, which may put a newer ``python3`` on ``PATH``; still before Palace starts.
     lines.append(_RUN_FOLDER_CHECK)
     lines.extend(_pinned_executable_lines(execution.expected_palace))
@@ -253,6 +254,24 @@ def _compatibility_probe(config_schema: str, execution: ExecutionSettings) -> st
         '"$PALACE_RUNTIME_COMPATIBILITY" "$PALACE_CONFIG" '
         f"--config-schema {shlex.quote(config_schema)}{pinned}"
     )
+
+
+_IN_USE_EXIT_CODE = 75
+"""What ``flock`` is told to exit with when another run has the lock; any other failure of it is a lock not to be had."""
+_ONE_RUN_AT_A_TIME = (
+    f"{{ exec 9>>{HANDOFF_METADATA}; }} 2>/dev/null",
+    f"flock --nonblock --conflict-exit-code {_IN_USE_EXIT_CODE} 9 2>/dev/null",
+    f'[[ $? -ne {_IN_USE_EXIT_CODE} ]] || {{ echo "another run, or a Palace that a stopped run left behind, is using '
+    "$SCGSIM_RUN_DIR, so Palace was not started and no file was changed. Wait until it ends, or prepare another run folder."
+    '" >&2; exit 2; }',
+)
+"""Refuse a second run of the run folder while the first one is running: both would write the same files.
+
+The lock is on a file the folder has, opened to append and never written.  It ends with the last process that holds
+it, so a job that Slurm killed leaves none behind.  It comes after the setup commands, so that nothing they leave
+running holds it, and before anything of the first run is removed.  Where ``flock`` is missing or the file system has
+no locks the script goes on, as it cannot tell.
+"""
 
 
 _RUN_FOLDER_CHECK = f'python3 {RECORDER} check-record-and-inputs "$(pwd)" || exit 2'
@@ -424,20 +443,19 @@ def _node_check_lines(
         [
             f"timeout {LAUNCH_TIMEOUT_S}",
             *_launcher(execution),
-            f'python3 {NODE_CHECK_SCRIPT} probe "$NODE_CHECK_PROBES"',
+            f"python3 {NODE_CHECK_SCRIPT} probe {NODE_CHECK_PROBES}",
             '"$NODE_CHECK_START"',
         ]
     )
     judge = (
-        f'python3 {NODE_CHECK_SCRIPT} judge "$(pwd)" --probes "$NODE_CHECK_PROBES" '
+        f'python3 {NODE_CHECK_SCRIPT} judge "$(pwd)" '
         f"--ranks {positive_int(resources.get('ntasks'), 'resources.ntasks')} "
         f"--cores-per-rank {positive_int(resources.get('cpus_per_task'), 'resources.cpus_per_task')} "
         f"--slowdown-limit {setting['slowdown_limit']!r} "
         '--launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"'
     )
     return [
-        f'NODE_CHECK_PROBES="{NODE_CHECK_PROBES}/${{SLURM_JOB_ID:-manual}}"',
-        'mkdir -p "$NODE_CHECK_PROBES"',
+        f"mkdir -p {NODE_CHECK_PROBES}",
         f"NODE_CHECK_START=$(( $(date +%s) + {START_DELAY_S} ))",
         probe,
         "NODE_CHECK_LAUNCH_EXIT=$?",

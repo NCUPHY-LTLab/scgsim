@@ -241,7 +241,10 @@ elsewhere:
    described under [what the solver computer needs](#prepare-the-solver-host).
 3. Wait for the run to end. Under Slurm, `sbatch` returns as soon as the job
    is queued; the run has ended when the job has, and
-   `metadata/palace_returned_run_receipt.json` then records how it ended.
+   `metadata/palace_returned_run_receipt.json` then records how it ended. A
+   run folder takes one run at a time: a job submitted twice by mistake
+   [stops at once](../reference/specs/execution-profiles.qmd#one-run-at-a-time)
+   with exit code 2, and the first one goes on.
 4. [Bring the result back](#bring-back), into the folder the run was prepared
    in.
 

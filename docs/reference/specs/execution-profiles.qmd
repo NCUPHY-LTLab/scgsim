@@ -152,12 +152,26 @@ is `metadata/palace_runtime_compatibility.json`; a detached Electrostatic
 result carries it as `provenance["runtime_identity"]`. To accept one Palace
 only, [pin it](#expected-palace).
 
+## One run at a time {#one-run-at-a-time}
+
+Two runs of one run folder would write the same files, and neither could be
+trusted. So a script that finds another run going on in its folder, such as a
+job submitted twice, stops with exit code 2 after its setup commands, before it
+changes a file or starts Palace. Submit it again once the first run has ended, also when that run was
+killed. Jobs that run side by side each take a run folder of their own, from
+their own `prepare_handoff()`.
+
+The script finds the other run by a lock (`flock`) on a file of the folder.
+Where the command is missing, as on macOS, or the file system does not pass
+locks on between computers, it cannot see the other run and goes on: there,
+take care of it yourself.
+
 ## The exit codes of the script {#exit-codes}
 
 | Exit code | What happened | Receipt |
 |---|---|---|
 | 0 | The run completed. | `status="completed"` |
-| 2 | The run folder is incomplete, its resource record is missing or another run's, the script, a program beside it or an input is not the one the run was prepared with, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
+| 2 | Another run is [using the run folder](#one-run-at-a-time), the folder is incomplete, its resource record is missing or another run's, the script, a program beside it or an input is not the one the run was prepared with, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
 | 3 | The [node check](#node-check) failed. Palace was not started. | `execution_stage="node_check"` |
 | 3 | Palace ended without an error, but the run is not complete: an output file is missing, or an input changed while Palace ran. | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |
@@ -264,12 +278,11 @@ per rank, so each rank measures the node, the cores and the binding Palace's
 rank would get. For the `slurm-multi-node` example above the script runs
 
 ```sh
-NODE_CHECK_PROBES="metadata/node_check_probes/${SLURM_JOB_ID:-manual}"
-mkdir -p "$NODE_CHECK_PROBES"
+mkdir -p metadata/node_check_probes
 NODE_CHECK_START=$(( $(date +%s) + 25 ))
-timeout 120 srun python3 metadata/node_check.py probe "$NODE_CHECK_PROBES" "$NODE_CHECK_START"
+timeout 120 srun python3 metadata/node_check.py probe metadata/node_check_probes "$NODE_CHECK_START"
 NODE_CHECK_LAUNCH_EXIT=$?
-python3 metadata/node_check.py judge "$(pwd)" --probes "$NODE_CHECK_PROBES" --ranks 64 --cores-per-rank 1 --slowdown-limit 3.0 --launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"
+python3 metadata/node_check.py judge "$(pwd)" --ranks 64 --cores-per-rank 1 --slowdown-limit 3.0 --launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"
 ```
 
 Each rank records its node, its rank number and the logical CPUs it may run
@@ -391,10 +404,7 @@ python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" 
 
 On Slurm the command after `--` is the `srun` line, and Slurm writes the log. A job stopped at
 convergence still ends as completed, and the script exits 0, although the
-solver itself exited non-zero when it was stopped. Run a run folder once at a
-time: two runs of one folder would write one results folder, and neither could
-be trusted. Jobs that run side by side each take a run folder of their own,
-from their own `prepare_handoff()`. How the runner watches and stops Palace is
+solver itself exited non-zero when it was stopped. How the runner watches and stops Palace is
 in [the internals](../../contribute/internals/report-records.qmd#convergence-runner).
 
 `slurm-single-node` has been run under Slurm with a declaration; a job ended

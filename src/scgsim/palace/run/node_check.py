@@ -8,18 +8,18 @@ whole job running to its limit, so the check costs about half a minute to save t
 With the check on, the run script runs it after the setup commands, the check of the run folder and the cleanup,
 and before Palace's dry run, through the copy of this module in the run folder (``NODE_CHECK_SCRIPT``)::
 
-    timeout 120 srun python3 metadata/node_check.py probe metadata/node_check_probes/<job> <start>
-    python3 metadata/node_check.py judge <run folder> --probes metadata/node_check_probes/<job> --ranks N \\
-        --cores-per-rank C --slowdown-limit L --launch-exit-code <the launcher's exit code>
+    timeout 120 srun python3 metadata/node_check.py probe metadata/node_check_probes <start>
+    python3 metadata/node_check.py judge <run folder> --ranks N --cores-per-rank C --slowdown-limit L \\
+        --launch-exit-code <the launcher's exit code>
 
 ``probe`` runs once per rank, started by the launcher the solver is started by (``srun`` unless the handoff
 names another), so each rank measures the node, the cores and the binding the solver's rank would get.  It
 records the rank's host, its rank number and the logical CPUs it may run on, then waits for ``<start>``, a time the
 script sets ``START_DELAY_S`` ahead so that every rank has started by then.  From that moment each rank times,
 in the same slots as every other rank, a single-core pure-Python loop and then copies of a memory buffer; it
-writes what it found into the job's folder in ``NODE_CHECK_PROBES``.
+writes what it found into ``NODE_CHECK_PROBES``.
 
-``judge`` reads every measurement in the job's folder and fails the check when
+``judge`` reads every rank's measurement and fails the check when
 
 1. the ranks that reported are not the job's ``N`` ranks: one is missing (it hung past the timeout, or did not
    start) or a rank number is reported twice or not at all;
@@ -203,7 +203,6 @@ def _judge(argv: list[str]) -> int:
     """Judge the ranks' measurements, write the record, remove the measurements and say the verdict."""
     parser = argparse.ArgumentParser(description="Judge the node check of a run.")
     parser.add_argument("run_dir", type=Path, help="The run folder of the handoff.")
-    parser.add_argument("--probes", required=True, help="Where this job's ranks wrote.")
     parser.add_argument("--ranks", type=int, required=True)
     parser.add_argument("--cores-per-rank", type=int, required=True)
     parser.add_argument("--slowdown-limit", type=float, required=True)
@@ -214,7 +213,7 @@ def _judge(argv: list[str]) -> int:
     if not is_slowdown_limit(args.slowdown_limit):
         parser.error("--slowdown-limit must be a finite number more than 1")
     root = args.run_dir.expanduser().resolve()
-    probes, unreadable = _read_probes(root / args.probes)
+    probes, unreadable = _read_probes(root / NODE_CHECK_PROBES)
     record = node_check_record(
         probes,
         expected_ranks=args.ranks,
