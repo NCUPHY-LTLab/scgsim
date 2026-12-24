@@ -98,7 +98,9 @@ def test_a_rank_that_did_not_report_fails_the_check():
         "no measurement from rank 2",
     ]
     assert record["failing_hosts"] == []
-    assert verdict_lines(record)[-1] == (
+    lines = verdict_lines(record)
+    assert any("each rank needs a little more than 1 GiB" in line for line in lines)
+    assert lines[-1] == (
         "node check failed (no host named): Palace was not started; see metadata/node_check.json"
     )
 
@@ -223,7 +225,7 @@ def test_slow_nodes_are_found_until_they_are_most_of_the_job(
 
 
 def test_the_slow_half_of_one_node_is_found():
-    """``node_check=True`` on one node whose second processor is slow: its 8 ranks fail, the first 8 do not."""
+    """A job on one node whose second processor is slow: its 8 ranks fail, the first 8 do not."""
     probes = job_of_nodes((16, 1))
     for probe in probes[8:]:
         probe["memory_s"] *= 26
@@ -448,7 +450,7 @@ def handoff(tmp_path, profile="slurm-multi-node", resources=None, **options):
             "slurm-single-node",
             {"nodes": 1, "ntasks": 4, "cpus_per_task": 2},
             None,
-            (False, "profile", None),
+            (True, "profile", 3.0),
         ),
         ("slurm-multi-node", MULTI_NODE, None, (True, "profile", 3.0)),
         (
@@ -457,13 +459,19 @@ def handoff(tmp_path, profile="slurm-multi-node", resources=None, **options):
             True,
             (True, "caller", 3.0),
         ),
+        (
+            "slurm-single-node",
+            {"nodes": 1, "ntasks": 4, "cpus_per_task": 2},
+            False,
+            (False, "caller", None),
+        ),
         ("slurm-multi-node", MULTI_NODE, False, (False, "caller", None)),
     ],
 )
 def test_the_profile_decides_unless_the_caller_does(
     tmp_path, profile, resources, requested, expected
 ):
-    """On by default for several nodes only; either way the handoff records the setting and who chose it."""
+    """On by default under Slurm, on one node as on several; either way the handoff records the setting and who chose it."""
     plan = handoff(tmp_path, profile, resources, node_check=requested)
     enabled, decided_by, limit = expected
     setting = {"enabled": enabled, "decided_by": decided_by, "slowdown_limit": limit}

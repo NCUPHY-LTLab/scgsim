@@ -327,7 +327,11 @@ def test_a_job_out_of_memory_gives_the_solver_s_code(tmp_path):
     """Slurm's own line in the log names the cause; the code is what the solve ended with."""
     killed = "slurmstepd: error: Detected 1 oom_kill event in StepId=4242.0"
     run = prepared_run(
-        tmp_path, profile="slurm-single-node", fail_after=2, logs=[killed] * 6
+        tmp_path,
+        profile="slurm-single-node",
+        node_check=False,
+        fail_after=2,
+        logs=[killed] * 6,
     )
     assert run_script(run) == 2
     assert failure_of(summary_of(run, tmp_path)) == ("out_of_memory", 2)

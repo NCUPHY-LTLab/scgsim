@@ -125,9 +125,9 @@ The rules behind the table:
 
 ## The check of the nodes {#node-check}
 
-With `slurm-multi-node`, the script checks the nodes the job was given before
-Palace starts. One slow node can keep a whole job running until its time
-limit, and the check takes about half a minute. Every Palace process of the
+Under Slurm, on one node or several, the script checks the nodes the job was
+given before Palace starts. One slow node can keep a whole job running until its
+time limit, and the check takes about half a minute. Every Palace process of the
 job (a rank) runs a short measurement on its node at the same moment: it
 checks that it has at least its `cpus_per_task` CPUs, shared with no other
 rank, and times a short calculation and a memory copy. The check fails when a
@@ -139,7 +139,10 @@ the ratio of the numbers of ranks.
 
 The ranks are compared with one another, so a pass does not prove that every
 node is fast. The check can miss slow nodes when fewer than a quarter of the
-ranks are healthy, and it passes when all nodes are equally slow. Put the same
+ranks are healthy, and it passes when all ranks are equally slow, such as those
+of a job on one node that is slow as a whole. To notice that, compare the
+medians in `metadata/node_check.json` with those of an earlier job with as many
+ranks on the same kind of node. In a job of several nodes, put the same
 number of ranks on every node: otherwise slow copies are found later, or not
 at all when most of the ranks are on the slow node. The
 [reference](../reference/specs/execution-profiles.qmd#node-check) has the
@@ -163,9 +166,12 @@ handoff = sim.prepare_handoff(
 )
 ```
 
+Each rank needs a little more than 1 GiB of memory for a moment during the
+check. If the job requests less, such as `"mem": "4G"` for 4 ranks, Slurm can end
+a rank and the check fails: request more, or switch the check off.
+
 `node_check=False` switches the check off, and the run records that it was
-off. `node_check=True` switches it on for `slurm-single-node`. Each rank uses
-about 1 GiB of memory for a moment during the check. The
+off. The
 [execution profiles reference](../reference/specs/execution-profiles.qmd#node-check)
 lists everything the check records.
 

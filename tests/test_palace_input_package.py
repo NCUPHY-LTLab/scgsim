@@ -425,6 +425,7 @@ def test_the_script_of_a_package_gives_palace_no_petsc_option(
         if profile == "direct-local"
         else {"nodes": 1, "ntasks": 1, "cpus_per_task": 1, "launcher": ("env",)},
         "setup_commands": ("export PETSC_OPTIONS_YAML='eps_tol: 1'",),
+        "node_check": False,
     }
     home = tmp_path / "home"
     home.mkdir()

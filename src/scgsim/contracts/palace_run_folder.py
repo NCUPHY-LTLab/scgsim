@@ -379,7 +379,7 @@ class _ReceiptFields(TypedDict):
 
 NodeCheckDecider = Literal["profile", "caller"]
 """Who turned the node check on or off: ``profile`` when ``prepare_handoff`` was given no ``node_check`` and the
-profile's default holds (on for ``slurm-multi-node``, off otherwise), ``caller`` when it was given one."""
+profile's default holds, ``caller`` when it was given one."""
 
 
 class NodeCheckSetting(TypedDict):

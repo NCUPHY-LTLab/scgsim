@@ -22,9 +22,9 @@ WHERE_HANDOFF_CALL = "the call to prepare_handoff"
 """Where a refused setting is set right."""
 
 HandoffProfile = Literal["direct-local", "slurm-single-node", "slurm-multi-node"]
-_NODE_CHECKED_PROFILES = {"slurm-multi-node"}
-"""The profiles whose script checks the nodes unless the caller says otherwise: a job of several nodes, where
-one bad node holds the whole job to its time limit."""
+_NODE_CHECKED_PROFILES = {"slurm-single-node", "slurm-multi-node"}
+"""The profiles whose script checks the nodes unless the caller says otherwise: every job of a cluster, where a
+bad node, or a bad half of the job's one node, is paid for until the job's time limit."""
 
 _NOT_SBATCH_OPTIONS = {
     "launcher",

@@ -86,10 +86,12 @@ PALACE_THREADS=1
 timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 ```
 
+with the [node check](#node-check) before the solve.
+
 **`slurm-multi-node`**:
 `resources={"nodes": 2, "ntasks": 64, "cpus_per_task": 1, "mem_per_cpu": "4G"}`
 gives the same script with `#SBATCH --nodes=2`, `--ntasks=64` and
-`--mem-per-cpu=4G`, and the [node check](#node-check) before the solve.
+`--mem-per-cpu=4G`.
 
 Every other key of `resources` becomes an `#SBATCH` line, as `time` does here,
 sorted by name, so the order you give them in changes neither the script nor
@@ -119,7 +121,7 @@ list for one with options, such as `"launcher": ["srun", "--mpi=pmix"]`.
 - **The launcher has to start `ntasks` processes.** SCGSim cannot tell that from
   its words: without `srun`, `["env", "NAME=value"]` starts Palace as one process.
   The [node check](#node-check) counts the processes and stops such a job before
-  the solve; on `slurm-single-node`, turn it on with `node_check=True`.
+  the solve.
 
 `OMP_NUM_THREADS` is `cpus_per_task` unless you give `threads`. The executable,
 launcher and setup commands must suit the target host; SCGSim does not guess an
@@ -128,7 +130,7 @@ MPI setup.
 Before the solve, each script runs Palace with `--dry-run` on the copied
 `config.json`; if Palace refuses it, nothing is solved and the receipt records
 why ([details](palace-electrostatic-sgb.qmd#electrostatic-calls)). On
-`slurm-multi-node` the node check runs first.
+the Slurm profiles the node check runs first.
 
 []{#palace-identity}The script also records which Palace it met, as facts no
 check requires: the version tag Palace prints for `--version`, and the
@@ -238,12 +240,14 @@ hash, on the computer that prepares the handoff.
 
 ## The node check {#node-check}
 
-On `slurm-multi-node`, the script checks every rank's node before Palace
+On both Slurm profiles, the script checks every rank's node before Palace
 starts, and stops the job if one is not as allocated or is far slower than the
 others. One bad node can hold a whole job to its time limit: a node has been
-seen whose memory copies ran 26 times slower than its neighbours', with its
-cores, its single-core speed and its network normal. The check takes about
-half a minute.
+seen where the ranks on its second processor copied memory 26 times slower
+than the others, with its cores, its single-core speed and its network normal.
+A job on such a node alone fails the check too when it has ranks on both
+processors, since those on the first are healthy. The check takes about half a
+minute.
 
 It runs after the setup commands, the check of the run folder and the removal of
 an earlier run's outputs, and before the dry run. The launcher that starts
@@ -263,7 +267,11 @@ Each rank records its node, its rank number and the logical CPUs it may run
 on. At
 the common start, 25 s after the launch so that every rank has started, all
 ranks time a single-core pure-Python loop of 15 million turns, and 10 s later
-four copies of a 512 MiB buffer; a rank holds about 1 GiB for that moment.
+four copies of a 512 MiB buffer; a rank holds a little more than 1 GiB for that
+moment. Request at least that much per rank with `mem` or `mem_per_cpu`: where
+Slurm enforces the request, it ends a rank that goes over it, and the check
+fails for the missing rank. Under Slurm on one node, 4 ranks failed so with
+`"mem": "4G"` and passed with `"5G"`.
 The launcher has 120 s; a rank that has not reported by then is missing. The
 check fails when
 
@@ -299,10 +307,11 @@ The check compares the ranks of one job with one another, so it needs healthy
 ones among them. With the same number of ranks on every node, it finds slow
 nodes as long as at least a quarter of the ranks are healthy, such as one slow
 node of two. When fewer are healthy, the reference can be the time of a slow
-rank, and other slow ranks can pass. When all ranks are equally slow, as in a
-job on one slow node, the check passes. To see either, compare `median_cpu_s` and
-`median_memory_s` in `metadata/node_check.json` with those of an earlier job
-with as many ranks per node on the same kind of node.
+rank, and other slow ranks can pass. When all ranks are equally slow, the check
+passes. On `slurm-single-node` this is the case to look for: a node that is slow
+as a whole has no healthy rank to be held against. To see either, compare
+`median_cpu_s` and `median_memory_s` in `metadata/node_check.json` with those of
+an earlier job with as many ranks per node on the same kind of node.
 
 The counts are the job's allocation, `ntasks` and `cpus_per_task`, also when
 you set `threads` or `processes`. A rank with more logical CPUs than
@@ -339,7 +348,7 @@ lost or changed. A check switched off is recorded in both as
 
 | `node_check=` | `direct-local` | `slurm-single-node` | `slurm-multi-node` |
 |---|---|---|---|
-| not given (`None`) | off | off | on |
+| not given (`None`) | off | on | on |
 | `True` | refused | on | on |
 | `False` | off | off | off |
 

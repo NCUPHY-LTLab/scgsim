@@ -16,6 +16,32 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.5.0
+
+### Added
+
+- Palace: a Slurm job on one node now checks its node before Palace starts, as
+  a job on several nodes does. `profile="slurm-single-node"` no longer needs
+  `node_check=True`; `node_check=False` switches the check off, and the run
+  records that. The check takes about half a minute. Each rank needs a little
+  more than 1 GiB of memory for it: a job that requested less, such as
+  `"mem": "4G"` for 4 ranks, can now stop at the check with exit code 3. Request
+  more memory for it, or switch the check off. A run folder prepared with an
+  earlier version keeps the setting it was prepared with.
+  [The check of the nodes](https://ncuphy-ltlab.github.io/scgsim/v4.5.0/docs/guides/run-elsewhere.html#node-check)
+  ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
+
+### Fixed
+
+- Palace: when a rank is missing, the node check's lines in the job's log also
+  say how much memory a rank needs. A rank that Slurm had ended for lack of
+  memory looked like a bad node.
+  ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
+- The programs every Palace run folder carries changed: `metadata/node_check.py`
+  prints the line above; in `metadata/record_palace_return.py` and
+  `metadata/run_palace_until_converged.py` only a comment did.
+  ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
+
 ## 4.4.0
 
 ### Added
