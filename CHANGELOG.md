@@ -45,6 +45,10 @@ heading decides which number of the version rises:
   files, and the node check could count the ranks of one for the other.
   [One run at a time](https://ncuphy-ltlab.github.io/scgsim/v4.5.0/docs/reference/specs/execution-profiles.html#one-run-at-a-time)
   ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
+- Palace: a run whose folder holds files of an earlier run that cannot be
+  removed now stops with exit code 2. Until now it went on, and could read them
+  as its own.
+  ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
 - The programs every Palace run folder carries changed: `metadata/node_check.py`
   and `metadata/record_palace_return.py` as described above, the second by
   taking the lock in its first step, and `metadata/run_palace_until_converged.py`

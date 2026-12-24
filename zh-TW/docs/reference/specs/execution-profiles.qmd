@@ -88,7 +88,7 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 ## 一次只能有一個執行 {#one-run-at-a-time}
 
-同一個執行資料夾同時執行兩次，會寫進相同的檔案，兩次的結果都不可信。所以腳本發現資料夾裡有另一次執行還在進行時（例如同一個作業提交了兩次），會在設定命令之後、改動任何檔案或啟動 Palace 之前，以代碼 2 停下。等前一次執行結束後再提交即可，前一次是被強制結束的也一樣。要同時執行的作業，請各自用 `prepare_handoff()` 準備自己的執行資料夾。
+同一個執行資料夾同時執行兩次，會寫進相同的檔案，兩次的結果都不可信。所以腳本發現資料夾裡有另一次執行還在進行時（例如同一個作業提交了兩次），會在設定命令之後、改動任何檔案或啟動 Palace 之前，以代碼 2 停下。等前一次執行和它啟動的程式都結束後再提交即可，前一次是被強制結束的也一樣。要同時執行的作業，請各自用 `prepare_handoff()` 準備自己的執行資料夾。
 
 執行期間，腳本會鎖住 `metadata/palace_run.lock`；這是它建立的空檔案，執行結束後會留著。檔案系統沒有鎖可用，或電腦上的 Bash 或 `python3` 無法持有鎖時（例如 macOS 內建的 Bash），腳本會在輸出中說明，然後繼續執行。檔案系統的鎖若只在同一台電腦內有效，腳本不會察覺。遇到這些情況，請自己確保同時只有一次執行。
 
@@ -97,7 +97,7 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 | 結束代碼 | 發生什麼 | 收據 |
 |---|---|---|
 | 0 | 執行完成。 | `status="completed"` |
-| 2 | 另一次執行[正在使用這個執行資料夾](#one-run-at-a-time)、執行資料夾不完整、資源紀錄缺少或屬於另一次執行、腳本、旁邊的輔助程式或某個輸入檔不是準備這次執行時的那一份、某個設定命令失敗，或從輸入套件準備的執行遇到 [PETSc 選項檔](#package-petsc)。Palace 沒有啟動。 | 沒有 |
+| 2 | 另一次執行[正在使用這個執行資料夾](#one-run-at-a-time)、執行資料夾不完整、前一次執行的檔案無法刪除、資源紀錄缺少或屬於另一次執行、腳本、旁邊的輔助程式或某個輸入檔不是準備這次執行時的那一份、某個設定命令失敗，或從輸入套件準備的執行遇到 [PETSc 選項檔](#package-petsc)。Palace 沒有啟動。 | 沒有 |
 | 3 | [節點檢查](#node-check)不通過。Palace 沒有啟動。 | `execution_stage="node_check"` |
 | 3 | Palace 沒有回報錯誤就結束，但執行不完整：缺少某個輸出檔，或某個輸入在 Palace 執行期間改變。 | `execution_stage="solver"` |
 | 4 | 找到的 Palace 不是 [`expected_palace`](#expected-palace) 指定的那一份。沒有求解。 | `execution_stage="config_compatibility"` |

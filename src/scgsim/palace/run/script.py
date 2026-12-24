@@ -295,14 +295,14 @@ def _script_start_lines(
     """Check the files of the run folder and go there, where the setup commands start.
 
     ``programs`` are the files of the run folder the script starts beside Palace.  Bash can take options from its
-    environment (``SHELLOPTS``, ``BASHOPTS``), so the ones that would end the script at a failure it records, or
-    change its redirections and file patterns, are turned off first.
+    environment (``SHELLOPTS``, ``BASHOPTS``), so the ones that would end the script at a failure it records or
+    reports, or change its redirections and file patterns, are turned off first.
     """
     return [
         "#!/usr/bin/env bash",
         *directives,
         "",
-        "set +efC -u",
+        "set +efC +o posix -u",
         "shopt -u failglob nullglob",
         *run_directory_lines,
         *(
@@ -369,19 +369,24 @@ def _own_programs_lines(programs: Sequence[str]) -> list[str]:
 def _cleanup_lines(
     profile: str, *, convergence_declared: bool, node_check: bool
 ) -> list[str]:
-    """Remove the earlier run's outputs; they come after the check of the run folder, so a refused folder keeps them."""
+    """Remove the earlier run's outputs; they come after the check of the run folder, so a refused folder keeps them.
+
+    One that stays could be read as this run's, such as an earlier job's measurements by the node check, so the script
+    stops when a file cannot be removed.
+    """
+    files = [
+        RETURNED_RECEIPT,
+        *([CONVERGENCE_DECISION] if convergence_declared else []),
+        *([NODE_CHECK_RECORD] if node_check else []),
+        RUNTIME_COMPATIBILITY,
+        *([solver_log("*")] if profile == "direct-local" else []),
+    ]
+    folders = [*([NODE_CHECK_PROBES] if node_check else []), OUTPUT_DIR]
     return [
-        f"rm -f {RETURNED_RECEIPT}",
-        *([f"rm -f {CONVERGENCE_DECISION}"] if convergence_declared else []),
-        *(
-            [f"rm -f {NODE_CHECK_RECORD}", f"rm -rf {NODE_CHECK_PROBES}"]
-            if node_check
-            else []
-        ),
-        f"rm -f {RUNTIME_COMPATIBILITY}",
-        *([f"rm -f {solver_log('*')}"] if profile == "direct-local" else []),
-        f"rm -rf {OUTPUT_DIR}",
-        f"mkdir -p {LOGS_DIR} {OUTPUT_DIR}",
+        f"{{ rm -f {' '.join(files)} && rm -rf {' '.join(folders)} && "
+        f"mkdir -p {LOGS_DIR} {' '.join(folders)}; }} || {{ echo "
+        '"the files of an earlier run in $SCGSIM_RUN_DIR could not be removed, so Palace was not started" >&2; '
+        "exit 2; }",
     ]
 
 
@@ -456,7 +461,6 @@ def _node_check_lines(
         '--launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"'
     )
     return [
-        f"mkdir -p {NODE_CHECK_PROBES}",
         f"NODE_CHECK_START=$(( $(date +%s) + {START_DELAY_S} ))",
         probe,
         "NODE_CHECK_LAUNCH_EXIT=$?",

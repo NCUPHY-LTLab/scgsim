@@ -157,22 +157,24 @@ only, [pin it](#expected-palace).
 Two runs of one run folder would write the same files, and neither could be
 trusted. So a script that finds another run going on in its folder, such as a
 job submitted twice, stops with exit code 2 after its setup commands, before it
-changes a file or starts Palace. Submit it again once the first run has ended, also when that run was
-killed. Jobs that run side by side each take a run folder of their own, from
-their own `prepare_handoff()`.
+changes a file or starts Palace. Submit it again once the first run and the
+programs it started have ended, also when that run was killed. Jobs that run
+side by side each take a run folder of their own, from their own
+`prepare_handoff()`.
 
 While it runs, the script holds a lock on `metadata/palace_run.lock`, an empty
 file it creates and leaves there. Where the file system has no locks, or the
 computer's Bash or `python3` cannot hold one, as the Bash that comes with macOS
-cannot, the script says so in its output and goes on. A file system that keeps locks to each computer goes
-unnoticed. In these cases, take care yourself that only one run is going on.
+cannot, the script says so in its output and goes on. A file system that keeps
+locks to each computer goes unnoticed. In these cases, take care yourself that
+only one run is going on.
 
 ## The exit codes of the script {#exit-codes}
 
 | Exit code | What happened | Receipt |
 |---|---|---|
 | 0 | The run completed. | `status="completed"` |
-| 2 | Another run is [using the run folder](#one-run-at-a-time), the folder is incomplete, its resource record is missing or another run's, the script, a program beside it or an input is not the one the run was prepared with, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
+| 2 | Another run is [using the run folder](#one-run-at-a-time), the folder is incomplete or files of an earlier run cannot be removed, its resource record is missing or another run's, the script, a program beside it or an input is not the one the run was prepared with, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
 | 3 | The [node check](#node-check) failed. Palace was not started. | `execution_stage="node_check"` |
 | 3 | Palace ended without an error, but the run is not complete: an output file is missing, or an input changed while Palace ran. | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |

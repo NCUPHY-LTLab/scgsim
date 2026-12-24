@@ -22,7 +22,13 @@ from palace_stop_support import (
     wait_for,
 )
 
-from scgsim.contracts.palace_run_folder import HANDOFF_METADATA, LOGS_DIR, RUN_LOCK
+from scgsim.contracts.palace_run_folder import (
+    HANDOFF_METADATA,
+    LOGS_DIR,
+    NODE_CHECK_PROBES,
+    NODE_CHECK_RECORD,
+    RUN_LOCK,
+)
 
 fcntl = pytest.importorskip("fcntl", reason="Windows runs no run script")
 pytestmark = pytest.mark.skipif(
@@ -112,19 +118,27 @@ def test_a_second_run_makes_no_folder_the_first_has_just_removed(tmp_path):
         assert content_of(run) == before
 
 
-@pytest.mark.parametrize(("open_files", "locked"), [(128, True), (10, False)])
-def test_a_run_starts_where_few_files_may_be_open(tmp_path, open_files, locked):
-    """Bash picks a descriptor within the limit.  Where it can pick none, as before 4.1, the run says so and goes on."""
-    run = prepared_run(tmp_path, declare=False)
-    # Not through /bin/sh, which itself runs no script under the lower limit.
+def test_a_run_has_the_lock_where_few_files_may_be_open(tmp_path):
+    """Bash picks a descriptor within the limit."""
+    completed = run_once_more(prepared_run(tmp_path), "ulimit -Sn 128")
+    assert completed.returncode == 0, completed.stderr
+    assert "cannot hold a lock" not in completed.stderr
+
+
+def test_a_run_whose_bash_can_pick_no_descriptor_is_not_refused_for_it(tmp_path):
+    """So it is before Bash 4.1, and here with ten open files: the run says that it has no lock and goes on.
+
+    How far it comes under this limit is up to the programs it starts: ``/bin/sh`` runs no script file, for example.
+    """
+    run = prepared_run(tmp_path)
     (run.python / "python3").write_text(
         f"#!{sys.executable} -IS\n"
         "import os, sys\n"
         "os.execv(sys.executable, [sys.executable, '-I', '-S', *sys.argv[1:]])\n"
     )
-    completed = run_once_more(run, f"ulimit -Sn {open_files}")
-    assert completed.returncode == 0, completed.stderr
-    assert ("cannot hold a lock" in completed.stderr) == (not locked)
+    completed = run_once_more(run, "ulimit -Sn 10")
+    assert "cannot hold a lock" in completed.stderr
+    assert RUN_LOCK not in completed.stderr
 
 
 def test_a_python3_that_starts_another_one_takes_the_lock_too(tmp_path):
@@ -144,11 +158,15 @@ def test_a_python3_that_starts_another_one_takes_the_lock_too(tmp_path):
         assert run_once_more(run).returncode == 2
 
 
-def test_a_run_folder_whose_lock_cannot_be_written_is_refused(tmp_path):
-    """Without the lock the script could not tell whether another run is going on, so it starts nothing."""
+@pytest.mark.parametrize("options", ["", "posix"])
+def test_a_run_folder_whose_lock_cannot_be_written_is_refused(tmp_path, options):
+    """Without the lock the script could not tell whether another run is going on, so it starts nothing.
+
+    In its POSIX mode, which the environment can set, Bash would end at the failure with a code of its own.
+    """
     run = prepared_run(tmp_path)
     (run.root / RUN_LOCK).mkdir()
-    refused = run_once_more(run)
+    refused = run_once_more(run, f'exec env SHELLOPTS={options} bash "$0"')
     assert refused.returncode == 2
     assert f"cannot write {RUN_LOCK}" in refused.stderr
     assert not run.pids_path.exists()
@@ -191,3 +209,21 @@ def test_only_a_file_system_without_locks_lets_a_run_go_on_without_one(
     started = exit_code == 0
     assert run.pids_path.exists() == started
     assert earlier.exists() == (not started)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root removes every file")
+def test_measurements_of_an_earlier_job_that_cannot_be_removed_are_not_judged(tmp_path):
+    """Its complete and healthy set would pass the check of a job whose own ranks never started."""
+    run = prepared_run(tmp_path, profile="slurm-single-node", node_check=True)
+    probes = run.root / NODE_CHECK_PROBES
+    probes.mkdir()
+    (probes / "node0-1.json").write_text("{}")
+    probes.chmod(0o555)
+    try:
+        refused = run_once_more(run)
+    finally:
+        probes.chmod(0o755)
+    assert refused.returncode == 2
+    assert "could not be removed" in refused.stderr
+    assert not run.pids_path.exists()
+    assert not (run.root / NODE_CHECK_RECORD).exists()
