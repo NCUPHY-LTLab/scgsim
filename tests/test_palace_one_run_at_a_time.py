@@ -180,6 +180,8 @@ def test_a_run_folder_whose_lock_cannot_be_written_is_refused(tmp_path, options)
         ("fcntl.flock", errno.EIO, 2, "could not be locked"),
         ("fcntl.flock", errno.EBADF, 2, "could not be locked"),
         ("os.stat", errno.ESTALE, 2, "could not be locked"),
+        ("os.stat", errno.ENOENT, 2, "could not be locked"),
+        ("os.stat", errno.EOPNOTSUPP, 2, "could not be locked"),
         ("os.fstat", errno.EIO, 2, "could not be locked"),
     ],
 )

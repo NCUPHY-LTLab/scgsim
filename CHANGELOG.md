@@ -38,11 +38,13 @@ heading decides which number of the version rises:
   log also says how much memory a rank needs. A rank that Slurm had ended for
   lack of memory looked like a bad node.
   ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
-- Palace: a run started in a run folder where another one is still going on, such
-  as a job submitted twice, now stops with exit code 2 after its setup commands,
-  before it changes a file or starts Palace. The run script holds a lock on a new empty file,
-  `metadata/palace_run.lock`, while it runs. Until now, both wrote the same
-  files, and the node check could count the ranks of one for the other.
+- Palace: while one run of a run folder is going on, a second one, such as a job
+  submitted twice, now stops with exit code 2 after its setup commands, before it
+  changes a file or starts Palace. Until now, both wrote the same files, and the
+  node check could count the ranks of one for the other. The run script holds a
+  lock on a new empty file, `metadata/palace_run.lock`, while it runs. Where no
+  lock can be had, or the file system does not share locks between computers, the
+  second run goes on as before.
   [One run at a time](https://ncuphy-ltlab.github.io/scgsim/v4.5.0/docs/reference/specs/execution-profiles.html#one-run-at-a-time)
   ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
 - Palace: a run whose folder holds files of an earlier run that cannot be

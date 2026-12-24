@@ -163,9 +163,13 @@ def _run_lock_refusal(root: Path) -> str | None:
     import fcntl  # noqa: PLC0415 -- Windows has none, where this module is imported but no run script runs.
 
     try:
-        if not _run_lock_is_the_input(root):
-            _say_unlocked(root, "this Bash or python3 cannot hold a lock")
-            return None
+        handed_over = _run_lock_is_the_input(root)
+    except OSError as error:
+        return _lock_failure(root, error)
+    if not handed_over:
+        _say_unlocked(root, "this Bash or python3 cannot hold a lock")
+        return None
+    try:
         fcntl.flock(_STANDARD_INPUT, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         return (
@@ -174,25 +178,29 @@ def _run_lock_refusal(root: Path) -> str | None:
         )
     except OSError as error:
         if error.errno not in _NO_LOCKS:
-            return f"{RUN_LOCK} in {root} could not be locked ({error}), so Palace was not started."
+            return _lock_failure(root, error)
         _say_unlocked(root, f"the file system has no locks ({error})")
     return None
 
 
 def _run_lock_is_the_input(root: Path) -> bool:
-    """Whether the script's open ``RUN_LOCK`` arrived as the standard input.
+    """Whether the script's open ``RUN_LOCK`` arrived as the standard input; no input at all is a no.
 
     A ``python3`` that starts another one passes the standard input on, and closes any other file it was given.
-    An error of the file system is the caller's to refuse: it does not say that no lock can be held.
+    The script has made the file, so any error in looking at it is raised, and does not say that no lock can be held.
     """
     try:
-        given, lock = os.fstat(_STANDARD_INPUT), os.stat(root / RUN_LOCK)
+        given = os.fstat(_STANDARD_INPUT)
     except OSError as error:
-        # The script gave no input, or made no lock file.
-        if error.errno in {errno.EBADF, errno.ENOENT}:
+        if error.errno == errno.EBADF:
             return False
         raise
-    return os.path.samestat(given, lock)
+    return os.path.samestat(given, os.stat(root / RUN_LOCK))
+
+
+def _lock_failure(root: Path, error: OSError) -> str:
+    """The refusal of a run whose lock failed: another run may be going on."""
+    return f"{RUN_LOCK} in {root} could not be locked ({error}), so Palace was not started."
 
 
 def _say_unlocked(root: Path, reason: str) -> None:

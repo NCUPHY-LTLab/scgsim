@@ -244,10 +244,10 @@ elsewhere:
    `metadata/palace_returned_run_receipt.json` then records how it ended. A
    run folder takes
    [one run at a time](../reference/specs/execution-profiles.qmd#one-run-at-a-time).
-   If you submit it twice by mistake, cancel the second job: one that starts
-   while the first is running stops with exit code 2, says so in its own log and
-   writes no receipt, but one that starts later runs again and replaces the
-   first result. The receipt's `job_identity` names the job the results are of.
+   If you submit it twice by mistake, cancel one of the jobs. Otherwise one of
+   them may stop with exit code 2, say so in its own log and write no receipt,
+   or start after the other has ended, run again and replace its result. The
+   receipt's `job_identity` names the job the results are of.
 4. [Bring the result back](#bring-back), into the folder the run was prepared
    in.
 
