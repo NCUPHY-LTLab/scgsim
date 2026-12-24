@@ -153,7 +153,8 @@ def _check_record_and_inputs(argv: list[str]) -> int:
 
 
 _NO_LOCKS = {errno.ENOLCK, errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOTSUP}
-"""How a file system says that it has no locks."""
+"""How a file system says that it has no locks.  NFS says ``ENOLCK`` when its lock service cannot be reached or has
+none to give, and says it to every run."""
 
 
 def _run_lock_refusal(root: Path, descriptor: int) -> str | None:

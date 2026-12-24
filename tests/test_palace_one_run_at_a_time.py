@@ -7,7 +7,6 @@ The scripts are those ``prepare_handoff()`` writes and run for real, with the st
 from __future__ import annotations
 
 import errno
-import fcntl
 import os
 import shutil
 import signal
@@ -25,6 +24,7 @@ from palace_stop_support import (
 
 from scgsim.contracts.palace_run_folder import HANDOFF_METADATA, LOGS_DIR, RUN_LOCK
 
+fcntl = pytest.importorskip("fcntl", reason="Windows runs no run script")
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
     reason="the stand-in solver reads /proc, and the Bash of macOS cannot hold the lock",
@@ -112,10 +112,19 @@ def test_a_second_run_makes_no_folder_the_first_has_just_removed(tmp_path):
         assert content_of(run) == before
 
 
-def test_a_run_starts_where_few_files_may_be_open(tmp_path):
-    """The script takes a descriptor that is free, not one of a number the limit may exclude."""
-    completed = run_once_more(prepared_run(tmp_path), "ulimit -Sn 128")
+@pytest.mark.parametrize(("open_files", "locked"), [(128, True), (10, False)])
+def test_a_run_starts_where_few_files_may_be_open(tmp_path, open_files, locked):
+    """Bash picks a descriptor within the limit.  Where it can pick none, as before 4.1, the run says so and goes on."""
+    run = prepared_run(tmp_path, declare=False)
+    # Not through /bin/sh, which itself runs no script under the lower limit.
+    (run.python / "python3").write_text(
+        f"#!{sys.executable} -IS\n"
+        "import os, sys\n"
+        "os.execv(sys.executable, [sys.executable, '-I', '-S', *sys.argv[1:]])\n"
+    )
+    completed = run_once_more(run, f"ulimit -Sn {open_files}")
     assert completed.returncode == 0, completed.stderr
+    assert ("this Bash cannot hold a lock" in completed.stderr) == (not locked)
 
 
 def test_a_run_folder_whose_lock_cannot_be_written_is_refused(tmp_path):

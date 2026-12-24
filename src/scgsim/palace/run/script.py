@@ -258,18 +258,20 @@ def _compatibility_probe(config_schema: str, execution: ExecutionSettings) -> st
 
 _OPEN_RUN_LOCK = (
     "RUN_LOCK_DESCRIPTOR=",
-    "if (( BASH_VERSINFO[0] > 3 )); then",
+    "if ( exec {RUN_LOCK_DESCRIPTOR}</dev/null ) 2>/dev/null; then",
     f"  {{ exec {{RUN_LOCK_DESCRIPTOR}}>>{RUN_LOCK}; }} || {{ echo "
     f'"cannot write {RUN_LOCK} in $SCGSIM_RUN_DIR, so Palace was not started" >&2; exit 2; }}',
     "else",
-    '  echo "this Bash is older than 4.1, so another run of $SCGSIM_RUN_DIR would not be noticed" >&2',
+    '  echo "this Bash cannot hold a lock (it is older than 4.1, or may open too few files), so another run of '
+    '$SCGSIM_RUN_DIR would not be noticed" >&2',
     "fi",
 )
 """Open the file on which the next step takes the lock of the run folder, and keep it open until the script ends.
 
 It comes after the setup commands, so that nothing they leave running holds the lock.  Bash chooses the number of the
-descriptor, because a setup command may have one open itself; the Bash that comes with macOS (3.2) cannot.  A file
-that cannot be written ends the script: the receipt goes into the same folder.
+descriptor, because a setup command may have one open itself.  A Bash that cannot, such as the one that comes with
+macOS (3.2), is asked in a shell of its own, which it ends.  A file that cannot be written ends the script: the
+receipt goes into the same folder.
 """
 
 
