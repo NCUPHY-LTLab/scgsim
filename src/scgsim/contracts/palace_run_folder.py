@@ -99,8 +99,8 @@ NODE_CHECK_RECORD = "metadata/node_check.json"
 """The node check's record (schema ``NODE_CHECK_SCHEMA``, ``NodeCheckRecord``): each rank's host, cores and
 times, the medians, the limit, and each rank's verdict and the check's."""
 NODE_CHECK_PROBES = "metadata/node_check_probes"
-"""The folder each rank writes its measurement in during the node check; the check removes it once it has read
-it, so only ``NODE_CHECK_RECORD`` stays."""
+"""The folder of the node check's measurements: each job's ranks write theirs into a folder of its own in it, so
+no job counts another's.  The check removes it once it has read them, so only ``NODE_CHECK_RECORD`` stays."""
 RETURNED_RECEIPT = "metadata/palace_returned_run_receipt.json"
 FIELD_MANIFEST = "metadata/palace_field_manifest.json"
 """The recorder's record of the ParaView field files Palace saved (``scgsim.contracts.palace_field_manifest``)."""

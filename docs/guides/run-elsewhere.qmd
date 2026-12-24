@@ -166,12 +166,18 @@ handoff = sim.prepare_handoff(
 )
 ```
 
-Each rank needs a little more than 1 GiB of memory for a moment during the
-check. If the job requests less, such as `"mem": "4G"` for 4 ranks, Slurm can end
-a rank and the check fails: request more, or switch the check off.
+The check needs three things for each rank, and fails without them:
 
-`node_check=False` switches the check off, and the run records that it was
-off. The
+- **A little more than 1 GiB of memory** for a moment. If the job requests less,
+  such as `"mem": "4G"` for 4 ranks, Slurm can end a rank. Request more.
+- **CPUs of its own.** Ranks that are not bound to CPUs all share the job's.
+  Where the cluster's `srun` does not bind them by itself, add
+  `"launcher": ["srun", "--cpu-bind=cores"]` to `resources`.
+- **`python3` where Palace runs.** A launcher that starts Palace inside a
+  container starts the check there too.
+
+For a job that cannot give them, `node_check=False` switches the check off, and
+the run records that it was off. The
 [execution profiles reference](../reference/specs/execution-profiles.qmd#node-check)
 lists everything the check records.
 

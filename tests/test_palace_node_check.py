@@ -327,9 +327,20 @@ def test_a_slow_single_core_loop_fails_like_a_slow_copy():
     assert reasons_of(record, 0)[0].startswith("its single-core loop took 10.000 s")
 
 
+JOB_PROBES = f"{NODE_CHECK_PROBES}/4242"
+
+
+def write_probes(folder, probes):
+    """Write each measurement into ``folder``, named as a rank names its own."""
+    folder.mkdir(parents=True)
+    for probe in probes:
+        (folder / f"{probe['host']}-{probe['pid']}.json").write_text(json.dumps(probe))
+
+
 def judge(run_dir, **changed):
     """The exit code of the judge the run script calls, for 2 ranks of 2 cores at the default limit."""
     options = {
+        "probes": JOB_PROBES,
         "ranks": 2,
         "cores_per_rank": 2,
         "slowdown_limit": 3.0,
@@ -359,17 +370,27 @@ def test_the_judge_refuses_a_setting_that_would_switch_a_condition_off(
 
 def test_the_judge_writes_the_record_removes_the_measurements_and_exits_3(tmp_path):
     """A measurement that is not one fails the check; the record stays and the measurements go."""
-    folder = tmp_path / NODE_CHECK_PROBES
-    folder.mkdir(parents=True)
-    for probe in healthy(2, 2):
-        (folder / f"{probe['host']}-{probe['pid']}.json").write_text(json.dumps(probe))
+    folder = tmp_path / JOB_PROBES
+    write_probes(folder, healthy(2, 2))
     (folder / "node0-9.json").write_text('{"rank": 1')
     assert judge(tmp_path) == FAILED_EXIT_CODE == 3
-    assert not folder.exists()
+    assert not (tmp_path / NODE_CHECK_PROBES).exists()
     record = read_json(tmp_path / NODE_CHECK_RECORD)
     assert record["schema"] == "scgsim.palace.node-check.v1"
     assert record["problems"] == ["measurement node0-9.json could not be read"]
     assert [entry["verdict"] for entry in record["ranks"]] == ["passed", "passed"]
+
+
+def test_a_job_does_not_count_the_ranks_of_another_in_the_same_folder(tmp_path):
+    """Two jobs of one run folder, each with one of its two ranks: together they would look like a whole job."""
+    first, second = healthy(2, 2)
+    write_probes(tmp_path / JOB_PROBES, [first])
+    write_probes(tmp_path / NODE_CHECK_PROBES / "4243", [second])
+    assert judge(tmp_path) == FAILED_EXIT_CODE
+    assert read_json(tmp_path / NODE_CHECK_RECORD)["problems"] == [
+        "1 of the job's 2 ranks reported",
+        "no measurement from rank 1",
+    ]
 
 
 @pytest.mark.parametrize("field", ["cpu_s", "memory_s"])
@@ -394,11 +415,8 @@ def test_a_time_no_rank_can_take_is_no_measurement(tmp_path, field, time):
 
 def test_impossible_times_of_most_ranks_do_not_hide_a_slow_node(tmp_path):
     """Seven ranks at 1e308 s, doubled for a node with two ranks, made its reference infinite and passed it."""
-    folder = tmp_path / NODE_CHECK_PROBES
-    folder.mkdir(parents=True)
     probes = job_of_nodes((2, 100), *[(1, 1e308)] * 7)
-    for probe in probes:
-        (folder / f"{probe['host']}-{probe['pid']}.json").write_text(json.dumps(probe))
+    write_probes(tmp_path / JOB_PROBES, probes)
     assert judge(tmp_path, ranks=9, cores_per_rank=1) == FAILED_EXIT_CODE
     text = (tmp_path / NODE_CHECK_RECORD).read_text()
     assert not re.search("Infinity|NaN", text)
@@ -609,7 +627,8 @@ def test_a_passed_check_goes_on_to_the_dry_run(tmp_path):
     launched = time.time()
     exit_code, calls, log = run_script(tmp_path, plan, healthy(4, 2, hosts=2))
     (probe,) = calls
-    assert probe[:4] == ["python3", NODE_CHECK_SCRIPT, "probe", NODE_CHECK_PROBES]
+    # The folder of this job, 4242 as ``run_script`` sets it.
+    assert probe[:4] == ["python3", NODE_CHECK_SCRIPT, "probe", JOB_PROBES]
     assert launched + START_DELAY_S - 2 <= int(probe[4]) <= time.time() + START_DELAY_S
     assert "node check passed: 4 ranks on 2 hosts" in log
     assert not (plan.run_dir / NODE_CHECK_PROBES).exists()

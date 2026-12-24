@@ -424,19 +424,20 @@ def _node_check_lines(
         [
             f"timeout {LAUNCH_TIMEOUT_S}",
             *_launcher(execution),
-            f"python3 {NODE_CHECK_SCRIPT} probe {NODE_CHECK_PROBES}",
+            f'python3 {NODE_CHECK_SCRIPT} probe "$NODE_CHECK_PROBES"',
             '"$NODE_CHECK_START"',
         ]
     )
     judge = (
-        f'python3 {NODE_CHECK_SCRIPT} judge "$(pwd)" '
+        f'python3 {NODE_CHECK_SCRIPT} judge "$(pwd)" --probes "$NODE_CHECK_PROBES" '
         f"--ranks {positive_int(resources.get('ntasks'), 'resources.ntasks')} "
         f"--cores-per-rank {positive_int(resources.get('cpus_per_task'), 'resources.cpus_per_task')} "
         f"--slowdown-limit {setting['slowdown_limit']!r} "
         '--launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"'
     )
     return [
-        f"mkdir -p {NODE_CHECK_PROBES}",
+        f'NODE_CHECK_PROBES="{NODE_CHECK_PROBES}/${{SLURM_JOB_ID:-manual}}"',
+        'mkdir -p "$NODE_CHECK_PROBES"',
         f"NODE_CHECK_START=$(( $(date +%s) + {START_DELAY_S} ))",
         probe,
         "NODE_CHECK_LAUNCH_EXIT=$?",

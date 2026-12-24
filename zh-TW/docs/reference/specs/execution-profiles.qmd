@@ -78,6 +78,7 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 - **你自己寫的啟動腳本：** 第一行要是 `#!`。
 - **要替啟動器設定環境變數：** 清單以 `env` 開頭，例如 `["env", "NAME=value", "srun"]`。
 - **啟動器必須啟動 `ntasks` 個程序：** SCGSim 無法從字面判斷。少了 `srun` 的 `["env", "NAME=value"]` 只會以一個程序啟動 Palace。[節點檢查](#node-check)會數實際啟動的程序，並在求解前停止這種作業。
+- **節點檢查也由啟動器啟動，** 除非你關閉它：每個 rank 啟動一次 `python3`，方式和之後啟動 Palace 相同。所以 Palace 執行的地方要有 Python 3.10 或更新的版本；啟動器會進入容器時，容器裡也要有。啟動器還必須給每個 rank 編號（`OMPI_COMM_WORLD_RANK`、`PMI_RANK`、`PMIX_RANK` 或 `SLURM_PROCID`，`srun` 會設定最後一個），以及不和其他 rank 共用的 CPU。如果叢集的 `srun` 不會自動把 rank 綁定到 CPU，請設定 `"launcher": ["srun", "--cpu-bind=cores"]`。在單一節點的 Slurm 上，4 個 rank 這樣設定時通過，用 `--cpu-bind=none` 時不通過。
 
 除非你給 `threads`，`OMP_NUM_THREADS` 就是 `cpus_per_task`。執行檔、啟動器與設定命令都必須符合目標主機；SCGSim 不猜測 MPI 設定。
 
@@ -153,11 +154,12 @@ SCGSim 本身不需要這樣指定：交接 ID 已經涵蓋準備它的 SCGSim �
 它在設定命令、執行資料夾的檢查和清除前一次的輸出之後執行，在 dry run 之前。啟動 Palace 的啟動器（`srun`，或你設定的 `launcher`）會在每個 rank 上各啟動一次 `metadata/node_check.py`，所以每個 rank 量到的，正是 Palace 的 rank 會拿到的節點、核與綁定。以上面的 `slurm-multi-node` 例子，腳本執行
 
 ```sh
-mkdir -p metadata/node_check_probes
+NODE_CHECK_PROBES="metadata/node_check_probes/${SLURM_JOB_ID:-manual}"
+mkdir -p "$NODE_CHECK_PROBES"
 NODE_CHECK_START=$(( $(date +%s) + 25 ))
-timeout 120 srun python3 metadata/node_check.py probe metadata/node_check_probes "$NODE_CHECK_START"
+timeout 120 srun python3 metadata/node_check.py probe "$NODE_CHECK_PROBES" "$NODE_CHECK_START"
 NODE_CHECK_LAUNCH_EXIT=$?
-python3 metadata/node_check.py judge "$(pwd)" --ranks 64 --cores-per-rank 1 --slowdown-limit 3.0 --launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"
+python3 metadata/node_check.py judge "$(pwd)" --probes "$NODE_CHECK_PROBES" --ranks 64 --cores-per-rank 1 --slowdown-limit 3.0 --launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"
 ```
 
 每個 rank 記錄自己的節點、rank 編號，以及可以使用的邏輯 CPU。到了共同的開始時間（啟動後 25 秒，讓每個 rank 都已啟動），所有 rank 同時量一段 1500 萬次的單核純 Python 迴圈，10 秒後再量 512 MiB 緩衝區的四次複製；這段時間每個 rank 用掉略多於 1 GiB。請用 `mem` 或 `mem_per_cpu` 為每個 rank 至少要這麼多記憶體：在 Slurm 會強制執行記憶體上限的叢集上，超過的 rank 會被 Slurm 結束，檢查就因為缺少這個 rank 而不通過。在單一節點的 Slurm 上，4 個 rank 要 `"mem": "4G"` 時就這樣不通過，要 `"5G"` 時通過。啟動器最多執行 120 秒，到時還沒回報的 rank 就算缺少。符合下列任一條，檢查就不通過：

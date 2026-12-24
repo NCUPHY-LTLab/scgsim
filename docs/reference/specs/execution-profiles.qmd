@@ -122,6 +122,14 @@ list for one with options, such as `"launcher": ["srun", "--mpi=pmix"]`.
   its words: without `srun`, `["env", "NAME=value"]` starts Palace as one process.
   The [node check](#node-check) counts the processes and stops such a job before
   the solve.
+- **The launcher starts the node check too,** unless you switch it off: `python3`,
+  once per rank, as it later starts Palace. So Python 3.10 or later must be where
+  Palace runs, inside the container if the launcher enters one. The launcher must
+  give each rank its number, in `OMPI_COMM_WORLD_RANK`, `PMI_RANK`, `PMIX_RANK`
+  or `SLURM_PROCID`, which `srun` sets, and CPUs of its own. Where `srun` does
+  not bind the ranks to CPUs by itself, set
+  `"launcher": ["srun", "--cpu-bind=cores"]`. Under Slurm on one node, 4 ranks
+  passed with it and failed with `--cpu-bind=none`.
 
 `OMP_NUM_THREADS` is `cpus_per_task` unless you give `threads`. The executable,
 launcher and setup commands must suit the target host; SCGSim does not guess an
@@ -256,11 +264,12 @@ per rank, so each rank measures the node, the cores and the binding Palace's
 rank would get. For the `slurm-multi-node` example above the script runs
 
 ```sh
-mkdir -p metadata/node_check_probes
+NODE_CHECK_PROBES="metadata/node_check_probes/${SLURM_JOB_ID:-manual}"
+mkdir -p "$NODE_CHECK_PROBES"
 NODE_CHECK_START=$(( $(date +%s) + 25 ))
-timeout 120 srun python3 metadata/node_check.py probe metadata/node_check_probes "$NODE_CHECK_START"
+timeout 120 srun python3 metadata/node_check.py probe "$NODE_CHECK_PROBES" "$NODE_CHECK_START"
 NODE_CHECK_LAUNCH_EXIT=$?
-python3 metadata/node_check.py judge "$(pwd)" --ranks 64 --cores-per-rank 1 --slowdown-limit 3.0 --launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"
+python3 metadata/node_check.py judge "$(pwd)" --probes "$NODE_CHECK_PROBES" --ranks 64 --cores-per-rank 1 --slowdown-limit 3.0 --launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"
 ```
 
 Each rank records its node, its rank number and the logical CPUs it may run

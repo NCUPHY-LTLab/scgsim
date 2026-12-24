@@ -108,9 +108,13 @@ handoff = sim.prepare_handoff(
 )
 ```
 
-檢查期間，每個 rank 會短暫用掉略多於 1 GiB 記憶體。作業要的記憶體比這少時，例如 4 個 rank 只要 `"mem": "4G"`，Slurm 可能會結束某個 rank，檢查就不通過：請多要一點記憶體，或關閉檢查。
+檢查需要每個 rank 都有下面三樣東西，缺少時就不通過：
 
-`node_check=False` 會關閉檢查，這次執行也會記下檢查是關閉的。檢查記錄的所有內容列在[執行設定參考](../reference/specs/execution-profiles.qmd#node-check)。
+- **略多於 1 GiB 的記憶體，** 只用一小段時間。作業要的記憶體比這少時，例如 4 個 rank 只要 `"mem": "4G"`，Slurm 可能會結束某個 rank。請多要一點。
+- **不和其他 rank 共用的 CPU。** 沒有綁定到 CPU 的 rank，會共用作業的所有 CPU。如果叢集的 `srun` 不會自動綁定，請在 `resources` 加上 `"launcher": ["srun", "--cpu-bind=cores"]`。
+- **Palace 執行的地方要有 `python3`。** 啟動器在容器裡啟動 Palace 時，也會在那裡啟動檢查。
+
+作業無法提供這些時，可以用 `node_check=False` 關閉檢查，這次執行也會記下檢查是關閉的。檢查記錄的所有內容列在[執行設定參考](../reference/specs/execution-profiles.qmd#node-check)。
 
 ## 求解器電腦需要什麼 {#prepare-the-solver-host}
 
