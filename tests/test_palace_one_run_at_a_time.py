@@ -12,12 +12,16 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
+import time
 
 import pytest
-from palace_stand_in_solver import end_left_over, read_pids
+from palace_stand_in_solver import alive, end_left_over, read_pids
 from palace_stop_support import (
     LONG_S,
+    log_name,
     prepared_run,
+    runner_processes_left,
     start_script,
     wait_for,
 )
@@ -28,6 +32,7 @@ from scgsim.contracts.palace_run_folder import (
     NODE_CHECK_PROBES,
     NODE_CHECK_RECORD,
     RUN_LOCK,
+    read_json,
 )
 
 fcntl = pytest.importorskip("fcntl", reason="Windows runs no run script")
@@ -66,6 +71,15 @@ def run_once_more(run, before_it: str = ":") -> subprocess.CompletedProcess:
     )
 
 
+def wait_for_the_second_solve(run, timeout_s: float = 20.0) -> None:
+    """Wait until the first pass is written whole: the stand-in says so as it starts the next solve, and pauses."""
+    log = run.root / log_name(run)
+    deadline = time.monotonic() + timeout_s
+    while not log.exists() or "solve/estimate iteration 2..." not in log.read_text():
+        assert time.monotonic() < deadline, "the second solve did not start"
+        time.sleep(0.05)
+
+
 def kill(run, process: subprocess.Popen) -> None:
     """End the script and every process it started at once, as Slurm ends a job past its limit."""
     os.killpg(process.pid, signal.SIGKILL)
@@ -91,7 +105,7 @@ def test_a_second_run_of_the_folder_is_refused_until_the_first_is_gone(
     (run.root / HANDOFF_METADATA).chmod(0o444)
     first = start_script(run)
     try:
-        wait_for(run.root / "results/palace/iteration1/terminal-C.csv")
+        wait_for_the_second_solve(run)
         before = content_of(run)
         second = run_once_more(run)
         assert second.returncode == 2
@@ -103,6 +117,29 @@ def test_a_second_run_of_the_folder_is_refused_until_the_first_is_gone(
     again = start_script(run)
     try:
         wait_for(run.pids_path)
+    finally:
+        kill(run, again)
+
+
+def test_a_run_is_refused_while_the_solver_of_a_killed_one_is_still_ending(tmp_path):
+    """The script and its runner are gone at once; the solver, told to end by the runner's guard, takes its time."""
+    run = prepared_run(
+        tmp_path, solve_s=[0.05, LONG_S, 0.05, 0.05, 0.05, 0.05], shutdown_s=3.0
+    )
+    first = start_script(run)
+    wait_for_the_second_solve(run)
+    os.killpg(first.pid, signal.SIGKILL)
+    first.wait()
+    before = content_of(run)
+    refused = run_once_more(run)
+    solver_was_ending = alive(read_pids(run.pids_path)["solver"])
+    assert (refused.returncode, solver_was_ending) == (2, True), refused.stderr
+    assert content_of(run) == before
+    wait_for(run.pids_path.with_name("launcher_ended"))
+    assert not runner_processes_left(run)
+    again = start_script(run)
+    try:
+        wait_for_the_second_solve(run)
     finally:
         kill(run, again)
 
@@ -234,3 +271,19 @@ def test_measurements_of_an_earlier_job_that_cannot_be_removed_are_not_judged(tm
     assert "could not be removed" in refused.stderr
     assert not run.pids_path.exists()
     assert not (run.root / NODE_CHECK_RECORD).exists()
+
+
+def test_a_folder_prepared_again_after_a_run_does_not_pack_its_lock(tmp_path):
+    """The archive would carry the file, with its owner and mode, to where another run makes its own."""
+    run = prepared_run(tmp_path)
+    (run.root / RUN_LOCK).touch(mode=0o600)
+    again = run.sim.prepare_handoff(
+        profile="direct-local",
+        executable=str(tmp_path / "bin" / "palace"),
+        resources={"processes": 1, "threads": 1},
+    )
+    with tarfile.open(again.archive_path) as archive:
+        packed = archive.getnames()
+    listed = [entry["path"] for entry in read_json(again.manifest_path)["members"]]
+    assert not [name for name in (*packed, *listed) if name.endswith(RUN_LOCK)]
+    assert (run.root / RUN_LOCK).is_file()
