@@ -46,9 +46,9 @@ heading decides which number of the version rises:
   [One run at a time](https://ncuphy-ltlab.github.io/scgsim/v4.5.0/docs/reference/specs/execution-profiles.html#one-run-at-a-time)
   ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
 - The programs every Palace run folder carries changed: `metadata/node_check.py`
-  as described above; `metadata/record_palace_return.py` and
-  `metadata/run_palace_until_converged.py` only in the list of the run folder's
-  files that each carries.
+  and `metadata/record_palace_return.py` as described above, the second by
+  taking the lock in its first step, and `metadata/run_palace_until_converged.py`
+  only in the list of the run folder's files that each carries.
   ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
 
 ## 4.4.0

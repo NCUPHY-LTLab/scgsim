@@ -161,12 +161,11 @@ changes a file or starts Palace. Submit it again once the first run has ended, a
 killed. Jobs that run side by side each take a run folder of their own, from
 their own `prepare_handoff()`.
 
-While it runs, the script holds a lock (`flock`) on
-`metadata/palace_run.lock`, an empty file it creates and leaves there. Where
-the command is missing, as on macOS, or the file system has no locks, the
-script says so in its output and goes on. A file system that keeps locks to
-each computer goes unnoticed. In these cases, take care yourself that only one
-run is going on.
+While it runs, the script holds a lock on `metadata/palace_run.lock`, an empty
+file it creates and leaves there. Where the file system has no locks, or Bash
+is older than 4.1, as the one that comes with macOS is, the script says so in
+its output and goes on. A file system that keeps locks to each computer goes
+unnoticed. In these cases, take care yourself that only one run is going on.
 
 ## The exit codes of the script {#exit-codes}
 

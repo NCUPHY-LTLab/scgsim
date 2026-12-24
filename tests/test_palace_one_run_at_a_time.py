@@ -1,12 +1,15 @@
 """A run folder takes one run at a time: its script refuses to start while another run of the folder is going on.
 
 The scripts are those ``prepare_handoff()`` writes and run for real, with the stand-in Palace of
-``palace_stand_in_solver``; ``flock`` is the computer's own unless a test replaces it.  No solver runs.
+``palace_stand_in_solver``.  The locks are the file system's own, except where a test lets one fail.  No solver runs.
 """
 
 from __future__ import annotations
 
+import errno
+import fcntl
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -16,7 +19,6 @@ from palace_stand_in_solver import end_left_over, read_pids
 from palace_stop_support import (
     LONG_S,
     prepared_run,
-    run_script,
     start_script,
     wait_for,
 )
@@ -25,20 +27,37 @@ from scgsim.contracts.palace_run_folder import HANDOFF_METADATA, LOGS_DIR, RUN_L
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
-    reason="flock, which holds the run folder, comes with Linux",
+    reason="the stand-in solver reads /proc, and the Bash of macOS cannot hold the lock",
 )
 
 
-def files_of(run) -> dict[str, tuple[int, bytes]]:
-    """Each file of the run folder but the logs, with when it was written and what it holds."""
+def content_of(run) -> dict[str, tuple[int, bytes | None]]:
+    """Each folder and file of the run folder but the logs, with when it changed and what a file holds."""
     return {
         path.relative_to(run.root).as_posix(): (
             path.stat().st_mtime_ns,
-            path.read_bytes(),
+            path.read_bytes() if path.is_file() else None,
         )
         for path in run.root.rglob("*")
-        if path.is_file() and path.parent != run.root / LOGS_DIR
+        if path.parent != run.root / LOGS_DIR
     }
+
+
+def run_once_more(run, before_it: str = ":") -> subprocess.CompletedProcess:
+    """Run the script as another Slurm job of the folder, after the shell command ``before_it``."""
+    return subprocess.run(
+        ["bash", "-c", f'{before_it}; exec bash "$0"', str(run.plan.script_path)],
+        env={
+            **os.environ,
+            "PATH": f"{run.python}{os.pathsep}{os.environ['PATH']}",
+            "SLURM_SUBMIT_DIR": str(run.root),
+            "SLURM_JOB_ID": "4243",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
 
 
 def kill(run, process: subprocess.Popen) -> None:
@@ -53,7 +72,7 @@ def kill(run, process: subprocess.Popen) -> None:
 def test_a_second_run_of_the_folder_is_refused_until_the_first_is_gone(
     tmp_path, profile
 ):
-    """The first run is solving: the second changes no file and starts nothing.  Killed, the first leaves no lock.
+    """The first run is solving: the second changes nothing and starts nothing.  Killed, the first leaves no lock.
 
     The handoff's record is read-only, as after a copy that keeps it so: the lock does not need to write it.
     """
@@ -67,23 +86,11 @@ def test_a_second_run_of_the_folder_is_refused_until_the_first_is_gone(
     first = start_script(run)
     try:
         wait_for(run.root / "results/palace/iteration1/terminal-C.csv")
-        before = files_of(run)
-        second = subprocess.run(
-            ["bash", str(run.plan.script_path)],
-            env={
-                **os.environ,
-                "PATH": f"{run.python}{os.pathsep}{os.environ['PATH']}",
-                "SLURM_SUBMIT_DIR": str(run.root),
-                "SLURM_JOB_ID": "4243",
-            },
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=60,
-        )
+        before = content_of(run)
+        second = run_once_more(run)
         assert second.returncode == 2
         assert "another run" in second.stderr and str(run.root) in second.stderr
-        assert files_of(run) == before
+        assert content_of(run) == before
         assert first.poll() is None
     finally:
         kill(run, first)
@@ -94,20 +101,67 @@ def test_a_second_run_of_the_folder_is_refused_until_the_first_is_gone(
         kill(run, again)
 
 
+def test_a_second_run_makes_no_folder_the_first_has_just_removed(tmp_path):
+    """The first run is between removing the old results and making their folder again."""
+    run = prepared_run(tmp_path)
+    with (run.root / RUN_LOCK).open("ab") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        shutil.rmtree(run.root / "results")
+        before = content_of(run)
+        assert run_once_more(run).returncode == 2
+        assert content_of(run) == before
+
+
+def test_a_run_starts_where_few_files_may_be_open(tmp_path):
+    """The script takes a descriptor that is free, not one of a number the limit may exclude."""
+    completed = run_once_more(prepared_run(tmp_path), "ulimit -Sn 128")
+    assert completed.returncode == 0, completed.stderr
+
+
 def test_a_run_folder_whose_lock_cannot_be_written_is_refused(tmp_path):
     """Without the lock the script could not tell whether another run is going on, so it starts nothing."""
-    run = prepared_run(tmp_path, profile="slurm-single-node", node_check=False)
+    run = prepared_run(tmp_path)
     (run.root / RUN_LOCK).mkdir()
-    assert run_script(run) == 2
-    assert f"cannot write {RUN_LOCK}" in run.log
+    refused = run_once_more(run)
+    assert refused.returncode == 2
+    assert f"cannot write {RUN_LOCK}" in refused.stderr
     assert not run.pids_path.exists()
 
 
-def test_a_run_says_that_it_has_no_lock_and_goes_on_where_there_are_none(tmp_path):
-    """``flock`` fails there with a code of its own, which does not say that another run is going on."""
-    run = prepared_run(tmp_path, profile="slurm-single-node", node_check=False)
-    flock = run.python / "flock"
-    flock.write_text("#!/bin/sh\nexit 65\n")
-    flock.chmod(0o755)
-    assert run_script(run) == 0, run.log
-    assert "has no flock, so another run of" in run.log
+@pytest.mark.parametrize(
+    ("error", "exit_code", "said"),
+    [
+        (errno.ENOSYS, 0, "the file system has no locks"),
+        (errno.ENOLCK, 0, "the file system has no locks"),
+        (errno.EIO, 2, "could not be locked"),
+        (errno.EBADF, 2, "could not be locked"),
+    ],
+)
+def test_only_a_file_system_without_locks_lets_a_run_go_on_without_one(
+    tmp_path, error, exit_code, said
+):
+    """Any other failure may hide a run that is going on, so nothing is removed or started."""
+    run = prepared_run(tmp_path)
+    python = run.python / "python3"
+    failing = (
+        "import fcntl, runpy, sys\n"
+        "def flock(*_):\n"
+        f"    raise OSError({error}, 'the lock failed')\n"
+        "fcntl.flock = flock\n"
+        "sys.argv = sys.argv[1:]\n"
+        "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    )
+    (tmp_path / "failing.py").write_text(failing)
+    python.write_text(
+        "#!/bin/sh\n"
+        f'[ "$2" = check-record-and-inputs ] && set -- "{tmp_path / "failing.py"}" "$@"\n'
+        f'exec "{sys.executable}" -I -S "$@"\n'
+    )
+    earlier = run.root / "results/palace/earlier.csv"
+    earlier.write_text("m")
+    completed = run_once_more(run)
+    assert completed.returncode == exit_code, completed.stderr
+    assert said in completed.stderr
+    started = exit_code == 0
+    assert run.pids_path.exists() == started
+    assert earlier.exists() == (not started)
