@@ -8,7 +8,6 @@ line to the job's log, then sends SIGTERM to every process of the job, the scrip
 from __future__ import annotations
 
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -30,6 +29,7 @@ from palace_stop_support import (
     shorten_the_stop_wait,
     start_script,
     wait_for,
+    write_failing_tee,
 )
 
 from scgsim.contracts.palace_run_folder import (
@@ -588,63 +588,29 @@ def test_a_solve_that_failed_is_no_finished_pass(tmp_path):
     assert_last_finished(summary_of(run, tmp_path), 2, "solver_error")
 
 
-def test_a_run_that_failed_after_its_last_solve_has_all_its_passes(tmp_path):
-    """Palace ended well and its log could not be written: the last pass is at the top level."""
+@pytest.mark.parametrize("lost", [None, "Completed"])
+def test_a_run_that_failed_after_its_last_solve_has_all_its_passes(tmp_path, lost):
+    """Palace ended well and its log could not be written, or not up to its closing line: the last pass is there."""
     run = slurm_run(tmp_path, profile="direct-local", node_check=None, refine_s=None)
-    tee = tmp_path / "bin" / "tee"
-    calls = tmp_path / "tee.calls"
-    tee.write_text(
-        f'#!/bin/sh\necho >> "{calls}"\ncall=$(wc -l < "{calls}")\n{shutil.which("tee")} "$@"\n'
-        'if [ "$call" -eq 2 ]; then exit 1; fi\n',
-        encoding="utf-8",
-    )
-    tee.chmod(0o755)
+    write_failing_tee(tmp_path / "bin", call=2, code=1, loses=lost)
     assert run_script(run) != 0
+    assert ("Completed 5 iterations" in run.log) is (lost is None)
     unfinished = read(run)
     assert unfinished.stopped_by == "output_capture_error"
     assert unfinished.finished_passes == (1, 2, 3, 4, 5, 6)
     es = unfinished.electrostatic_result(palace_iteration=6)
     assert es.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[5][0] * 1e-15)
     assert es.provenance["result_folder"] == OUTPUT_DIR
-
-
-def test_without_the_earlier_passes_there_is_nothing_to_read(tmp_path):
-    """With ``save_adapt_iterations=False`` Palace writes each solve over the one before, so none is known whole."""
-    run = slurm_run(tmp_path)
-    rewrite_json(
-        tmp_path / "bin" / "palace.json",
-        lambda schedule: schedule.update(
-            keep_iterations=False,
-            passes=[
-                {**entry, "solve_s": LONG_S if number == 3 else 0.05}
-                for number, entry in enumerate(schedule["passes"], start=1)
-            ],
-        ),
-    )
-    process = start_script(run)
-    pids = read_pids(run.pids_path)
-    log = run.root / log_name(run)
-    while "solve/estimate iteration 3..." not in log.read_text(encoding="utf-8"):
-        assert alive(pids["solver"])
-    os.killpg(process.pid, signal.SIGTERM)
-    assert finish_script(run, process) != 0
-    assert read(run).finished_passes == ()
     summary = summary_of(run, tmp_path)
-    assert summary["last_finished_pass"] is None
-    reason = summary["null_reasons"]["last_finished_pass"]
-    assert reason == "the run finished no pass"
+    assert summary["last_finished_pass"]["number"] == 6
+    assert summary["convergence"]["stop_reason"] == "pass_limit_reached"
 
 
-@pytest.mark.parametrize("alone", [False, True])
-def test_a_mix_of_two_solves_is_never_a_complete_run(tmp_path, alone):
-    """Every table of pass 3 is there beside the ``palace.json`` of pass 2, no folder tells, and the launcher exits 0."""
-    run = slurm_run(tmp_path)
-    schedule_change(
-        tmp_path,
-        keep_iterations=False,
-        next_tables=str(tmp_path / "solve" / "pass3"),
-        told_to_end_exit=0,
-    )
+def ended_in_solve_3(
+    run: SimpleNamespace, tmp_path: Path, *, alone: bool, **changes
+) -> None:
+    """End the run while it solves pass 3, with its ``changes`` of the schedule: the solver ``alone``, or the job."""
+    schedule_change(tmp_path, **changes)
     rewrite_json(
         tmp_path / "bin" / "palace.json",
         lambda schedule: schedule["passes"][2].update(solve_s=LONG_S),
@@ -659,6 +625,45 @@ def test_a_mix_of_two_solves_is_never_a_complete_run(tmp_path, alone):
     else:
         os.killpg(process.pid, signal.SIGTERM)
     assert finish_script(run, process) != 0
+
+
+@pytest.mark.parametrize(("keeps_passes", "read_back"), [(True, (1, 2)), (False, ())])
+def test_a_launcher_that_exits_0_is_not_believed_when_the_log_is_lost_too(
+    tmp_path, keeps_passes, read_back
+):
+    """Every table of pass 3 is there beside the ``palace.json`` of pass 2, and the log could not be written."""
+    run = slurm_run(
+        tmp_path,
+        profile="direct-local",
+        node_check=None,
+        refine_s=None,
+        save_adapt_iterations=keeps_passes,
+    )
+    write_failing_tee(tmp_path / "bin", call=2, code=1)
+    tables = str(tmp_path / "solve" / "pass3")
+    ended_in_solve_3(run, tmp_path, alone=True, next_tables=tables, told_to_end_exit=0)
+    assert read(run).finished_passes == read_back
+    summary = summary_of(run, tmp_path)
+    assert summary["convergence"]["stop_reason"] == "run_failed"
+
+
+def test_without_the_earlier_passes_there_is_nothing_to_read(tmp_path):
+    """With ``save_adapt_iterations=False`` Palace writes each solve over the one before, so none is known whole."""
+    run = slurm_run(tmp_path, refine_s=None, save_adapt_iterations=False)
+    ended_in_solve_3(run, tmp_path, alone=False)
+    assert read(run).finished_passes == ()
+    summary = summary_of(run, tmp_path)
+    assert summary["last_finished_pass"] is None
+    reason = summary["null_reasons"]["last_finished_pass"]
+    assert reason == "the run finished no pass"
+
+
+@pytest.mark.parametrize("alone", [False, True])
+def test_a_mix_of_two_solves_is_never_a_complete_run(tmp_path, alone):
+    """Every table of pass 3 is there beside the ``palace.json`` of pass 2, no folder tells, and the launcher exits 0."""
+    run = slurm_run(tmp_path, refine_s=None, save_adapt_iterations=False)
+    tables = str(tmp_path / "solve" / "pass3")
+    ended_in_solve_3(run, tmp_path, alone=alone, next_tables=tables, told_to_end_exit=0)
     ending = read_json(run.root / RETURNED_RECEIPT)["ending"]
     assert ending == ("solver_ended" if alone else "job_terminated")
     assert read(run).finished_passes == ()

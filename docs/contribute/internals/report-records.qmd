@@ -371,8 +371,8 @@ after it was started again. The folder does not tell which.
 run. A pass is finished when:
 
 - it has its own `iteration<k>/`, which Palace writes when it goes on to refine
-  the mesh; or it is the solve at the top level, and the log says that Palace
-  solved every pass (`palace_finished`). The top level of any other run is the
+  the mesh; or it is the solve at the top level, and Palace
+  [had solved every pass](#palace-solved-every-pass). The top level of any other run is the
   solve under way. It can hold every table of that solve and still the
   `palace.json` of the pass before, which is then read from its own folder;
 - all its tables are there, complete and in the receipt.
@@ -391,7 +391,7 @@ receipt, one of `runner_terminated`, and one of `stop_escalated` in a job that
 was told to end have no field manifest: hashing many saved fields takes longer
 than Slurm waits.
 
-A launcher can exit 0 because it was told to end, and with `SaveAdaptIterations`
+[]{#palace-solved-every-pass}A launcher can exit 0 because it was told to end, and with `SaveAdaptIterations`
 false each solve writes over the tables of the one before. So neither the exit
 code nor the files say that Palace finished. The log does: `palace_finished`
 looks for `Completed <n> iterations of adaptive mesh refinement (AMR):`, which
@@ -400,6 +400,14 @@ without refinement. The recorder calls a run without a stop `completed` only wit
 that line. The convergence runner does not read the log, which its own output goes
 to. It looks at the files, and there they tell the solves apart: a run with a
 declared convergence always keeps its earlier passes.
+
+When the program that writes the log failed, the log may lack that line although
+Palace wrote it. The reader then takes exit code 0 of a solver that ended by itself, if
+the files tell the solves apart (`files_tell_solves_apart`): the run kept its earlier
+passes, or could solve only one. Palace writes the number of a pass into
+`palace.json` after all its other files, so a solve that was cut off does not have
+its own number there. With `SaveAdaptIterations` false, only the log tells, and
+without that line the last pass is not read.
 
 The reader takes the reason from the log the receipt binds. Slurm writes there,
 before it sends the signal, `*** JOB <id> ON <node> CANCELLED AT <time> ***`,

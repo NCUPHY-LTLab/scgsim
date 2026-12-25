@@ -22,6 +22,7 @@ from scgsim.palace.results.artifacts import read_optional_json
 from scgsim.palace.results.convergence import (
     SolverEnd,
     check_recorded_ending,
+    files_tell_solves_apart,
     inspected_end,
     passes_allowed,
     read_plan,
@@ -60,8 +61,8 @@ class UnfinishedRunData:
 
     ``failure`` says why a failed run failed; it is None, as ``returned_receipt`` is, for a folder without a
     receipt: its run was not started, has not ended, or was ended before its script could record how.
-    ``palace_finished`` says that Palace had solved every pass it was going to solve, as its log tells: the run failed
-    afterwards.  ``convergence_plan`` is the convergence the run declared, None for one that declared none.
+    ``palace_finished`` says that Palace had solved every pass it was going to solve: the run failed afterwards.
+    ``convergence_plan`` is the convergence the run declared, None for one that declared none.
     """
 
     run_dir: Path
@@ -148,9 +149,27 @@ def _checked_unfinished_run(
         prepared=prepared,
         returned_receipt=receipt,
         failure=failure_diagnosis(root, receipt, receipt_paths),
-        palace_finished=log_says_finished(root, receipt, receipt_paths) is True,
+        palace_finished=log_says_finished(root, receipt, receipt_paths) is True
+        or _finished_without_its_log(prepared.config, receipt),
         convergence_plan=plan,
         solver_end=inspected_end(root, receipt, passes_allowed(prepared.config)),
+    )
+
+
+def _finished_without_its_log(
+    config: dict[str, Any], receipt: dict[str, Any] | None
+) -> bool:
+    """Whether Palace had solved every pass although its log, which could not be written whole, may not say so.
+
+    Exit code 0 is taken for it.  A launcher that was told to end can exit with 0 too, so the files must show a solve
+    that this cut off.
+    """
+    return (
+        receipt is not None
+        and receipt.get("ending") == "solver_ended"
+        and receipt.get("solver_exit_code") == 0
+        and receipt.get("tee_exit_code") != 0
+        and files_tell_solves_apart(config)
     )
 
 

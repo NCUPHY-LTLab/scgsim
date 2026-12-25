@@ -110,14 +110,16 @@ index map 的表面列必須和 sidecar 涵蓋相同的面，不只是名稱相�
 
 `results.finished_passes` 讀出這種執行有哪些回合是完整的，`reports.unfinished_run` 再用讀取完成執行的同一組程式給出它們的數值。一個回合在下列條件下算完成：
 
-- 它有自己的 `iteration<k>/`，Palace 要繼續細化網格時才會寫出這個資料夾；或者它是頂層的求解，而且日誌說 Palace 已經解完每個回合（`palace_finished`）。其他執行的頂層都是進行中的求解：那次求解的表格可能已經齊全，`palace.json` 卻還是前一個回合的，這時前一個回合從它自己的資料夾讀取；
+- 它有自己的 `iteration<k>/`，Palace 要繼續細化網格時才會寫出這個資料夾；或者它是頂層的求解，而且 Palace [已經解完每個回合](#palace-solved-every-pass)。其他執行的頂層都是進行中的求解：那次求解的表格可能已經齊全，`palace.json` 卻還是前一個回合的，這時前一個回合從它自己的資料夾讀取；
 - 它的表格齊全、完整，而且都在憑證裡。
 
 憑證的 `changed_inputs` 把這些回合綁定到準備好的模型：它列出執行結束時內容已經不同的封存輸入。這個欄位有內容的憑證會被拒絕；沒有這個欄位的也會被拒絕，那是 SCGSim 4.5 或更早版本的記錄器寫的，因為失敗的憑證除此之外不會說明輸入改變過。
 
 Slurm 設定檔的執行腳本會記下求解期間收到的 SIGTERM（`trap`），等求解器結束，忽略之後的訊號，並把 `--job-told-to-end yes` 交給記錄器。憑證的 `ending` 這時是 `job_terminated`，除非求解器的結束碼是 0，而且日誌說 Palace 已經解完每個回合。這種憑證、`runner_terminated` 的憑證，以及作業被要求結束時 `stop_escalated` 的憑證，都沒有場檔清單：場檔很多時，計算雜湊的時間會超過 Slurm 等待的時間。讀取程式從憑證綁定的日誌得知原因。Slurm 在送出訊號之前，會在日誌寫下 `*** JOB <id> ON <node> CANCELLED AT <time> ***`，到達時限時還有 `DUE TO TIME LIMIT`。
 
-啟動程式被要求結束時也可能以 0 結束；`SaveAdaptIterations` 為 false 時，下一次求解的表格又會蓋過前一次的。所以結束碼和檔案都不能說明 Palace 是否解完，只有日誌可以：`palace_finished` 尋找 `Completed <n> iterations of adaptive mesh refinement (AMR):`，Palace 0.18.1 在最後一次求解之後寫下這一句，只寫一次，每種問題都有，沒有細化時也有。沒有被停止的執行，日誌裡有這一句，記錄器才會寫 `completed`。收斂執行器看不到日誌，因為日誌就是它自己的輸出，所以它看檔案；宣告了收斂的執行一定會保留先前的回合，檔案足以分辨兩次求解。
+[]{#palace-solved-every-pass}啟動程式被要求結束時也可能以 0 結束；`SaveAdaptIterations` 為 false 時，下一次求解的表格又會蓋過前一次的。所以結束碼和檔案都不能說明 Palace 是否解完，只有日誌可以：`palace_finished` 尋找 `Completed <n> iterations of adaptive mesh refinement (AMR):`，Palace 0.18.1 在最後一次求解之後寫下這一句，只寫一次，每種問題都有，沒有細化時也有。沒有被停止的執行，日誌裡有這一句，記錄器才會寫 `completed`。收斂執行器看不到日誌，因為日誌就是它自己的輸出，所以它看檔案；宣告了收斂的執行一定會保留先前的回合，檔案足以分辨兩次求解。
+
+寫日誌的程式失敗時，Palace 雖然寫了這一句，日誌裡可能沒有。這時只要檔案足以分辨兩次求解（`files_tell_solves_apart`），也就是執行保留了先前的回合，或最多只會求解一次，讀取程式就採用自行結束的求解器的結束碼 0。Palace 寫完一個回合的其他檔案之後，才把回合的編號寫進 `palace.json`，所以被中斷的求解在那裡不會有自己的編號。`SaveAdaptIterations` 為 false 時只有日誌能分辨，沒有這一句就不讀最後一個回合。
 
 Slurm 重新啟動的作業會接著寫同一個日誌。因此腳本在啟動任何程式之前，會先在日誌寫一行標記（`RUN_START_LINE`），讀取程式只看最後一個標記之後的內容：執行為什麼結束、Slurm 有沒有回報某個行程用完記憶體，以及 Driven 掃頻的自適應取樣如何收斂。以 SCGSim 4.5 或更早版本準備的執行，日誌沒有這一行，所以整份都讀。
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -125,6 +126,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     correction=None,
     node_check: bool | None = None,
     save_adapt_mesh: bool | None = None,
+    save_adapt_iterations: bool | None = None,
 ) -> SimpleNamespace:
     """Write the config and handoff of a six-pass run with its stand-in Palace; nothing runs yet.
 
@@ -134,7 +136,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     is an Electrostatic run's ``set_electrostatic(save_fields=...)`` and an Eigenmode run's
     ``set_eigenmode(save=...)``; an Eigenmode run has as many modes as each pass of ``values`` has frequencies.
     ``correction`` is an Electrostatic plan's sealed Surface-EPR correction record, or None.  ``node_check`` is
-    ``prepare_handoff``'s, and ``save_adapt_mesh`` ``set_numerical``'s.
+    ``prepare_handoff``'s, and ``save_adapt_mesh`` and ``save_adapt_iterations`` are ``set_numerical``'s.
     """
     if problem == "Electrostatic":
         sim = sim or electrostatic(tmp_path / "model", correction=correction)
@@ -161,6 +163,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     sim.set_numerical(
         amr_max_passes=len(values) - 1,
         save_adapt_mesh=save_adapt_mesh,
+        save_adapt_iterations=save_adapt_iterations,
         **(
             {}
             if problem == "Electrostatic"
@@ -343,3 +346,22 @@ def wait_for(path: Path, timeout_s: float = 20.0) -> None:
     while not path.exists():
         assert time.monotonic() < deadline, f"{path} did not appear"
         time.sleep(0.05)
+
+
+def write_failing_tee(
+    folder: Path, *, call: int, code: int, loses: str | None = None
+) -> None:
+    """A ``tee`` that copies as the real one and ends its ``call``-th use, 1 the dry run and 2 the solve, with ``code``.
+
+    ``loses`` is the start of the lines that use does not write, as on a disk that is full by then.
+    """
+    calls = folder / "tee.calls"
+    tee = folder / "tee"
+    real = shutil.which("tee")
+    copies = f'{real} "$@"' if loses is None else f"grep -v '^{loses}' | {real} \"$@\""
+    tee.write_text(
+        f'#!/bin/sh\necho >> "{calls}"\ncall=$(wc -l < "{calls}")\n'
+        f'if [ "$call" -ne {call} ]; then exec {real} "$@"; fi\n{copies}\nexit {code}\n',
+        encoding="utf-8",
+    )
+    tee.chmod(0o755)

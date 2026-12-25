@@ -7,7 +7,6 @@ killed, or ends early.  ``write_result_summary`` takes the folder in the state t
 from __future__ import annotations
 
 import os
-import shutil
 import signal
 import sys
 from pathlib import Path
@@ -28,6 +27,7 @@ from palace_stop_support import (
     shorten_the_stop_wait,
     start_script,
     wait_for,
+    write_failing_tee,
 )
 from test_palace_pinned_palace import palace_on, pin_of, prepared
 
@@ -128,11 +128,7 @@ def test_a_palace_that_ends_before_the_limit_is_told_apart(tmp_path):
 
 def test_a_pass_palace_did_not_keep_is_listed_without_its_numbers(tmp_path):
     """Palace without ``SaveAdaptIterations`` leaves the last of six passes: the other five are there, and say why."""
-    run = prepared_run(tmp_path, declare=False)
-    rewrite_json(
-        tmp_path / "bin" / "palace.json",
-        lambda schedule: schedule.update(keep_iterations=False),
-    )
+    run = prepared_run(tmp_path, declare=False, save_adapt_iterations=False)
     assert run_script(run) == 0, run.log
     passes = summary_of(run, tmp_path)["convergence"]["passes"]
     assert [item["number"] for item in passes] == [1, 2, 3, 4, 5, 6]
@@ -410,18 +406,6 @@ def test_a_run_whose_input_changed_has_no_failed_step(tmp_path, refine_s):
     assert summary["run"]["status"] == "failed"
     assert failure_of(summary) == ("unknown", None)
     assert "an input changed" in no_code_reason(summary)
-
-
-def write_failing_tee(folder: Path, *, call: int, code: int) -> None:
-    """A ``tee`` that copies as the real one and ends its ``call``-th use, 1 the dry run and 2 the solve, with ``code``."""
-    calls = folder / "tee.calls"
-    tee = folder / "tee"
-    tee.write_text(
-        f'#!/bin/sh\necho >> "{calls}"\ncall=$(wc -l < "{calls}")\n{shutil.which("tee")} "$@"\n'
-        f'if [ "$call" -eq {call} ]; then exit {code}; fi\n',
-        encoding="utf-8",
-    )
-    tee.chmod(0o755)
 
 
 # ---- Folders without a record of an end ------------------------------------------------------------------------

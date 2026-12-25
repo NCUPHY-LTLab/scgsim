@@ -66,7 +66,8 @@ def read_recorded_passes(
         copy = Path(temporary)
         _copy_recorded_tables(root, copy, receipt["output_files"])
         # The runner's record holds what it found, so it is compared before anything is set aside.
-        check_recorded_passes(root, receipt, check_passes(plan, copy), copy)
+        check = check_passes(plan, copy)
+        check_recorded_passes(root, receipt, check, copy)
         returned = returned_passes(copy / OUTPUT_DIR)
         if receipt.get("status") == "failed" and any(
             folder.identity_problem is not None for folder in returned.passes
@@ -76,6 +77,7 @@ def read_recorded_passes(
             for table in (copy / OUTPUT_DIR).glob("*.csv"):
                 table.unlink()
             returned = returned_passes(copy / OUTPUT_DIR)
+            check = check_passes(plan, copy)
         collected = collect_amr_passes(
             copy, problem, None, None, mode_count=configured_mode_count(config)
         )
@@ -86,7 +88,7 @@ def read_recorded_passes(
             ),
             ends_with_final_solve=returned.final == "pass",
             sizes={item.pass_number: item for item in collected.passes},
-            check=check_passes(plan, copy),
+            check=check,
         )
 
 

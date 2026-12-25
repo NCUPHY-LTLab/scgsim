@@ -11,6 +11,8 @@ It does what Palace 0.18.1 was recorded doing in the stop experiments of issue 2
 * then it pauses for "refinement" and prints ``Proceeding with solve/estimate iteration k+1...``;
 * as a solve starts it prints the pass's ``log`` text, if its schedule gives one: a Driven sweep's adaptive
   sampling, which Palace prints during the solve;
+* with ``SaveAdaptIterations`` false in the run's ``config.json`` it makes no such folder, and each solve writes over
+  the tables of the one before;
 * the last solve stays at the top level, and it prints ``Completed N iterations of adaptive mesh refinement``;
 * a pass whose tables folder has a ``paraview`` folder writes it with the tables, and it moves into
   ``iteration<k>/`` with them, as Palace's ``SaveAdaptIterations`` moves the saved fields.
@@ -26,8 +28,7 @@ tells when it ends.  Like an MPI rank, the rank ends by itself shortly after its
 no signal on, as Palace's own ``palace`` wrapper does with ``prterun`` (issue 248, the stop check with real
 Palace): a signal to the solver's first process then reaches the wrapper only.  A schedule (JSON beside the
 script) sets the pass tables, the pauses, a failure after a pass, and whether it ignores SIGTERM.  A test can add
-``version``, what it prints as its version, and ``keep_iterations`` false, to keep the last pass only, as Palace does
-with ``SaveAdaptIterations`` false, ``finishes_anyway``, to go on after SIGTERM until its solves are done, ``cut_short``, the files of the results folder that SIGTERM leaves half written,
+``version``, what it prints as its version, ``finishes_anyway``, to go on after SIGTERM until its solves are done, ``cut_short``, the files of the results folder that SIGTERM leaves half written,
 ``next_tables``, the folder of the solve whose tables SIGTERM finds written at the top level without their
 ``palace.json``, and ``told_to_end_exit``, what it exits with then, as a launcher of the user's own may exit with 0.
 It writes
@@ -108,6 +109,8 @@ def main(arguments):
         signal.signal(signal.SIGTERM, stop)
     results = Path("results/palace")
     passes = SCHEDULE["passes"]
+    refinement = json.loads(Path("config.json").read_text())["Model"].get("Refinement", {})
+    keeps_passes = refinement.get("SaveAdaptIterations", True)
     for number, entry in enumerate(passes, start=1):
         if number > 1:
             print(f"Proceeding with solve/estimate iteration {number}...", flush=True)
@@ -143,7 +146,7 @@ def main(arguments):
             pause(SCHEDULE["finish_s"])
             break
         print(f"Adaptive mesh refinement (AMR) iteration {number}:", flush=True)
-        if not SCHEDULE.get("keep_iterations", True):
+        if not keeps_passes:
             continue
         folder = results / f"iteration{number}"
         folder.mkdir()

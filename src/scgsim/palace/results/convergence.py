@@ -185,6 +185,20 @@ def passes_allowed(config: dict[str, Any] | None) -> int | None:
     return limit + 1 if type(limit) is int and limit >= 0 else None
 
 
+def files_tell_solves_apart(config: dict[str, Any]) -> bool:
+    """Whether the files show that the solve at the top level is whole, and not cut off by the end of the run.
+
+    Palace writes a pass's number into ``palace.json`` after its other files, and keeps each earlier pass in a folder
+    of its own.  So a cut-off solve stands beside the number of the pass before, whose folder is there too.  With
+    ``Model.Refinement.SaveAdaptIterations`` false there is no such folder, unless the run solves only once.
+    """
+    refinement = config.get("Model", {}).get("Refinement", {})
+    return (
+        refinement.get("SaveAdaptIterations") is not False
+        or passes_allowed(config) == 1
+    )
+
+
 def ended_at_pass_limit(end: SolverEnd, last_pass: int | None) -> bool | None:
     """Whether a solver that ended by itself had solved every pass its limit allows; ``last_pass`` is its last.
 
