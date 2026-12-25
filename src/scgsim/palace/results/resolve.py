@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA,
@@ -116,32 +116,74 @@ def read_result_folder(
     The folder is the one of a completed run's result, or of a pass that a run finished before it ended
     (``results.unfinished_run``).  Every check of the run's identity comes before.
     """
-    result_folder = convergence.result_folder
     problem = records.handoff_metadata["problem"]
-    records = _with_result_metadata(root, records, result_folder)
-    tables = read_result_tables(
+    solve = read_whole_solve(
         root,
         problem,
         count_index_entries(records.index_map),
         records.config,
-        result_folder=result_folder,
         receipt=records.returned_receipt,
+        result_folder=convergence.result_folder,
     )
-    cost = _build_cost(records.palace_json)
-    performance = _build_performance(records.palace_json)
     return ResolvedRunData(
         run_dir=root,
         problem=problem,
         route=records.handoff_metadata["route"],
         has_returned_outputs=True,
         status=expect_scalar(records.run_metadata, "status", str),
-        performance=performance,
-        cost=cost,
-        tables=tables,
+        performance=solve.performance,
+        cost=solve.cost,
+        tables=solve.tables,
         returned_receipt=build_returned_receipt(records.returned_receipt),
-        provenance=records,
+        provenance=replace(records, palace_json=solve.palace_json),
         convergence=convergence.check,
         solver_end=convergence.end,
+    )
+
+
+class WholeSolve(NamedTuple):
+    """One solve of which every file is there and could be read: its tables, and its cost and timing."""
+
+    palace_json: dict[str, Any]
+    tables: dict[str, ParsedTable]
+    cost: PalaceCost
+    performance: PalacePerformance
+
+
+def read_whole_solve(  # noqa: PLR0913 -- the solve, where it is, and what binds it
+    root: Path,
+    problem: str,
+    index_counts: dict[str, int],
+    config: dict[str, Any],
+    *,
+    receipt: dict[str, Any],
+    result_folder: str,
+) -> WholeSolve:
+    """Read the solve in ``result_folder``; whatever reads it without an error is a whole one, for every reader.
+
+    The top-level ``palace.json`` of a stopped run may already describe the mesh of the solve that was cut
+    short, so the cost of a solve is read beside its own tables.
+
+    Raises:
+        FileNotFoundError: a table or ``palace.json`` is not there.
+        TypeError: ``palace.json`` holds a value of another type than Palace writes.
+        ValueError: the receipt does not list a file, or a table or ``palace.json`` is cut short.
+    """
+    metadata = f"{result_folder}/{NATIVE_METADATA_NAME}"
+    _require_receipt_bound(receipt, metadata)
+    palace_json = read_run_record(root / metadata)
+    return WholeSolve(
+        palace_json,
+        read_result_tables(
+            root,
+            problem,
+            index_counts,
+            config,
+            result_folder=result_folder,
+            receipt=receipt,
+        ),
+        _build_cost(palace_json),
+        _build_performance(palace_json),
     )
 
 
@@ -210,19 +252,6 @@ def check_index_and_config(
     validate_config_index_correspondence(
         records.config, records.index_map, index_counts, problem
     )
-
-
-def _with_result_metadata(
-    root: Path, records: PalaceProvenance, result_folder: str
-) -> PalaceProvenance:
-    """The records with the ``palace.json`` of the run's result, which for a stopped run is its last pass's.
-
-    The top-level ``palace.json`` of a stopped run may already describe the mesh of the solve that was cut
-    short, so the cost of the result is read beside the result's own tables.
-    """
-    relative = f"{result_folder}/{NATIVE_METADATA_NAME}"
-    _require_receipt_bound(records.returned_receipt, relative)
-    return replace(records, palace_json=read_run_record(root / relative))
 
 
 def read_result_tables(  # noqa: PLR0913 -- the tables, where they are, and what binds them
@@ -450,9 +479,11 @@ def _check_cost(cost: PalaceCost) -> None:
 
 
 __all__ = [
+    "WholeSolve",
     "check_index_and_config",
     "read_resolved_run",
     "read_result_folder",
     "read_result_tables",
+    "read_whole_solve",
     "with_receipt",
 ]

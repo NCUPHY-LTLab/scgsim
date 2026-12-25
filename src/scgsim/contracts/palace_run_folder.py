@@ -841,16 +841,16 @@ def palace_finished(log: bytes) -> bool:
     return _PALACE_CLOSING_LINE.search(log_of_the_run(log)) is not None
 
 
+_ENDED = r"ON [^\s*]+ CANCELLED AT \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"
 _JOB_ENDED_BY_SLURM = re.compile(
-    r"\*\*\* JOB (?P<job>\d+) ON [^\s*]+ CANCELLED AT \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"
-    r"(?P<why>| DUE TO (?:TIME LIMIT|[A-SU-Z][A-Z ,]*)) \*\*\*"
-    r"(?! (?:JOB|STEP) \S+ (?:ON \S+ CANCELLED AT|STEPD TERMINATED ON) )"
+    rf"\*\*\* JOB (?P<job>\d+) {_ENDED}(?P<why>| DUE TO (?:TIME LIMIT|[A-SU-Z][A-Z ,]*)) \*\*\*"
+    rf"(?! (?:JOB|STEP) \S+ (?:{_ENDED}|STEPD TERMINATED ON ))"
 )
 """What slurmstepd writes to a job's log before it signals the job, at its time limit and for any other end.
 
 One that was cut off can have lost its reason, which stands at its end, so it does not count: not without its closing
-stars, which are not those that the next one starts with (``*** JOB 4242 ON node1 CANCELLED AT``), nor with half of the
-time limit.  Another program can go on after the closing stars.
+stars, which are not those that the next one starts with, nor with half of the time limit.  Another program can go on
+after the closing stars.
 """
 
 

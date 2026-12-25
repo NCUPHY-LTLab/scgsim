@@ -64,7 +64,10 @@ for one Slurm setting. A program that reads the result summary file has to chang
 - Palace: the trust report names two more reasons a run failed, `time_limit` and
   `cancelled`. A run that was told to end had the reason `convergence_stop` or
   `solver_error` before. Of a failed run it no longer shows the files at the top
-  level of `results/palace` as a pass when they can be a mix of two solves.
+  level of `results/palace` as a pass when they can be a mix of two solves, and
+  it selects the pass that `read_unfinished_run` gives last. Like the other
+  readers it refuses the folder of a run that has ended when a file changes while
+  it is read.
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - For a program that reads the run folder itself: the returned receipt has the
   new field `changed_inputs`, the sealed inputs that had changed when the run

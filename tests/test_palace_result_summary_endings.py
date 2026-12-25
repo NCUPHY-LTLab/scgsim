@@ -39,6 +39,7 @@ from scgsim.contracts.palace_run_folder import (
     RETURNED_RECEIPT,
     read_json,
 )
+from scgsim.palace import inspect_run_trustworthiness
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
@@ -385,6 +386,13 @@ def test_a_log_that_could_not_be_written_keeps_an_early_end_of_palace(
     assert failure_of(summary) == ("output_capture_error", 1)
     assert len(summary["convergence"]["passes"]) == listed
     assert summary["convergence"]["stop_reason"] == reason
+    # The trust report selects the pass that is given as the last finished one, and no pass whose table is cut short.
+    whole = solved if lines is None else solved - 1
+    finished = summary["last_finished_pass"]
+    assert (finished and finished["number"]) == (whole or None)
+    selection = inspect_run_trustworthiness(run.root).selection
+    assert selection.selected_pass_index == (whole - 1 if whole else None)
+    assert selection.integrity == ("receipt_bound" if whole else "unavailable")
 
 
 @pytest.mark.parametrize("refine_s", [[0.3] * 6, STOPPED_AFTER_4])

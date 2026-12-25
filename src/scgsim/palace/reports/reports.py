@@ -18,7 +18,6 @@ from scgsim.contracts.palace_run_folder import (
     PROBLEMS,
     RETURNED_RECEIPT,
     read_json,
-    table_name,
 )
 from scgsim.palace.mesh.summary import recorded_mesh_summary
 from scgsim.palace.reports.driven import DrivenPhysicsReport, DrivenTrustReport
@@ -59,6 +58,7 @@ from scgsim.palace.results.convergence import (
 from scgsim.palace.results.driven import driven_result
 from scgsim.palace.results.driven_records import PalaceDrivenResult
 from scgsim.palace.results.driven_tables import requested_sweep
+from scgsim.palace.results.folder_at_rest import folder_at_rest
 from scgsim.palace.results.index_contract import (
     require_index_map_schema,
     require_manifest_schema,
@@ -80,6 +80,7 @@ from scgsim.palace.results.recorded_passes import (
     check_in,
     folder_of_the_passes,
 )
+from scgsim.palace.results.resolve import read_whole_solve
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.snapshots import collect_amr_passes
 from scgsim.palace.results.surface_contract import validate_surface_epr_config
@@ -90,7 +91,6 @@ from scgsim.palace.results.surface_readers import (
 from scgsim.palace.results.tables import (
     configured_mode_count,
     count_index_entries,
-    output_families,
 )
 from scgsim.palace.results.unfinished_run import palace_had_finished
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
@@ -108,10 +108,17 @@ def inspect_run_trustworthiness(
     ``resolve_palace_result`` identity verification for a finished run folder.
     ``theme`` is ``light`` (default) or ``dark`` and applies only to Plotly
     figures.
+
+    Raises:
+        ValueError: anything in the folder of a run that has ended changed while it was read, as when Palace or a
+            copy still writes to it.  A folder without a receipt is shown as it is, also while its Palace runs.
     """
 
     root = Path(run_dir).expanduser().resolve()
-    return _build_trust_report(root, theme=theme)
+    if not (root / RETURNED_RECEIPT).is_file():
+        return _build_trust_report(root, theme=theme)
+    with folder_at_rest(root):
+        return _build_trust_report(root, theme=theme)
 
 
 def show_run_trustworthiness(
@@ -284,7 +291,7 @@ def _build_trust_report(
         return _driven_trust_report(root, run, resolved, theme)
     found = _FoundPasses.read(root, run, resolved)
     collected = found.collected
-    solver_end, selection = _selected_result(root, run, resolved, found.whole)
+    solver_end, selection = _selected_result(root, run, resolved, collected)
     failure = failure_diagnosis(root, run.receipt, run.receipt_paths)
     palace_payload = latest_palace_json(collected.passes, resolved)
     durations = recorded_durations(palace_payload)
@@ -384,13 +391,9 @@ class _InspectedRun:
 
 @dataclass(frozen=True)
 class _FoundPasses:
-    """The passes a trust report shows, how many the folder has, and the check of the declared convergence on them.
-
-    ``whole`` are those of ``collected`` that can be the run's result (``_whole_passes``).
-    """
+    """The passes a trust report shows, how many the folder has, and the check of the declared convergence on them."""
 
     collected: CollectedSnapshots
-    whole: CollectedSnapshots
     count: int
     convergence: ConvergenceCheck
 
@@ -417,27 +420,17 @@ class _FoundPasses:
                 None if driven else read_surface_margin_bindings(run.index_map),
                 mode_count=None if driven else configured_mode_count(run.config),
             )
-            whole = {
-                item.pass_index for item in _whole_passes(folder, run, collected.passes)
-            }
             final = collected.final_snapshot_status
             left_out = folder != root and any((root / OUTPUT_DIR).glob("*.csv"))
-            shown = replace(
-                collected,
-                final_snapshot_status="unreadable"
-                if left_out and final == "missing"
-                else final,
-                passes=tuple(
-                    replace(item, path=root / item.path.relative_to(folder))
-                    for item in collected.passes
-                ),
-            )
             return cls(
-                shown,
                 replace(
-                    shown,
+                    collected,
+                    final_snapshot_status="unreadable"
+                    if left_out and final == "missing"
+                    else final,
                     passes=tuple(
-                        item for item in shown.passes if item.pass_index in whole
+                        replace(item, path=root / item.path.relative_to(folder))
+                        for item in collected.passes
                     ),
                 ),
                 len(returned_passes(folder / OUTPUT_DIR).passes),
@@ -452,31 +445,35 @@ class _FoundPasses:
             )
 
 
-def _whole_passes(
-    folder: Path, run: _InspectedRun, passes: tuple[AmrPassSnapshot, ...]
+def _up_to_the_last_whole_one(
+    root: Path, run: _InspectedRun, passes: tuple[AmrPassSnapshot, ...]
 ) -> tuple[AmrPassSnapshot, ...]:
-    """Those of ``passes``, found in ``folder``, that can be the run's result.
+    """The ``passes`` without those at the end that ``read_unfinished_run`` would not give, for a failed run.
 
-    Of a failed run those that its receipt records with all of their tables: Palace can have been moving the tables
-    of the last one when the run ended, and ``read_unfinished_run`` does not give such a pass.  Without a receipt
-    nothing says how the run ended, and the folder is shown as it is.
+    The last one can lack a table that Palace was moving when the run ended, or rows that a full disk did not take.
+    Without a receipt nothing says how the run ended, and the folder is shown as it is.
     """
-    failed = run.receipt is not None and run.receipt.get("status") == "failed"
-    if not failed or run.config is None or run.index_map is None:
+    receipt = run.receipt
+    if receipt is None or receipt.get("status") != "failed":
+        return passes
+    if run.config is None or run.index_map is None:
         return passes
     counts = count_index_entries(run.index_map)
-    tables = [
-        table_name(family)
-        for family in output_families(run.problem, run.config, counts)
-    ]
-    return tuple(
-        item
-        for item in passes
-        if all(
-            (item.path / table).relative_to(folder).as_posix() in run.receipt_paths
-            for table in tables
-        )
-    )
+    for number in range(len(passes), 0, -1):
+        folder = passes[number - 1].path.relative_to(root).as_posix()
+        try:
+            read_whole_solve(
+                root,
+                run.problem,
+                counts,
+                run.config,
+                receipt=receipt,
+                result_folder=folder,
+            )
+        except (FileNotFoundError, TypeError, ValueError):
+            continue
+        return passes[:number]
+    return ()
 
 
 def _read_mesh_manifest(root: Path, handoff: dict[str, Any]) -> dict[str, Any] | None:
@@ -521,7 +518,9 @@ def _selected_result(
     selection = result_selection(
         root=root,
         problem=run.problem,
-        collected=collected,
+        collected=replace(
+            collected, passes=_up_to_the_last_whole_one(root, run, collected.passes)
+        ),
         receipt_paths=run.receipt_paths,
         stopped_at_convergence=solver_end.ending == "stopped_at_convergence",
     )
@@ -570,7 +569,7 @@ def _driven_trust_report(
     """
     found = _FoundPasses.read(root, run, resolved)
     collected = found.collected
-    solver_end, selection = _selected_result(root, run, resolved, found.whole)
+    solver_end, selection = _selected_result(root, run, resolved, collected)
     palace_json = latest_palace_json(collected.passes, resolved)
     detached, refusal = _detached_result(resolved)
     cost = cost_cards(palace_json, resolved)

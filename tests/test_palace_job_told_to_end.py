@@ -450,6 +450,7 @@ def test_the_line_of_another_job_does_not_say_why_this_one_ended(tmp_path, betwe
         " JOB is ending",
         " STEP 3 of 4",
         " STEP 4242.0 ON node1 exited",
+        " STEP 4242.0 ON node1 CANCELLED AT launcher shutdown",
         "\tJOB 7",
         "done",
     ],

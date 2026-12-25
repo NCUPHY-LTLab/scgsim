@@ -18,10 +18,12 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
 )
 from scgsim.palace import (
+    inspect_run_trustworthiness,
     read_unfinished_run,
     resolve_palace_result,
     write_result_summary,
 )
+from scgsim.palace.reports import reports
 from scgsim.palace.result_summary import write
 from scgsim.palace.results import (
     recorded_passes,
@@ -239,6 +241,43 @@ def test_another_run_s_log_cannot_give_the_cause(tmp_path, monkeypatch):
             run.root, tmp_path / "s.json", expected_handoff_id=run.handoff_id
         )
     assert not (tmp_path / "s.json").exists()
+
+
+@runs_the_script
+def test_a_late_write_does_not_stop_the_trust_report_without_saying_so(
+    tmp_path, monkeypatch
+):
+    """Palace writes its last ``palace.json`` again after the passes were read, and before the cost is."""
+    run = prepared_run(tmp_path, declare=False, fail_after=4)
+    assert run_script(run) == 2
+    metadata = run.root / OUTPUT_DIR / "palace.json"
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            reports,
+            "latest_palace_json",
+            swapped_during(reports.latest_palace_json, metadata, '{"Problem": '),
+        )
+        with pytest.raises(ValueError, match=f"{CHANGED}.*wait until nothing writes"):
+            inspect_run_trustworthiness(run.root)
+    report = inspect_run_trustworthiness(run.root)
+    assert [item.pass_number for item in report.passes] == [1, 2, 3, 4]
+    assert report.selection.integrity == "receipt_bound"
+
+
+@runs_the_script
+def test_the_trust_report_of_a_run_without_a_receipt_may_change(tmp_path, monkeypatch):
+    """Its Palace can be running: the report shows what the folder held when it looked."""
+    run = prepared_run(tmp_path, declare=False, fail_after=4)
+    assert run_script(run) == 2
+    (run.root / RETURNED_RECEIPT).unlink()
+    metadata = run.root / OUTPUT_DIR / "palace.json"
+    monkeypatch.setattr(
+        reports,
+        "latest_palace_json",
+        swapped_during(reports.latest_palace_json, metadata, metadata.read_text()),
+    )
+    report = inspect_run_trustworthiness(run.root)
+    assert report.selection.integrity == "observed_unsealed"
 
 
 @runs_the_script
