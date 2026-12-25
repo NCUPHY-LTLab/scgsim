@@ -8,15 +8,15 @@ every run prepared before SCGSim sealed one: it reads as None, and the run reads
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping
 from typing import Any
 
 from scgsim.contracts.palace_run_folder import (
     HANDOFF_METADATA,
     SURFACE_EPR_CORRECTION,
-    sha256,
 )
-from scgsim.palace.results.artifacts import read_run_record
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared
@@ -48,13 +48,15 @@ def sealed_correction(run: ResolvedRunData) -> SealedSurfaceCorrection | None:
         raise ValueError(
             subject.refusal(f"is missing, and {HANDOFF_METADATA} sealed it")
         )
-    if sha256(path) != sealed.get("sha256"):
+    # Read once, so that what is applied is what was compared: the folder may be copied over meanwhile.
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != sealed.get("sha256"):
         raise ValueError(
             subject.refusal(
                 f"changed after the handoff: its SHA-256 is not the one {HANDOFF_METADATA} sealed"
             )
         )
-    return SealedSurfaceCorrection.from_payload(read_run_record(path))
+    return SealedSurfaceCorrection.from_payload(json.loads(data))
 
 
 def _sealed_entry(handoff: Mapping[str, Any]) -> Mapping[str, Any] | None:

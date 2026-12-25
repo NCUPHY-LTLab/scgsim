@@ -93,7 +93,8 @@ def iteration_run(result: ResolvedRunData, iteration: int, where: str) -> Iterat
     for family in families:
         relative = f"{prefix}/{table_name(family)}"
         tables[family] = read_result_table(
-            confined_path(result.run_dir, relative),
+            # The path in the receipt, not where a link leads by now: the result's provenance is told by it.
+            result.run_dir / relative,
             result.problem,
             counts,
             result.provenance.config,
@@ -132,8 +133,13 @@ def _iteration_prefix(records: dict[str, Any], iteration: int) -> str:
     return prefixes.pop()
 
 
-def receipt_bound_file(result: ResolvedRunData, relative: str) -> Path:
-    """The returned file ``relative``, only when the receipt records it with the size and SHA-256 it still has."""
+def receipt_bound_file(
+    result: ResolvedRunData, relative: str
+) -> tuple[Path, dict[str, Any]]:
+    """The returned file ``relative`` and the receipt's record of it, only when it still has that size and SHA-256.
+
+    It can be another file by the time it is opened, so whoever copies it compares the copy with the record.
+    """
     record = output_record(result, relative)
     path = confined_path(result.run_dir, relative)
     if (
@@ -144,7 +150,7 @@ def receipt_bound_file(result: ResolvedRunData, relative: str) -> Path:
         or sha256(path) != record.get("sha256")
     ):
         raise _not_as_recorded(relative, record)
-    return path
+    return path, record
 
 
 def receipt_bound_bytes(result: ResolvedRunData, relative: str) -> bytes:

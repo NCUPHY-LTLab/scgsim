@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from palace_convergence_support import electrostatic
@@ -135,6 +137,38 @@ def test_the_result_applies_the_sealed_record_and_flags_each_unit(returned, seal
         json.loads(json.dumps(es.to_payload()))
     )
     assert copy == es
+
+
+def test_another_record_cannot_be_applied_as_the_sealed_one(
+    returned, sealed, monkeypatch
+):
+    """A record with other factors takes the file's place once the file was opened and compared."""
+    run, result = returned
+    path = run.root / SURFACE_EPR_CORRECTION
+    kept = path.read_bytes()
+    other = replace(
+        sealed,
+        record=run_record(
+            factors=(EdgeFactor("MA", 0.5, 1.0, 3.0), EdgeFactor("MS", 0.5, 1.0, 2.0))
+        ),
+    )
+    opened = []
+    open_file = Path.open
+
+    def replaced_after_the_first(self, *args, **options):
+        if self == path:
+            opened.append(self)
+            if len(opened) == 2:
+                path.write_bytes(json.dumps(other.to_payload()).encode())
+        return open_file(self, *args, **options)
+
+    monkeypatch.setattr(Path, "open", replaced_after_the_first)
+    try:
+        applied = result.electrostatic_result().surface_correction
+    finally:
+        monkeypatch.undo()
+        path.write_bytes(kept)
+    assert opened and applied.record == sealed.record
 
 
 def test_a_record_given_takes_the_place_of_the_sealed_one(returned, sealed):

@@ -67,6 +67,7 @@ from scgsim.contracts.palace_run_folder import (
 from scgsim.geometry import GeometryPlan, LumpedElement
 from scgsim.palace import EigenmodeSim, resolve_palace_result
 from scgsim.palace.input_package.summary import InputPackageSize
+from scgsim.palace.results import pass_mesh
 from scgsim.palace.results.tables import count_index_entries
 
 pytestmark = pytest.mark.skipif(
@@ -636,6 +637,23 @@ def test_a_saved_mesh_changed_since_the_run_returned_is_refused(
     finally:
         mesh.write_bytes(original)
     assert not (tmp_path / "child").exists()
+
+
+def test_a_mesh_replaced_once_it_was_compared_is_refused(parent, monkeypatch, tmp_path):
+    """The copy is compared with the record of the returned run, not with what the file holds by then."""
+    mesh = parent.handoff.run_dir / MESH
+    original = mesh.read_bytes()
+
+    def compared_then_replaced(path: Path) -> str:
+        digest = sha256(path)
+        path.write_bytes(original + b"changed")
+        return digest
+
+    monkeypatch.setattr(pass_mesh, "sha256", compared_then_replaced)
+    sim = _child(monkeypatch, tmp_path / "child")
+    with pytest.raises(ValueError, match="changed since the run was handed off"):
+        sim.reuse_mesh(parent.result, pass_number=1)
+    mesh.write_bytes(original)
 
 
 def test_a_saved_mesh_that_is_not_the_one_the_pass_solved_is_refused(

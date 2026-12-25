@@ -206,6 +206,14 @@ def test_another_pass_s_table_cannot_give_the_numbers_of_a_pass(
     (run.root / RETURNED_RECEIPT).unlink()
     es = result.electrostatic_result(palace_iteration=2)
     assert es.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[1][0] * 1e-15)
+    # A link in the place of the table leads to the same content, in the folder of another pass.
+    link_target = tables[0].with_name("elsewhere.csv")
+    tables[1].rename(link_target)
+    tables[1].symlink_to(link_target)
+    linked = result.electrostatic_result(palace_iteration=2)
+    assert linked.provenance == es.provenance
+    assert linked.provenance["result_folder"] == f"{OUTPUT_DIR}/iteration2"
+    tables[1].unlink()
     tables[1].write_text(tables[0].read_text(), encoding="utf-8")
     with pytest.raises(ValueError, match="changed since the receipt recorded it"):
         result.electrostatic_result(palace_iteration=2)
