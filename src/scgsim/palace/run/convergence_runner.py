@@ -72,7 +72,7 @@ from scgsim.contracts.palace_run_folder import (
     CONVERGENCE_PLAN,
     OUTPUT_DIR,
     read_json,
-    session_processes,
+    running_processes,
     sha256,
     utc_timestamp,
     write_json_atomic,
@@ -240,7 +240,7 @@ def _start_guard() -> int:
         session, _, after = told.partition(b"\n")
         if session and after != _STOOD_DOWN:
             _signal_group(int(session), signal.SIGTERM)
-            while session_processes(int(session)):
+            while _session_members(int(session)):
                 time.sleep(_POLL_S)
     finally:
         os._exit(0)
@@ -258,6 +258,15 @@ def _signal_group(group: int, signum: int) -> None:
         os.killpg(group, signum)
     except ProcessLookupError:
         pass
+
+
+def _session_members(session: int) -> list[int]:
+    """The processes of a session that have not ended; the solver's first process, once it has ended, is not one."""
+    return [
+        pid
+        for pid, process in running_processes().items()
+        if process.session == session
+    ]
 
 
 def _supervise(
@@ -325,7 +334,7 @@ def _end(solver: _Running) -> str | None:
         f"the solver did not end {STOP_WAIT_S:g} s after SIGTERM; sending SIGKILL to its session"
     )
     _signal_session(solver, signal.SIGKILL)
-    for member in session_processes(solver.pid):
+    for member in _session_members(solver.pid):
         try:
             os.kill(member, signal.SIGKILL)
         except ProcessLookupError:
@@ -337,7 +346,7 @@ def _end(solver: _Running) -> str | None:
 def _all_ended_within(solver: _Running, seconds: float) -> bool:
     """Whether, within ``seconds``, the solver's first process has ended and its session holds no process."""
     deadline = time.monotonic() + seconds
-    while not (_ended(solver) and not session_processes(solver.pid)):
+    while not (_ended(solver) and not _session_members(solver.pid)):
         if time.monotonic() >= deadline:
             return False
         time.sleep(_POLL_S)
@@ -350,7 +359,7 @@ def _end_what_is_left(solver: _Running) -> None:
     A launcher outlives a wrapper script that was killed, and goes on solving.  Nothing is left when the
     launcher itself ended, which is how a run that completes ends.
     """
-    if not session_processes(solver.pid):
+    if not _session_members(solver.pid):
         return
     _say("the solver's first process ended and left processes running; ending them")
     _end(solver)

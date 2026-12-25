@@ -51,7 +51,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NamedTuple, TypedDict
 
 # ---- Paths, relative to the run folder ----------------------------------------------------------------
 
@@ -862,8 +862,15 @@ def write_json_atomic(path: Path, payload: Any) -> None:
     os.replace(temporary, path)
 
 
-def session_processes(session: int) -> dict[int, int]:
-    """The processes of a session that have not ended, each with its parent, as ``/proc`` lists them; none without it.
+class RunningProcess(NamedTuple):
+    """The parent and the session of a process, by their ids."""
+
+    parent: int
+    session: int
+
+
+def running_processes() -> dict[int, RunningProcess]:
+    """The processes of this computer that have not ended, by id, as ``/proc`` lists them; none where there is no /proc.
 
     A process that has ended and waits to be reaped is not one of them.
     """
@@ -875,13 +882,13 @@ def session_processes(session: int) -> dict[int, int]:
     for entry in entries:
         try:
             # /proc/<pid>/stat: "pid (name) state ppid pgrp session ..."; the name may hold spaces.
-            state, parent, _group, recorded = (
+            state, parent, _group, session = (
                 Path(entry.path, "stat").read_text().rsplit(") ", 1)[1].split()[:4]
             )
         except (OSError, IndexError, ValueError):
             continue  # the process ended while it was read
-        if state != "Z" and int(recorded) == session:
-            processes[int(entry.name)] = int(parent)
+        if state != "Z":
+            processes[int(entry.name)] = RunningProcess(int(parent), int(session))
     return processes
 
 

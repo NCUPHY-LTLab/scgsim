@@ -116,7 +116,7 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 這份收據不包含存下的場，因為場檔很多時，計算雜湊的時間會超過 Slurm 等待的時間。場檔留在資料夾裡，但 SCGSim 不讀取它們。
 
-啟動 Palace 的程式已經結束、Palace 還沒結束時，腳本最多等 15 秒；你的設定命令或 `launcher` 留下的其他程式也一樣。之後無論如何都會寫出收據。在那之後才變動的檔案會與收據不符，SCGSim 會拒絕讀取這次執行。
+作業被要求結束 15 秒後，如果 Palace，或你的設定命令、`launcher` 啟動的其他程式還在執行，腳本會先寫一份收據，以免 Slurm 先終止作業；等它們都結束後，再寫一次。在最後一份收據之後才變動的檔案會與收據不符，SCGSim 會拒絕讀取這次執行。腳本只看得到自己節點上的程式，並以自己的 session，或它 export 的變數 `SCGSIM_RUN_DIR` 來辨認它們。
 
 請不要讓 Slurm 在作業結束前先通知腳本，例如 `resources` 裡的 `"signal": "B:TERM@60"`，或 `sbatch --signal=B:TERM@60`。`prepare_handoff` 會拒絕前者，但看不到後者。腳本會把這個訊號當成作業要結束了，而 Slurm 在這兩種情況下寫進記錄檔的句子相同，所以之後 Palace 自己出錯，或作業到達時限，都會被讀成 `cancelled`。如果 Palace 結束加上寫收據需要更多時間，請改用 `"signal": "TERM@120"` 提早結束 Palace：Slurm 會結束 `srun` 啟動的步驟，腳本寫出收據，`stopped_by` 則是 Palace 的錯誤。
 

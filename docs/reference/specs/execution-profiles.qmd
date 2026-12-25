@@ -213,10 +213,12 @@ Palace finished
 That receipt leaves out the saved fields, since many fields take longer to hash
 than Slurm waits. They stay in the folder, and SCGSim does not read them.
 
-The script waits 15 s at most for a Palace whose launcher has ended, and for
-anything else that your setup commands or launcher left running. Then it writes
-the receipt all the same. A file that changes after that no longer matches the
-receipt, and SCGSim refuses to read the run.
+If Palace, or anything else that your setup commands or launcher started, still
+runs 15 s after the job was told to end, the script writes a receipt then, in case
+Slurm kills the job first, and writes it again once they have ended. A file that
+changes after the last receipt no longer matches it, and SCGSim refuses to read the
+run. The script sees only the processes on its own node, and knows them by its
+session or by the variable `SCGSIM_RUN_DIR`, which it exports.
 
 Do not have Slurm signal the script before the end of the job, as
 `"signal": "B:TERM@60"` in `resources` or `sbatch --signal=B:TERM@60` does.

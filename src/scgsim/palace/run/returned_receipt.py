@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+import math
 import os
 import re
 import shutil
@@ -88,7 +89,7 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
     record_for_path,
     refused,
-    session_processes,
+    running_processes,
     sha256,
     table_name,
     utc_timestamp,
@@ -281,13 +282,28 @@ class _Handoff:
 
 
 def _record_return(request: _ReturnRequest) -> int:
-    """Write the returned-run receipt of one execution stage, and the status into the two run records.
+    """Write the returned-run receipt of one execution stage, once no process of the solve can change a file any more.
+
+    A launcher that is a shell script is ended at once when its job is told to end, and the Palace it started a moment
+    later.  When that takes long, the receipt is written before it too, in case Slurm kills the job first.
+    """
+    if request.job_told_to_end and not _solver_ended_within(_RECEIPT_WAIT_S):
+        print(
+            f"processes {_left_by_the_solver()} still run {_RECEIPT_WAIT_S:g} s after the job was told to end; the "
+            "receipt is written now, and again when they have ended",
+            file=sys.stderr,
+        )
+        _write_receipt(request)
+        _solver_ended_within(math.inf)
+    return _write_receipt(request)
+
+
+def _write_receipt(request: _ReturnRequest) -> int:
+    """Write the receipt of the files as they are, and the status into the two run records.
 
     The exit code is 0 for a completed or diagnostic receipt, else the stage's exit code (3 when the stage
     exited 0 but the receipt failed).
     """
-    if request.job_told_to_end:
-        _wait_for_the_solver_to_end()
     handoff = _read_handoff(request)
     receipt = _receipt(request, handoff)
     for path in (RESOURCE_RECORD, RUN_METADATA):
@@ -298,35 +314,49 @@ def _record_return(request: _ReturnRequest) -> int:
     return request.exit_code if request.exit_code != 0 else 3
 
 
-_SOLVER_END_WAIT_S = 15.0
-"""How long the receipt waits for a solver that was told to end: half of the 30 s Slurm gives a job (``KillWait``),
-because hashing the outputs takes time too."""
+_RECEIPT_WAIT_S = 15.0
+"""How long the receipt waits at first for a solver that was told to end: half of the 30 s that Slurm gives a job by
+default (``KillWait``), because hashing the outputs takes time too."""
 
 
-def _wait_for_the_solver_to_end() -> None:
-    """Wait until the solve has left no process running, since one that is still ending can still write its outputs.
-
-    A launcher that is a shell script is ended at once by the signal, and the Palace it started a moment later.
-    """
-    deadline = time.monotonic() + _SOLVER_END_WAIT_S
-    while left := _left_by_the_solver():
+def _solver_ended_within(seconds: float) -> bool:
+    """Whether, within ``seconds``, the solve has left no process running."""
+    deadline = time.monotonic() + seconds
+    while _left_by_the_solver():
         if time.monotonic() >= deadline:
-            print(
-                f"processes {left} still run {_SOLVER_END_WAIT_S:g} s after the job was told to end; the receipt "
-                "records the files as they are now",
-                file=sys.stderr,
-            )
-            return
-        time.sleep(0.05)
+            return False
+        time.sleep(0.1)
+    return True
 
 
 def _left_by_the_solver() -> list[int]:
-    """The processes of the run script's session, without this one and those it descends from."""
-    processes = session_processes(os.getsid(0))
-    ancestor: int | None = os.getpid()
+    """The processes the run script started that still run, without this one and those it descends from.
+
+    They are in the script's session or, when a launcher gave its Palace a session of its own, know the script's run
+    folder from their environment.
+    """
+    running = running_processes()
+    session = os.getsid(0)
+    ancestor = running.pop(os.getpid(), None)
     while ancestor is not None:
-        ancestor = processes.pop(ancestor, None)
-    return sorted(processes)
+        ancestor = running.pop(ancestor.parent, None)
+    return [
+        pid
+        for pid, process in running.items()
+        if process.session == session or _knows_this_run(pid)
+    ]
+
+
+def _knows_this_run(pid: int) -> bool:
+    """Whether a process has the ``SCGSIM_RUN_DIR`` that the run script exports, as this one has."""
+    run_dir = os.environ.get("SCGSIM_RUN_DIR")
+    if run_dir is None:
+        return False
+    try:
+        environment = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        return False  # another user's, or one that has ended
+    return os.fsencode(f"SCGSIM_RUN_DIR={run_dir}") in environment.split(b"\0")
 
 
 def _return_request(argv: list[str]) -> _ReturnRequest:

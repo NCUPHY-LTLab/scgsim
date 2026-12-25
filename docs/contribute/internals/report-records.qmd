@@ -387,8 +387,10 @@ The run script of a Slurm profile notes a SIGTERM that comes while the solver
 runs (`trap`), waits for the solver, ignores further ones and gives the recorder
 `--job-told-to-end yes`. The script waits for its launcher only, and a launcher
 that is a shell script ends at once while its Palace still writes. So the recorder
-first waits until the script's session holds no other process, 15 s at most
-(`_wait_for_the_solver_to_end`). The receipt then has the ending `job_terminated`, unless
+first waits until nothing that the script started runs any more
+(`_left_by_the_solver`: the processes of its session, and those that have its
+exported `SCGSIM_RUN_DIR` in their environment). After 15 s it writes a receipt
+before that too, since Slurm may kill the job first. The receipt then has the ending `job_terminated`, unless
 the solver exited 0 and the log says that Palace solved every pass. Such a
 receipt, one of `runner_terminated`, and one of `stop_escalated` in a job that
 was told to end have no field manifest: hashing many saved fields takes longer
@@ -418,7 +420,8 @@ the end of Palace, under the same condition.
 
 The reader takes the reason from the log the receipt binds. Slurm writes there,
 before it sends the signal, `*** JOB <id> ON <node> CANCELLED AT <time> ***`,
-with `DUE TO TIME LIMIT` at the time limit. Without that line the ending says only
+with `DUE TO TIME LIMIT` at the time limit. Without that line, or when its end is
+cut off, the ending says only
 that the job was told to end, so the reason is `unknown`, and
 `reason_not_recorded` in the summary. A run outside a Slurm job has no time limit:
 it is `cancelled`.

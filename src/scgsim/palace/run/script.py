@@ -188,7 +188,8 @@ def _receipt_command(stage_arguments: str) -> str:
 def _run_folder_lines(profile: str) -> list[str]:
     """Set ``SCGSIM_RUN_DIR`` to the run folder: the script's own folder locally, the submit folder under Slurm.
 
-    The name is one that a setup command does not use for something else: the script needs it after them.
+    The name is one that a setup command does not use for something else: the script needs it after them.  It is
+    exported, because the receipt recorder knows by it what the solve has left running.
     ``SCRIPT_SOURCE`` is the file that runs, which under Slurm is the copy ``sbatch`` took of the script.
     """
     source = 'SCRIPT_SOURCE="${BASH_SOURCE[0]:-}"'
@@ -196,11 +197,13 @@ def _run_folder_lines(profile: str) -> list[str]:
         return [
             source,
             'SCGSIM_RUN_DIR="$(CDPATH= cd -- "$(dirname -- "$SCRIPT_SOURCE")" && pwd -P)" || exit 2',
+            "export SCGSIM_RUN_DIR",
         ]
     return [
         source,
         '[[ -n "${SLURM_SUBMIT_DIR:-}" ]] || { echo "missing SLURM_SUBMIT_DIR" >&2; exit 2; }',
         'SCGSIM_RUN_DIR="$(CDPATH= cd -- "$SLURM_SUBMIT_DIR" && pwd -P)" || exit 2',
+        "export SCGSIM_RUN_DIR",
     ]
 
 

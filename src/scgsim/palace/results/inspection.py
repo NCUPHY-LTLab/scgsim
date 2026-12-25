@@ -566,9 +566,12 @@ def _slurm_oom_evidence(
 
 
 _JOB_ENDED_BY_SLURM = re.compile(
-    r"\*\*\* JOB \S+ ON \S+ CANCELLED AT \S+(?P<limit> DUE TO TIME LIMIT)?"
+    r"\*\*\* JOB \S+ ON \S+ CANCELLED AT \S+(?P<why>.*) \*\*\*"
 )
-"""The line slurmstepd writes to a job's log before it signals the job, at its time limit and for any other end."""
+"""The line slurmstepd writes to a job's log before it signals the job, at its time limit and for any other end.
+
+Only a whole one counts: the reason stands at its end, and a line that was cut off can have lost it.
+"""
 
 
 def _told_to_end_by(
@@ -589,7 +592,7 @@ def _told_to_end_by(
     ]
     if not ended:
         return _TOLD_TO_END
-    return _CANCELLED if ended[-1]["limit"] is None else _TIME_LIMIT
+    return _TIME_LIMIT if ended[-1]["why"] == " DUE TO TIME LIMIT" else _CANCELLED
 
 
 def _lines_of_the_run(

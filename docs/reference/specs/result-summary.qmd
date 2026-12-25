@@ -349,13 +349,15 @@ too. This field holds the last of them:
 : {tbl-colwidths="[26,74]"}
 
 When you show these numbers, say that the run did not complete, and why it
-stopped. The field is `null` when no pass was finished, when the run has no
-receipt, when an input changed while the run ran, and for a run that was
+stopped. The field is `null` when the returned files show no finished pass, when the
+run has no receipt, when an input changed while the run ran, and for a run that was
 prepared with SCGSim 4.5 or earlier; `null_reasons` says which.
 
 A pass is finished once Palace has written all of its files. `passes` can hold one
 more pass than this, whose files are not complete, or cannot be told from those of the
-pass before because the run was prepared with `save_adapt_iterations=False`.
+pass before because the run was prepared with `save_adapt_iterations=False`. Then
+Palace writes each pass over the one before, so a run that had finished passes can
+have none left to show.
 
 ## `physics` of an Electrostatic run {#electrostatic}
 

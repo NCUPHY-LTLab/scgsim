@@ -283,9 +283,9 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 : {tbl-colwidths="[26,74]"}
 
-顯示這些數值時，請說明計算沒有完成，以及為什麼停止。沒有算完任何回合、沒有收據、輸入在計算期間改變了，或計算是用 SCGSim 4.5 或更早的版本準備的，這個欄位就是 `null`；`null_reasons` 會說明是哪一種。
+顯示這些數值時，請說明計算沒有完成，以及為什麼停止。傳回的檔案看不出有算完的回合、沒有收據、輸入在計算期間改變了，或計算是用 SCGSim 4.5 或更早的版本準備的，這個欄位就是 `null`；`null_reasons` 會說明是哪一種。
 
-Palace 寫完一個回合的所有檔案，這個回合才算完成。`passes` 可能比這裡多一個回合：它的檔案不完整，或者計算是用 `save_adapt_iterations=False` 準備的，無法和前一個回合的檔案分辨。
+Palace 寫完一個回合的所有檔案，這個回合才算完成。`passes` 可能比這裡多一個回合：它的檔案不完整，或者計算是用 `save_adapt_iterations=False` 準備的，無法和前一個回合的檔案分辨。使用這項設定時，Palace 的每個回合都會蓋過前一個，所以執行即使算完了幾個回合，也可能一個都讀不到。
 
 ## Electrostatic 計算的 `physics` {#electrostatic}
 
