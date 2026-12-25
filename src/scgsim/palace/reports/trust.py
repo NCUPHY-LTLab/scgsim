@@ -146,7 +146,7 @@ class PalaceTrustReport:
         show_details: bool = False,
     ) -> SimulationBenchmarkReport:
         """Return the readable benchmark with the selected theme, retaining every machine field."""
-        attempted = read_optional_json(self.run_dir / NATIVE_METADATA)
+        attempted = _attempted_solve(self.run_dir)
         pass_cost_records = self.pass_cost_records()
         data: InspectedBenchmarkData = {
             "cost": CostCards(**self.cost),
@@ -686,6 +686,14 @@ class PalaceTrustReport:
                     change_figures(self.convergence, self.theme, "mode_frequency")
                 )
         return items
+
+
+def _attempted_solve(run_dir: Path) -> dict[str, Any] | None:
+    """The ``palace.json`` of the last solve the run began; None without one, or when Palace ended while it wrote it."""
+    try:
+        return read_optional_json(run_dir / NATIVE_METADATA)
+    except ValueError:
+        return None
 
 
 def failure_notice_html(failure: PalaceFailureDiagnosis) -> str:

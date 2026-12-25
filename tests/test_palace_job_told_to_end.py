@@ -288,25 +288,61 @@ def test_a_killed_job_shows_the_pass_that_was_being_moved_as_before(tmp_path):
 
 
 @pytest.mark.parametrize("alone", [False, True])
+@pytest.mark.parametrize("lost", ["iteration2/terminal-V.csv", "terminal-V.csv"])
 def test_the_report_does_not_choose_a_pass_with_a_table_that_was_not_recorded(
-    tmp_path, alone
+    tmp_path, lost, alone
 ):
-    """The run did not return a table of pass 2, and one lay in the folder that its files were brought back to."""
+    """The run did not return that table of pass 2, or of any pass; one lay in the folder its files were brought to."""
     run = slurm_run(tmp_path, refine_s=None)
     ended_in_solve_3(run, tmp_path, alone=alone)
-    of_pass_2 = f"{OUTPUT_DIR}/iteration2/terminal-V.csv"
     receipt = read_json(run.root / RETURNED_RECEIPT)
-    files = [item for item in receipt["output_files"] if item["path"] != of_pass_2]
-    assert len(files) == len(receipt["output_files"]) - 1
+    files = [
+        item for item in receipt["output_files"] if not item["path"].endswith(lost)
+    ]
+    assert len(files) < len(receipt["output_files"])
     rewrite_json(
         run.root / RETURNED_RECEIPT, lambda receipt: receipt.update(output_files=files)
     )
     report = inspect_run_trustworthiness(run.root)
-    assert report.selection.selected_source == "iteration1"
+    chosen = report.show_simulation_benchmark().data["selected_snapshot"]
+    if lost == "terminal-V.csv":
+        # No pass is whole.  Those that can be read are shown, and none is selected.
+        assert [item.pass_number for item in report.passes] == [1, 2]
+        assert chosen == {"source": None, "cost": {}, "durations": {}}
+        assert read(run).finished_passes == ()
+        return
+    # The values, the mesh and the times the report shows are those of the pass it selects.
     assert report.selection.integrity == "receipt_bound"
-    assert [item.pass_number for item in report.passes] == [1, 2]
+    assert [item.pass_number for item in report.passes] == [1]
+    solved = [
+        read_json(tmp_path / f"solve/pass{number}/palace.json") for number in (1, 2)
+    ]
+    assert chosen["source"] == "iteration1"
+    for number, metadata in enumerate(solved, 1):
+        same = number == 1
+        elements = metadata["Problem"]["MeshElements"]
+        total = metadata["ElapsedTime"]["Durations"]["Total"]
+        assert (chosen["cost"]["mesh_elements"] == elements) is same
+        assert (chosen["durations"]["Total"] == total) is same
     assert read(run).finished_passes == (1,)
     assert summary_of(run, tmp_path)["last_finished_pass"]["number"] == 1
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_the_benchmark_is_shown_when_palace_ended_while_it_wrote_its_metadata(
+    tmp_path, recorded
+):
+    """The solve that the run began has no cost then; that of the selected pass is there."""
+    run = slurm_run(tmp_path, refine_s=None)
+    ended_in_solve_3(run, tmp_path, alone=False, cut_short=["palace.json"])
+    if not recorded:
+        (run.root / RETURNED_RECEIPT).unlink()
+    data = inspect_run_trustworthiness(run.root).show_simulation_benchmark().data
+    pass_2 = read_json(tmp_path / "solve/pass2/palace.json")
+    assert data["attempted_run"] == {"cost": {}, "durations": {}}
+    assert data["selected_snapshot"]["source"] == "iteration2"
+    cost = data["selected_snapshot"]["cost"]
+    assert cost["mesh_elements"] == pass_2["Problem"]["MeshElements"]
 
 
 def _begin_to_move_pass_3(run: SimpleNamespace, table: str) -> None:

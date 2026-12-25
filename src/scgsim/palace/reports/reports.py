@@ -294,9 +294,9 @@ def _build_trust_report(
         return _driven_trust_report(root, run, resolved, theme)
     found = _FoundPasses.read(root, run, resolved)
     collected = found.collected
-    solver_end, selection = _selected_result(root, run, resolved, collected)
+    solver_end, selection = _selected_result(root, run, resolved, found)
     failure = failure_diagnosis(root, run.receipt, run.receipt_paths)
-    palace_payload = latest_palace_json(collected.passes, resolved)
+    palace_payload = latest_palace_json(found.whole, resolved)
     durations = recorded_durations(palace_payload)
     cost = cost_cards(palace_payload, resolved)
     refinement = configured_refinement(run.config)
@@ -396,9 +396,15 @@ class _InspectedRun:
 
 @dataclass(frozen=True)
 class _FoundPasses:
-    """The passes a trust report shows, how many the folder has, and the check of the declared convergence on them."""
+    """The passes a trust report shows, how many the folder has, and the check of the declared convergence on them.
+
+    ``whole`` are those up to the last one that can be the run's result, which is the one selected
+    (``_up_to_the_last_whole_one``).  ``collected`` has the same, so every value the report shows as the latest is of
+    the selected pass; when none is whole it has all that were read, and none is selected.
+    """
 
     collected: CollectedSnapshots
+    whole: tuple[AmrPassSnapshot, ...]
     count: int
     convergence: ConvergenceCheck
 
@@ -427,17 +433,20 @@ class _FoundPasses:
             )
             final = collected.final_snapshot_status
             left_out = folder != root and any((root / OUTPUT_DIR).glob("*.csv"))
+            passes = tuple(
+                replace(item, path=root / item.path.relative_to(folder))
+                for item in collected.passes
+            )
+            whole = _up_to_the_last_whole_one(root, run, passes)
             return cls(
                 replace(
                     collected,
                     final_snapshot_status="unreadable"
                     if left_out and final == "missing"
                     else final,
-                    passes=tuple(
-                        replace(item, path=root / item.path.relative_to(folder))
-                        for item in collected.passes
-                    ),
+                    passes=whole or passes,
                 ),
+                whole,
                 len(returned_passes(folder / OUTPUT_DIR).passes),
                 # A resolved run was checked on the same passes; a partial one is checked on the passes it holds.
                 resolved.convergence
@@ -507,9 +516,9 @@ def _selected_result(
     root: Path,
     run: _InspectedRun,
     resolved: ResolvedRunData | None,
-    collected: CollectedSnapshots,
+    found: _FoundPasses,
 ) -> tuple[SolverEnd, PalaceResultSelection]:
-    """How the solver ended, and the pass that is the run's result among ``collected``.
+    """How the solver ended, and the pass that is the run's result among those ``found``.
 
     A resolved run's ending was checked against its decision record; a folder read as it came back takes the
     receipt's (``inspected_end``).  For a solver stopped at convergence the result is its last pass, not the top
@@ -523,9 +532,7 @@ def _selected_result(
     selection = result_selection(
         root=root,
         problem=run.problem,
-        collected=replace(
-            collected, passes=_up_to_the_last_whole_one(root, run, collected.passes)
-        ),
+        collected=replace(found.collected, passes=found.whole),
         receipt_paths=run.receipt_paths,
         stopped_at_convergence=solver_end.ending == "stopped_at_convergence",
     )
@@ -574,8 +581,8 @@ def _driven_trust_report(
     """
     found = _FoundPasses.read(root, run, resolved)
     collected = found.collected
-    solver_end, selection = _selected_result(root, run, resolved, collected)
-    palace_json = latest_palace_json(collected.passes, resolved)
+    solver_end, selection = _selected_result(root, run, resolved, found)
+    palace_json = latest_palace_json(found.whole, resolved)
     detached, refusal = _detached_result(resolved)
     cost = cost_cards(palace_json, resolved)
     return DrivenTrustReport(
