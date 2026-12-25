@@ -12,7 +12,11 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any, assert_never, cast
 
-from scgsim.palace.results.driven import SweepNotConvergedError, driven_result
+from scgsim.palace.results.driven import (
+    SamplingNotRecordedError,
+    SweepNotConvergedError,
+    driven_result,
+)
 from scgsim.palace.results.driven_records import PalaceDrivenResult
 from scgsim.palace.results.electrostatic import electrostatic_result
 from scgsim.palace.results.electrostatic_records import PalaceElectrostaticResult
@@ -43,10 +47,23 @@ from .records import (
 )
 
 
+def pass_physics(
+    run: ResolvedRunData, why: NullReasons
+) -> ElectrostaticPhysics | EigenmodePhysics | DrivenPhysics | None:
+    """``run_physics`` of a pass finished by a run that did not complete; also null when the run's log was cut short.
+
+    Such a run may have failed because its log could not be written, and is summarized all the same.
+    """
+    try:
+        return run_physics(run, why)
+    except SamplingNotRecordedError as refusal:
+        return why.null("physics", str(refusal))
+
+
 def run_physics(
     run: ResolvedRunData, why: NullReasons
 ) -> ElectrostaticPhysics | EigenmodePhysics | DrivenPhysics | None:
-    """The results of a completed run, or of a finished pass; null when a Driven run's adaptive sweep did not converge.
+    """The results of a run; null when a Driven run's adaptive sweep did not converge.
 
     The S-parameters of such a run are in its folder and are not a result: ``driven_result`` refuses them, and the
     refusal, which names the port and the setting to raise, is the reason written.

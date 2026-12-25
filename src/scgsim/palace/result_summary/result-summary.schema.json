@@ -192,7 +192,7 @@
         },
         "number": {"description": "The number of the pass in convergence.", "type": "integer", "minimum": 1},
         "physics": {
-          "description": "The numbers of that pass, in the form of the physics of a completed run; null for a Driven pass whose adaptive sweep did not converge.",
+          "description": "The numbers of that pass, in the form of the physics of a completed run; null for a Driven pass whose adaptive sweep did not converge, or whose log does not say whether it did.",
           "oneOf": [
             {"$ref": "#/$defs/ElectrostaticPhysics"},
             {"$ref": "#/$defs/EigenmodePhysics"},

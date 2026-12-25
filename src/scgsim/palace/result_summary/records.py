@@ -459,7 +459,7 @@ class FinishedPassPhysics(_Nullable):
         ElectrostaticPhysics | EigenmodePhysics | DrivenPhysics | None,
         Doc(
             "The numbers of that pass, in the form of the physics of a completed run; null for a Driven pass "
-            "whose adaptive sweep did not converge."
+            "whose adaptive sweep did not converge, or whose log does not say whether it did."
         ),
     ]
 

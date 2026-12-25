@@ -21,7 +21,7 @@ from scgsim.refusal import internal
 
 from .convergence import summary_convergence
 from .null_reasons import NullReasons
-from .physics import run_physics
+from .physics import pass_physics, run_physics
 from .records import (
     PALACE_VERSION_PATTERN,
     RESULT_SUMMARY_SCHEMA,
@@ -102,7 +102,7 @@ def _last_finished_pass(
     last = finished[-1]
     of_pass = NullReasons()
     return of_pass.attached(
-        {"number": last.number, "physics": run_physics(last.run, of_pass)}
+        {"number": last.number, "physics": pass_physics(last.run, of_pass)}
     )
 
 

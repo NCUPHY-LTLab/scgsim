@@ -14,7 +14,7 @@ from .records import RESULT_SUMMARY_SCHEMA, ResultSummary
 
 SCHEMA_FILE: Final = "result-summary.schema.json"
 SCHEMA_DIGEST: Final = (
-    "sha256:886484043b024980b60c6d1ef0427a65e7cc59716da0307857a388e55d47c4ea"
+    "sha256:5c48d1dbb4d1df47a77b28ec6bd2dcaf6cce0fbd8583745127b62dc51d227962"
 )
 """The digest of the schema of ``RESULT_SUMMARY_SCHEMA`` (``record_schema.schema_digest``)."""
 

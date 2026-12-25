@@ -277,7 +277,7 @@ def finish_script(
             process.wait()
         if run.pids_path.is_file():
             end_left_over(json.loads(run.pids_path.read_text()))
-    run.log = (run.root / log_name(run)).read_text(encoding="utf-8")
+    run.log = (run.root / log_name(run)).read_text(encoding="utf-8", errors="replace")
     return process.returncode
 
 

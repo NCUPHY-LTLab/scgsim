@@ -75,11 +75,16 @@ def inputs_problem(receipt: dict[str, Any]) -> str | None:
     A failed receipt does not show it otherwise, and the folder may have been brought back over the prepared one,
     whose inputs are as they were.
     """
-    changed = receipt.get("changed_inputs")
-    if changed is None:
+    if "changed_inputs" not in receipt:
         return (
             "does not say whether an input changed while the run ran: the run folder was prepared with SCGSim 4.5 "
             "or earlier, so its passes are not given as results"
+        )
+    changed = receipt["changed_inputs"]
+    if not isinstance(changed, list):
+        return (
+            f"has changed_inputs {changed!r}, which is not the list the recorder writes, so it does not say whether "
+            "an input changed while the run ran"
         )
     if changed:
         return (

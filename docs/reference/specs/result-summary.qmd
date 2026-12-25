@@ -343,7 +343,7 @@ than the run was going to reach. This field holds the last of them:
 | Field | Meaning |
 |---|---|
 | `number` | The number of the pass |
-| `physics` | The numbers of that pass, with the same fields as the `physics` of a completed run; `null` for a Driven pass whose adaptive sweep did not converge |
+| `physics` | The numbers of that pass, with the same fields as the `physics` of a completed run; `null` for a Driven pass whose adaptive sweep did not converge, or whose log does not say whether it did |
 
 : {tbl-colwidths="[26,74]"}
 

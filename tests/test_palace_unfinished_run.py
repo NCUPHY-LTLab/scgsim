@@ -184,6 +184,66 @@ def test_the_s_parameters_of_a_finished_pass_are_read(tmp_path):
     assert "reached its maximum of 3 frequency samples" in reason
 
 
+@pytest.mark.parametrize("cut", ["2.000e+00, 6.000e+00, 4.0e-", "2.000e+00,", ""])
+def test_a_line_cut_short_in_a_later_pass_does_not_cost_the_pass_before(tmp_path, cut):
+    """The run was ended while Palace printed the sampled frequencies of pass 3; pass 2 is whole."""
+    whole = [sampling_log("converged with")] * 2 + [""] * 4
+    run = ended_by_slurm(
+        slurm_run(tmp_path, problem="Driven", adaptive=True, logs=whole),
+        "Proceeding with solve/estimate iteration 3...",
+        "Adaptive sampling converged with 3 frequency samples:",
+        " n = 3, error = 1.000e-04, tol = 1.000e-03, memory = 3/3",
+        f" Sampled frequencies (GHz): {cut}",
+        TIME_LIMIT,
+    )
+    sampling = read(run).driven_result(palace_iteration=2).adaptive_sampling
+    assert sampling[0].sampled_frequencies_hz == (2e9, 6e9, 4e9)
+    physics = assert_last_finished(summary_of(run, tmp_path), 2, "time_limit")
+    assert physics["frequencies_hertz"]
+
+
+@pytest.mark.parametrize(
+    "line", ["", " Sampled frequencies (GHz): 2.000e+00, 6.000e+00, 4.000e+0\n"]
+)
+def test_a_pass_whose_sampling_the_log_does_not_tell_has_no_s_parameters(
+    tmp_path, line
+):
+    """A log that could not be written whole: the pass is refused, and the run's summary is written all the same."""
+    told = sampling_log("converged with").splitlines(keepends=True)[:2]
+    logs = [sampling_log("converged with"), "".join([*told, line]), *[""] * 4]
+    run = ended_by_slurm(
+        slurm_run(tmp_path, problem="Driven", adaptive=True, logs=logs), TIME_LIMIT
+    )
+    assert_no_sampling(run, tmp_path, "time_limit")
+
+
+def test_a_run_without_its_log_is_summarized(tmp_path):
+    """The log is gone: what only it says is not there, and that is why."""
+    run = slurm_run(tmp_path, problem="Driven", adaptive=True)
+    process = start_script(run)
+    read_pids(run.pids_path)
+    wait_for(run.root / OUTPUT_DIR / "iteration2/palace.json")
+    log = run.root / log_name(run)
+    log.unlink()
+    os.killpg(process.pid, signal.SIGTERM)
+    process.wait(timeout=30)
+    end_left_over(read_pids(run.pids_path))
+    assert not log.exists()
+    assert_no_sampling(run, tmp_path, "cancelled")
+
+
+def assert_no_sampling(run: SimpleNamespace, tmp_path: Path, stopped_by: str) -> None:
+    """Pass 2 is finished, and neither the reader nor the summary gives its S-parameters."""
+    unfinished = read(run)
+    assert unfinished.finished_passes == (1, 2)
+    with pytest.raises(ValueError, match="does not record how the adaptive sweep"):
+        unfinished.driven_result(palace_iteration=2)
+    summary = summary_of(run, tmp_path)
+    assert assert_last_finished(summary, 2, stopped_by) is None
+    reason = summary["last_finished_pass"]["null_reasons"]["physics"]
+    assert "does not record how the adaptive sweep converged" in reason
+
+
 @pytest.mark.parametrize("earlier", [TIME_LIMIT, OUT_OF_MEMORY])
 def test_a_job_that_is_started_again_is_judged_by_its_last_end(tmp_path, earlier):
     """Slurm goes on in the log of a job it starts again, so how the earlier run ended is not why this one did."""
@@ -206,6 +266,9 @@ def test_the_sampling_of_an_earlier_run_of_the_job_is_not_this_runs(tmp_path):
         TIME_LIMIT,
     )
     assert read(run).driven_result(palace_iteration=1).adaptive_sampling
+    # The first run was killed in the middle of a character.
+    with (run.root / log_name(run)).open("ab") as log:
+        log.write("Elapsed │".encode()[:-1])
     run.pids_path.unlink()
     rewrite_json(
         tmp_path / "bin" / "palace.json",
@@ -508,6 +571,20 @@ def test_passes_of_a_run_whose_input_changed_are_refused(tmp_path):
     summary = summary_of(run, tmp_path)
     assert summary["last_finished_pass"] is None
     assert MESH in summary["null_reasons"]["last_finished_pass"]
+
+
+@pytest.mark.parametrize("recorded", [False, 0, "", {}, None])
+def test_a_record_of_changed_inputs_that_is_no_list_is_refused(tmp_path, recorded):
+    """Only the recorder's empty list says that no input changed."""
+    run = ended_by_slurm(slurm_run(tmp_path), TIME_LIMIT)
+    rewrite_json(
+        run.root / RETURNED_RECEIPT,
+        lambda receipt: receipt.update(changed_inputs=recorded),
+    )
+    with pytest.raises(ValueError, match="not the list the recorder writes"):
+        read(run)
+    reason = summary_of(run, tmp_path)["null_reasons"]["last_finished_pass"]
+    assert "not the list the recorder writes" in reason
 
 
 def test_a_receipt_that_does_not_say_whether_an_input_changed_is_refused(tmp_path):

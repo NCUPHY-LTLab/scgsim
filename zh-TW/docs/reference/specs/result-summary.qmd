@@ -279,7 +279,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | 欄位 | 意義 |
 |---|---|
 | `number` | 回合的編號 |
-| `physics` | 這個回合的數值，欄位與完成的計算的 `physics` 相同；自適應掃頻沒有收斂的 Driven 回合是 `null` |
+| `physics` | 這個回合的數值，欄位與完成的計算的 `physics` 相同；Driven 回合的自適應掃頻沒有收斂，或日誌沒有說明是否收斂時，是 `null` |
 
 : {tbl-colwidths="[26,74]"}
 

@@ -567,8 +567,7 @@ def _receipt_bound_log(
     relative = log.get("path") if isinstance(log, dict) else None
     if not isinstance(relative, str) or relative not in receipt_paths:
         return
-    text = confined_path(root, relative).read_text(encoding="utf-8", errors="replace")
-    yield from log_of_the_run(text).splitlines()
+    yield from log_of_the_run(confined_path(root, relative).read_bytes()).splitlines()
 
 
 def _log_evidence(receipt: dict[str, Any], marker: str) -> dict[str, Any]:
