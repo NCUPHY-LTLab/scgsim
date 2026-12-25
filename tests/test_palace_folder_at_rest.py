@@ -17,9 +17,18 @@ from scgsim.contracts.palace_run_folder import (
     output_table,
     read_json,
 )
-from scgsim.palace import resolve_palace_result, write_result_summary
+from scgsim.palace import (
+    read_unfinished_run,
+    resolve_palace_result,
+    write_result_summary,
+)
 from scgsim.palace.result_summary import write
-from scgsim.palace.results import recorded_passes, resolve, unfinished_run
+from scgsim.palace.results import (
+    recorded_passes,
+    resolve,
+    result_folder,
+    unfinished_run,
+)
 from scgsim.palace.results.artifacts import recorded_bytes
 from scgsim.palace.results.folder_at_rest import folder_at_rest
 
@@ -173,6 +182,29 @@ def test_another_run_s_table_cannot_give_the_numbers(tmp_path, monkeypatch, read
                 run.root, tmp_path / "s.json", expected_handoff_id=run.handoff_id
             )
     assert not (tmp_path / "s.json").exists()
+
+
+@runs_the_script
+@pytest.mark.parametrize("completes", [True, False])
+def test_another_pass_s_table_cannot_give_the_numbers_of_a_pass(
+    tmp_path, monkeypatch, completes
+):
+    """The run was read before; a pass is asked for later, while another copy of the folder is laid over it."""
+    run = prepared_run(tmp_path, declare=False, fail_after=None if completes else 4)
+    assert (run_script(run) == 0) is completes, run.log
+    reader = resolve_palace_result if completes else read_unfinished_run
+    result = reader(run.root, expected_handoff_id=run.handoff_id)
+    passes = [run.root / OUTPUT_DIR / f"iteration{k}" for k in (1, 2)]
+    tables = [folder / Path(TABLE).name for folder in passes]
+    monkeypatch.setattr(
+        result_folder,
+        "read_result_table",
+        swapped_during(
+            result_folder.read_result_table, tables[1], tables[0].read_text()
+        ),
+    )
+    with pytest.raises(ValueError, match=CHANGED):
+        result.electrostatic_result(palace_iteration=2)
 
 
 @runs_the_script

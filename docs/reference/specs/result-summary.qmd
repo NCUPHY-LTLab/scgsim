@@ -337,8 +337,9 @@ sweep, and `measured` the largest change at any frequency.
 ## `last_finished_pass` {#last-finished-pass}
 
 A run that did not complete has no result, so its `physics` is `null`. The
-passes it had finished by then are still good solutions, each on a coarser mesh
-than the run was going to reach. This field holds the last of them:
+passes it had finished by then are still good solutions, usually on a coarser mesh
+than the run was going to reach. A run that failed after its last solve has that one
+too. This field holds the last of them:
 
 | Field | Meaning |
 |---|---|
@@ -352,9 +353,9 @@ stopped. The field is `null` when no pass was finished, when the run has no
 receipt, when an input changed while the run ran, and for a run that was
 prepared with SCGSim 4.5 or earlier; `null_reasons` says which.
 
-A pass is finished once Palace has gone on after it, or has ended without an
-error. So `passes` can hold one more pass than this: the one Palace was solving,
-or had just solved, when the run ended.
+A pass is finished once Palace has written all of its files. `passes` can hold one
+more pass than this, whose files are not complete, or cannot be told from those of the
+pass before because the run was prepared with `save_adapt_iterations=False`.
 
 ## `physics` of an Electrostatic run {#electrostatic}
 

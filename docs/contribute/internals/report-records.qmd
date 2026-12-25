@@ -371,10 +371,10 @@ after it was started again. The folder does not tell which.
 run. A pass is finished when:
 
 - it has its own `iteration<k>/`, which Palace writes when it goes on to refine
-  the mesh; or it is the solve at the top level, and Palace
-  [had solved every pass](#palace-solved-every-pass). The top level of any other run is the
-  solve under way. It can hold every table of that solve and still the
-  `palace.json` of the pass before, which is then read from its own folder;
+  the mesh; or it is the solve at the top level, whose `palace.json` has a number
+  of its own ([when that is enough](#palace-solved-every-pass)). A top level with
+  the number of the pass before is the solve under way, also with every table of that
+  solve; the pass before is then read from its own folder;
 - all its tables are there, complete and in the receipt.
 
 The passes are bound to the prepared model by the receipt's `changed_inputs`:
@@ -401,13 +401,17 @@ that line. The convergence runner does not read the log, which its own output go
 to. It looks at the files, and there they tell the solves apart: a run with a
 declared convergence always keeps its earlier passes.
 
+Whether one pass is whole is another question, and the files answer it when they tell
+the solves apart (`files_tell_solves_apart`): the run kept its earlier passes, or
+could solve only one. Palace writes the number of a pass into `palace.json` after all
+its other files, so a solve that was cut off does not have its own number there. A
+pass that Palace had just written when the run ended is therefore read. With
+`SaveAdaptIterations` false, only the log tells, and without that line the last
+pass is not read.
+
 When the program that writes the log failed, the log may lack that line although
-Palace wrote it. The reader then takes exit code 0 of a solver that ended by itself, if
-the files tell the solves apart (`files_tell_solves_apart`): the run kept its earlier
-passes, or could solve only one. Palace writes the number of a pass into
-`palace.json` after all its other files, so a solve that was cut off does not have
-its own number there. With `SaveAdaptIterations` false, only the log tells, and
-without that line the last pass is not read.
+Palace wrote it. The reader then takes exit code 0 of a solver that ended by itself for
+the end of Palace, under the same condition.
 
 The reader takes the reason from the log the receipt binds. Slurm writes there,
 before it sends the signal, `*** JOB <id> ON <node> CANCELLED AT <time> ***`,

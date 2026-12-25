@@ -97,8 +97,8 @@ class ResultSummary(_Nullable):
     last_finished_pass: Annotated[
         FinishedPassPhysics | None,
         Doc(
-            "The last pass that a run finished which did not complete. It is not the run's result: the mesh was "
-            "still to be refined. Null for a completed run."
+            "The last pass that a run finished which did not complete. It is not the run's result: the run may "
+            "have been going to refine the mesh further. Null for a completed run."
         ),
     ]
     benchmark: Annotated[

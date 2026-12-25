@@ -29,7 +29,7 @@
       ]
     },
     "last_finished_pass": {
-      "description": "The last pass that a run finished which did not complete. It is not the run's result: the mesh was still to be refined. Null for a completed run.",
+      "description": "The last pass that a run finished which did not complete. It is not the run's result: the run may have been going to refine the mesh further. Null for a completed run.",
       "oneOf": [
         {"$ref": "#/$defs/FinishedPassPhysics"},
         {"type": "null"}

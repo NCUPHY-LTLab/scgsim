@@ -364,7 +364,7 @@ earlier SCGSim versions are not read
 
 A run can end before it is complete: its Slurm job reaches the time limit,
 someone cancels it, or a later pass runs out of memory. The passes it finished
-before that are still good results, each of a coarser mesh than the run was
+before that are still good results, usually of a coarser mesh than the run was
 going to reach. `read_unfinished_run` reads them:
 
 ```python

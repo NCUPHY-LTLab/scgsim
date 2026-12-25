@@ -578,14 +578,22 @@ def test_a_killed_job_leaves_what_it_left_before(tmp_path):
     assert report.selection.integrity == "observed_unsealed"
 
 
-def test_a_solve_that_failed_is_no_finished_pass(tmp_path):
-    """Palace exits 2 in its third solve, whose tables are at the top level: passes 1 and 2 are finished."""
-    run = slurm_run(tmp_path, fail_after=3, refine_s=None)
+@pytest.mark.parametrize(
+    ("keeps_passes", "read_back"), [(None, (1, 2, 3)), (False, ())]
+)
+def test_a_pass_palace_had_just_written_is_finished(tmp_path, keeps_passes, read_back):
+    """Palace exits 2 when pass 3 is whole at the top level, with its number, and is not yet in its own folder."""
+    run = slurm_run(
+        tmp_path, fail_after=3, refine_s=None, save_adapt_iterations=keeps_passes
+    )
     assert run_script(run) == 2
     unfinished = read(run)
-    assert unfinished.finished_passes == (1, 2)
+    assert unfinished.finished_passes == read_back
     assert unfinished.stopped_by == "solver_error"
-    assert_last_finished(summary_of(run, tmp_path), 2, "solver_error")
+    if read_back:
+        es = unfinished.electrostatic_result(palace_iteration=3)
+        assert es.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[2][0] * 1e-15)
+        assert_last_finished(summary_of(run, tmp_path), 3, "solver_error")
 
 
 @pytest.mark.parametrize("lost", [None, "Completed"])

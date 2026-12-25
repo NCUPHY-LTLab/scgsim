@@ -24,6 +24,7 @@ from scgsim.contracts.palace_run_folder import (
     sha256,
     table_name,
 )
+from scgsim.palace.results.folder_at_rest import folder_at_rest
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.tables import (
     count_index_entries,
@@ -46,8 +47,14 @@ def iteration_run(result: ResolvedRunData, iteration: int, where: str) -> Iterat
 
     Its optional tables are read when the receipt records them in that iteration's folder.  ``where`` is the
     call that asked for the iteration, named in the refusal of an iteration that is not a positive integer.
-    """
 
+    A caller asks for an iteration at any time after the run was read, so the folder is held at rest here.
+    """
+    with folder_at_rest(result.run_dir):
+        return _iteration_run(result, iteration, where)
+
+
+def _iteration_run(result: ResolvedRunData, iteration: int, where: str) -> IterationRun:
     if type(iteration) is not int or iteration <= 0:
         raise ValueError(
             Declared("palace_iteration must be a positive integer", where).refusal(

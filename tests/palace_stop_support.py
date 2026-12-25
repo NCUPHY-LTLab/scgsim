@@ -89,6 +89,8 @@ DECLARED = (
 )
 LONG_S = 60.0
 """A pause no test waits out: the runner stops the stand-in during it, or the test ends it."""
+STOPPED_AFTER_4 = [0.05, 0.05, 0.05, LONG_S, 0.05, 0.05]
+"""The passes of a run SCGSim stops at convergence: it has converged at pass 4 and would refine for a minute."""
 
 
 def isolated_python(directory: Path) -> Path:
@@ -300,19 +302,23 @@ def log_name(run: SimpleNamespace) -> str:
 
 
 def shorten_the_stop_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Prepare runs whose runner waits 1 s and not a minute for the solver to end; the rest of it is the real one.
+    """Prepare runs whose runner waits 1 s and not a minute for the solver to end; the rest of it is the real one."""
+    change_the_runner(monkeypatch, "\nSTOP_WAIT_S = 60.0\n", "\nSTOP_WAIT_S = 1.0\n")
 
-    It is shortened while the run is prepared, because the run script refuses a runner changed afterwards.
+
+def change_the_runner(monkeypatch: pytest.MonkeyPatch, old: str, new: str) -> None:
+    """Prepare runs whose runner has ``new`` in the place of ``old``.
+
+    It is changed while the run is prepared, because the run script refuses a runner changed afterwards.
     """
 
-    def with_a_short_wait(module, path):
+    def changed(module, path):
         write_standalone(module, path)
-        wait = "\nSTOP_WAIT_S = 60.0\n"
         text = path.read_text(encoding="utf-8")
-        assert (wait in text) == (module is convergence_runner)
-        path.write_text(text.replace(wait, "\nSTOP_WAIT_S = 1.0\n"), encoding="utf-8")
+        assert text.count(old) == (module is convergence_runner)
+        path.write_text(text.replace(old, new), encoding="utf-8")
 
-    monkeypatch.setattr(handoff, "write_standalone", with_a_short_wait)
+    monkeypatch.setattr(handoff, "write_standalone", changed)
 
 
 def run_script(run: SimpleNamespace) -> int:

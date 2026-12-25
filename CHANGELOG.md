@@ -83,6 +83,10 @@ for one Slurm setting. A program that reads the result summary file has to chang
   Palace has to let Palace's output through.
   [When Palace has finished](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#palace-finished)
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a result asked for with `palace_iteration=` is refused when its files are
+  replaced while they are read, as when the folder is copied back once more. It
+  could give the numbers of the new files as those of the run read before.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - Palace: a folder that is run again no longer keeps the record of the fields an
   earlier run saved. A failed run could name it as its own.
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))

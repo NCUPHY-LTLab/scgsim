@@ -294,7 +294,12 @@ def _supervise(
         if time.monotonic() >= next_look:
             next_look += LOOK_INTERVAL_S
             check = looker.look()
-            if check is not None and check.verdict.state == "converged":
+            if (
+                check is not None
+                and check.verdict.state == "converged"
+                # Told to end during the look: that came first, and the next round ends the solver for it.
+                and endings.received is None
+            ):
                 stop = looker.stop_now("converged")
                 # The record comes first: whatever happens to the runner after the signal, it says why.
                 _write_decision(looker.root, looker.decision(check, stop, None))

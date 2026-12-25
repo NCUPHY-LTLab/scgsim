@@ -19,6 +19,7 @@ from palace_stop_support import (
     LONG_S,
     NEVER_SETTLES,
     SETTLES_AT_4,
+    STOPPED_AFTER_4,
     decision_of,
     finish_script,
     prepared_run,
@@ -44,8 +45,6 @@ pytestmark = pytest.mark.skipif(
     reason="the runner's stop is checked through /proc",
 )
 
-STOPPED_AFTER_4 = [0.05, 0.05, 0.05, LONG_S, 0.05, 0.05]
-"""The passes of a run SCGSim stops at convergence: it has converged at pass 4 and would refine for a minute."""
 NO_RECORD = (
     "the run folder has no record of an end: the run was not started, has not ended, or was ended before its "
     "script could record it"

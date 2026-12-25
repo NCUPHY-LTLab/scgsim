@@ -16,7 +16,10 @@ from typing import Any
 
 from scgsim.contracts.palace_convergence import PassFolder
 from scgsim.contracts.palace_run_folder import OUTPUT_DIR, RETURNED_RECEIPT
-from scgsim.palace.results.convergence import ReturnedConvergence
+from scgsim.palace.results.convergence import (
+    ReturnedConvergence,
+    files_tell_solves_apart,
+)
 from scgsim.palace.results.recorded_passes import RecordedPasses, read_recorded_passes
 from scgsim.palace.results.resolve import (
     check_index_and_config,
@@ -125,8 +128,10 @@ def _finished_pass(
     """The pass in ``folder``, None when it was not finished: a table is missing, or not all of its rows are there."""
     relative = _relative(run.run_dir, folder.path)
     at_top_level = relative == OUTPUT_DIR
-    if folder.identity_problem is not None or (
-        at_top_level and not run.palace_finished
+    if folder.identity_problem is not None:
+        return None
+    if at_top_level and not (
+        run.palace_finished or files_tell_solves_apart(run.prepared.config)
     ):
         return None
     convergence = ReturnedConvergence(

@@ -261,7 +261,7 @@ result.show_all_results()
 
 ## 失敗或不完整的執行 {#failed-or-partial-run}
 
-執行可能在完成之前就結束：Slurm 作業到達時限、有人取消它，或後面的回合用完了記憶體。在那之前算完的回合仍然是有效的結果，只是網格比原本要達到的粗。用 `read_unfinished_run` 讀取它們：
+執行可能在完成之前就結束：Slurm 作業到達時限、有人取消它，或後面的回合用完了記憶體。在那之前算完的回合仍然是有效的結果，只是網格通常比原本要達到的粗。用 `read_unfinished_run` 讀取它們：
 
 ```python
 from scgsim.palace import read_unfinished_run
