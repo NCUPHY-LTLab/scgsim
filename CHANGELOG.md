@@ -16,6 +16,22 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.5.1
+
+### Fixed
+
+- Palace: the archive manifest of a run folder that is prepared again after a
+  run lists `metadata/palace_run.lock` under `archive_members_excluded`. The
+  file was already left out of the archive.
+  ([#439](https://github.com/NCUPHY-LTLab/scgsim/issues/439))
+- The notes of 4.5.0 said that a killed run keeps the lock of its run folder
+  until Palace has ended. That holds for a run with declared convergence whose
+  `python3` keeps the files it is given open, on a system with `/proc`. After you
+  kill a `direct-local` run, check that its Palace has ended before you start the
+  folder again.
+  [One run at a time](https://ncuphy-ltlab.github.io/scgsim/v4.5.1/docs/reference/specs/execution-profiles.html#one-run-at-a-time)
+  ([#439](https://github.com/NCUPHY-LTLab/scgsim/issues/439))
+
 ## 4.5.0
 
 ### Added

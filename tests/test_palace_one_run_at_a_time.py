@@ -31,6 +31,7 @@ from scgsim.contracts.palace_run_folder import (
     LOGS_DIR,
     NODE_CHECK_PROBES,
     NODE_CHECK_RECORD,
+    RESOURCE_RECORD,
     RUN_LOCK,
     read_json,
 )
@@ -86,6 +87,8 @@ def kill(run, process: subprocess.Popen) -> None:
     process.wait()
     end_left_over(read_pids(run.pids_path))
     run.pids_path.unlink()
+    # The guard of a declared run holds the lock until it has seen the solver end.
+    assert not runner_processes_left(run)
 
 
 @pytest.mark.parametrize("profile", ["direct-local", "slurm-single-node"])
@@ -284,6 +287,8 @@ def test_a_folder_prepared_again_after_a_run_does_not_pack_its_lock(tmp_path):
     )
     with tarfile.open(again.archive_path) as archive:
         packed = archive.getnames()
-    listed = [entry["path"] for entry in read_json(again.manifest_path)["members"]]
+    manifest = read_json(again.manifest_path)
+    listed = [entry["path"] for entry in manifest["members"]]
     assert not [name for name in (*packed, *listed) if name.endswith(RUN_LOCK)]
+    assert manifest["archive_members_excluded"] == [RESOURCE_RECORD, RUN_LOCK]
     assert (run.root / RUN_LOCK).is_file()

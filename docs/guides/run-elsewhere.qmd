@@ -207,11 +207,12 @@ lists everything the check records.
 
 These steps are for Palace; AEDT has its own, in [AEDT runs](#aedt-execute-the-prepared-package-locally).
 For a Palace run, `prepare_handoff` also writes a copy of the run folder as a
-`.tar.gz` archive beside it (`handoff.archive_path`). One file of the run
-folder is not in the archive: the run's resource record,
+`.tar.gz` archive beside it (`handoff.archive_path`). One file you need is not
+in the archive: the run's resource record,
 `metadata/palace_resource_record.json`. It holds the archive's checksum, so it
-is written after the archive, and you carry it beside the archive. To run it
-elsewhere:
+is written after the archive, and you carry it beside the archive. A folder that
+has run before also keeps `metadata/palace_run.lock` to itself; leave that file
+where it is, because each run makes its own. To run it elsewhere:
 
 1. Keep `handoff.handoff_id` on the computer that prepared the run, for
    example in a file outside the run folder. Reading the result later checks

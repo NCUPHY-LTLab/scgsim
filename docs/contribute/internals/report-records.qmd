@@ -131,7 +131,8 @@ solver-reported count.
 
 `prepare_handoff()` writes `metadata/palace_resource_record.json` after the
 archive, because the record holds the archive's SHA-256, and leaves it out of
-the archive (the archive manifest lists it under `archive_members_excluded`).
+the archive (the archive manifest lists it under `archive_members_excluded`,
+with `metadata/palace_run.lock` when the folder has run before).
 A run carried as its archive therefore carries the record beside it. The
 recorder writes the receipt's status into the record and into the run
 metadata, and `resolve_palace_result()` requires the receipt and both records
@@ -603,9 +604,12 @@ SIGINT or SIGHUP), it ends the solver first and records why. Ended without that
 chance (SIGKILL, to the runner or to the script's whole process group), it
 leaves the solver to its guard: a process the runner starts with the solver, in
 a session of its own, which tells the solver's session to end once the runner is
-gone, and stays until it has. The guard holds the
+gone, and stays while it sees a process of that session in `/proc`. As a fork of
+the runner, the guard usually has the
 [lock of the run folder](../../reference/specs/execution-profiles.qmd#one-run-at-a-time)
-meanwhile, so another run of the folder does not start before that.
+open too, which then keeps another run of the folder out meanwhile. It does not
+where `python3` is a program that starts another Python and closes the files it
+was given, or where there is no `/proc`.
 
 Palace 0.18.1 completes pass $k$ in `iteration<k>/` before it refines the mesh
 for pass $k+1$, so the stop comes during that refinement or at the start of the
