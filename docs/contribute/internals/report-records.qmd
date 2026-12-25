@@ -384,8 +384,9 @@ input had changed.
 The run script of a Slurm profile notes a SIGTERM that comes while the solver
 runs (`trap`), waits for the solver, ignores further ones and gives the recorder
 `--job-told-to-end yes`. With a solver exit code other than 0 the receipt then
-has the ending `job_terminated`. Such a receipt, and one of `runner_terminated`,
-has no field manifest: hashing many saved fields takes longer than Slurm waits.
+has the ending `job_terminated`. Such a receipt, one of `runner_terminated`, and
+one of `stop_escalated` in a job that was told to end have no field manifest:
+hashing many saved fields takes longer than Slurm waits.
 The reader takes the reason from the log the receipt binds. Slurm writes there,
 before it sends the signal, `*** JOB <id> ON <node> CANCELLED AT <time> ***`,
 with `DUE TO TIME LIMIT` at the time limit.
@@ -678,8 +679,8 @@ exit code:
 | `solver_ended` | Palace ended without a stop from SCGSim | `completed` when every exit code is 0, `failed` otherwise |
 | `stopped_at_convergence` | the runner stopped it after a pass at which the verdict is converged, and it ended within the wait | `completed`, with the exit code the stop gave: 143 for Palace's `palace` wrapper script, which the signal ends, 1 for `mpirun` started directly, and 137 for `srun`, which ends its step |
 | `job_terminated` | the Slurm job was told to end while the solver ran, and the solver ended by itself with an error, with or without a declaration | `failed` |
-| `stop_escalated` | it did not end on SIGTERM and was killed | `failed` |
-| `runner_terminated` | the runner itself was told to end and ended Palace for that reason. Told to end while Palace is already ending after the stop at convergence, the stop stands | `failed` |
+| `stop_escalated` | the runner stopped it at convergence, but it did not end on SIGTERM and was killed | `failed` |
+| `runner_terminated` | the runner itself was told to end and ended Palace for that reason, with SIGKILL when SIGTERM did not. Told to end while Palace is already ending after the stop at convergence, the stop stands | `failed` |
 | `not_recorded` | the runner left no complete decision record | `failed` |
 
 The result of a run stopped at convergence is its last pass: result reading

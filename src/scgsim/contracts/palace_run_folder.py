@@ -336,9 +336,10 @@ without a stop from SCGSim, by itself or ended by something else; its exit code 
 code 0 completes the run.  ``job_terminated``: Slurm told the whole job to end, at its time limit or because it
 was cancelled, while the solver ran.  ``stopped_at_convergence``: the convergence runner stopped it with SIGTERM after a
 pass at which the declared criteria had converged, and it ended within the runner's wait; this completes the
-run whatever exit code the stop gave.  ``stop_escalated``: it did not end on SIGTERM and the runner killed it.
+run whatever exit code the stop gave.  ``stop_escalated``: it did not end on that SIGTERM and the runner killed it.
 ``runner_terminated``: the runner itself was told to end (by the script, the scheduler or a person) and ended
-the solver first.  ``not_recorded``: a declared run whose runner left no readable decision record.
+the solver first, with SIGKILL when SIGTERM did not.  ``not_recorded``: a declared run whose runner left no
+readable decision record.
 """
 COMPLETED_ENDINGS: tuple[RunEnding, ...] = ("solver_ended", "stopped_at_convergence")
 """The endings a completed receipt can state."""

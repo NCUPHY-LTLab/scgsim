@@ -404,8 +404,10 @@ the number, and look at how much it still changed from pass to pass.
 : {tbl-colwidths="[26,74]"}
 
 The pass Palace was solving when the run ended is not among the finished ones.
-`finished_passes` is empty when the run ended before the first one was done, and
-with `save_adapt_iterations=False`, where Palace keeps no earlier pass. The run folder has to be prepared with SCGSim 5.0 or later.
+`finished_passes` is empty when the run ended before the first one was done. With
+`save_adapt_iterations=False` Palace keeps no earlier pass, so only a run that
+failed after Palace's last solve has a finished one. The run folder has to be
+prepared with SCGSim 5.0 or later.
 
 A run that was killed at once had no time to record what it wrote.
 `read_unfinished_run` refuses its folder, and `inspect_run_trustworthiness`

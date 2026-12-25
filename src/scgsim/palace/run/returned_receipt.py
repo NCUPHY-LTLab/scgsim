@@ -421,7 +421,12 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     runtime_compatibility = _runtime_compatibility(root, compatibility_schema)
     config = read_json(root / CONFIG)
     ended = _how_it_ended(request, handoff)
-    if writes_paraview_fields(config) and not ended.told_to_end:
+    # Hashing many fields takes longer than Slurm waits for a job it told to end, so then only a run that can be
+    # complete has them read.
+    cut_short = ended.told_to_end or (
+        request.job_told_to_end and ended.ending == "stop_escalated"
+    )
+    if writes_paraview_fields(config) and not cut_short:
         _write_field_manifest(request, handoff)
     changed_inputs = _changed_inputs(root, handoff.input_hashes)
     output_files = [

@@ -282,6 +282,9 @@ def check_recorded_ending(
         expected = ((decision and decision.ending) or "not_recorded",)
     if expected == ("solver_ended",):
         expected = ("solver_ended", "job_terminated")
+    elif expected == ("runner_terminated",):
+        # What the recorder of SCGSim 4.5 or earlier wrote when the solver had to be killed.
+        expected = ("runner_terminated", "stop_escalated")
     if receipt.get("ending") not in expected:
         raise ValueError(
             Declared(f"ending in {RETURNED_RECEIPT}", RETURNED_RUN_FOLDER).refusal(

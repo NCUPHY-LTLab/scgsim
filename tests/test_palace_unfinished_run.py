@@ -27,6 +27,7 @@ from palace_stop_support import (
     prepared_run,
     rewrite_json,
     run_script,
+    shorten_the_stop_wait,
     start_script,
     wait_for,
 )
@@ -143,6 +144,33 @@ def test_the_finished_passes_of_a_job_slurm_ended_are_read(
     assert physics["capacitance_farad"][0][0] == pytest.approx(
         SETTLES_AT_4[1][0] * 1e-15
     )
+
+
+@pytest.mark.parametrize(
+    ("line", "stopped_by"), [(TIME_LIMIT, "time_limit"), (CANCELLED, "cancelled")]
+)
+def test_a_palace_that_had_to_be_killed_does_not_change_why_the_job_ended(
+    tmp_path, monkeypatch, line, stopped_by
+):
+    """Palace ignores SIGTERM and the runner kills it, on a cluster that waits long enough: no stop at convergence."""
+    shorten_the_stop_wait(monkeypatch)
+    run = ended_by_slurm(
+        slurm_run(tmp_path, declare=True, ignore_sigterm=True, save_fields=2), line
+    )
+    assert "sending SIGKILL to its session" in run.log
+    assert not (run.root / FIELD_MANIFEST).exists()
+    unfinished = read(run)
+    assert (unfinished.finished_passes, unfinished.stopped_by) == ((1, 2), stopped_by)
+    summary = summary_of(run, tmp_path)
+    assert summary["convergence"]["stop_reason"] == stopped_by
+    assert_last_finished(summary, 2, stopped_by)
+
+    # SCGSim 4.5 or earlier called this ending a stop that had to be escalated; its folders are still read.
+    rewrite_json(
+        run.root / RETURNED_RECEIPT,
+        lambda receipt: receipt.update(ending="stop_escalated"),
+    )
+    assert read(run).stopped_by == "convergence_stop"
 
 
 def test_the_modes_of_a_finished_pass_are_read(tmp_path):

@@ -1290,10 +1290,11 @@ class ConvergenceDecision:
             return None
         if self.stop is None:
             return "solver_ended"
-        if self.stop.escalated_utc is not None:
-            return "stop_escalated"
+        # Told to end comes first: that the solver then had to be killed does not make it a stop at convergence.
         if self.stop.reason == "runner_terminated":
             return "runner_terminated"
+        if self.stop.escalated_utc is not None:
+            return "stop_escalated"
         return "stopped_at_convergence"
 
     @property
