@@ -152,13 +152,12 @@ def _file_record(root: Path, relative: str) -> dict[str, object]:
     }
 
 
-def _failed_eigenmode_run(  # noqa: PLR0913 - independent native-failure scenarios stay explicit test controls
+def _failed_eigenmode_run(
     root: Path,
     *,
     solver_exit_code: int = 137,
     log_text: str = "solver killed\n",
     include_iteration: bool = True,
-    seal_iteration: bool = False,
     conflicting_final_problem_size: bool = False,
 ) -> tuple[str, dict[str, object]]:
     metadata = root / "metadata"
@@ -239,7 +238,7 @@ def _failed_eigenmode_run(  # noqa: PLR0913 - independent native-failure scenari
         "results/palace/palace.json",
         "logs/palace-1.log",
     ]
-    if seal_iteration:
+    if include_iteration:
         output_paths.append("results/palace/iteration07/eig.csv")
         output_paths.append("results/palace/iteration07/palace.json")
     output_files = [_file_record(root, relative) for relative in output_paths]
@@ -400,7 +399,7 @@ class PalaceReportUxTests(unittest.TestCase):
             trust.selection.reason,
             "latest_complete_iteration_after_failed_attempt",
         )
-        self.assertEqual(trust.selection.integrity, "observed_unsealed")
+        self.assertEqual(trust.selection.integrity, "receipt_bound")
         self.assertEqual(trust.selection.selected_pass_index, 6)
         self.assertEqual(
             trust.selection.selected_path,
@@ -445,7 +444,6 @@ class PalaceReportUxTests(unittest.TestCase):
             root = Path(raw)
             _failed_eigenmode_run(
                 root,
-                seal_iteration=True,
                 conflicting_final_problem_size=True,
             )
             trust = inspect_run_trustworthiness(root)
@@ -502,7 +500,7 @@ class PalaceReportUxTests(unittest.TestCase):
         """Sealed iteration is receipt bound and tamper fails."""
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
-            _failed_eigenmode_run(root, seal_iteration=True)
+            _failed_eigenmode_run(root)
             trust = inspect_run_trustworthiness(root)
             self.assertEqual(trust.selection.integrity, "receipt_bound")
 

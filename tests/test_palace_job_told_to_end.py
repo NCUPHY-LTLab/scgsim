@@ -47,6 +47,7 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
 )
 from scgsim.palace import inspect_run_trustworthiness
+from scgsim.palace.run import returned_receipt
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"), reason="the stand-in solver reads /proc"
@@ -236,6 +237,40 @@ def test_the_report_does_not_choose_a_pass_that_was_being_moved(
     # The convergence record has the pass that was solved after it, with what its folder holds.
     assert [item["number"] for item in summary["convergence"]["passes"]] == [1, 2, 3]
     assert summary["convergence"]["passes"][2]["mesh_elements"] is not None
+
+
+def test_the_next_solve_that_starts_while_the_receipt_is_written_is_not_taken_for_the_pass(
+    tmp_path, monkeypatch
+):
+    """The recorder finds pass 2 at the top level.  Before it reads a table there, Palace has moved the pass into its
+    folder and written the tables of pass 3; then it ends, so every file stays as the receipt has it.
+    """
+    run = slurm_run(tmp_path, refine_s=None)
+    ended_in_solve_3(
+        run, tmp_path, alone=False, next_tables=str(tmp_path / "solve" / "pass3")
+    )
+    results, moved_on = run.root / OUTPUT_DIR, tmp_path / "moved_on"
+    shutil.copytree(results, moved_on, symlinks=True)
+    for file in (results / "iteration2").iterdir():
+        file.replace(results / file.name)
+    (results / "iteration2").rmdir()
+    record = returned_receipt.record_for_path
+
+    def palace_goes_on_first(root: Path, path: str):
+        if moved_on.exists():
+            shutil.rmtree(results)
+            moved_on.rename(results)
+        return record(root, path)
+
+    monkeypatch.setattr(returned_receipt, "record_for_path", palace_goes_on_first)
+    call = f"{run.root} 143 --log-path {log_name(run)} --tee-exit-code 0 --job-id 4242 --execution-stage solver "
+    call += "--preflight-exit-code 0 --solver-exit-code 143 --job-told-to-end yes"
+    request = returned_receipt._return_request(call.split())  # noqa: SLF001 -- the recorder's own call, in this process
+    assert returned_receipt._record_return(request) != 0  # noqa: SLF001 -- as above
+    assert not moved_on.exists()
+    _assert_finished(run, tmp_path, 2)
+    pass_2 = read(run).electrostatic_result(palace_iteration=2)
+    assert pass_2.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[1][0] * 1e-15)
 
 
 def test_a_killed_job_shows_the_pass_that_was_being_moved_as_before(tmp_path):

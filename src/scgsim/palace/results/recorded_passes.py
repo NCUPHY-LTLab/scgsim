@@ -27,7 +27,6 @@ from scgsim.contracts.palace_run_folder import (
     ITERATION_PREFIX,
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
-    TOLD_TO_END,
     confined_path,
 )
 from scgsim.palace.results.artifacts import extract_hash_map, recorded_bytes
@@ -123,22 +122,23 @@ def inputs_problem(receipt: Mapping[str, Any]) -> str | None:
 def folder_of_the_passes(
     root: Path, receipt: Mapping[str, Any] | None, *, tells_solves_apart: bool
 ) -> Iterator[Path]:
-    """The folder a report of the run folder ``root`` finds the passes in: ``root``, as the run left it.
+    """The folder a report of the run folder ``root`` finds the passes in: ``root`` itself, while nothing says how the
+    run ended, and otherwise a copy of what the ``receipt`` records.
 
-    A run that failed can have ended in the middle of a solve.  Its top level is left out when the solve there cannot be
-    told from the one before: the folder does not say so (``tells_solves_apart``), or shows that the two are mixed.  Of a
-    run that was told to end, only what the ``receipt`` records is there, because Palace can have written after it.
+    So a pass of an earlier run that is still there, or one that Palace wrote after the receipt, is not among them.  A run
+    that failed can have ended in the middle of a solve.  Its top level is left out when the solve there cannot be told
+    from the one before: the folder does not say so (``tells_solves_apart``), or shows that the two are mixed.
     """
-    if receipt is None or receipt.get("status") != "failed":
+    if receipt is None or receipt.get("status") not in ("completed", "failed"):
         yield root
         return
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
-        folder, copy = root, Path(temporary)
-        if receipt.get("ending") in TOLD_TO_END:
-            _copy_recorded_tables(root, copy, receipt["output_files"])
-            folder = copy
-        if not tells_solves_apart or _holds_the_next_solve(folder):
-            folder = _earlier_passes(folder, copy / _VIEW)
+        folder = copy = Path(temporary)
+        _copy_recorded_tables(root, copy, receipt["output_files"])
+        if receipt["status"] == "failed" and (
+            not tells_solves_apart or _holds_the_next_solve(copy)
+        ):
+            folder = _earlier_passes(copy, copy / _VIEW)
         yield folder
 
 

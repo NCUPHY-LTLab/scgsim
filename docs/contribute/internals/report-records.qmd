@@ -400,8 +400,14 @@ ending `job_terminated` or `runner_terminated`, `receipt_of_what_stayed` leaves
 out the files at the top level of `results/palace` when one of them is no longer
 as recorded, and `recorded_bytes` compares only as much of the log as the receipt
 records. Palace no longer writes to the folders of the passes before, so a file
-there that has changed is refused. The trust report finds the passes of such a run
-in a copy of what the receipt records (`folder_of_the_passes`), not in the folder.
+there that has changed is refused. Palace can also start the next solve while the
+recorder reads the files. It moves the last pass into its `iteration<k>/` first, so
+the recorder lists the files again after it has read them and adds the new ones
+(`_output_records`): the folder shows that the top level is no longer that pass.
+
+The trust report finds the passes of a run with a receipt in a copy of what the
+receipt records (`folder_of_the_passes`), not in the folder, as the other readers
+do. A pass that an earlier run left there is not shown.
 For every failed run it leaves out the top level when that holds the next solve,
 or cannot be told from it. Of a failed run it selects the last pass that
 `read_whole_solve` reads, which is the check of `read_unfinished_run`: Palace can

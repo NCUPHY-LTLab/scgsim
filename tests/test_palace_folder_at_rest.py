@@ -281,6 +281,58 @@ def test_the_trust_report_of_a_run_without_a_receipt_may_change(tmp_path, monkey
 
 
 @runs_the_script
+def test_a_receipt_that_comes_while_the_trust_report_is_made_is_not_half_used(
+    tmp_path, monkeypatch
+):
+    """The run ends after the report has begun, and Palace still writes: nothing in the report counts as checked."""
+    run = prepared_run(tmp_path, declare=False, fail_after=4)
+    assert run_script(run) == 2
+    receipt, kept = run.root / RETURNED_RECEIPT, tmp_path / "receipt.json"
+    receipt.rename(kept)
+
+    def read_after_the_run_ended(path):
+        if kept.exists():
+            kept.rename(receipt)
+        return read_json(path)
+
+    results = run.root / OUTPUT_DIR
+    later = (results / "iteration3/palace.json").read_text()
+    monkeypatch.setattr(reports, "read_json", read_after_the_run_ended)
+    monkeypatch.setattr(
+        reports,
+        "latest_palace_json",
+        swapped_during(reports.latest_palace_json, results / "palace.json", later),
+    )
+    report = inspect_run_trustworthiness(run.root)
+    assert receipt.is_file()
+    assert report.selection.integrity == "observed_unsealed"
+
+
+@runs_the_script
+@pytest.mark.parametrize("completes", [True, False])
+def test_a_pass_that_an_earlier_run_left_there_does_not_change_the_trust_report(
+    tmp_path, completes
+):
+    """The files were copied over those of a run that went on: its ``iteration<k>/`` is for the pass of the top level."""
+    run = prepared_run(tmp_path, declare=False, fail_after=None if completes else 4)
+    assert (run_script(run) == 0) is completes, run.log
+    before = inspect_run_trustworthiness(run.root)
+    last = before.passes[-1].pass_number
+    results = run.root / OUTPUT_DIR
+    left = results / f"iteration{last}"
+    assert not left.exists()
+    shutil.copytree(results / "iteration1", left)
+    shutil.copy(results / "palace.json", left)
+    report = inspect_run_trustworthiness(run.root)
+    assert report.selection == before.selection
+    assert report.selection.selected_pass_index == last - 1
+    assert [item.pass_number for item in report.passes] == list(range(1, last + 1))
+    if not completes:
+        unfinished = read_unfinished_run(run.root, expected_handoff_id=run.handoff_id)
+        assert unfinished.finished_passes[-1] == last
+
+
+@runs_the_script
 @pytest.mark.parametrize("becomes", ["other content", "a link"])
 def test_a_pass_that_changes_while_the_summary_is_made_is_refused(
     tmp_path, monkeypatch, becomes

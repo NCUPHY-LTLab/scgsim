@@ -116,7 +116,8 @@ def inspect_run_trustworthiness(
 
     root = Path(run_dir).expanduser().resolve()
     if not (root / RETURNED_RECEIPT).is_file():
-        return _build_trust_report(root, theme=theme)
+        # One written from here on is not looked at: Palace can go on writing for a moment after it.
+        return _build_trust_report(root, ended=False, theme=theme)
     with folder_at_rest(root):
         return _build_trust_report(root, theme=theme)
 
@@ -271,15 +272,17 @@ def _build_trust_report(
     root: Path,
     *,
     resolved: ResolvedRunData | None = None,
+    ended: bool = True,
     theme: ReportTheme = "light",
 ) -> PalaceTrustReport | DrivenTrustReport:
     """Bind source identity, readable snapshots and failure state into the Palace trust view.
 
+    A run that has not ``ended`` has no receipt.
     A Driven run has its own report (``_driven_trust_report``): it selects its result pass as this one does
     (``_selected_result``), and ``driven_result()`` reads its tables.
     """
     try:
-        run = _InspectedRun.read(root, resolved)
+        run = _InspectedRun.read(root, resolved, ended=ended)
     except (FileNotFoundError, TypeError, ValueError) as error:
         # Each check names what disagrees; every one of them is acted on the same way.
         error.add_note(
@@ -340,7 +343,9 @@ class _InspectedRun:
     index_map: dict[str, Any] | None
 
     @classmethod
-    def read(cls, root: Path, resolved: ResolvedRunData | None) -> _InspectedRun:
+    def read(
+        cls, root: Path, resolved: ResolvedRunData | None, *, ended: bool
+    ) -> _InspectedRun:
         """Read the handoff first, then each record a partial run may lack, refusing what disagrees."""
         handoff_path = root / HANDOFF_METADATA
         if not handoff_path.is_file():
@@ -363,7 +368,7 @@ class _InspectedRun:
             )
         config = read_optional_json(root / CONFIG)
         receipt = receipt_of_what_stayed(
-            root, read_optional_json(root / RETURNED_RECEIPT)
+            root, read_optional_json(root / RETURNED_RECEIPT) if ended else None
         )
         receipt_paths = validate_inspection_receipt(root, handoff, receipt)
         index_map = (

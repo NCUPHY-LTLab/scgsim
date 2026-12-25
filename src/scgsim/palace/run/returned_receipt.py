@@ -30,6 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -448,10 +449,10 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     if _records_fields(request, config, ended):
         _write_field_manifest(request, handoff)
     changed_inputs = _changed_inputs(root, handoff.input_hashes)
-    output_files = [
-        record_for_path(root, path)
-        for path in _output_paths(request, handoff, config, compatibility_schema, ended)
-    ]
+    output_files = _output_records(
+        root,
+        lambda: _output_paths(request, handoff, config, compatibility_schema, ended),
+    )
     log = record_for_path(root, request.log_path)
     status = _status(
         request,
@@ -496,6 +497,19 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     if "node_check" in handoff.metadata:
         receipt["node_check"] = _node_check_summary(root, handoff.metadata)
     return receipt
+
+
+def _output_records(root: Path, listed: Callable[[], list[str]]) -> list[FileRecord]:
+    """The records of the ``listed`` outputs, and of those that came while the others were read.
+
+    A Palace whose launcher has ended may still write.  It moves a pass into ``iteration<k>/`` before it writes a table
+    of the next one, so a top level with such a table is recorded together with that folder.  The folder tells a reader
+    that the top level is no longer pass k (``returned_passes``); without it nothing would.
+    """
+    records: dict[str, FileRecord] = {}
+    while new := [path for path in listed() if path not in records]:
+        records.update((path, record_for_path(root, path)) for path in new)
+    return list(records.values())
 
 
 def _node_check_summary(root: Path, metadata: dict[str, Any]) -> NodeCheckSummary:

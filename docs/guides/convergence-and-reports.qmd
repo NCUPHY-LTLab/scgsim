@@ -392,7 +392,9 @@ You name the pass each time, because none of them is the result of the run. Use
 `epr_result(palace_iteration=...)` for an Eigenmode run and
 `driven_result(palace_iteration=...)` for a Driven one; the values are what a
 completed run gives for that pass. Keep the pass number and `stopped_by` with
-the number, and look at how much it still changed from pass to pass.
+the number, and look at how much it still changed from pass to pass. Each call
+reads the pass from the run folder, so keep the folder in place until you have the
+values.
 
 | `stopped_by` | What ended the run |
 |---|---|

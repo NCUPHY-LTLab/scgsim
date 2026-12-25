@@ -283,7 +283,7 @@ Ended by: time_limit
 C[pad][pad] of pass 3: 95.43 fF
 ```
 
-每次讀取都要指定回合，因為沒有一個回合是這次執行的結果。Eigenmode 用 `epr_result(palace_iteration=...)`，Driven 用 `driven_result(palace_iteration=...)`；讀到的數值與完成的執行在該回合給出的相同。請把回合編號與 `stopped_by` 和數值一起保存，並看看它在回合之間還變化多少。
+每次讀取都要指定回合，因為沒有一個回合是這次執行的結果。Eigenmode 用 `epr_result(palace_iteration=...)`，Driven 用 `driven_result(palace_iteration=...)`；讀到的數值與完成的執行在該回合給出的相同。請把回合編號與 `stopped_by` 和數值一起保存，並看看它在回合之間還變化多少。每次呼叫都會從執行資料夾讀取該回合，所以在取得數值之前，請把資料夾留在原處。
 
 | `stopped_by` | 執行為什麼結束 |
 |---|---|
