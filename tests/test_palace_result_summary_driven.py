@@ -175,7 +175,10 @@ def test_a_log_is_read_from_the_bytes_that_were_compared(tmp_path, monkeypatch):
     result = recorded(fixture_result(root))
     before = result.driven_result().adaptive_sampling
 
-    def read_then_spoil(folder: Path, relative: str, entry: FileHash) -> bytes:
+    def read_then_spoil(
+        folder: Path, relative: str, entry: FileHash, *, may_have_grown: bool
+    ) -> bytes:
+        assert not may_have_grown
         content = recorded_bytes(folder, relative, entry)
         (folder / relative).write_text("", encoding="utf-8")
         return content

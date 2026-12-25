@@ -64,6 +64,7 @@ from scgsim.palace.results.index_contract import (
 )
 from scgsim.palace.results.inspection import (
     failure_diagnosis,
+    receipt_of_what_stayed,
     result_selection,
     validate_inspection_receipt,
 )
@@ -353,7 +354,9 @@ class _InspectedRun:
                 ).refusal(f"is not one SCGSim writes: {sorted(PROBLEMS)}")
             )
         config = read_optional_json(root / CONFIG)
-        receipt = read_optional_json(root / RETURNED_RECEIPT)
+        receipt = receipt_of_what_stayed(
+            root, read_optional_json(root / RETURNED_RECEIPT)
+        )
         receipt_paths = validate_inspection_receipt(root, handoff, receipt)
         index_map = (
             resolved.provenance.index_map

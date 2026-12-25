@@ -72,7 +72,6 @@ from scgsim.contracts.palace_run_folder import (
     CONVERGENCE_PLAN,
     OUTPUT_DIR,
     read_json,
-    running_processes,
     sha256,
     utc_timestamp,
     write_json_atomic,
@@ -261,12 +260,27 @@ def _signal_group(group: int, signum: int) -> None:
 
 
 def _session_members(session: int) -> list[int]:
-    """The processes of a session that have not ended; the solver's first process, once it has ended, is not one."""
-    return [
-        pid
-        for pid, process in running_processes().items()
-        if process.session == session
-    ]
+    """The processes of a session that have not ended, as ``/proc`` lists them; none where there is no /proc.
+
+    A process that has ended and waits to be reaped (the solver's first process, which the runner keeps so)
+    is not one of them.
+    """
+    members = []
+    try:
+        entries = [entry for entry in os.scandir("/proc") if entry.name.isdigit()]
+    except OSError:
+        return members
+    for entry in entries:
+        try:
+            # /proc/<pid>/stat: "pid (name) state ppid pgrp session ..."; the name may hold spaces.
+            state, _parent, _group, recorded = (
+                Path(entry.path, "stat").read_text().rsplit(") ", 1)[1].split()[:4]
+            )
+        except (OSError, IndexError, ValueError):
+            continue  # the process ended while it was read
+        if state != "Z" and int(recorded) == session:
+            members.append(int(entry.name))
+    return members
 
 
 def _supervise(

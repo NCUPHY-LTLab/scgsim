@@ -11,6 +11,7 @@ from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA_NAME,
     NO_SLURM_JOB,
     NODE_CHECK_RECORD,
+    OUTPUT_DIR,
     RUNTIME_COMPATIBILITY,
     TOLD_TO_END,
     ExecutionStage,
@@ -25,6 +26,7 @@ from scgsim.palace.results.artifacts import (
     compute_hash_entry,
     extract_hash_map,
     read_run_record,
+    recorded_bytes,
     require_receipt_file,
 )
 from scgsim.palace.results.convergence import recorded_decision
@@ -95,8 +97,44 @@ def _validate_receipt_inputs(
             )
 
 
+def receipt_of_what_stayed(
+    root: Path, receipt: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """The receipt without the files at the top level of the output folder, when Palace still wrote there after it.
+
+    A job that was told to end gets its receipt once its launcher has ended, and Palace can need a moment more, on this
+    node or another.  What it writes then is the solve at the top level.  The passes before are in folders of their own,
+    which it no longer touches, so each file there has to be as recorded.
+    """
+    outputs = None if receipt is None else receipt.get("output_files")
+    if (
+        receipt is None
+        or receipt.get("ending") not in TOLD_TO_END
+        or not isinstance(outputs, list)
+        or all(_is_as_recorded(root, entry) for entry in filter(_at_top_level, outputs))
+    ):
+        return receipt
+    kept = [entry for entry in outputs if not _at_top_level(entry)]
+    return {**receipt, "output_files": kept}
+
+
+def _at_top_level(entry: Any) -> bool:
+    """Whether a file record is of a file in the output folder itself, where the solve that is going on writes."""
+    path = entry.get("path") if isinstance(entry, dict) else None
+    return isinstance(path, str) and path.rpartition("/")[0] == OUTPUT_DIR
+
+
+def _is_as_recorded(root: Path, entry: dict[str, Any]) -> bool:
+    """Whether a file still is what its record says, or still is not there."""
+    observed = compute_hash_entry(confined_path(root, entry["path"]))
+    return observed == FileHash(entry.get("bytes"), entry.get("sha256"))
+
+
 def _verified_receipt_files(root: Path, receipt: dict[str, Any]) -> frozenset[str]:
-    """The output files and the log the receipt records as present, each checked against the folder."""
+    """The output files and the log the receipt records as present, each checked against the folder.
+
+    The log of a run that was told to end may have grown since.
+    """
     output_entries = receipt.get("output_files")
     if not isinstance(output_entries, list):
         raise TypeError(
@@ -104,10 +142,20 @@ def _verified_receipt_files(root: Path, receipt: dict[str, Any]) -> frozenset[st
                 "returned receipt output_files must be a list", RETURNED_RUN_FOLDER
             ).refusal(found_text(output_entries))
         )
+    log = receipt.get("log")
+    if not isinstance(log, dict):
+        raise TypeError(
+            Declared(
+                "returned receipt log must be a mapping", RETURNED_RUN_FOLDER
+            ).refusal(found_text(log))
+        )
+    grows = log.get("path") if receipt.get("ending") in TOLD_TO_END else None
     verified: set[str] = set()
     seen: set[str] = set()
     for index, entry in enumerate(output_entries):
-        relative = verify_receipt_file_record(root, entry, f"output_files[{index}]")
+        relative = verify_receipt_file_record(
+            root, entry, f"output_files[{index}]", grows=grows
+        )
         if relative in seen:
             raise ValueError(
                 Declared("returned receipt", RETURNED_RUN_FOLDER).refusal(
@@ -118,21 +166,16 @@ def _verified_receipt_files(root: Path, receipt: dict[str, Any]) -> frozenset[st
         if entry["present"] is True:
             verified.add(relative)
 
-    log = receipt.get("log")
-    if not isinstance(log, dict):
-        raise TypeError(
-            Declared(
-                "returned receipt log must be a mapping", RETURNED_RUN_FOLDER
-            ).refusal(found_text(log))
-        )
-    log_relative = verify_receipt_file_record(root, log, "log")
+    log_relative = verify_receipt_file_record(root, log, "log", grows=grows)
     if log["present"] is True:
         verified.add(log_relative)
     return frozenset(verified)
 
 
-def verify_receipt_file_record(root: Path, entry: Any, label: str) -> str:
-    """Check one recorded artifact, keeping absent and present files distinct."""
+def verify_receipt_file_record(
+    root: Path, entry: Any, label: str, *, grows: str | None = None
+) -> str:
+    """Check one recorded artifact, keeping absent and present files distinct; ``grows`` is a log that may be longer."""
     if not isinstance(entry, dict):
         raise TypeError(
             Declared(f"returned receipt {label}", RETURNED_RUN_FOLDER).refusal(
@@ -170,7 +213,9 @@ def verify_receipt_file_record(root: Path, entry: Any, label: str) -> str:
                 ).refusal("must have 64 digits")
             )
         require_receipt_file(root, relative)
-        if observed != FileHash(size, sha256):
+        if relative == grows:
+            recorded_bytes(root, relative, FileHash(size, sha256), may_have_grown=True)
+        elif observed != FileHash(size, sha256):
             raise ValueError(
                 Declared("returned receipt output hash", RETURNED_RUN_FOLDER).refusal(
                     f"mismatch for {relative}"
@@ -606,12 +651,13 @@ def _lines_of_the_run(
 def _receipt_bound_log(
     root: Path, receipt: dict[str, Any], receipt_paths: frozenset[str]
 ) -> bytes | None:
-    """The solver log, None when the receipt does not bind it."""
+    """The solver log as the receipt records it, None when it records none."""
     log = receipt.get("log")
-    relative = log.get("path") if isinstance(log, dict) else None
-    if not isinstance(relative, str) or relative not in receipt_paths:
+    if not isinstance(log, dict) or log.get("path") not in receipt_paths:
         return None
-    return confined_path(root, relative).read_bytes()
+    recorded = FileHash(log.get("bytes"), log.get("sha256"))
+    grows = receipt.get("ending") in TOLD_TO_END
+    return recorded_bytes(root, log["path"], recorded, may_have_grown=grows)
 
 
 def _log_evidence(receipt: dict[str, Any], marker: str) -> dict[str, Any]:

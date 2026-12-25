@@ -25,6 +25,7 @@ from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA_NAME,
     PORT_S_MAGNITUDE_COLUMN,
     PORT_S_PHASE_COLUMN,
+    TOLD_TO_END,
     log_of_the_run,
 )
 from scgsim.palace.config.driven_sweep import DrivenSweep
@@ -294,7 +295,12 @@ def _adaptive_sampling(
         raise ValueError(internal("a resolved run has no returned log record"))
     # A run that did not complete can be without its log.
     content = (
-        recorded_bytes(run.run_dir, log["path"], FileHash(log["bytes"], log["sha256"]))
+        recorded_bytes(
+            run.run_dir,
+            log["path"],
+            FileHash(log["bytes"], log["sha256"]),
+            may_have_grown=run.solver_end.ending in TOLD_TO_END,
+        )
         if log["present"] is True
         else b""
     )

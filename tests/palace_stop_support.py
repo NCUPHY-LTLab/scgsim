@@ -18,7 +18,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 from palace_convergence_support import (
@@ -307,22 +307,15 @@ def shorten_the_stop_wait(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def change_the_runner(monkeypatch: pytest.MonkeyPatch, old: str, new: str) -> None:
-    """Prepare runs whose runner has ``new`` in the place of ``old``."""
-    change_a_program(monkeypatch, convergence_runner, old, new)
+    """Prepare runs whose runner has ``new`` in the place of ``old``.
 
-
-def change_a_program(
-    monkeypatch: pytest.MonkeyPatch, program: ModuleType, old: str, new: str
-) -> None:
-    """Prepare runs whose copy of ``program`` has ``new`` in the place of ``old``.
-
-    It is changed while the run is prepared, because the run script refuses a program changed afterwards.
+    It is changed while the run is prepared, because the run script refuses a runner changed afterwards.
     """
 
     def changed(module, path):
         write_standalone(module, path)
         text = path.read_text(encoding="utf-8")
-        assert text.count(old) == (module is program)
+        assert text.count(old) == (module is convergence_runner)
         path.write_text(text.replace(old, new), encoding="utf-8")
 
     monkeypatch.setattr(handoff, "write_standalone", changed)

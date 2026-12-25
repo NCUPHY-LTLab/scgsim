@@ -112,11 +112,11 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 ## 作業到達時限或被取消時 {#ended-early}
 
-作業到達時限，或被你取消時，Slurm 會要求作業的每個程式結束，等一段時間後強制終止還沒結束的；叢集沒有另外設定 `KillWait` 時，這段時間是 30 秒。腳本利用這段時間：等 Palace 結束後（即使你的 `launcher` 比它早結束），它寫出收據，內容是 `status="failed"`，`ending` 是 `job_terminated`（由[收斂執行器](#convergence-runner)結束 Palace 時則是 `runner_terminated`）。因此 Palace 算完的回合[仍然可以讀取](../../guides/convergence-and-reports.qmd#failed-or-partial-run)。
+作業到達時限，或被你取消時，Slurm 會要求作業的每個程式結束，等一段時間後強制終止還沒結束的；叢集沒有另外設定 `KillWait` 時，這段時間是 30 秒。腳本利用這段時間：等 `srun` 或你自己的 `launcher` 結束後，它寫出收據，內容是 `status="failed"`，`ending` 是 `job_terminated`（由[收斂執行器](#convergence-runner)結束 Palace 時則是 `runner_terminated`）。因此 Palace 算完的回合[仍然可以讀取](../../guides/convergence-and-reports.qmd#failed-or-partial-run)。
 
 這份收據不包含存下的場，因為場檔很多時，計算雜湊的時間會超過 Slurm 等待的時間。場檔留在資料夾裡，但 SCGSim 不讀取它們。
 
-作業被要求結束 15 秒後，如果 Palace，或你的設定命令、`launcher` 啟動的其他程式還在執行，腳本會先寫一份收據，以免 Slurm 先終止作業；等它們都結束後，再寫一次。在最後一份收據之後才變動的檔案會與收據不符，SCGSim 會拒絕讀取這次執行。腳本只看得到自己節點上的程式，並以自己的 session，或它 export 的變數 `SCGSIM_RUN_DIR` 來辨認它們。
+如果你的 `launcher` 比 Palace 早結束，或 Palace 在別的節點上，Palace 在這之後可能還會寫一下檔案。先前的回合不會因此遺失：SCGSim 這時讀取有自己資料夾的回合，也就是 `results/palace/iteration<k>/`，並略過 `results/palace/` 最上層的那次求解。其他檔案都必須與收據的記錄相同，否則 SCGSim 會拒絕讀取這次執行；只有記錄檔可以變長。
 
 請不要讓 Slurm 在作業結束前先通知腳本，例如 `resources` 裡的 `"signal": "B:TERM@60"`，或 `sbatch --signal=B:TERM@60`。`prepare_handoff` 會拒絕前者，但看不到後者。腳本會把這個訊號當成作業要結束了，而 Slurm 在這兩種情況下寫進記錄檔的句子相同，所以之後 Palace 自己出錯，或作業到達時限，都會被讀成 `cancelled`。如果 Palace 結束加上寫收據需要更多時間，請改用 `"signal": "TERM@120"` 提早結束 Palace：Slurm 會結束 `srun` 啟動的步驟，腳本寫出收據，`stopped_by` 則是 Palace 的錯誤。
 

@@ -203,9 +203,9 @@ Palace's output through.
 
 Slurm tells every process of a job to end when the job reaches its time limit,
 and when you cancel it. It kills what is left after a wait, 30 s unless the
-cluster sets another `KillWait`. The script uses that time: once Palace has
-ended, also when your `launcher` ended before it, it writes the receipt, with `status="failed"` and `ending`
-`job_terminated` (or `runner_terminated`, when the
+cluster sets another `KillWait`. The script uses that time: once `srun`, or your
+own `launcher`, has ended, it writes the receipt, with `status="failed"` and
+`ending` `job_terminated` (or `runner_terminated`, when the
 [convergence runner](#convergence-runner) ended Palace). So the passes that
 Palace finished
 [can be read](../../guides/convergence-and-reports.qmd#failed-or-partial-run).
@@ -213,12 +213,11 @@ Palace finished
 That receipt leaves out the saved fields, since many fields take longer to hash
 than Slurm waits. They stay in the folder, and SCGSim does not read them.
 
-If Palace, or anything else that your setup commands or launcher started, still
-runs 15 s after the job was told to end, the script writes a receipt then, in case
-Slurm kills the job first, and writes it again once they have ended. A file that
-changes after the last receipt no longer matches it, and SCGSim refuses to read the
-run. The script sees only the processes on its own node, and knows them by its
-session or by the variable `SCGSIM_RUN_DIR`, which it exports.
+Palace may still write for a moment after that, when your launcher ended before it
+or on another node. The passes before are not lost: SCGSim then reads the passes
+in folders of their own, `results/palace/iteration<k>/`, and leaves out the solve
+at the top level of `results/palace/`. Any other file has to be as the receipt
+records it, or SCGSim refuses to read the run; only the log may have become longer.
 
 Do not have Slurm signal the script before the end of the job, as
 `"signal": "B:TERM@60"` in `resources` or `sbatch --signal=B:TERM@60` does.

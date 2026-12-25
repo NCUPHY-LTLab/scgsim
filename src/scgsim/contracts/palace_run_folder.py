@@ -51,7 +51,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, TypedDict
+from typing import Any, Literal, TypedDict
 
 # ---- Paths, relative to the run folder ----------------------------------------------------------------
 
@@ -795,14 +795,25 @@ def sha256(path: Path) -> str:
 
 
 def record_for_path(root: Path, relative_path: str) -> FileRecord:
-    """The record of run-folder file ``relative_path``: its size and SHA-256, or that it is not present."""
+    """The record of run-folder file ``relative_path``: its size and SHA-256, or that it is not present.
+
+    Both are of one reading, because a Palace whose launcher has ended may still write or move the file.
+    """
     path = confined_path(root, relative_path)
-    if not path.is_file():
+    digest, size = hashlib.sha256(), 0
+    try:
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+                size += len(chunk)
+    except FileNotFoundError:
         return {"path": relative_path, "bytes": None, "sha256": None, "present": False}
     return {
         "path": relative_path,
-        "bytes": path.stat().st_size,
-        "sha256": sha256(path),
+        "bytes": size,
+        "sha256": digest.hexdigest(),
         "present": True,
     }
 
@@ -860,36 +871,6 @@ def write_json_atomic(path: Path, payload: Any) -> None:
         handle.write(json_text(payload))
         temporary = Path(handle.name)
     os.replace(temporary, path)
-
-
-class RunningProcess(NamedTuple):
-    """The parent and the session of a process, by their ids."""
-
-    parent: int
-    session: int
-
-
-def running_processes() -> dict[int, RunningProcess]:
-    """The processes of this computer that have not ended, by id, as ``/proc`` lists them; none where there is no /proc.
-
-    A process that has ended and waits to be reaped is not one of them.
-    """
-    processes = {}
-    try:
-        entries = [entry for entry in os.scandir("/proc") if entry.name.isdigit()]
-    except OSError:
-        return processes
-    for entry in entries:
-        try:
-            # /proc/<pid>/stat: "pid (name) state ppid pgrp session ..."; the name may hold spaces.
-            state, parent, _group, session = (
-                Path(entry.path, "stat").read_text().rsplit(") ", 1)[1].split()[:4]
-            )
-        except (OSError, IndexError, ValueError):
-            continue  # the process ended while it was read
-        if state != "Z":
-            processes[int(entry.name)] = RunningProcess(int(parent), int(session))
-    return processes
 
 
 def utc_timestamp() -> str:

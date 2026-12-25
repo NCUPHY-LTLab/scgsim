@@ -87,8 +87,13 @@ def require_receipt_file(root: Path, relative: str) -> None:
         )
 
 
-def recorded_bytes(root: Path, relative: str, recorded: FileHash) -> bytes:
+def recorded_bytes(
+    root: Path, relative: str, recorded: FileHash, *, may_have_grown: bool = False
+) -> bytes:
     """The bytes of a returned file, read once and shown to be the ones the receipt records.
+
+    With ``may_have_grown``, what the file held then: a program of a job that was told to end can write its last line
+    into the log after the receipt.
 
     Raises:
         FileNotFoundError: the file is not there.
@@ -96,6 +101,8 @@ def recorded_bytes(root: Path, relative: str, recorded: FileHash) -> bytes:
     """
     require_receipt_file(root, relative)
     content = confined_path(root, relative).read_bytes()
+    if may_have_grown:
+        content = content[: recorded.bytes]
     if FileHash(len(content), hashlib.sha256(content).hexdigest()) != recorded:
         raise ValueError(
             Declared(f"returned file {relative}", RETURNED_RUN_FOLDER).refusal(

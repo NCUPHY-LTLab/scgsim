@@ -385,16 +385,22 @@ input had changed.
 
 The run script of a Slurm profile notes a SIGTERM that comes while the solver
 runs (`trap`), waits for the solver, ignores further ones and gives the recorder
-`--job-told-to-end yes`. The script waits for its launcher only, and a launcher
-that is a shell script ends at once while its Palace still writes. So the recorder
-first waits until nothing that the script started runs any more
-(`_left_by_the_solver`: the processes of its session, and those that have its
-exported `SCGSIM_RUN_DIR` in their environment). After 15 s it writes a receipt
-before that too, since Slurm may kill the job first. The receipt then has the ending `job_terminated`, unless
+`--job-told-to-end yes`. The receipt then has the ending `job_terminated`, unless
 the solver exited 0 and the log says that Palace solved every pass. Such a
 receipt, one of `runner_terminated`, and one of `stop_escalated` in a job that
 was told to end have no field manifest: hashing many saved fields takes longer
 than Slurm waits.
+
+The script waits for its launcher only. A launcher that is a shell script ends at
+once while its Palace still writes, and so may a process on another node, which
+nothing on the node of the script can see. So the recorder does not wait for them,
+and writes one receipt, at once: it has the rest of the time to hash the files. The
+reader takes what Palace wrote afterwards into account. In a receipt with the ending
+`job_terminated` or `runner_terminated`, `receipt_of_what_stayed` leaves out the
+files at the top level of `results/palace` when one of them is no longer as
+recorded, and `recorded_bytes` compares only as much of the log as the receipt
+records. Palace no longer writes to the folders of the passes before, so a file
+there that has changed is refused.
 
 []{#palace-solved-every-pass}A launcher can exit 0 because it was told to end, and with `SaveAdaptIterations`
 false each solve writes over the tables of the one before. So neither the exit
