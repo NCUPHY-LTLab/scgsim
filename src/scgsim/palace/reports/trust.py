@@ -11,8 +11,6 @@ from typing import Any, Literal
 
 from scgsim.contracts.palace_convergence import ConvergenceCheck
 from scgsim.contracts.palace_run_folder import (
-    INDEX_MAP,
-    NATIVE_METADATA,
     OUTPUT_DIR,
     palace_problem,
 )
@@ -65,7 +63,6 @@ from scgsim.palace.reports.surface_figures import (
     surface_percentage_figure,
 )
 from scgsim.palace.reports.trust_records import ReportIdentity, ReportProvenance
-from scgsim.palace.results.artifacts import read_optional_json
 from scgsim.palace.results.convergence import SolverEnd
 from scgsim.palace.results.inspection import (
     failure_payload,
@@ -94,7 +91,11 @@ from .views import (
 
 @dataclass(frozen=True)
 class PalaceTrustReport:
-    """Run-identity, AMR evidence, and cost for one returned Palace run folder."""
+    """Run-identity, AMR evidence, and cost for one returned Palace run folder.
+
+    ``index_map`` is the run folder's, and ``attempted_solve`` the ``palace.json`` of the last solve the run began, as
+    the inspection found them: a view reads nothing from the folder, which can be another run's by then.
+    """
 
     run_dir: Path
     problem: str
@@ -113,6 +114,8 @@ class PalaceTrustReport:
     provenance: ReportProvenance
     convergence: ConvergenceCheck
     solver_end: SolverEnd | None = None
+    index_map: dict[str, Any] | None = None
+    attempted_solve: dict[str, Any] | None = None
     theme: ReportTheme = "light"
     show_details: bool = False
 
@@ -146,15 +149,14 @@ class PalaceTrustReport:
         show_details: bool = False,
     ) -> SimulationBenchmarkReport:
         """Return the readable benchmark with the selected theme, retaining every machine field."""
-        attempted = _attempted_solve(self.run_dir)
         pass_cost_records = self.pass_cost_records()
         data: InspectedBenchmarkData = {
             "cost": CostCards(**self.cost),
             "mesh_summary": self.mesh_summary(),
             "performance": {"counts": {}, "durations": dict(self.durations)},
             "attempted_run": {
-                "cost": cost_cards(attempted, None),
-                "durations": recorded_durations(attempted),
+                "cost": cost_cards(self.attempted_solve, None),
+                "durations": recorded_durations(self.attempted_solve),
             },
             "selected_snapshot": {
                 "source": self.selection.selected_source,
@@ -383,7 +385,7 @@ class PalaceTrustReport:
     def _capacitance_figures(self, xs: tuple[int, ...]) -> list[Any]:
         """The Maxwell capacitance coefficients across the AMR passes, then the declared change of them."""
         items: list[Any] = []
-        names = terminal_names(read_optional_json(self.run_dir / INDEX_MAP))
+        names = terminal_names(self.index_map)
         for label, traces in capacitance_traces(self.passes, names):
             figure = LinePlot(
                 title=f"{label} vs AMR pass",
@@ -686,14 +688,6 @@ class PalaceTrustReport:
                     change_figures(self.convergence, self.theme, "mode_frequency")
                 )
         return items
-
-
-def _attempted_solve(run_dir: Path) -> dict[str, Any] | None:
-    """The ``palace.json`` of the last solve the run began; None without one, or when Palace ended while it wrote it."""
-    try:
-        return read_optional_json(run_dir / NATIVE_METADATA)
-    except ValueError:
-        return None
 
 
 def failure_notice_html(failure: PalaceFailureDiagnosis) -> str:

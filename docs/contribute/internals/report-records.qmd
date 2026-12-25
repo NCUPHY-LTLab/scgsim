@@ -414,7 +414,9 @@ or cannot be told from it. Of a failed run it selects the last pass that
 have been moving the tables of a later one, or a full disk can have cut one short.
 The report leaves out the passes after it, so every value it shows as the latest is
 of the selected pass. When no pass is whole, it shows those that can be read and
-selects none.
+selects none. A finished report reads nothing more from the folder: what its views
+need, such as the terminal names and the metadata of the last solve, is taken when
+the report is made (`PalaceTrustReport.index_map`, `attempted_solve`).
 A folder without a receipt is shown as it is.
 
 The convergence runner looks at the passes before the receipt is written, so Palace

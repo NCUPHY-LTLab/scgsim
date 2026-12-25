@@ -14,6 +14,7 @@ from scgsim.contracts.palace_run_folder import (
     HANDOFF_METADATA,
     INDEX_MAP,
     MESH_MANIFEST,
+    NATIVE_METADATA,
     OUTPUT_DIR,
     PROBLEMS,
     RETURNED_RECEIPT,
@@ -320,6 +321,8 @@ def _build_trust_report(
         ),
         convergence=found.convergence,
         solver_end=solver_end,
+        index_map=run.index_map,
+        attempted_solve=_attempted_solve(root, run),
         theme=checked_theme(theme),
     )
 
@@ -537,6 +540,20 @@ def _selected_result(
         stopped_at_convergence=solver_end.ending == "stopped_at_convergence",
     )
     return solver_end, selection
+
+
+def _attempted_solve(root: Path, run: _InspectedRun) -> dict[str, Any] | None:
+    """The ``palace.json`` of the last solve the run began; None without one, or when Palace ended while it wrote it.
+
+    With a receipt it has to be the one recorded.  Palace can have written it after the receipt of a run that was told
+    to end, and the solve it is of is then left out (``receipt_of_what_stayed``).
+    """
+    if run.receipt is not None and NATIVE_METADATA not in run.receipt_paths:
+        return None
+    try:
+        return read_optional_json(root / NATIVE_METADATA)
+    except ValueError:
+        return None
 
 
 def _completeness(

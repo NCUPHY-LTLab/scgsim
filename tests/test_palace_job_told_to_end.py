@@ -328,6 +328,38 @@ def test_the_report_does_not_choose_a_pass_with_a_table_that_was_not_recorded(
     assert summary_of(run, tmp_path)["last_finished_pass"]["number"] == 1
 
 
+def test_the_benchmark_has_no_cost_from_metadata_written_after_the_receipt(tmp_path):
+    """The ``palace.json`` at the top level is a whole one, of a solve that the receipt does not have."""
+    run = slurm_run(tmp_path, refine_s=None)
+    ended_in_solve_3(run, tmp_path, alone=False)
+    recorded = inspect_run_trustworthiness(run.root).show_simulation_benchmark().data
+    assert recorded["attempted_run"]["cost"]["mesh_elements"] is not None
+    shutil.copy(tmp_path / "solve/pass3/palace.json", run.root / OUTPUT_DIR)
+    data = inspect_run_trustworthiness(run.root).show_simulation_benchmark().data
+    assert data["attempted_run"] == {"cost": {}, "durations": {}}
+    assert data["selected_snapshot"] == recorded["selected_snapshot"]
+    assert data["selected_snapshot"]["source"] == "iteration2"
+
+
+def test_a_report_shows_what_it_found_also_when_the_folder_is_another_run_s(
+    tmp_path, monkeypatch
+):
+    """The run folder is taken away after the report is made, and before it is shown."""
+    run = slurm_run(tmp_path, refine_s=None)
+    ended_in_solve_3(run, tmp_path, alone=False)
+    shown: list = []
+    monkeypatch.setattr("IPython.display.display", shown.append)
+    report = inspect_run_trustworthiness(run.root)
+    report.show_all_results()
+    before = [item.data for item in shown if hasattr(item, "data")]
+    assert any("pad" in str(text) for text in before)
+    shown.clear()
+    run.root.rename(tmp_path / "taken_away")
+    report.show_all_results()
+    after = [item.data for item in shown if hasattr(item, "data")]
+    assert after == before
+
+
 @pytest.mark.parametrize("recorded", [True, False])
 def test_the_benchmark_is_shown_when_palace_ended_while_it_wrote_its_metadata(
     tmp_path, recorded
