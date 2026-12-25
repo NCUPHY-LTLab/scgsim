@@ -843,12 +843,13 @@ def palace_finished(log: bytes) -> bool:
 
 _JOB_ENDED_BY_SLURM = re.compile(
     r"\*\*\* JOB (?P<job>\d+) ON [^\s*]+ CANCELLED AT \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"
-    r"(?P<why>| DUE TO (?:TIME LIMIT|[A-SU-Z][A-Z ,]*)) \*\*\*(?! [JS])"
+    r"(?P<why>| DUE TO (?:TIME LIMIT|[A-SU-Z][A-Z ,]*)) \*\*\*(?! (?:JOB|STEP) \S+ (?:ON|STEPD) )"
 )
 """What slurmstepd writes to a job's log before it signals the job, at its time limit and for any other end.
 
 One that was cut off can have lost its reason, which stands at its end, so it does not count: not without its closing
-stars, which are not those that the next one starts with (``*** JOB``, ``*** STEP``), nor with half of the time limit.
+stars, which are not those that the next one starts with (``*** JOB 4242 ON``), nor with half of the
+time limit.  Another program can go on after the closing stars.
 """
 
 

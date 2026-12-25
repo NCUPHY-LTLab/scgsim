@@ -40,13 +40,16 @@ def read_unfinished_run(
     of an adaptive Driven sweep that did not converge are refused all the same (``driven_result``).  Without refinement there is one solve, so a run
     that was ended during it has no finished pass.
 
-    Every file is compared with its SHA-256 in the returned receipt.  A run that was killed before its script could
+    Every file is compared with its SHA-256 in the returned receipt.  Palace can still write for a moment after the
+    receipt of a run that was told to end.  Of such a run the solve at the top level of ``results/palace`` is left out
+    when one of its files changed since, and the log is compared up to the length it had
+    (``docs/reference/specs/execution-profiles.qmd``).  A run that was killed before its script could
     write the receipt has nothing to compare with: ``inspect_run_trustworthiness`` shows what its folder holds.
 
     Raises:
         FileNotFoundError: a file the handoff or the receipt records is missing, or there is no receipt.
         ValueError: the run completed, which ``resolve_palace_result`` reads; the folder is of another handoff; a
-            file changed since the run ended or while it was read; or an input changed while the run ran.
+            file changed since the run ended, but for those two, or while it was read; or an input changed while the run ran.
     """
     root = Path(run_dir).expanduser().resolve()
     with folder_at_rest(root):

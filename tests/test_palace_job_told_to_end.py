@@ -158,8 +158,8 @@ _PASS_3_IS_MOVED = """cd results/palace && mkdir -p iteration3 && cp palace.json
 for table in *.csv; do [ -L "$table" ] || { mv "$table" iteration3/ && ln -s "iteration3/$table" .; }; done"""
 """Palace moves pass 3 into a folder of its own and refines again."""
 _PASS_3_IS_BEING_MOVED = """cd results/palace && mkdir iteration3 && cp palace.json iteration3/
-mv error-indicators.csv iteration3/ && ln -s iteration3/error-indicators.csv ."""
-"""Palace has moved one table of pass 3, and not yet its capacitance matrix."""
+mv {table} iteration3/ && ln -s iteration3/{table} ."""
+"""Palace has moved the first ``table`` of pass 3, in the order in which the folder gives them."""
 
 
 _RECORDER = "--execution-stage solver"
@@ -202,7 +202,7 @@ def test_a_pass_that_palace_moved_after_the_runner_had_seen_it_is_read(
     _just_before(run, _RECORDER, _PASS_3_IS_MOVED)
     process = _started_until_pass_3_is_whole(run)
     if being_moved:
-        subprocess.run(["bash", "-c", _PASS_3_IS_BEING_MOVED], cwd=run.root, check=True)
+        _begin_to_move_pass_3(run, "error-indicators.csv")
     assert slurm_ends(run, process, TIME_LIMIT) != 0
     seen = read_json(run.root / CONVERGENCE_DECISION)["passes"]
     assert Path(seen[-1]["folder"]).name == ("iteration3" if being_moved else "palace")
@@ -210,17 +210,23 @@ def test_a_pass_that_palace_moved_after_the_runner_had_seen_it_is_read(
 
 
 @pytest.mark.parametrize("declare", [False, True])
-def test_the_report_does_not_choose_a_pass_without_its_matrix(tmp_path, declare):
-    """The receipt was written while Palace moved pass 3; the capacitance matrix followed, and then that of pass 4."""
+@pytest.mark.parametrize(
+    ("first", "last"),
+    [("error-indicators.csv", "terminal-C.csv"), ("terminal-C.csv", "surface-Q.csv")],
+)
+def test_the_report_does_not_choose_a_pass_that_was_being_moved(
+    tmp_path, first, last, declare
+):
+    """The receipt was written while Palace moved pass 3; its ``last`` table followed, and then that of pass 4."""
     run = _run_that_archives_pass_3(tmp_path, declare=declare)
     process = _started_until_pass_3_is_whole(run)
-    subprocess.run(["bash", "-c", _PASS_3_IS_BEING_MOVED], cwd=run.root, check=True)
+    _begin_to_move_pass_3(run, first)
     assert slurm_ends(run, process, TIME_LIMIT) != 0
     schedule = read_json(tmp_path / "bin" / "palace.json")
     pass_4 = Path(schedule["passes"][3]["tables"])
     results = run.root / OUTPUT_DIR
-    shutil.move(results / "terminal-C.csv", results / "iteration3")
-    shutil.copy(pass_4 / "terminal-C.csv", results)
+    shutil.move(results / last, results / "iteration3")
+    shutil.copy(pass_4 / last, results)
     assert read(run).finished_passes == (1, 2)
     selection = inspect_run_trustworthiness(run.root).selection
     assert selection.selected_source == "iteration2"
@@ -230,6 +236,26 @@ def test_the_report_does_not_choose_a_pass_without_its_matrix(tmp_path, declare)
     # The convergence record has the pass that was solved after it, with what its folder holds.
     assert [item["number"] for item in summary["convergence"]["passes"]] == [1, 2, 3]
     assert summary["convergence"]["passes"][2]["mesh_elements"] is not None
+
+
+def test_a_killed_job_shows_the_pass_that_was_being_moved_as_before(tmp_path):
+    """Without a receipt the report shows the folder as it is, unchecked, with the pass Palace was moving."""
+    run = _run_that_archives_pass_3(tmp_path)
+    process = _started_until_pass_3_is_whole(run)
+    _begin_to_move_pass_3(run, "error-indicators.csv")
+    os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+    end_left_over(read_pids(run.pids_path))
+    assert not (run.root / RETURNED_RECEIPT).exists()
+    selection = inspect_run_trustworthiness(run.root).selection
+    assert selection.selected_source == "iteration3"
+    assert selection.integrity == "observed_unsealed"
+
+
+def _begin_to_move_pass_3(run: SimpleNamespace, table: str) -> None:
+    """Move the first ``table`` of pass 3 into its own folder, as Palace does."""
+    commands = _PASS_3_IS_BEING_MOVED.format(table=table)
+    subprocess.run(["bash", "-c", commands], cwd=run.root, check=True)
 
 
 def _run_that_archives_pass_3(
@@ -393,6 +419,16 @@ def test_the_line_of_another_job_does_not_say_why_this_one_ended(tmp_path, betwe
     said = between.join([_ANOTHER_JOB, TIME_LIMIT, _ANOTHER_JOB])
     run = ended_by_slurm(slurm_run(tmp_path), out_of_memory, said)
     assert read(run).stopped_by == "time_limit"
+
+
+@pytest.mark.parametrize(
+    "after", [" SIGTERM received", " JOB is ending", " STEP 3 of 4", "\tJOB 7", "done"]
+)
+def test_a_program_that_goes_on_after_slurms_line_does_not_hide_it(tmp_path, after):
+    """The output of a launcher can follow the closing stars on the same line."""
+    run = ended_by_slurm(slurm_run(tmp_path), f"{TIME_LIMIT}{after}")
+    assert read(run).stopped_by == "time_limit"
+    assert summary_of(run, tmp_path)["convergence"]["stop_reason"] == "time_limit"
 
 
 @pytest.mark.parametrize("events", ["1 oom_kill event", "2 oom_kill events"])

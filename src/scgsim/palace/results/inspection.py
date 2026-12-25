@@ -328,12 +328,11 @@ def result_selection(
 ) -> PalaceResultSelection:
     """Choose final or iteration data from completion state and receipt-bound readable snapshots.
 
-    The last pass that was read with the problem's own table is selected: Palace can have been moving the tables of
-    a later one.  It is the final snapshot when it is the top level, the result of the run when the convergence
-    runner stopped the solver after it, and otherwise the evidence a failed attempt left.
+    The last readable pass is selected.  It is the final snapshot when it is the top level, the result of
+    the run when the convergence runner stopped the solver after it, and otherwise the evidence a failed
+    attempt left.
     """
-    whole = [item for item in collected.passes if item.holds_primary_table]
-    if not whole:
+    if not collected.passes:
         return PalaceResultSelection(
             final_snapshot_status=collected.final_snapshot_status,
             selected_source=None,
@@ -342,7 +341,7 @@ def result_selection(
             reason="no_complete_snapshot",
             integrity="unavailable",
         )
-    selected = whole[-1]
+    selected = collected.passes[-1]
     reason: Literal[
         "final_snapshot",
         "last_pass_of_a_stopped_run",
