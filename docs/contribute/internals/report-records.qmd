@@ -642,7 +642,8 @@ can keep another run of the folder out, but only when all of this holds:
   the file system has locks, and the computer's Bash and `python3` can hold one;
 - the runner was given the lock file too. A `python3` that is a program of its
   own, which starts another Python, may close the files it was given;
-- the system has `/proc`.
+- the system has `/proc`, and the guard can see the processes left in the
+  solver's session there.
 
 Palace 0.18.1 completes pass $k$ in `iteration<k>/` before it refines the mesh
 for pass $k+1$, so the stop comes during that refinement or at the start of the

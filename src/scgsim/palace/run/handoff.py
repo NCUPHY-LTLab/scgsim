@@ -413,9 +413,7 @@ def _create_archive(
         },
     )
     with tarfile.open(paths.archive, "w:gz") as archive:
-        for path in sorted(run_dir.rglob("*")):
-            if path in excluded:
-                continue
+        for path in _paths_below(run_dir, exclude=excluded):
             archive.add(
                 path,
                 arcname=run_archive_arcname(run_dir, path),
@@ -555,11 +553,18 @@ def _pin_field(execution: ExecutionSettings) -> dict[str, Any]:
     return {} if pin is None else {EXPECTED_PALACE: pin}
 
 
+def _paths_below(root: Path, *, exclude: set[Path]) -> list[Path]:
+    """Every file and folder below ``root`` in order, without those in ``exclude`` and what is in them."""
+    return [
+        path
+        for path in sorted(root.rglob("*"))
+        if exclude.isdisjoint((path, *path.parents))
+    ]
+
+
 def _members(root: Path, *, exclude: set[Path]) -> list[dict[str, str | int]]:
     members: list[dict[str, str | int]] = []
-    for path in sorted(root.rglob("*")):
-        if path in exclude:
-            continue
+    for path in _paths_below(root, exclude=exclude):
         relative = path.relative_to(root).as_posix()
         if path.is_dir():
             members.append({"path": relative + "/", "type": "directory"})

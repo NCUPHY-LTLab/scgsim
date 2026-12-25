@@ -204,7 +204,7 @@ support_primitive ── sources ──> source_curve ── entity ──> a co
 
 - 這次執行拿到了[執行資料夾的鎖](../../reference/specs/execution-profiles.qmd#one-run-at-a-time)：檔案系統有鎖可用，電腦上的 Bash 與 `python3` 也能持有鎖；
 - 執行器也收到了鎖檔。有些 `python3` 是會再啟動另一個 Python 的程式，可能關掉它收到的檔案；
-- 系統有 `/proc`。
+- 系統有 `/proc`，而且守護行程在那裡看得到求解器 session 剩下的行程。
 
 Palace 0.18.1 先在 `iteration<k>/` 完成第 $k$ 回合，才為第 $k+1$ 回合細化網格，因此停止發生在這段細化期間，或下一次求解開始時；已完成回合的檔案都不會改變。停止的要求在資料夾出現後一到兩秒送出（執行器每秒查看一次，第二次查看時才計入該回合），Palace 在要求之後約一秒內結束。回執要到這時才寫出，所以不會有求解器的行程在回執之後寫入檔案。
 
