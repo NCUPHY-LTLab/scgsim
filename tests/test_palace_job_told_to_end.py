@@ -163,6 +163,9 @@ mv {table} iteration3/ && ln -s iteration3/{table} ."""
 """Palace has moved the first ``table`` of pass 3, in the order in which the folder gives them."""
 
 
+_OF_PASS_2 = ("iteration2/terminal-V.csv", "palace/terminal-V.csv")
+"""Where the receipt records a table of pass 2: its folder, and the link to it at the top level."""
+
 _RECORDER = "--execution-stage solver"
 _RUNNER = "run_palace_until_converged.py"
 
@@ -239,6 +242,59 @@ def test_the_report_does_not_choose_a_pass_that_was_being_moved(
     assert summary["convergence"]["passes"][2]["mesh_elements"] is not None
 
 
+def _palace_moves_pass_3(run: SimpleNamespace, tmp_path: Path) -> None:
+    """Palace moves pass 3 into its own folder, and the next solve has written its first table."""
+    subprocess.run(["bash", "-c", _PASS_3_IS_MOVED], cwd=run.root, check=True)
+    schedule = read_json(tmp_path / "bin" / "palace.json")
+    results = run.root / OUTPUT_DIR
+    (results / "terminal-C.csv").unlink()
+    shutil.copy(Path(schedule["passes"][3]["tables"]) / "terminal-C.csv", results)
+    rewrite_json(
+        results / "palace.json",
+        lambda metadata: metadata["Problem"].update(DegreesOfFreedom=1),
+    )
+
+
+@pytest.mark.parametrize("copied", [None, 0, 100])
+@pytest.mark.parametrize("declare", [False, True])
+def test_a_pass_that_palace_moved_after_the_receipt_is_read_where_it_is_now(
+    tmp_path, declare, copied
+):
+    """The receipt has pass 3 at the top level, and ``copied`` bytes of the ``palace.json`` of its own folder."""
+    run = _run_that_archives_pass_3(tmp_path, declare=declare)
+    process = _started_until_pass_3_is_whole(run)
+    results = run.root / OUTPUT_DIR
+    if copied is not None:
+        (results / "iteration3").mkdir()
+        begun = (results / "palace.json").read_bytes()[:copied]
+        (results / "iteration3/palace.json").write_bytes(begun)
+    assert slurm_ends(run, process, TIME_LIMIT) != 0
+    _palace_moves_pass_3(run, tmp_path)
+    _assert_finished(run, tmp_path, 3)
+    pass_3 = read(run).electrostatic_result(palace_iteration=3)
+    assert pass_3.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[2][0] * 1e-15)
+
+    # Only what the receipt records is read: not a table that is another one by now.
+    table = results / "iteration3/terminal-C.csv"
+    table.write_bytes(table.read_bytes().replace(b"1", b"2", 1))
+    assert read(run).finished_passes == (1, 2)
+    assert inspect_run_trustworthiness(run.root).selection.selected_pass_index == 1
+
+
+def test_the_metadata_of_a_pass_may_only_have_grown_since_the_receipt(tmp_path):
+    """Palace copies it into the last folder; what the receipt has of it has to be there still."""
+    run = slurm_run(tmp_path, refine_s=None)
+    ended_in_solve_3(run, tmp_path, alone=False)
+    for number in (1, 2):
+        metadata = run.root / OUTPUT_DIR / f"iteration{number}/palace.json"
+        whole = metadata.read_bytes()
+        metadata.write_bytes(whole.replace(b"1", b"2", 1) + b"\n")
+        with pytest.raises(ValueError, match="output hash: mismatch"):
+            read(run)
+        metadata.write_bytes(whole)
+    assert read(run).finished_passes == (1, 2)
+
+
 def test_the_next_solve_that_starts_while_the_receipt_is_written_is_not_taken_for_the_pass(
     tmp_path, monkeypatch
 ):
@@ -288,12 +344,13 @@ def test_a_killed_job_shows_the_pass_that_was_being_moved_as_before(tmp_path):
 
 
 @pytest.mark.parametrize("alone", [False, True])
-@pytest.mark.parametrize("lost", ["iteration2/terminal-V.csv", "terminal-V.csv"])
+@pytest.mark.parametrize("lost", [_OF_PASS_2, "terminal-V.csv"])
+@pytest.mark.parametrize("declare", [False, True])
 def test_the_report_does_not_choose_a_pass_with_a_table_that_was_not_recorded(
-    tmp_path, lost, alone
+    tmp_path, declare, lost, alone
 ):
     """The run did not return that table of pass 2, or of any pass; one lay in the folder its files were brought to."""
-    run = slurm_run(tmp_path, refine_s=None)
+    run = slurm_run(tmp_path, declare=declare, refine_s=None)
     ended_in_solve_3(run, tmp_path, alone=alone)
     receipt = read_json(run.root / RETURNED_RECEIPT)
     files = [
@@ -308,12 +365,16 @@ def test_the_report_does_not_choose_a_pass_with_a_table_that_was_not_recorded(
     if lost == "terminal-V.csv":
         # No pass is whole.  Those that can be read are shown, and none is selected.
         assert [item.pass_number for item in report.passes] == [1, 2]
+        assert report.convergence.verdict.passes_read == (2 if declare else 0)
         assert chosen == {"source": None, "cost": {}, "durations": {}}
         assert read(run).finished_passes == ()
         return
     # The values, the mesh and the times the report shows are those of the pass it selects.
     assert report.selection.integrity == "receipt_bound"
     assert [item.pass_number for item in report.passes] == [1]
+    # So are those that its criteria are checked on.
+    assert [item.number for item in report.convergence.passes] == [1] * declare
+    assert report.convergence.verdict.passes_read == int(declare)
     solved = [
         read_json(tmp_path / f"solve/pass{number}/palace.json") for number in (1, 2)
     ]

@@ -395,12 +395,22 @@ The script waits for its launcher only. A launcher that is a shell script ends a
 once while its Palace still writes, and so may a process on another node, which
 nothing on the node of the script can see. So the recorder does not wait for them,
 and writes one receipt, at once: it has the rest of the time to hash the files.
-The reader takes what Palace wrote afterwards into account. In a receipt with the
-ending `job_terminated` or `runner_terminated`, `receipt_of_what_stayed` leaves
-out the files at the top level of `results/palace` when one of them is no longer
-as recorded, and `recorded_bytes` compares only as much of the log as the receipt
-records. Palace no longer writes to the folders of the passes before, so a file
-there that has changed is refused. Palace can also start the next solve while the
+The reader takes what Palace did afterwards into account, for a receipt with the
+ending `job_terminated` or `runner_terminated` (`receipt_of_what_stayed`):
+
+- The files at the top level of `results/palace` are left out when one of them is
+  no longer as recorded.
+- Palace may have moved the pass that was there into its `iteration<k>/`. A file
+  that is there now, with the size and the SHA-256 that the receipt records for
+  the top level, counts as recorded there.
+- Palace copies `palace.json` into that folder, and the receipt may have caught the
+  copy half written. In the last `iteration<k>/` the record of that file is left
+  out when the file has grown since; the copy then counts when it is the file that
+  the receipt records at the top level.
+- Of the log, `recorded_bytes` compares only as much as the receipt records.
+
+Palace writes nothing else into the folders of the passes, so any other file there
+that has changed is refused. Palace can also start the next solve while the
 recorder reads the files. It moves the last pass into its `iteration<k>/` first, so
 the recorder lists the files again after it has read them and adds the new ones
 (`_output_records`): the folder shows that the top level is no longer that pass.
@@ -413,8 +423,8 @@ or cannot be told from it. Of a failed run it selects the last pass that
 `read_whole_solve` reads, which is the check of `read_unfinished_run`: Palace can
 have been moving the tables of a later one, or a full disk can have cut one short.
 The report leaves out the passes after it, so every value it shows as the latest is
-of the selected pass. When no pass is whole, it shows those that can be read and
-selects none. A finished report reads nothing more from the folder: what its views
+of the selected pass, and the convergence it shows is checked up to that pass. When
+no pass is whole, it shows those that can be read and selects none. A finished report reads nothing more from the folder: what its views
 need, such as the terminal names and the metadata of the last solve, is taken when
 the report is made (`PalaceTrustReport.index_map`, `attempted_solve`).
 A folder without a receipt is shown as it is.

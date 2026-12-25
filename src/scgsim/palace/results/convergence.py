@@ -99,12 +99,18 @@ def read_plan(
     return plan
 
 
-def check_passes(plan: ConvergencePlan | None, root: Path) -> ConvergenceCheck:
-    """The check of ``plan`` on the passes of the run folder ``root``, or ``not declared`` without a plan."""
+def check_passes(
+    plan: ConvergencePlan | None, root: Path, *, last: int | None = None
+) -> ConvergenceCheck:
+    """The check of ``plan`` on the passes of the run folder ``root``, or ``not declared`` without a plan.
+
+    ``last`` is the number of the last pass that counts; without it every pass does.
+    """
     if plan is None:
         return ConvergenceCheck.not_declared()
     returned = returned_passes(root / OUTPUT_DIR)
-    return check_convergence(plan, returned.passes, returned.set_aside)
+    passes = [item for item in returned.passes if last is None or item.number <= last]
+    return check_convergence(plan, passes, returned.set_aside)
 
 
 def returned_convergence(

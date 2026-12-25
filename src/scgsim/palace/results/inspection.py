@@ -11,7 +11,6 @@ from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA_NAME,
     NO_SLURM_JOB,
     NODE_CHECK_RECORD,
-    OUTPUT_DIR,
     RUNTIME_COMPATIBILITY,
     TOLD_TO_END,
     ExecutionStage,
@@ -96,39 +95,6 @@ def _validate_receipt_inputs(
                     f"mismatch for {relative}"
                 )
             )
-
-
-def receipt_of_what_stayed(
-    root: Path, receipt: dict[str, Any] | None
-) -> dict[str, Any] | None:
-    """The receipt without the files at the top level of the output folder, when Palace still wrote there after it.
-
-    A job that was told to end gets its receipt once its launcher has ended, and Palace can need a moment more, on this
-    node or another.  What it writes then is the solve at the top level.  The passes before are in folders of their own,
-    which it no longer touches, so each file there has to be as recorded.
-    """
-    outputs = None if receipt is None else receipt.get("output_files")
-    if (
-        receipt is None
-        or receipt.get("ending") not in TOLD_TO_END
-        or not isinstance(outputs, list)
-        or all(_is_as_recorded(root, entry) for entry in filter(_at_top_level, outputs))
-    ):
-        return receipt
-    kept = [entry for entry in outputs if not _at_top_level(entry)]
-    return {**receipt, "output_files": kept}
-
-
-def _at_top_level(entry: Any) -> bool:
-    """Whether a file record is of a file in the output folder itself, where the solve that is going on writes."""
-    path = entry.get("path") if isinstance(entry, dict) else None
-    return isinstance(path, str) and path.rpartition("/")[0] == OUTPUT_DIR
-
-
-def _is_as_recorded(root: Path, entry: dict[str, Any]) -> bool:
-    """Whether a file still is what its record says, or still is not there."""
-    observed = compute_hash_entry(confined_path(root, entry["path"]))
-    return observed == FileHash(entry.get("bytes"), entry.get("sha256"))
 
 
 def _verified_receipt_files(root: Path, receipt: dict[str, Any]) -> frozenset[str]:

@@ -67,7 +67,6 @@ from scgsim.palace.results.index_contract import (
 )
 from scgsim.palace.results.inspection import (
     failure_diagnosis,
-    receipt_of_what_stayed,
     result_selection,
     validate_inspection_receipt,
 )
@@ -77,6 +76,7 @@ from scgsim.palace.results.inspection_records import (
     PalaceResultSelection,
     PassCostRecord,
 )
+from scgsim.palace.results.late_writes import receipt_of_what_stayed
 from scgsim.palace.results.recorded_passes import (
     check_in,
     folder_of_the_passes,
@@ -402,8 +402,8 @@ class _FoundPasses:
     """The passes a trust report shows, how many the folder has, and the check of the declared convergence on them.
 
     ``whole`` are those up to the last one that can be the run's result, which is the one selected
-    (``_up_to_the_last_whole_one``).  ``collected`` has the same, so every value the report shows as the latest is of
-    the selected pass; when none is whole it has all that were read, and none is selected.
+    (``_up_to_the_last_whole_one``).  The report shows and checks the same, so every value it shows as the latest is of
+    the selected pass; when none is whole it shows all that were read, and none is selected.
     """
 
     collected: CollectedSnapshots
@@ -441,22 +441,29 @@ class _FoundPasses:
                 for item in collected.passes
             )
             whole = _up_to_the_last_whole_one(root, run, passes)
+            shown = whole or passes
+            last = shown[-1].pass_number if len(shown) < len(passes) else None
             return cls(
                 replace(
                     collected,
                     final_snapshot_status="unreadable"
                     if left_out and final == "missing"
                     else final,
-                    passes=whole or passes,
+                    passes=shown,
                 ),
                 whole,
-                len(returned_passes(folder / OUTPUT_DIR).passes),
+                sum(
+                    last is None or item.number <= last
+                    for item in returned_passes(folder / OUTPUT_DIR).passes
+                ),
                 # A resolved run was checked on the same passes; a partial one is checked on the passes it holds.
                 resolved.convergence
                 if resolved is not None
                 else check_in(
                     root,
-                    check_passes(read_plan(root, run.handoff, run.problem), folder),
+                    check_passes(
+                        read_plan(root, run.handoff, run.problem), folder, last=last
+                    ),
                     folder,
                 ),
             )

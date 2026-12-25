@@ -39,11 +39,11 @@ from scgsim.palace.results.handoff_records import (
 from scgsim.palace.results.inspection import (
     failure_diagnosis,
     log_says_finished,
-    receipt_of_what_stayed,
     validate_inspection_receipt,
     verify_receipt_file_record,
 )
 from scgsim.palace.results.inspection_records import PalaceFailureDiagnosis
+from scgsim.palace.results.late_writes import receipt_of_what_stayed
 from scgsim.palace.results.receipt_contract import (
     recorded_runtime_compatibility,
     validate_returned_state_agreement,
@@ -62,8 +62,7 @@ class UnfinishedRunData:
 
     ``failure`` says why a failed run failed; it is None, as ``returned_receipt`` is, for a folder without a
     receipt: its run was not started, has not ended, or was ended before its script could record how.
-    ``returned_receipt`` is without the files at the top level when Palace still wrote there after it
-    (``receipt_of_what_stayed``).
+    ``returned_receipt`` takes into account what Palace still wrote after it (``receipt_of_what_stayed``).
     ``palace_finished`` says that Palace had solved every pass it was going to solve: the run failed afterwards.
     ``convergence_plan`` is the convergence the run declared, None for one that declared none.
     """
