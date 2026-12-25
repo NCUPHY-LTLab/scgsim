@@ -24,7 +24,7 @@ scgsim-id: "docs/contribute/internals/report-records"
 
 ## 部分回傳的計算 {#partly-returned-runs}
 
-`inspect_run_trustworthiness()` 支援完成、失敗及只回傳一部分的執行資料夾。它保留紀錄的憑證狀態，可揭露最新可讀資料，但不將未完成執行提升為完成。嚴格的 `resolve_palace_result(..., expected_handoff_id=...)` 路徑只接受交接、憑證、求解器及產物雜湊均驗證通過的完成執行資料夾。
+`inspect_run_trustworthiness()` 支援完成、失敗及只回傳一部分的執行資料夾。它保留紀錄的憑證狀態，可揭露最新可讀資料，但不將未完成執行提升為完成。嚴格的 `resolve_palace_result(..., expected_handoff_id=...)` 路徑只接受交接、憑證、求解器及產物雜湊均驗證通過的完成執行資料夾。`read_unfinished_run(..., expected_handoff_id=...)` 只接受憑證記為沒有完成的執行資料夾，並做同樣的檢查（[做法](#unfinished-run)）。
 
 無法無歧義讀取的數字（重複某欄的表格，或兩列有相同索引）標為不可取得並附原因，永遠不算成立。存在但未經交接封存、或封存後變動的計畫，兩種讀取器都會拒絕。
 
@@ -100,11 +100,22 @@ index map 的表面列必須和 sidecar 涵蓋相同的面，不只是名稱相�
 
 ### 結果摘要 {#palace-result-summary}
 
-`scgsim.palace.result_summary` 寫出[欄位參考](../../reference/specs/result-summary.qmd)所列的檔案。格式只有一份定義：`records.py` 裡的 `TypedDict` 類別。寫入端的紀錄就是這些型別，由 Pyright 檢查；`schema.py` 用 `scgsim.contracts.record_schema` 從它們推導 JSON Schema，sidecar 的結構描述也由同一段程式推導。定義一有變動，比對 `schema.py` 中固定摘要值的測試就會失敗；欄位的名稱、型別或意義改變時要提高版本，再執行 `scripts/generate_result_summary_schema.py`。`tests/fixtures/palace_result_summary/` 中的檔案由第 1 版格式的第一個發行版寫出，必須一直符合該版的結構描述，所以不重新產生。
+`scgsim.palace.result_summary` 寫出[欄位參考](../../reference/specs/result-summary.qmd)所列的檔案。格式只有一份定義：`records.py` 裡的 `TypedDict` 類別。寫入端的紀錄就是這些型別，由 Pyright 檢查；`schema.py` 用 `scgsim.contracts.record_schema` 從它們推導 JSON Schema，sidecar 的結構描述也由同一段程式推導。定義一有變動，比對 `schema.py` 中固定摘要值的測試就會失敗；欄位的名稱、型別或意義改變時要提高版本，再執行 `scripts/generate_result_summary_schema.py`。`tests/fixtures/palace_result_summary/` 中的檔案是第 2 版格式的檔案，必須一直符合該版的結構描述，所以只隨版本改變。
 
 這個套件不計算任何東西。它讀取獨立的結果（`electrostatic_result`、`epr_result`、`driven_result`）、收斂檢查與收據，並用結果所用的同一個倍率換算單位。空值一律經過 `NullReasons`；紀錄裡若有沒說明理由的空值，它會拒絕完成這筆紀錄。新增可以放任意文字的欄位時，`tests/test_palace_result_summary_schema.py` 會失敗，直到查清文字的來源為止：失敗診斷的證據、收據中的命令，以及所找到的 Palace 的路徑，都會寫出電腦或資料夾的名稱，因此不寫入。
 
 `results.unfinished_run` 用讀取已完成執行的同一組檢查（`results.handoff_records`）讀取未完成的執行：交接的身分、每個封存的輸入、封存檔，以及收據記錄的每個檔案。沒有收據時，沒有東西能證明資料夾中的回合屬於這次執行，所以摘要一個回合都不列，並把這次執行標為 `not_recorded`。但如果執行紀錄或資源紀錄顯示這個資料夾裡曾有執行結束，就會因為缺少收據而拒絕：可能是收據沒有帶回來，也可能是寫完這兩份紀錄、還沒寫收據時被強制終止，或是重新執行後被強制終止，從資料夾分不出是哪一種。
+
+### 沒有完成的執行所算完的回合 {#unfinished-run}
+
+`results.finished_passes` 讀出這種執行有哪些回合是完整的，`reports.unfinished_run` 再用讀取完成執行的同一組程式給出它們的數值。一個回合在下列條件下算完成：
+
+- 它有自己的 `iteration<k>/`，Palace 要繼續細化網格時才會寫出這個資料夾；或者它是頂層的求解，而且 Palace 自己以 0 結束。其他執行的頂層都是進行中的求解；
+- 它的表格齊全、完整，而且都在憑證裡。
+
+憑證的 `changed_inputs` 把這些回合綁定到準備好的模型：它列出執行結束時內容已經不同的封存輸入。這個欄位有內容的憑證會被拒絕；沒有這個欄位的也會被拒絕，那是 SCGSim 4.5 或更早版本的記錄器寫的，因為失敗的憑證除此之外不會說明輸入改變過。
+
+Slurm 設定檔的執行腳本會記下求解期間收到的 SIGTERM（`trap`），等求解器結束，忽略之後的訊號，並把 `--job-told-to-end yes` 交給記錄器。求解器的結束碼不是 0 時，憑證的 `ending` 就是 `job_terminated`。這種憑證與 `runner_terminated` 的憑證都沒有場檔清單：場檔很多時，計算雜湊的時間會超過 Slurm 等待的時間。讀取程式從憑證綁定的日誌得知原因。Slurm 在送出訊號之前，會在日誌寫下 `*** JOB <id> ON <node> CANCELLED AT <time> ***`，到達時限時還有 `DUE TO TIME LIMIT`。以最後一行為準，因為重新啟動的作業會接著寫同一個日誌。
 
 每個公開呼叫都用一次 `results.folder_at_rest` 包住它讀取的所有內容，裡面的讀取程式不再重複檢查資料夾。
 
@@ -205,6 +216,7 @@ Palace 0.18.1 先在 `iteration<k>/` 完成第 $k$ 回合，才為第 $k+1$ 回�
 |---|---|---|
 | `solver_ended` | Palace 結束時 SCGSim 沒有停止它 | 所有結束碼為 0 時 `completed`，否則 `failed` |
 | `stopped_at_convergence` | 執行器在判定已收斂的回合之後停止它，且它在等待時間內結束 | `completed`，結束碼是停止造成的那一個：Palace 的 `palace` 包裝指令碼被訊號結束時為 143，直接啟動 `mpirun` 時為 1，由 `srun` 啟動時為 137（`srun` 會結束它的 step） |
+| `job_terminated` | 求解期間 Slurm 作業被要求結束，求解器自己以錯誤結束；有沒有宣告收斂都一樣 | `failed` |
 | `stop_escalated` | 它沒有因 SIGTERM 結束，被強制終止 | `failed` |
 | `runner_terminated` | 執行器自己被要求結束，並因此結束了 Palace。若 Palace 已在收斂停止後的收尾中才被要求結束，停止照樣成立 | `failed` |
 | `not_recorded` | 執行器沒有留下完整的決定紀錄 | `failed` |
@@ -214,7 +226,7 @@ Palace 0.18.1 先在 `iteration<k>/` 完成第 $k$ 回合，才為第 $k+1$ 回�
 讀取結果時會從回傳的檔案重新計算檢查；下列情況會拒絕這個執行，並說出不一致之處：
 
 - 回合或判定與決定紀錄不同，或決定紀錄不是回執所綁定的那一份；
-- 決定紀錄與回執記載的結束方式不同，或求解器的結束碼不同；
+- 決定紀錄與回執記載的結束方式不同，或求解器的結束碼不同。唯一允許的差異是執行器看到求解器自行結束，而回執記為 `job_terminated`：只有指令碼知道作業被要求結束；
 - 頂層是連結或正在進行的求解，回執卻說 Palace 自行結束；
 - 沒有計畫卻有決定紀錄，或有計畫卻沒有決定紀錄；
 - 結果的某張表格（在頂層或在 `iteration<k>/`）不在回執記載的輸出之中。

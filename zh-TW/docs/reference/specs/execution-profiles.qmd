@@ -104,9 +104,23 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 | 3 | Palace 沒有回報錯誤就結束，但執行不完整：缺少某個輸出檔，或某個輸入在 Palace 執行期間改變。 | `execution_stage="solver"` |
 | 4 | 找到的 Palace 不是 [`expected_palace`](#expected-palace) 指定的那一份。沒有求解。 | `execution_stage="config_compatibility"` |
 | 78 | Palace 在 dry run 中不接受 `config.json`。沒有求解。 | `execution_stage="config_compatibility"` |
-| 其他 | 求解失敗。詳情見記錄檔與收據的 `solver_exit_code`。 | `execution_stage="solver"` |
+| 其他 | 求解失敗，或[作業在完成之前就結束](#ended-early)。詳情見記錄檔與收據的 `solver_exit_code`。 | `execution_stage="solver"` |
 
 結束代碼不是 0 的收據都是 `status="failed"`，在求解前寫出的收據則是 `solver_invoked=false`。求解器自己也可能以其中某個數字結束。收據的 `execution_stage` 說明執行停在哪一步。
+
+## 作業到達時限或被取消時 {#ended-early}
+
+作業到達時限，或被你取消時，Slurm 會要求作業的每個程式結束，等一段時間後強制終止還沒結束的；叢集沒有另外設定 `KillWait` 時，這段時間是 30 秒。腳本利用這段時間：Palace 結束後，它寫出收據，內容是 `status="failed"`，`ending` 是 `job_terminated`（由[收斂執行器](#convergence-runner)結束 Palace 時則是 `runner_terminated`）。因此 Palace 算完的回合[仍然可以讀取](../../guides/convergence-and-reports.qmd#failed-or-partial-run)。
+
+這份收據不包含存下的場，因為場檔很多時，計算雜湊的時間會超過 Slurm 等待的時間。場檔留在資料夾裡，但 SCGSim 不讀取它們。
+
+下列情況不會寫出收據：
+
+- 作業在求解開始之前就被要求結束：什麼都還沒求解；
+- 作業立刻被強制終止，例如 `scancel --signal=KILL` 或節點故障；或是 Palace 結束加上寫收據的時間，超過 Slurm 等待的時間；
+- 設定檔是 `direct-local`。這個腳本被要求結束時會立刻結束，Palace 則可能再跑一陣子：再次使用這個資料夾之前，請先確認它已經結束。
+
+這項行為已在 Slurm 23.11、一個節點上，以替代 Palace 的程式檢查過，包含到達時限與 `scancel` 兩種情況。尚未在多於一個節點上檢查過。
 
 ## 只接受一份 Palace：`expected_palace` {#expected-palace}
 
@@ -221,14 +235,14 @@ python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" 
 
 在 Slurm 上，`--` 之後的命令是 `srun` 那一行，記錄檔由 Slurm 寫出。收斂時被停止的工作仍以完成結束，腳本以 0 結束，雖然求解器被停止時的結束代碼不是 0。執行器如何監看並停止 Palace，見[內部實作](../../contribute/internals/report-records.qmd#convergence-runner)。
 
-`slurm-single-node` 已在 Slurm 上以收斂宣告執行過；以 `scancel` 結束的工作不留收據，所以結果讀取會拒絕它的資料夾。`slurm-multi-node` 走同一條路徑，但尚未在多於一個節點上執行過。
+`slurm-single-node` 已在 Slurm 上以收斂宣告執行過。`slurm-multi-node` 走同一條路徑，但尚未在多於一個節點上執行過。
 
 ## 帶出、執行、帶回 {#handoff-lifecycle}
 
 1. 準備交接，並把它的 ID 記在執行資料夾以外：`handoff = sim.prepare_handoff(...)`，然後保存 `handoff.handoff_id`。
 2. 把整個執行資料夾複製到執行 Palace 的主機，或是把旁邊的 `.tar.gz` 連同執行資料夾的 `metadata/palace_resource_record.json` 一起複製過去，在那裡執行腳本。壓縮檔不含 resource record，因為這份紀錄記的是壓縮檔的 SHA-256：請把它放進解開後資料夾的 `metadata/`（[步驟](../../guides/run-elsewhere.qmd#move-a-run)）。如果資料夾[不是你準備的那一個](#script-checks)，腳本會在 Palace 啟動前停止。腳本的 `python3` 要是 3.10 或更新；系統的比較舊時，可用設定命令把較新的放到 `PATH` 最前面。
 3. 把整個回傳的執行資料夾複製回來。
-4. 讀取：`resolve_palace_result(run_dir, expected_handoff_id=handoff.handoff_id)`。
+4. 讀取：`resolve_palace_result(run_dir, expected_handoff_id=handoff.handoff_id)`。沒有完成的執行，則用引數相同的 `read_unfinished_run` 讀取[它算完的回合](../../guides/convergence-and-reports.qmd#failed-or-partial-run)。
 
 這個 ID 用來確認你讀取的資料夾就是你準備的那一個：請從你自己的記錄取得它，絕不要從隨資料夾帶回的檔案取得。
 

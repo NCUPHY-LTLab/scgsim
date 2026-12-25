@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
@@ -362,6 +364,11 @@ def failure_diagnosis(
     )
     if cause.category == "out_of_memory" and oom_evidence is not None:
         evidence.append(oom_evidence)
+    if cause.category == "cancelled":
+        limit = _slurm_time_limit_evidence(root, receipt, receipt_paths)
+        if limit is not None:
+            cause = _FailureCause("time_limit", "The Slurm job reached its time limit.")
+            evidence.append(limit)
     if cause.category == "node_check":
         evidence.extend(_node_check_evidence(root, receipt, receipt_paths))
     return PalaceFailureDiagnosis(
@@ -387,8 +394,6 @@ class _FailureCause(NamedTuple):
 _STOP_FAILURES = {
     "stop_escalated": "The convergence runner stopped Palace at convergence, but Palace did not end on "
     "SIGTERM within the runner's wait and was killed with SIGKILL; such a stop is not a completed run.",
-    "runner_terminated": "The convergence runner was told to end (by the run script, the scheduler or a "
-    "person) and ended Palace first.",
     "not_recorded": "The convergence runner left no complete decision record, so how Palace ended is not "
     "known.",
 }
@@ -401,7 +406,10 @@ def _failure_cause(
     ending: Any,
     script_saw: int | None,
 ) -> _FailureCause:
-    """Classify a failure: the checks before the solve, scheduler memory, a stop, a kill, the solver, the runner, the capture.
+    """Classify a failure: the checks before the solve, memory, a run told to end, a stop, a kill, the solver, the runner, the capture.
+
+    Memory comes first of the endings Slurm causes: ranks left by one that was killed for memory can wait for it
+    until the time limit.
 
     ``script_saw`` is the exit code of the solver step in the run script, which is Palace's own unless the
     convergence runner failed after it had recorded how Palace ended.
@@ -442,6 +450,11 @@ def _failure_cause(
         )
     if scheduler_oom:
         return _FailureCause("out_of_memory", "Slurm reported an out-of-memory event.")
+    if ending in ("job_terminated", "runner_terminated"):
+        return _FailureCause(
+            "cancelled",
+            "The run was told to end while Palace was solving, as scancel tells a Slurm job.",
+        )
     if ending in _STOP_FAILURES:
         return _FailureCause("convergence_stop", _STOP_FAILURES[ending])
     # The code of a Palace stopped at convergence is the stop's, not an error of Palace.
@@ -509,30 +522,64 @@ def _slurm_oom_evidence(
     receipt_paths: frozenset[str],
 ) -> dict[str, Any] | None:
     """Find scheduler out-of-memory markers only in receipt-bound log files."""
-    log = receipt.get("log")
-    if not isinstance(log, dict):
-        return None
-    relative = log.get("path")
-    if not isinstance(relative, str) or relative not in receipt_paths:
-        return None
-    path = confined_path(root, relative)
-    with path.open(encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            lowered = line.lower()
-            if "slurm" not in lowered:
-                continue
-            if (
-                "oom_kill event" in lowered
-                or "oom-kill event" in lowered
-                or "out_of_memory" in lowered
-            ):
-                return {
-                    "source": "hash_verified_log",
-                    "path": relative,
-                    "marker": "slurm_out_of_memory",
-                    "sha256": log.get("sha256"),
-                }
+    for line in _receipt_bound_log(root, receipt, receipt_paths):
+        lowered = line.lower()
+        if "slurm" in lowered and (
+            "oom_kill event" in lowered
+            or "oom-kill event" in lowered
+            or "out_of_memory" in lowered
+        ):
+            return _log_evidence(receipt, "slurm_out_of_memory")
     return None
+
+
+_JOB_ENDED_BY_SLURM = re.compile(
+    r"\*\*\* JOB \S+ ON \S+ CANCELLED AT \S+(?P<limit> DUE TO TIME LIMIT)?"
+)
+"""The line slurmstepd writes to a job's log before it signals the job, at its time limit and for any other end."""
+
+
+def _slurm_time_limit_evidence(
+    root: Path,
+    receipt: dict[str, Any],
+    receipt_paths: frozenset[str],
+) -> dict[str, Any] | None:
+    """Whether Slurm's last word on the job in its receipt-bound log is that it reached its time limit.
+
+    The last one, because a job that Slurm starts again goes on in the same log.
+    """
+    ended = [
+        found
+        for line in _receipt_bound_log(root, receipt, receipt_paths)
+        if (found := _JOB_ENDED_BY_SLURM.search(line)) is not None
+    ]
+    if not ended or ended[-1]["limit"] is None:
+        return None
+    return _log_evidence(receipt, "slurm_time_limit")
+
+
+def _receipt_bound_log(
+    root: Path, receipt: dict[str, Any], receipt_paths: frozenset[str]
+) -> Iterator[str]:
+    """The lines of the solver log, none when the receipt does not bind it."""
+    log = receipt.get("log")
+    relative = log.get("path") if isinstance(log, dict) else None
+    if not isinstance(relative, str) or relative not in receipt_paths:
+        return
+    with confined_path(root, relative).open(
+        encoding="utf-8", errors="replace"
+    ) as lines:
+        yield from lines
+
+
+def _log_evidence(receipt: dict[str, Any], marker: str) -> dict[str, Any]:
+    """What was found in the solver log, with the log's identity in the receipt."""
+    return {
+        "source": "hash_verified_log",
+        "path": receipt["log"]["path"],
+        "marker": marker,
+        "sha256": receipt["log"].get("sha256"),
+    }
 
 
 def selection_payload(selection: PalaceResultSelection) -> dict[str, Any]:

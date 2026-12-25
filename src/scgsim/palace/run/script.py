@@ -123,6 +123,11 @@ def render_script(
             receipt_command=_receipt_command(
                 "--execution-stage solver --preflight-exit-code 0 "
                 '--solver-exit-code "$PALACE_EXIT_CODE" '
+                + (
+                    ""
+                    if execution.profile == "direct-local"
+                    else '--job-told-to-end "$JOB_TOLD_TO_END" '
+                )
             ),
             exit_with_receipt=convergence_declared,
         )
@@ -522,6 +527,11 @@ def _solver_lines(
 
     ``exit_with_receipt``: the script's exit status is the recorder's (0 for a completed receipt), not the
     solver's, because a solver stopped at convergence ends with a non-zero code in a completed run.
+
+    At a job's time limit, and for ``scancel``, Slurm sends SIGTERM to the solver and to the script, and SIGKILL half
+    a minute later (``KillWait``).  The script notes the first and goes on, so that it still writes the receipt when
+    the solver has ended.  The recorder ignores it, as a command does whose shell has.  Without Slurm the script keeps
+    Bash's own way: a person who ends the script alone would otherwise wait for the solver.
     """
     execution_lines = (
         [
@@ -535,8 +545,11 @@ def _solver_lines(
         ]
         if profile == "direct-local"
         else [
+            "JOB_TOLD_TO_END=no",
+            "trap JOB_TOLD_TO_END=yes TERM",
             command,
             "PALACE_EXIT_CODE=$?",
+            "trap '' TERM",
             "TEE_EXIT_CODE=0",
             "PIPELINE_EXIT_CODE=$PALACE_EXIT_CODE",
         ]

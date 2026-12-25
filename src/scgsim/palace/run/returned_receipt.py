@@ -14,8 +14,9 @@ node check or the dry run), the receipt is written after it instead, and the sol
 summarizes the node check from the handoff's setting and the check's record.  For a run with
 a convergence plan the receipt states how the solver ended from the runner's decision record, which it binds by
 hash.  When the config saves fields, it first writes the field manifest of the ParaView files Palace saved and
-records that manifest, not the field files, among the outputs.  The paths, problems and helpers it imports are
-the run-folder, field-manifest and convergence contracts; the copy
+records that manifest, not the field files, among the outputs.  For a run that was told to end during the solve
+it leaves the fields out: Slurm gives a job half a minute then, and hashing them can take longer.  The paths,
+problems and helpers it imports are the run-folder, field-manifest and convergence contracts; the copy
 ``prepare_handoff`` puts in the run folder carries their text in place of the imports, so the copy imports only
 the standard library.
 """
@@ -237,6 +238,7 @@ class _ReturnRequest:
     """What the run script tells the recorder about one execution stage, from its arguments.
 
     ``exit_code`` is the stage's pipeline exit code; ``solver_exit_code`` is given only when the solver ran.
+    ``job_told_to_end`` is whether the script got a SIGTERM during the solve, which Slurm sends to a whole job.
     """
 
     root: Path
@@ -247,6 +249,7 @@ class _ReturnRequest:
     preflight_exit_code: int
     solver_exit_code: int | None
     tee_exit_code: int | None
+    job_told_to_end: bool
     diagnostic_after_the_fact: bool
     receipt_path: str
 
@@ -301,6 +304,7 @@ def _return_request(argv: list[str]) -> _ReturnRequest:
     parser.add_argument("--preflight-exit-code", type=int, required=True)
     parser.add_argument("--solver-exit-code", type=int, default=None)
     parser.add_argument("--tee-exit-code", type=int, default=None)
+    parser.add_argument("--job-told-to-end", choices=("yes", "no"), default="no")
     parser.add_argument("--diagnostic-after-the-fact", action="store_true")
     parser.add_argument("--receipt-path", default=RETURNED_RECEIPT)
     args = parser.parse_args(argv)
@@ -314,6 +318,7 @@ def _return_request(argv: list[str]) -> _ReturnRequest:
         preflight_exit_code=args.preflight_exit_code,
         solver_exit_code=args.solver_exit_code,
         tee_exit_code=args.tee_exit_code,
+        job_told_to_end=args.job_told_to_end == "yes",
         diagnostic_after_the_fact=args.diagnostic_after_the_fact,
         receipt_path=args.receipt_path,
     )
@@ -416,8 +421,9 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     runtime_compatibility = _runtime_compatibility(root, compatibility_schema)
     config = read_json(root / CONFIG)
     ended = _how_it_ended(request, handoff)
-    if writes_paraview_fields(config):
+    if writes_paraview_fields(config) and not ended.told_to_end:
         _write_field_manifest(request, handoff)
+    changed_inputs = _changed_inputs(root, handoff.input_hashes)
     output_files = [
         record_for_path(root, path)
         for path in _output_paths(request, handoff, config, compatibility_schema, ended)
@@ -427,7 +433,7 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
         request,
         ended,
         outputs_present=all(record["present"] is True for record in output_files),
-        inputs_match=not _changed_inputs(root, handoff.input_hashes),
+        inputs_match=not changed_inputs,
         runtime_compatible=_runtime_compatibility_verified(
             root, compatibility_schema, runtime_compatibility
         ),
@@ -450,6 +456,7 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
         "timestamp_utc": utc_timestamp(),
         "job_identity": request.job,
         "input_hashes": handoff.input_hashes,
+        "changed_inputs": changed_inputs,
         "output_files": output_files,
         "log": log,
         "convergence_decision": record_for_path(root, CONVERGENCE_DECISION)
@@ -551,12 +558,16 @@ class _Ended:
     problem: str | None = None
 
     @property
+    def told_to_end(self) -> bool:
+        """Whether the job or the runner was told to end while the solver ran."""
+        return self.ending in ("job_terminated", "runner_terminated")
+
+    @property
     def stopped(self) -> bool:
-        """Whether the runner ended the solver during its adaptive loop, so the top level is no solve of its own."""
-        return self.ending in (
+        """Whether the solver was ended during its adaptive loop, so the top level is no solve of its own."""
+        return self.told_to_end or self.ending in (
             "stopped_at_convergence",
             "stop_escalated",
-            "runner_terminated",
         )
 
     def required_result_folder(self) -> str | None:
@@ -567,7 +578,11 @@ class _Ended:
 
 
 def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
-    """The solver's ending: from the stage for an undeclared run, from the runner's decision for a declared one."""
+    """The solver's ending: the runner's decision for a declared run, and whether the whole job was told to end.
+
+    Slurm tells the solver to end as it tells the script and the runner, so the solver may have ended before the
+    runner could end it.  A solver that exits 0 had solved everything, also when the job was told to end just then.
+    """
     sealed = next(
         (
             entry
@@ -578,8 +593,10 @@ def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
     )
     if not request.solver_invoked:
         return _Ended("not_started", declared=sealed is not None)
+    cut_short = request.job_told_to_end and request.solver_exit_code != 0
+    without_a_stop: RunEnding = "job_terminated" if cut_short else "solver_ended"
     if sealed is None:
-        return _Ended("solver_ended", declared=False)
+        return _Ended(without_a_stop, declared=False)
     try:
         decision = ConvergenceDecision.from_payload(
             read_json(request.root / CONVERGENCE_DECISION)
@@ -597,7 +614,7 @@ def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
             problem=f"{CONVERGENCE_DECISION} was written before the stop and never completed",
         )
     return _Ended(
-        ending,
+        without_a_stop if ending == "solver_ended" else ending,
         declared=True,
         decision=decision,
         problem=_decision_problem(request, decision, sealed),

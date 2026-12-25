@@ -154,7 +154,7 @@ def test_a_sweep_that_did_not_converge_gives_no_s_parameters_and_says_which_port
         result.driven_result()
     summary = read_summary(written(result, tmp_path / "s.json"), tmp_path)
     assert summary["physics"] is None
-    assert summary["null_reasons"] == {"physics": str(refusal.value)}
+    assert summary["null_reasons"]["physics"] == str(refusal.value)
     assert "chip/o_lumped_left" in summary["null_reasons"]["physics"]
     assert summary["benchmark"]["solve_time_second"] > 0
 

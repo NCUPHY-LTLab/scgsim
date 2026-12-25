@@ -249,6 +249,10 @@ where it is, because each run makes its own. To run it elsewhere:
    them may stop with exit code 2, say so in its own log and write no receipt,
    or start after the other has ended, run again and replace its result. The
    receipt's `job_identity` names the job the results are of.
+   Ask for more time than you expect the run to need. If the job still reaches
+   its time limit, or you cancel it, the run is recorded as failed, and
+   [the passes it finished](convergence-and-reports.qmd#failed-or-partial-run)
+   can be read once you have brought them back.
 4. [Bring the result back](#bring-back), into the folder the run was prepared
    in.
 

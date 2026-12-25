@@ -54,6 +54,9 @@ run folders. It preserves the recorded receipt status and may expose the latest
 readable evidence without promoting an incomplete run. The strict
 `resolve_palace_result(..., expected_handoff_id=...)` path accepts only a
 completed run folder whose handoff, receipt, solver, and artifact hashes validate.
+`read_unfinished_run(..., expected_handoff_id=...)` accepts only a run folder
+whose receipt says that the run did not complete, and checks it in the same way
+([how](#unfinished-run)).
 
 A number that cannot be read without ambiguity (a table that repeats a column,
 or two rows with the same index) is unavailable, with the reason, and never
@@ -340,8 +343,8 @@ them with `scgsim.contracts.record_schema`, the code that derives the
 sidecar's. A change of the definition fails the test that compares the digest
 pinned in `schema.py`; raise the version when a field changes its name, type or
 meaning, then run `scripts/generate_result_summary_schema.py`. The files in
-`tests/fixtures/palace_result_summary/` were written by the first release of
-version 1 and have to keep passing its schema, so they are not written again.
+`tests/fixtures/palace_result_summary/` are files of version 2 and have to keep
+passing its schema, so they change only with the version.
 
 The package calculates nothing. It reads the detached results
 (`electrostatic_result`, `epr_result`, `driven_result`), the convergence check
@@ -360,6 +363,33 @@ none and calls the run `not_recorded`. When the run or resource record says that
 a run in the folder has ended, the missing receipt is refused instead: it was
 left behind, or the run was killed between those two records and the receipt, or
 after it was started again. The folder does not tell which.
+
+### The finished passes of a run that did not complete {#unfinished-run}
+
+`results.finished_passes` reads which passes of such a run are whole, and
+`reports.unfinished_run` gives their values through the readers of a completed
+run. A pass is finished when:
+
+- it has its own `iteration<k>/`, which Palace writes when it goes on to refine
+  the mesh; or it is the solve at the top level, and Palace itself exited 0. The
+  top level of any other run is the solve under way;
+- all its tables are there, complete and in the receipt.
+
+The passes are bound to the prepared model by the receipt's `changed_inputs`:
+the sealed inputs whose bytes differed when the run ended. A receipt with an
+entry there is refused, and so is one without the field, which the recorder of
+SCGSim 4.5 or earlier wrote: a failed receipt otherwise does not say that an
+input had changed.
+
+The run script of a Slurm profile notes a SIGTERM that comes while the solver
+runs (`trap`), waits for the solver, ignores further ones and gives the recorder
+`--job-told-to-end yes`. With a solver exit code other than 0 the receipt then
+has the ending `job_terminated`. Such a receipt, and one of `runner_terminated`,
+has no field manifest: hashing many saved fields takes longer than Slurm waits.
+The reader takes the reason from the log the receipt binds. Slurm writes there,
+before it sends the signal, `*** JOB <id> ON <node> CANCELLED AT <time> ***`,
+with `DUE TO TIME LIMIT` at the time limit. The last such line counts, since a
+job that is started again goes on in the same log.
 
 Each public call holds `results.folder_at_rest` around everything it reads, once.
 The readers inside do not look at the folder again.
@@ -637,6 +667,7 @@ exit code:
 |---|---|---|
 | `solver_ended` | Palace ended without a stop from SCGSim | `completed` when every exit code is 0, `failed` otherwise |
 | `stopped_at_convergence` | the runner stopped it after a pass at which the verdict is converged, and it ended within the wait | `completed`, with the exit code the stop gave: 143 for Palace's `palace` wrapper script, which the signal ends, 1 for `mpirun` started directly, and 137 for `srun`, which ends its step |
+| `job_terminated` | the Slurm job was told to end while the solver ran, and the solver ended by itself with an error, with or without a declaration | `failed` |
 | `stop_escalated` | it did not end on SIGTERM and was killed | `failed` |
 | `runner_terminated` | the runner itself was told to end and ended Palace for that reason. Told to end while Palace is already ending after the stop at convergence, the stop stands | `failed` |
 | `not_recorded` | the runner left no complete decision record | `failed` |
@@ -655,7 +686,9 @@ the run, naming what disagrees, when:
 - the passes or the verdict differ from the decision record, or the record is
   not the one the receipt binds;
 - the decision record and the receipt state different endings, or different
-  exit codes of the solver;
+  exit codes of the solver. The one difference allowed is `job_terminated` for a
+  solver the runner saw end by itself: only the script knows that the job was
+  told to end;
 - the top level holds links or a solve under way, and the receipt says Palace
   ended by itself;
 - a decision record is present without a plan, or a plan has none;

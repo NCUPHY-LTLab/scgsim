@@ -140,7 +140,7 @@ handoff = sim.prepare_handoff(
    ```
 
    腳本會先檢查這份紀錄。如果紀錄不在，或是別次執行的紀錄，腳本會在 Palace 啟動前停下，並說明紀錄在哪裡、要放到哪裡（在 Slurm 下，這段訊息寫在 `logs/` 裡的作業記錄檔）。這時什麼都還沒執行，把紀錄複製過去後再執行一次腳本即可。
-3. 等執行結束。在 Slurm 下，`sbatch` 在作業排入佇列時就返回；作業結束時執行才結束，屆時 `metadata/palace_returned_run_receipt.json` 會記錄執行如何結束。一個執行資料夾[一次只能有一個執行](../reference/specs/execution-profiles.qmd#one-run-at-a-time)。不小心提交兩次時，請取消其中一個作業。否則其中一個可能會以代碼 2 停下，在自己的記錄檔裡說明原因，不寫收據；也可能等另一個結束後才開始，重新執行並蓋掉它的結果。收據的 `job_identity` 會寫明結果屬於哪一個作業。
+3. 等執行結束。在 Slurm 下，`sbatch` 在作業排入佇列時就返回；作業結束時執行才結束，屆時 `metadata/palace_returned_run_receipt.json` 會記錄執行如何結束。一個執行資料夾[一次只能有一個執行](../reference/specs/execution-profiles.qmd#one-run-at-a-time)。不小心提交兩次時，請取消其中一個作業。否則其中一個可能會以代碼 2 停下，在自己的記錄檔裡說明原因，不寫收據；也可能等另一個結束後才開始，重新執行並蓋掉它的結果。收據的 `job_identity` 會寫明結果屬於哪一個作業。申請的時間請比你預期需要的長。如果作業仍然到達時限，或被你取消，這次執行會記錄為失敗；把資料夾帶回來之後，[它算完的回合](convergence-and-reports.qmd#failed-or-partial-run)仍然可以讀取。
 4. [把結果帶回來](#bring-back)，放進當初準備的資料夾。
 
 如果求解器在第一步檢查（Palace 對 `config.json` 的 `--dry-run`）就拒絕輸入，Palace 不會開始求解，收據會記載執行停在這一步檢查，因此不會把被拒絕的輸入誤認為求解失敗。

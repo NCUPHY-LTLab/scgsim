@@ -29,7 +29,9 @@ written, and the error states its size and your limit; without it there is no
 limit. For a completed run both calls write the same file, and both read the
 run folder, so keep it until the file is written.
 `write_result_summary` also takes a run that failed: its file says
-[how it ended](#run) and holds no results. A run folder whose files were changed
+[how it ended](#run) and has no `physics`. The numbers of the last pass such a
+run finished are in a field of their own,
+[`last_finished_pass`](#last-finished-pass). A run folder whose files were changed
 is refused, as `resolve_palace_result` refuses it.
 
 ## A real file {#example}
@@ -43,8 +45,8 @@ file without spaces and line breaks.
 
 ```json
 {
-  "schema": "scgsim.palace.result-summary.v1",
-  "scgsim_version": "4.4.0",
+  "schema": "scgsim.palace.result-summary.v2",
+  "scgsim_version": "5.0.0",
   "source": {
     "problem": "Driven",
     "route": "B",
@@ -110,12 +112,16 @@ file without spaces and line breaks.
        [-0.3908188036540708, -0.0329338334473777]]
     ]
   },
+  "last_finished_pass": null,
   "benchmark": {
     "solve_time_second": 28.246844728,
     "peak_node_memory_byte": 6251466752.0,
     "peak_process_memory_byte": 834723840.0,
     "process_count": 8,
     "threads_per_process": 1
+  },
+  "null_reasons": {
+    "last_finished_pass": "the run completed; its results are in physics"
   }
 }
 ```
@@ -157,13 +163,14 @@ so tell it the path after the call.
 
 | Field | Meaning |
 |---|---|
-| `schema` | `scgsim.palace.result-summary.v1` |
+| `schema` | `scgsim.palace.result-summary.v2` |
 | `scgsim_version` | The SCGSim that wrote this file |
 | `source` | What was calculated ([below](#source)) |
 | `palace` | The Palace that was found ([below](#palace)) |
 | `run` | How the run ended ([below](#run)) |
 | `convergence` | The verdict, the reason it stopped, and every pass ([below](#convergence)) |
 | `physics` | The results: [Electrostatic](#electrostatic), [Eigenmode](#eigenmode) or [Driven](#driven); `null` for a run that did not complete, and for a Driven run whose adaptive sweep did not converge |
+| `last_finished_pass` | For a run that did not complete, the numbers of the last pass it finished ([below](#last-finished-pass)); `null` for a completed run |
 | `benchmark` | Time, memory and processes ([below](#benchmark)); `null` for a run that did not complete |
 
 : {tbl-colwidths="[26,74]"}
@@ -208,8 +215,8 @@ are `null` for a run that ended before that check.
 
 A folder is `not_recorded` when its run has not started, has not ended, or was
 ended before the script could write how, as when a cancelled job is killed at
-once. The folder does not tell these apart. A run that was cancelled and had
-time to record it is `failed`.
+once. The folder does not tell these apart. A run that reached its time limit or
+was cancelled, and had time to record it, is `failed`.
 
 `write_result_summary` refuses a folder without a receipt when the records
 beside it say that a run has ended: the receipt was probably left on the other
@@ -232,8 +239,10 @@ run that had ended. The error names both causes.
 | `node_check` | A node failed the [check before the solve](../../guides/run-elsewhere.qmd#node-check) | 3 |
 | `config_compatibility` | Palace refused the configuration, or it was not the Palace the run was prepared for | 78, or 4 for another Palace |
 | `out_of_memory` | Slurm reported that the job ran out of memory | Palace's |
+| `time_limit` | The Slurm job reached its time limit while Palace was solving | Palace's |
+| `cancelled` | The run was told to end before that, by `scancel` or by the cluster | Palace's |
 | `signal_killed` | Palace was killed from outside; running out of memory is a common reason and is not proven | 137 |
-| `convergence_stop` | The run was being stopped, or was told to stop, and did not end as a completed run, as `stop_reason` says; or the program that watches the convergence failed after Palace had ended | The one Palace ended with, 137 when it had to be killed; `null` when that was 0, or for `reason_not_recorded` |
+| `convergence_stop` | The run was being stopped at convergence and did not end as a completed run, as `stop_reason` says; or the program that watches the convergence failed after Palace had ended | The one Palace ended with, 137 when it had to be killed; `null` when that was 0, or for `reason_not_recorded` |
 | `solver_error` | Palace ended with an error | Palace's |
 | `output_capture_error` | Palace's output could not be written to the log | That of the program that writes the log |
 | `unknown` | None of these: every step ended without an error, but an output is missing or an input changed while the run went on | `null` |
@@ -273,7 +282,8 @@ passes; in a `not_declared` run nobody checked whether it was still changing
 | `ended_before_pass_limit` | Palace ended by itself before the limit, as it does when its own error tolerance (`amr_tolerance`) is met |
 | `run_failed` | The run failed before Palace had finished; [`failure`](#failure) says how |
 | `stop_escalated` | SCGSim stopped Palace at convergence, but Palace did not end in time and was killed; the run is `failed` |
-| `runner_terminated` | The run was told to end, by the scheduler or a person, and ended Palace first |
+| `time_limit` | The Slurm job reached its time limit |
+| `cancelled` | The run was told to end before that, by `scancel` or by the cluster |
 | `reason_not_recorded` | The program that watches the convergence ended without a record, so the reason is not known |
 | `not_started` | The run ended in a check before the solve |
 
@@ -323,6 +333,28 @@ this pass, and its `values`. A value has a `name` such as `C[pad][pad]`, the
 whether it `holds`. `measured` is `null` at pass 1 for a change, since there is
 no pass before it. For `s_matrix`, `value` is the largest magnitude in the
 sweep, and `measured` the largest change at any frequency.
+
+## `last_finished_pass` {#last-finished-pass}
+
+A run that did not complete has no result, so its `physics` is `null`. The
+passes it had finished by then are still good solutions, each on a coarser mesh
+than the run was going to reach. This field holds the last of them:
+
+| Field | Meaning |
+|---|---|
+| `number` | The number of the pass |
+| `physics` | The numbers of that pass, with the same fields as the `physics` of a completed run; `null` for a Driven pass whose adaptive sweep did not converge |
+
+: {tbl-colwidths="[26,74]"}
+
+When you show these numbers, say that the run did not complete, and why it
+stopped. The field is `null` when no pass was finished, when the run has no
+receipt, when an input changed while the run ran, and for a run that was
+prepared with SCGSim 4.5 or earlier; `null_reasons` says which.
+
+A pass is finished once Palace has gone on after it, or has ended without an
+error. So `passes` can hold one more pass than this: the one Palace was solving,
+or had just solved, when the run ended.
 
 ## `physics` of an Electrostatic run {#electrostatic}
 

@@ -441,16 +441,23 @@ def test_an_ending_a_failed_run_cannot_have_is_refused(tmp_path, ending):
         summary_of(run, tmp_path)
 
 
-@pytest.mark.parametrize("relative", [NATIVE_METADATA, RETURNED_RECEIPT, RUN_METADATA])
-def test_a_record_that_was_cut_short_is_named(completed, tmp_path, relative):
+@pytest.mark.parametrize(
+    ("relative", "problem"),
+    [
+        (NATIVE_METADATA, f"hash mismatch for {NATIVE_METADATA}"),
+        (RETURNED_RECEIPT, f"{RETURNED_RECEIPT}: is not the JSON record"),
+        (RUN_METADATA, f"{RUN_METADATA}: is not the JSON record"),
+    ],
+)
+def test_a_record_that_was_cut_short_is_named(completed, tmp_path, relative, problem):
     """A copy that broke off leaves half a JSON file, which the summary and the result refuse alike."""
     path = completed.root / relative
     whole = path.read_bytes()
     path.write_bytes(whole[: len(whole) // 2])
     try:
-        with pytest.raises(ValueError, match=f"{relative}: is not the JSON record"):
+        with pytest.raises(ValueError, match=problem):
             summary_of(completed, tmp_path)
-        with pytest.raises(ValueError, match=f"{relative}: is not the JSON record"):
+        with pytest.raises(ValueError, match=problem):
             resolve_palace_result(
                 completed.root, expected_handoff_id=completed.handoff_id
             )

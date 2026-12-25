@@ -257,7 +257,7 @@ run). Of `s_real`, only the first frequency is shown:
 
 ```json
 {
-  "schema": "scgsim.palace.result-summary.v1",
+  "schema": "scgsim.palace.result-summary.v2",
   "run": {"status": "completed", "solve_started": true},
   "convergence": {
     "verdict": "not_declared",
@@ -288,8 +288,9 @@ stopped changing.
 Give the file to the website after the call returns: it is complete then. A file
 that is there is not replaced. If the place that takes the file has a
 limit, `max_bytes=5_000_000` refuses a larger one and says how large it is.
-For a run that failed, or a folder you only want to pass on, write the file
-from the run folder:
+For a run that did not complete, or a folder you only want to pass on, write the
+file from the run folder. The file of a run that did not complete holds the
+values of its last finished pass, apart from the results:
 
 ```python
 from scgsim.palace import write_result_summary
@@ -361,8 +362,54 @@ earlier SCGSim versions are not read
 
 ## A failed or partial run {#failed-or-partial-run}
 
-For a run that failed or came back partly, open the folder with
-`inspect_run_trustworthiness` instead:
+A run can end before it is complete: its Slurm job reaches the time limit,
+someone cancels it, or a later pass runs out of memory. The passes it finished
+before that are still good results, each of a coarser mesh than the run was
+going to reach. `read_unfinished_run` reads them:
+
+```python
+from scgsim.palace import read_unfinished_run
+
+run = read_unfinished_run(returned_run_dir, expected_handoff_id=expected_id)
+print("Finished passes:", run.finished_passes)
+print("Ended by:", run.stopped_by)
+last = run.finished_passes[-1]
+capacitance = run.electrostatic_result(palace_iteration=last).capacitance
+print(f"C[pad][pad] of pass {last}: {capacitance['pad', 'pad'] * 1e15:.2f} fF")
+```
+
+Had the run of this page been a Slurm job that reached its time limit during
+pass 4, this would print:
+
+```text
+Finished passes: (1, 2, 3)
+Ended by: time_limit
+C[pad][pad] of pass 3: 95.43 fF
+```
+
+You name the pass each time, because none of them is the result of the run. Use
+`epr_result(palace_iteration=...)` for an Eigenmode run and
+`driven_result(palace_iteration=...)` for a Driven one; the values are what a
+completed run gives for that pass. Keep the pass number and `stopped_by` with
+the number, and look at how much it still changed from pass to pass.
+
+| `stopped_by` | What ended the run |
+|---|---|
+| `time_limit` | The Slurm job reached its time limit |
+| `cancelled` | The run was told to end before that: `scancel`, or the cluster needed the node |
+| `out_of_memory` | Slurm reported that the job ran out of memory |
+| another word | What failed, as [`failure`](../reference/specs/result-summary.qmd#failure) lists it |
+
+: {tbl-colwidths="[26,74]"}
+
+The pass Palace was solving when the run ended is not among the finished ones.
+With `save_adapt_iterations=False` Palace keeps no earlier pass, so there is
+nothing to read. The run folder has to be prepared with SCGSim 5.0 or later.
+
+A run that was killed at once had no time to record what it wrote.
+`read_unfinished_run` refuses its folder, and `inspect_run_trustworthiness`
+shows what is in it. It also shows any other run that failed or came back
+partly:
 
 ```python
 from IPython.display import display
@@ -372,7 +419,7 @@ report = inspect_run_trustworthiness(returned_run_dir)
 display(report)
 ```
 
-It shows the same convergence table for the passes the folder holds, the
+It shows the convergence table for the passes the folder holds, the
 recorded status and, for a failed run, why it failed. The latest readable pass
 is shown as partial evidence; it does not make the run complete. A process
 killed by the system has exit code 137, which often means it ran out of

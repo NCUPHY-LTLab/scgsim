@@ -17,6 +17,18 @@ aliases:
 
 版本號告訴你會發生什麼。右邊那碼升了，表示這個版本修正了問題；中間那碼升了，表示它新增了功能。這兩種情況下，你的程式與檔案都照常可用。左邊那碼升了，表示你的程式要改，或是舊版本寫出的檔案（準備好的模型、執行資料夾、存下的結果）會被拒絕，必須重新準備、執行或儲存；下面該版本的段落會說明怎麼做。每個版本的所有變更列在 [Releases](https://github.com/NCUPHY-LTLab/scgsim/releases)。
 
+## 5.0.0 {#to-5-0-0}
+
+為 4.x 寫的程式不必修改；用 4.x 準備或存下的模型、執行資料夾與結果，5.0.0 都能讀取。改變的只有一項，而且只影響 SCGSim 以外的程式：`write_summary()` 與 `write_result_summary()` 寫出的 JSON 檔，也就是[結果摘要](../reference/specs/result-summary.qmd)。
+
+如果你有程式讀取這個檔案：
+
+- **接受新的 `schema`**：`scgsim.palace.result-summary.v2`。第 1 版的檔案維持原樣。
+- **認得兩個新的詞。** 被要求結束的執行，`convergence.stop_reason` 與 `run.failure.cause` 是 `time_limit` 或 `cancelled`。在 `stop_reason` 裡，它們取代了 `runner_terminated`。
+- **需要時可以顯示 `last_finished_pass`**：沒有完成的執行所算完的最後一個回合的數值。這種執行的 `physics` 和以前一樣是 `null`。
+
+用 4.x 準備的執行資料夾，在作業到達時限時不會留下已算完的回合。需要這項功能時，請用 5.0.0 重新準備。
+
 ## 4.0.0 {#to-4-0-0}
 
 為 3.0.0 寫的程式不需要改。用較早版本準備或儲存的東西，在 SCGSim 讀取時會被拒絕，錯誤訊息會說明該怎麼做：

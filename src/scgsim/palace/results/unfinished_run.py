@@ -3,7 +3,8 @@
 ``read_returned_run`` is the reader for a caller that takes a run in either state: a completed run comes back as
 the ``ResolvedRunData`` of ``results.resolve``, any other as an ``UnfinishedRunData``.  Both are held to the same
 handoff: its identity, the bytes of every sealed input and of the archive, and every file the receipt records.
-An ``UnfinishedRunData`` holds how the run ended and no result, because nothing in the folder is one.
+An ``UnfinishedRunData`` holds how the run ended and no result, because nothing in the folder is the run's result;
+``results.finished_passes`` reads the passes it finished.
 """
 
 from __future__ import annotations

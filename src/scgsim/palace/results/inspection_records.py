@@ -221,13 +221,19 @@ FailureCategory = Literal[
     "node_check",
     "config_compatibility",
     "out_of_memory",
+    "time_limit",
+    "cancelled",
     "signal_killed",
     "convergence_stop",
     "solver_error",
     "output_capture_error",
     "unknown",
 ]
-"""What a failed run's diagnosis attributes the failure to."""
+"""What a failed run's diagnosis attributes the failure to.
+
+``time_limit``: Slurm ended the job at its time limit.  ``cancelled``: the run was told to end before that, for
+example by ``scancel``.
+"""
 
 
 @dataclass(frozen=True)

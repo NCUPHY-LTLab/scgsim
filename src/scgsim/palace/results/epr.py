@@ -316,6 +316,7 @@ def _source_provenance(
     provenance = {
         "handoff_id": result.returned_receipt.handoff_id,
         "route": result.route,
+        "run_status": result.status,
         "source": "verified_final_palace_tables"
         if output_prefix == OUTPUT_DIR
         else "verified_iteration_palace_tables",

@@ -25,7 +25,11 @@ from scgsim.palace.results.artifacts import (
     read_run_record,
     to_float,
 )
-from scgsim.palace.results.convergence import passes_allowed, returned_convergence
+from scgsim.palace.results.convergence import (
+    ReturnedConvergence,
+    passes_allowed,
+    returned_convergence,
+)
 from scgsim.palace.results.handoff_records import (
     HandoffRecords,
     check_handoff_files,
@@ -89,11 +93,10 @@ def _checked_run(root: Path, expected_handoff_id: str) -> ResolvedRunData:
     """Read the run folder's records, check them in the recorded order and read the result tables."""
     prepared = read_handoff_records(root)
     problem, route = prepared.problem, prepared.route
-    records = _with_returned_records(root, prepared)
+    require_file(root / RETURNED_RECEIPT)
+    records = with_receipt(prepared, read_run_record(root / RETURNED_RECEIPT))
     _check_identity(root, prepared, records, expected_handoff_id)
-    index_counts = count_index_entries(records.index_map)
-    _check_index_and_config(records, index_counts, route=route, problem=problem)
-    returned_receipt = build_returned_receipt(records.returned_receipt)
+    check_index_and_config(records, route=route, problem=problem)
     # The passes are read only for a declared run, so one without a plan costs what it did before.
     convergence = returned_convergence(
         root,
@@ -102,13 +105,26 @@ def _checked_run(root: Path, expected_handoff_id: str) -> ResolvedRunData:
         records.returned_receipt,
         passes_allowed(records.config),
     )
-    records = _with_result_metadata(root, records, convergence.result_folder)
+    return read_result_folder(root, records, convergence)
+
+
+def read_result_folder(
+    root: Path, records: PalaceProvenance, convergence: ReturnedConvergence
+) -> ResolvedRunData:
+    """The run record of the result in ``convergence.result_folder``: its tables, its cost and its timing.
+
+    The folder is the one of a completed run's result, or of a pass that a run finished before it ended
+    (``results.unfinished_run``).  Every check of the run's identity comes before.
+    """
+    result_folder = convergence.result_folder
+    problem = records.handoff_metadata["problem"]
+    records = _with_result_metadata(root, records, result_folder)
     tables = read_result_tables(
         root,
         problem,
-        index_counts,
+        count_index_entries(records.index_map),
         records.config,
-        result_folder=convergence.result_folder,
+        result_folder=result_folder,
         receipt=records.returned_receipt,
     )
     cost = _build_cost(records.palace_json)
@@ -116,23 +132,21 @@ def _checked_run(root: Path, expected_handoff_id: str) -> ResolvedRunData:
     return ResolvedRunData(
         run_dir=root,
         problem=problem,
-        route=route,
+        route=records.handoff_metadata["route"],
         has_returned_outputs=True,
         status=expect_scalar(records.run_metadata, "status", str),
         performance=performance,
         cost=cost,
         tables=tables,
-        returned_receipt=returned_receipt,
+        returned_receipt=build_returned_receipt(records.returned_receipt),
         provenance=records,
         convergence=convergence.check,
         solver_end=convergence.end,
     )
 
 
-def _with_returned_records(root: Path, prepared: HandoffRecords) -> PalaceProvenance:
-    """The handoff's records with the two every completed run returns: the receipt and Palace's ``palace.json``."""
-    for relative in (RETURNED_RECEIPT, NATIVE_METADATA):
-        require_file(root / relative)
+def with_receipt(prepared: HandoffRecords, receipt: dict[str, Any]) -> PalaceProvenance:
+    """The handoff's records with the receipt; Palace's ``palace.json`` comes with the result that is read."""
     return PalaceProvenance(
         handoff_metadata=prepared.handoff_metadata,
         run_metadata=prepared.run_metadata,
@@ -141,8 +155,8 @@ def _with_returned_records(root: Path, prepared: HandoffRecords) -> PalaceProven
         index_map=prepared.index_map,
         mesh_manifest=prepared.mesh_manifest,
         config=prepared.config,
-        palace_json=read_run_record(root / NATIVE_METADATA),
-        returned_receipt=read_run_record(root / RETURNED_RECEIPT),
+        palace_json={},
+        returned_receipt=receipt,
         reused_mesh=prepared.reused_mesh,
         source_input=prepared.source_input,
     )
@@ -158,6 +172,7 @@ def _check_identity(
     check_handoff_identity(root, prepared, expected_handoff_id)
     require_returned_records(prepared)
     require_completed(records.resource_record)
+    require_file(root / NATIVE_METADATA)
     ReceiptValidation(
         receipt_payload=records.returned_receipt,
         expected_handoff_id=expected_handoff_id,
@@ -175,14 +190,11 @@ def _check_identity(
     check_handoff_files(root, prepared)
 
 
-def _check_index_and_config(
-    records: PalaceProvenance,
-    index_counts: dict[str, int],
-    *,
-    route: str,
-    problem: str,
+def check_index_and_config(
+    records: PalaceProvenance, *, route: str, problem: str
 ) -> None:
     """Check that the route, the mesh manifest, the index map and the config describe one model."""
+    index_counts = count_index_entries(records.index_map)
     RouteConsistency(
         route,
         records.run_metadata,
@@ -208,8 +220,6 @@ def _with_result_metadata(
     The top-level ``palace.json`` of a stopped run may already describe the mesh of the solve that was cut
     short, so the cost of the result is read beside the result's own tables.
     """
-    if result_folder == OUTPUT_DIR:
-        return records
     relative = f"{result_folder}/{NATIVE_METADATA_NAME}"
     _require_receipt_bound(records.returned_receipt, relative)
     return replace(records, palace_json=read_run_record(root / relative))
@@ -439,4 +449,10 @@ def _check_cost(cost: PalaceCost) -> None:
         )
 
 
-__all__ = ["read_resolved_run", "read_result_tables"]
+__all__ = [
+    "check_index_and_config",
+    "read_resolved_run",
+    "read_result_folder",
+    "read_result_tables",
+    "with_receipt",
+]

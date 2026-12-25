@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://scgsim.invalid/schemas/scgsim.palace.result-summary.v1.json",
-  "title": "scgsim.palace.result-summary.v1",
+  "$id": "https://scgsim.invalid/schemas/scgsim.palace.result-summary.v2.json",
+  "title": "scgsim.palace.result-summary.v2",
   "description": "What one Palace run gave, for a reader without SCGSim.\n\nQuantities are in SI units, named in the field. A null field has its reason in null_reasons of the same record.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "scgsim_version", "source", "palace", "run", "convergence", "physics", "benchmark"],
+  "required": ["schema", "scgsim_version", "source", "palace", "run", "convergence", "physics", "last_finished_pass", "benchmark"],
   "properties": {
     "null_reasons": {
       "description": "Why each null field of this record is null, by the field's name.",
@@ -13,7 +13,7 @@
       "additionalProperties": {"type": "string"},
       "minProperties": 1
     },
-    "schema": {"const": "scgsim.palace.result-summary.v1"},
+    "schema": {"const": "scgsim.palace.result-summary.v2"},
     "scgsim_version": {"description": "The SCGSim that wrote this file.", "type": "string"},
     "source": {"$ref": "#/$defs/SummarySource"},
     "palace": {"$ref": "#/$defs/SummaryPalace"},
@@ -25,6 +25,13 @@
         {"$ref": "#/$defs/ElectrostaticPhysics"},
         {"$ref": "#/$defs/EigenmodePhysics"},
         {"$ref": "#/$defs/DrivenPhysics"},
+        {"type": "null"}
+      ]
+    },
+    "last_finished_pass": {
+      "description": "The last pass that a run finished which did not complete. It is not the run's result: the mesh was still to be refined. Null for a completed run.",
+      "oneOf": [
+        {"$ref": "#/$defs/FinishedPassPhysics"},
         {"type": "null"}
       ]
     },
@@ -171,6 +178,30 @@
         }
       }
     },
+    "FinishedPassPhysics": {
+      "description": "What the last finished pass gave.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "physics"],
+      "properties": {
+        "null_reasons": {
+          "description": "Why each null field of this record is null, by the field's name.",
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "minProperties": 1
+        },
+        "number": {"description": "The number of the pass in convergence.", "type": "integer", "minimum": 1},
+        "physics": {
+          "description": "The numbers of that pass, in the form of the physics of a completed run; null for a Driven pass whose adaptive sweep did not converge.",
+          "oneOf": [
+            {"$ref": "#/$defs/ElectrostaticPhysics"},
+            {"$ref": "#/$defs/EigenmodePhysics"},
+            {"$ref": "#/$defs/DrivenPhysics"},
+            {"type": "null"}
+          ]
+        }
+      }
+    },
     "InterfaceParticipation": {
       "description": "The share of the mode's electric energy in one surface's thin film, as solved.",
       "type": "object",
@@ -214,7 +245,7 @@
           "additionalProperties": {"type": "string"},
           "minProperties": 1
         },
-        "cause": {"enum": ["node_check", "config_compatibility", "out_of_memory", "signal_killed", "convergence_stop", "solver_error", "output_capture_error", "unknown"]},
+        "cause": {"enum": ["node_check", "config_compatibility", "out_of_memory", "time_limit", "cancelled", "signal_killed", "convergence_stop", "solver_error", "output_capture_error", "unknown"]},
         "exit_code": {"description": "The exit code of the step that failed: the check, Palace, or the program that writes Palace's output to the log. For convergence_stop it is Palace's, also when the program that watches the convergence failed itself. Null when no step ended with an error, or when Palace's own code is not known.", "type": ["integer", "null"], "minimum": 1},
         "explanation": {"description": "The cause as a sentence.", "type": "string"}
       }
@@ -276,7 +307,7 @@
           "minProperties": 1
         },
         "verdict": {"description": "converged: every criterion held for enough passes in a row. not_converged: criteria were declared and that did not happen. not_declared: the user declared none.", "enum": ["converged", "not_converged", "not_declared", null]},
-        "stop_reason": {"description": "Why no further pass was solved.", "enum": ["converged", "pass_limit_reached", "ended_before_pass_limit", "run_failed", "stop_escalated", "runner_terminated", "reason_not_recorded", "not_started", null]},
+        "stop_reason": {"description": "Why no further pass was solved.", "enum": ["converged", "pass_limit_reached", "ended_before_pass_limit", "time_limit", "cancelled", "run_failed", "stop_escalated", "reason_not_recorded", "not_started", null]},
         "converged_at_pass": {"description": "The pass at which the criteria had held for enough passes.", "type": ["integer", "null"]},
         "passes_allowed": {"description": "How many passes the run's pass limit allows.", "type": ["integer", "null"], "minimum": 0},
         "passes_in_a_row": {"description": "How many passes in a row every criterion must hold.", "type": ["integer", "null"], "minimum": 0},

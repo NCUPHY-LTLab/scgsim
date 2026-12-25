@@ -11,7 +11,8 @@ One folder per stage, in the order the work flows:
   an Electrostatic run's capacitance matrices and field basis, an Eigenmode run's EPR and mode fields, a Driven
   run's S-parameters, and two fields compared at one sampling.
 - ``result_summary``: a run's outcome as one JSON file (``result.write_summary``), for a program without SCGSim.
-- ``reports``: the result a user holds (``resolve_palace_result``) and the notebook views of it.
+- ``reports``: the result a user holds (``resolve_palace_result``, or ``read_unfinished_run`` for a run that did not
+  complete) and the notebook views of it.
 - ``input_package``: the inputs of a run as one file of data only, which another computer checks and solves.
 
 A public entry point refuses state it cannot run from (no bound plan, a stage called out of order, a name that
@@ -44,6 +45,7 @@ from .reports.epr import show_epr
 from .reports.reports import inspect_run_trustworthiness
 from .reports.resolved_result import ResolvedPalaceResult, resolve_palace_result
 from .reports.trust import PalaceTrustReport
+from .reports.unfinished_run import UnfinishedPalaceRun, read_unfinished_run
 from .reports.views import PhysicsQuantitiesReport, SimulationBenchmarkReport
 from .result_summary.write import write_result_summary
 from .results.convergence import SolverEnd
@@ -163,12 +165,14 @@ __all__ = [
     "TerminalBasis",
     "TerminalEnergies",
     "TypeCorrection",
+    "UnfinishedPalaceRun",
     "UnitCorrection",
     "UnitFlags",
     "check_input_package",
     "compare_fields",
     "epr_result",
     "inspect_run_trustworthiness",
+    "read_unfinished_run",
     "reanalyze_epr",
     "resolve_epr_result",
     "resolve_palace_result",

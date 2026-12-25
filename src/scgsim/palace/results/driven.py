@@ -171,6 +171,7 @@ def _provenance(run: ResolvedRunData, sweep: DrivenSweep) -> dict[str, Any]:
         "problem": DRIVEN.name,
         "handoff_id": run.returned_receipt.handoff_id,
         "route": run.route,
+        "run_status": run.status,
         "solver_git_tag": run.cost.git_tag,
         "receipt_timestamp_utc": run.returned_receipt.timestamp_utc,
         "source_files": [

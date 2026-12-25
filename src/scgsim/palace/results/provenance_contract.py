@@ -313,7 +313,10 @@ def require_completed(resource_record: dict[str, Any]) -> None:
             Declared(
                 f"{RESOURCE_RECORD} status must be completed for a returned run",
                 RETURNED_RUN_FOLDER,
-            ).refusal(found_text(status, "completed"))
+            ).refusal(
+                found_text(status, "completed")
+                + "; read_unfinished_run reads the passes a run finished that did not complete"
+            )
         )
     # Which exit code a completed run has depends on how its solver ended: the receipt's check decides it,
     # and the resource record must agree with the receipt (``validate_returned_state_agreement``).

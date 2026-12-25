@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -37,8 +37,7 @@ from scgsim.palace.results.tables import configured_mode_count
 class RecordedPasses:
     """The returned passes in order, what each cost by its number, and the check of the declared convergence.
 
-    The paths in ``folders`` are of the temporary folder, which is gone: their numbers and problems are to be used.
-    ``ends_with_final_solve`` says that the last one is the solve at the top level, which Palace did not refine
+    ``folders`` are the run folder's own.  ``ends_with_final_solve`` says that the last one is the solve at the top level, which Palace did not refine
     after; whether its tables are complete is not looked at (``unfinished_run.final_solve_is_whole``).
     """
 
@@ -72,7 +71,10 @@ def read_recorded_passes(
         check = check_passes(plan, copy)
         check_recorded_passes(root, receipt, check, copy)
         return RecordedPasses(
-            folders=returned.passes,
+            folders=tuple(
+                replace(folder, path=root / folder.path.relative_to(copy))
+                for folder in returned.passes
+            ),
             ends_with_final_solve=returned.final == "pass",
             sizes={item.pass_number: item for item in collected.passes},
             check=check,

@@ -269,20 +269,24 @@ def check_recorded_ending(
 
     A run that did not reach the solve has not started, and without a convergence plan nothing but the solver
     itself ends a solve.  With one, the ending is the one the runner's decision record states; a record that was
-    not completed, or cannot be read, gives ``not_recorded``.
+    not completed, or cannot be read, gives ``not_recorded``.  A solver no runner ended may have ended with its
+    job, which only the run script knows.
     """
+    expected: tuple[str, ...]
     if receipt.get("execution_stage") != "solver":
-        expected = "not_started"
+        expected = ("not_started",)
     elif not declared:
-        expected = "solver_ended"
+        expected = ("solver_ended",)
     else:
         decision = recorded_decision(root, receipt)
-        expected = (decision and decision.ending) or "not_recorded"
-    if receipt.get("ending") != expected:
+        expected = ((decision and decision.ending) or "not_recorded",)
+    if expected == ("solver_ended",):
+        expected = ("solver_ended", "job_terminated")
+    if receipt.get("ending") not in expected:
         raise ValueError(
             Declared(f"ending in {RETURNED_RECEIPT}", RETURNED_RUN_FOLDER).refusal(
                 f"is {receipt.get('ending')!r}, and the stage it states, {CONVERGENCE_PLAN} and "
-                f"{CONVERGENCE_DECISION} give {expected!r}"
+                f"{CONVERGENCE_DECISION} give {' or '.join(map(repr, expected))}"
             )
         )
 

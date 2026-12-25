@@ -98,6 +98,9 @@ class PalaceProvenance:
 class ResolvedRunData:
     """The checked records of one completed Palace run folder: identity, outcome, cost, timing and tables.
 
+    A pass that an unfinished run finished is read into the same record (``results.finished_passes``): ``status``
+    is then ``failed``, and the tables and the cost are that pass's.
+
     ``convergence`` is the declared convergence checked on every pass of the run: the plan, the table of
     passes and the verdict, whose state is ``not_declared`` when the run folder has no plan.  ``solver_end``
     says how the solver ended: by itself, or stopped by the convergence runner after a pass.  ``tables`` and

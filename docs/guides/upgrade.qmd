@@ -29,6 +29,28 @@ again; the section of that version below says what to do.
 [Releases](https://github.com/NCUPHY-LTLab/scgsim/releases) lists every change
 of every version.
 
+## 5.0.0 {#to-5-0-0}
+
+Code written for 4.x runs unchanged, and 5.0.0 reads the models, run folders and
+results you prepared or saved with 4.x. One thing changes, for a program outside
+SCGSim: the
+[result summary](../reference/specs/result-summary.qmd), the JSON file that
+`write_summary()` and `write_result_summary()` write.
+
+If a program of yours reads that file:
+
+- **Accept the new `schema`**, `scgsim.palace.result-summary.v2`. A file of
+  version 1 stays as it is.
+- **Know two new words.** A run that was told to end has `time_limit` or
+  `cancelled` in `convergence.stop_reason` and in `run.failure.cause`. In
+  `stop_reason` they replace `runner_terminated`.
+- **Show `last_finished_pass`, if you like**: the numbers of the last pass
+  finished by a run that did not complete. For such a run `physics` is `null`, as
+  before.
+
+A run folder prepared with 4.x does not keep its finished passes when its job
+reaches the time limit. Prepare the run again with 5.0.0 for that.
+
 ## 4.0.0 {#to-4-0-0}
 
 Code written for 3.0.0 runs unchanged. What you prepared or saved with an

@@ -184,12 +184,40 @@ only one run is going on.
 | 3 | Palace ended without an error, but the run is not complete: an output file is missing, or an input changed while Palace ran. | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |
 | 78 | Palace did not accept `config.json` in its dry run. Nothing was solved. | `execution_stage="config_compatibility"` |
-| another | The solve failed. The log and the receipt's `solver_exit_code` say more. | `execution_stage="solver"` |
+| another | The solve failed, or [the job ended before it was complete](#ended-early). The log and the receipt's `solver_exit_code` say more. | `execution_stage="solver"` |
 
 Every receipt of a code other than 0 has `status="failed"`, and one written
 before the solve has `solver_invoked=false`. A solver may also exit with one
 of these numbers itself. The receipt's `execution_stage` says at which step the
 run ended.
+
+## When a job reaches its time limit or is cancelled {#ended-early}
+
+Slurm tells every process of a job to end when the job reaches its time limit,
+and when you cancel it. It kills what is left after a wait, 30 s unless the
+cluster sets another `KillWait`. The script uses that time: once Palace has
+ended, it writes the receipt, with `status="failed"` and `ending`
+`job_terminated` (or `runner_terminated`, when the
+[convergence runner](#convergence-runner) ended Palace). So the passes that
+Palace finished
+[can be read](../../guides/convergence-and-reports.qmd#failed-or-partial-run).
+
+That receipt leaves out the saved fields, since many fields take longer to hash
+than Slurm waits. They stay in the folder, and SCGSim does not read them.
+
+No receipt is written when:
+
+- the job was told to end before the solve began: nothing was solved;
+- the job was killed at once, for example by `scancel --signal=KILL` or by a
+  node that failed, or Palace and the receipt together took longer than the
+  wait;
+- the profile is `direct-local`. Told to end, that script ends at once, and
+  Palace may run on for a while: check that it has ended before you use the
+  folder again.
+
+The receipt has been checked under Slurm 23.11 on one node, with a program in
+place of Palace, at the time limit and after `scancel`. It has not been checked
+on more than one node.
 
 ## Accept one Palace only: `expected_palace` {#expected-palace}
 
@@ -415,8 +443,7 @@ convergence still ends as completed, and the script exits 0, although the
 solver itself exited non-zero when it was stopped. How the runner watches and stops Palace is
 in [the internals](../../contribute/internals/report-records.qmd#convergence-runner).
 
-`slurm-single-node` has been run under Slurm with a declaration; a job ended
-with `scancel` leaves no receipt, so result reading refuses its folder.
+`slurm-single-node` has been run under Slurm with a declaration.
 `slurm-multi-node` takes the same path and has not been run on more than one
 node.
 
@@ -435,6 +462,9 @@ node.
    on `PATH` when the system's is older.
 3. Copy the whole returned run folder back.
 4. Read it: `resolve_palace_result(run_dir, expected_handoff_id=handoff.handoff_id)`.
+   For a run that did not complete, `read_unfinished_run`, with the same
+   arguments, reads
+   [the passes it finished](../../guides/convergence-and-reports.qmd#failed-or-partial-run).
 
 The ID is your check that the folder you read is the one you prepared: take it
 from your own notes, never from files that came back with the folder.

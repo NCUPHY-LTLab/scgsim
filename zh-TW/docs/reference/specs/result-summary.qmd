@@ -21,7 +21,7 @@ result.write_summary("launchers.json")
 result.write_summary("launchers-small.json", max_bytes=5_000_000)
 ```
 
-兩個呼叫都回傳路徑，也都不會取代已經存在的檔案。給了 `max_bytes`（大於 0 的整數）時，超過大小的檔案不會寫出，錯誤訊息會寫明它的大小與你的上限；沒給就沒有上限。對完成的計算，兩個呼叫寫出相同的檔案，也都會讀取執行資料夾，所以寫好之前請保留它。`write_result_summary` 也接受失敗的計算：檔案會說明[它如何結束](#run)，但沒有結果。檔案被改過的執行資料夾會被拒絕，和 `resolve_palace_result` 一樣。
+兩個呼叫都回傳路徑，也都不會取代已經存在的檔案。給了 `max_bytes`（大於 0 的整數）時，超過大小的檔案不會寫出，錯誤訊息會寫明它的大小與你的上限；沒給就沒有上限。對完成的計算，兩個呼叫寫出相同的檔案，也都會讀取執行資料夾，所以寫好之前請保留它。`write_result_summary` 也接受失敗的計算：檔案會說明[它如何結束](#run)，但沒有 `physics`；它算完的最後一個回合的數值另外放在 [`last_finished_pass`](#last-finished-pass)。檔案被改過的執行資料夾會被拒絕，和 `resolve_palace_result` 一樣。
 
 ## 一份真實的檔案 {#example}
 
@@ -29,8 +29,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 ```json
 {
-  "schema": "scgsim.palace.result-summary.v1",
-  "scgsim_version": "4.4.0",
+  "schema": "scgsim.palace.result-summary.v2",
+  "scgsim_version": "5.0.0",
   "source": {
     "problem": "Driven",
     "route": "B",
@@ -96,12 +96,16 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
        [-0.3908188036540708, -0.0329338334473777]]
     ]
   },
+  "last_finished_pass": null,
   "benchmark": {
     "solve_time_second": 28.246844728,
     "peak_node_memory_byte": 6251466752.0,
     "peak_process_memory_byte": 834723840.0,
     "process_count": 8,
     "threads_per_process": 1
+  },
+  "null_reasons": {
+    "last_finished_pass": "the run completed; its results are in physics"
   }
 }
 ```
@@ -124,13 +128,14 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 | 欄位 | 意義 |
 |---|---|
-| `schema` | `scgsim.palace.result-summary.v1` |
+| `schema` | `scgsim.palace.result-summary.v2` |
 | `scgsim_version` | 寫出這個檔案的 SCGSim |
 | `source` | 計算了什麼（[見下](#source)） |
 | `palace` | 找到的 Palace（[見下](#palace)） |
 | `run` | 計算如何結束（[見下](#run)） |
 | `convergence` | 判定、停止的原因，以及每個回合（pass）（[見下](#convergence)） |
 | `physics` | 結果：[Electrostatic](#electrostatic)、[Eigenmode](#eigenmode) 或 [Driven](#driven)；沒有完成的計算，以及自適應掃頻沒有收斂的 Driven 計算，是 `null` |
+| `last_finished_pass` | 沒有完成的計算所算完的最後一個回合的數值（[見下](#last-finished-pass)）；完成的計算是 `null` |
 | `benchmark` | 時間、記憶體與行程（[見下](#benchmark)）；沒有完成的計算是 `null` |
 
 : {tbl-colwidths="[26,74]"}
@@ -172,7 +177,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 : {tbl-colwidths="[26,74]"}
 
-計算還沒開始、還沒結束，或在腳本來得及記錄之前就被終止（例如取消的作業立刻被終止）時，資料夾是 `not_recorded`；從資料夾分不出是哪一種。取消時來得及記錄的計算是 `failed`。
+計算還沒開始、還沒結束，或在腳本來得及記錄之前就被終止（例如取消的作業立刻被終止）時，資料夾是 `not_recorded`；從資料夾分不出是哪一種。到達時限或被取消，而且來得及記錄的計算，是 `failed`。
 
 資料夾裡沒有收據，但旁邊的紀錄顯示計算已經結束時，`write_result_summary` 會拒絕：最可能是收據忘了帶回來，請把它補上。計算如果剛好在記錄結束方式的途中被強制終止，或是在已經有計算結束的資料夾裡重新執行後被強制終止，留下的資料夾也一樣。錯誤訊息會說明這兩種可能。
 
@@ -191,8 +196,10 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `node_check` | 有節點沒有通過[求解前的檢查](../../guides/run-elsewhere.qmd#node-check) | 3 |
 | `config_compatibility` | Palace 拒絕了設定，或它不是這次計算指定的 Palace | 78；不是指定的 Palace 時是 4 |
 | `out_of_memory` | Slurm 回報作業用完了記憶體 | Palace 的代碼 |
+| `time_limit` | Palace 求解時，Slurm 作業到達時限 | Palace 的代碼 |
+| `cancelled` | 在時限之前，計算就被 `scancel` 或叢集要求結束 | Palace 的代碼 |
 | `signal_killed` | Palace 被外部終止；常見原因是記憶體不足，但沒有證明 | 137 |
-| `convergence_stop` | 計算正在被停止，或收到停止的要求，但沒有以完成的計算結束，`stop_reason` 會說明是哪一種；或是 Palace 已經結束，監看收斂的程式自己卻失敗了 | Palace 的結束代碼，必須強制終止時是 137；該代碼為 0，或 `reason_not_recorded` 時是 `null` |
+| `convergence_stop` | 計算正在收斂時被停止，但沒有以完成的計算結束，`stop_reason` 會說明是哪一種；或是 Palace 已經結束，監看收斂的程式自己卻失敗了 | Palace 的結束代碼，必須強制終止時是 137；該代碼為 0，或 `reason_not_recorded` 時是 `null` |
 | `solver_error` | Palace 以錯誤結束 | Palace 的代碼 |
 | `output_capture_error` | Palace 的輸出無法寫入記錄檔 | 寫記錄檔的程式的代碼 |
 | `unknown` | 以上都不是：每一步都沒有錯誤，但缺少輸出檔，或輸入在計算期間改變了 | `null` |
@@ -226,7 +233,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `ended_before_pass_limit` | Palace 在上限之前自行結束，例如達到它自己的誤差容許值（`amr_tolerance`） |
 | `run_failed` | 計算在 Palace 完成之前失敗；[`failure`](#failure) 會說明原因 |
 | `stop_escalated` | SCGSim 在收斂時停止 Palace，但 Palace 沒有及時結束而被強制終止；計算是 `failed` |
-| `runner_terminated` | 排程器或人要求計算結束，計算先結束了 Palace |
+| `time_limit` | Slurm 作業到達時限 |
+| `cancelled` | 在時限之前，計算就被 `scancel` 或叢集要求結束 |
 | `reason_not_recorded` | 監看收斂的程式結束時沒有留下紀錄，所以不知道原因 |
 | `not_started` | 計算在求解前的檢查就結束了 |
 
@@ -263,6 +271,21 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 清單列出直到最後一個帶回的回合為止的每個回合。使用 `save_adapt_iterations=False` 時，Palace 只保留最後一個回合，所以更早的回合，其他三個欄位都是 `null`，並附上這個原因。
 
 `tracked` 的每一筆有條件的名稱 `criterion`、它在這個回合是否成立 `holds`，以及它的 `values`。每個數值有名稱 `name`（例如 `C[pad][pad]`）、數值本身 `value`、拿來和門檻比較的 `measured`，以及是否成立 `holds`。比較變化的條件，第 1 個回合的 `measured` 是 `null`，因為前面沒有回合。對 `s_matrix`，`value` 是整段掃頻中最大的幅值，`measured` 是所有頻率中最大的變化。
+
+## `last_finished_pass` {#last-finished-pass}
+
+沒有完成的計算沒有結果，所以它的 `physics` 是 `null`。在那之前算完的回合仍然是有效的解，只是網格比原本要達到的粗。這個欄位放的是其中最後一個：
+
+| 欄位 | 意義 |
+|---|---|
+| `number` | 回合的編號 |
+| `physics` | 這個回合的數值，欄位與完成的計算的 `physics` 相同；自適應掃頻沒有收斂的 Driven 回合是 `null` |
+
+: {tbl-colwidths="[26,74]"}
+
+顯示這些數值時，請說明計算沒有完成，以及為什麼停止。沒有算完任何回合、沒有收據、輸入在計算期間改變了，或計算是用 SCGSim 4.5 或更早的版本準備的，這個欄位就是 `null`；`null_reasons` 會說明是哪一種。
+
+Palace 已經繼續進行下一步，或沒有錯誤地結束，一個回合才算完成。所以 `passes` 可能比這裡多一個回合：計算結束時 Palace 正在求解，或剛求解完的那一個。
 
 ## Electrostatic 計算的 `physics` {#electrostatic}
 

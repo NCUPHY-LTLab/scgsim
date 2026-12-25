@@ -78,6 +78,8 @@ def main(arguments):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
     else:
         def stop(_signum, _frame):
+            # Slurm sends a second SIGTERM at a job's time limit: it goes to the step, then to the job.
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
             os.closerange(3, 64)
             time.sleep(SCHEDULE["shutdown_s"])
             rank.terminate()

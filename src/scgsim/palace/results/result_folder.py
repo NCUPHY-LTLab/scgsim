@@ -194,6 +194,7 @@ def result_provenance(
         "problem": run.problem,
         "handoff_id": run.returned_receipt.handoff_id,
         "route": run.route,
+        "run_status": run.status,
         "source": source,
         "result_folder": folder,
         "palace_native_iteration": native_iteration(run),

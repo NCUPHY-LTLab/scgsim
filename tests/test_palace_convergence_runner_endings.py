@@ -119,7 +119,7 @@ def test_a_runner_told_to_end_ends_the_solver_first(tmp_path):
     assert read_json(run.root / RETURNED_RECEIPT)["status"] == "failed"
     assert wait_until_gone(pids) == []
     failure = inspect_run_trustworthiness(run.root).failure
-    assert failure is not None and failure.category == "convergence_stop"
+    assert failure is not None and failure.category == "cancelled"
 
 
 def test_a_runner_told_to_end_while_it_stops_at_convergence_leaves_the_stop_standing(

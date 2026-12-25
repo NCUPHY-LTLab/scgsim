@@ -320,6 +320,7 @@ the solve."""
 RunEnding = Literal[
     "not_started",
     "solver_ended",
+    "job_terminated",
     "stopped_at_convergence",
     "stop_escalated",
     "runner_terminated",
@@ -329,7 +330,8 @@ RunEnding = Literal[
 
 ``not_started``: the run stopped before the solve (the node check or the config's dry run).  ``solver_ended``: the solver ended
 without a stop from SCGSim, by itself or ended by something else; its exit code says which, and only exit
-code 0 completes the run.  ``stopped_at_convergence``: the convergence runner stopped it with SIGTERM after a
+code 0 completes the run.  ``job_terminated``: Slurm told the whole job to end, at its time limit or because it
+was cancelled, while the solver ran.  ``stopped_at_convergence``: the convergence runner stopped it with SIGTERM after a
 pass at which the declared criteria had converged, and it ended within the runner's wait; this completes the
 run whatever exit code the stop gave.  ``stop_escalated``: it did not end on SIGTERM and the runner killed it.
 ``runner_terminated``: the runner itself was told to end (by the script, the scheduler or a person) and ended
@@ -375,6 +377,7 @@ class _ReceiptFields(TypedDict):
     timestamp_utc: str
     job_identity: JobIdentity
     input_hashes: list[dict[str, Any]]
+    changed_inputs: list[str]
     output_files: list[FileRecord]
     log: FileRecord
     convergence_decision: FileRecord | None

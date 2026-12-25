@@ -110,7 +110,7 @@ def _example(page: Path) -> dict[str, Any]:
         page.read_text(encoding="utf-8"),
         re.DOTALL | re.MULTILINE,
     )
-    (summary,) = [block for block in blocks if "result-summary.v1" in block]
+    (summary,) = [block for block in blocks if "result-summary.v2" in block]
     return json.loads(summary)
 
 

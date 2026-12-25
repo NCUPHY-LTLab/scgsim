@@ -101,12 +101,16 @@ its worst number, the threshold and how many times the threshold that is, and
 ends: "Palace ended by itself at its limit of 6 passes." A stopped run has no
 final solve of its own: its result, benchmark and cost are those of its last
 pass. A stop that did not complete is a failed run, with the failure category
-`convergence_stop`. `ResolvedPalaceResult.convergence` holds the same verdict
+`convergence_stop`. A run that was told to end while Palace was solving has the
+category `time_limit` or `cancelled`. `ResolvedPalaceResult.convergence` holds the same verdict
 for a program.
 
 For a run that came back in part, `inspect_run_trustworthiness()` shows the
 same table for the passes the folder holds, and the verdict counts the passes
 read, for example "3 passes read (passes 1, 4 and 5)".
+[`read_unfinished_run()`](../../guides/convergence-and-reports.qmd#failed-or-partial-run)
+gives the values of the passes such a run finished, when its receipt records
+them.
 
 ## The cost of each pass {#pass-cost}
 

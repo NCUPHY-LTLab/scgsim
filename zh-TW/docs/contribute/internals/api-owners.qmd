@@ -89,6 +89,7 @@ scgsim-id: "docs/contribute/internals/api-owners"
 | `scgsim.palace.results.convergence` | 求解器如何結束 | `SolverEnd` |
 | `scgsim.palace.results.resolved_records` | 回傳執行經檢查的記錄 | `PalaceCost`、`PalacePerformance`、`PalaceProvenance`、`PalaceReturnedReceipt`、`ParsedTable` |
 | `scgsim.palace.reports.resolved_result` | 使用者拿到的解析結果及其檢視 | `ResolvedPalaceResult`、`resolve_palace_result` |
+| `scgsim.palace.reports.unfinished_run` | 使用者拿到的、沒有完成的執行所算完的各回合 | `UnfinishedPalaceRun`、`read_unfinished_run` |
 | `scgsim.palace.input_package` | 把執行的輸入寫成一個只含資料的檔案，並在另一台電腦上檢查與準備 | `InputPackage`、`InputPackageError`、`check_input_package` |
 | `scgsim.palace.results.epr`、`scgsim.palace.results.epr_records` | 分離的 EPR 數值與離線重新分析 | `PalaceEprResult`、`epr_result`、`reanalyze_epr`、`resolve_epr_result` |
 | `scgsim.palace.reports.epr` | 分離 EPR 結果的繪圖 | `show_epr` |

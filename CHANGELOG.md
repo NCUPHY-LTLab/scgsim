@@ -16,6 +16,53 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 5.0.0
+
+Your code, and the models, run folders and results of 4.x, keep working. Only a
+program that reads the result summary file has to change.
+[Upgrade SCGSim](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/guides/upgrade.html#to-5-0-0)
+
+### Breaking
+
+- Palace: the result summary has the format `scgsim.palace.result-summary.v2`, so
+  a program that reads the file has to accept the new `schema`. The new field
+  `last_finished_pass` holds the numbers of the last pass finished by a run that
+  did not complete; `physics` stays `null` for such a run. In
+  `convergence.stop_reason`, `time_limit` and `cancelled` replace
+  `runner_terminated`, and `run.failure.cause` can be either of the two.
+  [Result summary](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/result-summary.html#last-finished-pass)
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+
+### Added
+
+- Palace: a run that ended before it was complete keeps the passes it had
+  finished. `read_unfinished_run(run_dir, expected_handoff_id=...)` reads them:
+  `run.finished_passes`, `run.stopped_by`, and for one pass
+  `run.electrostatic_result(palace_iteration=4)`, `run.epr_result(...)` or
+  `run.driven_result(...)`. It checks the files as `resolve_palace_result` does,
+  which still reads only a completed run. The run folder has to be prepared with
+  this version or a later one.
+  [A failed or partial run](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/guides/convergence-and-reports.html#failed-or-partial-run)
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a Slurm job that reaches its time limit, or is cancelled with
+  `scancel`, writes its receipt before Slurm kills it, so its finished passes can
+  be read. The receipt has `status="failed"` and the new `ending`
+  `job_terminated`, and leaves out the saved fields. A `direct-local` script that
+  is told to end writes no receipt, as before.
+  [When a job reaches its time limit](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#ended-early)
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: the trust report names two more reasons a run failed, `time_limit` and
+  `cancelled`. A run that was told to end had the reason `convergence_stop` or
+  `solver_error` before.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- For a program that reads the run folder itself: the returned receipt has the
+  new field `changed_inputs`, the sealed inputs that had changed when the run
+  ended. The three programs a run folder carries, `metadata/node_check.py`,
+  `metadata/record_palace_return.py` and
+  `metadata/run_palace_until_converged.py`, have new SHA-256 values, because each
+  contains the definition of the receipt.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+
 ## 4.5.1
 
 ### Fixed

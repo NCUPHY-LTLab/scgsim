@@ -55,7 +55,8 @@ NO_RECORD = (
 def no_results(summary: dict, reason: str) -> None:
     """Neither physics nor benchmark, for one reason."""
     assert summary["physics"] is None and summary["benchmark"] is None
-    assert summary["null_reasons"] == {"physics": reason, "benchmark": reason}
+    assert summary["null_reasons"]["physics"] == reason
+    assert summary["null_reasons"]["benchmark"] == reason
 
 
 def outcome(summary: dict) -> tuple:
@@ -259,7 +260,7 @@ def test_a_solver_that_ignores_the_stop_is_escalated(tmp_path, monkeypatch):
 
 
 def test_a_run_told_to_end_says_who_ended_it(tmp_path):
-    """SIGTERM during a solve, as ``scancel`` or a time limit gives time for; Palace's wrapper then ends with 143."""
+    """SIGTERM to the runner alone, as a person sends it; Palace's wrapper then ends with 143."""
     run = prepared_run(tmp_path, refine_s=[LONG_S] * 6, behind_wrapper=True)
     process = start_script(run)
     pids = read_pids(run.pids_path)
@@ -267,8 +268,8 @@ def test_a_run_told_to_end_says_who_ended_it(tmp_path):
     os.kill(pids["runner"], signal.SIGTERM)
     assert finish_script(run, process) != 0
     summary = summary_of(run, tmp_path)
-    assert outcome(summary) == ("failed", "not_converged", "runner_terminated")
-    assert failure_of(summary) == ("convergence_stop", 143)
+    assert outcome(summary) == ("failed", "not_converged", "cancelled")
+    assert failure_of(summary) == ("cancelled", 143)
 
 
 def test_a_runner_that_left_no_record_of_the_end_is_said(tmp_path):
@@ -446,6 +447,7 @@ def test_a_cancelled_job_that_recorded_nothing_is_not_recorded(tmp_path, declare
     assert summary["convergence"]["passes"] == []
     assert len(summary["convergence"]["criteria"]) == (4 if declare else 0)
     no_results(summary, NO_RECORD)
+    assert summary["null_reasons"]["last_finished_pass"] == NO_RECORD
 
 
 def test_a_prepared_folder_that_never_ran_is_not_recorded(tmp_path):

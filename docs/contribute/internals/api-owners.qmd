@@ -180,6 +180,7 @@ These are the modules that define the names `scgsim.palace` exports; the
 | `scgsim.palace.results.convergence` | How the solver ended | `SolverEnd` |
 | `scgsim.palace.results.resolved_records` | The checked records of a returned run | `PalaceCost`, `PalacePerformance`, `PalaceProvenance`, `PalaceReturnedReceipt`, `ParsedTable` |
 | `scgsim.palace.reports.resolved_result` | The resolved result a user holds, with its views | `ResolvedPalaceResult`, `resolve_palace_result` |
+| `scgsim.palace.reports.unfinished_run` | The passes a user holds of a run that did not complete | `UnfinishedPalaceRun`, `read_unfinished_run` |
 | `scgsim.palace.input_package` | The inputs of a run as one file of data, written, checked and prepared on another computer | `InputPackage`, `InputPackageError`, `check_input_package` |
 | `scgsim.palace.results.epr`, `scgsim.palace.results.epr_records` | Detached EPR values and offline reanalysis | `PalaceEprResult`, `epr_result`, `reanalyze_epr`, `resolve_epr_result` |
 | `scgsim.palace.reports.epr` | The plot of a detached EPR result | `show_epr` |

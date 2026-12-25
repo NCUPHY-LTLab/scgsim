@@ -1,0 +1,448 @@
+"""A run that ended before it was complete keeps its finished passes, which ``read_unfinished_run`` reads.
+
+Each run folder is prepared, run and recorded by SCGSim's own script; only Palace and ``srun`` are stand-ins.
+``slurm_ends`` does what Slurm 23.11 was seen to do at a job's time limit and for ``scancel`` (issue 399): it writes its
+line to the job's log, then sends SIGTERM to every process of the job, the script too.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import signal
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from palace_result_summary_support import summary_of
+from palace_stand_in_solver import alive, end_left_over, read_pids
+from palace_stop_support import (
+    LONG_S,
+    SETTLES_AT_4,
+    finish_script,
+    log_name,
+    prepared_run,
+    rewrite_json,
+    run_script,
+    start_script,
+    wait_for,
+)
+
+from scgsim.contracts.palace_run_folder import (
+    FIELD_MANIFEST,
+    MESH,
+    OUTPUT_DIR,
+    RETURNED_RECEIPT,
+    read_json,
+)
+from scgsim.palace import (
+    UnfinishedPalaceRun,
+    inspect_run_trustworthiness,
+    read_unfinished_run,
+    resolve_palace_result,
+)
+
+pytestmark = pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="the stand-in solver reads /proc"
+)
+
+TIME_LIMIT = (
+    "slurmstepd: error: *** JOB 4242 ON node1 CANCELLED AT 2026-12-24T06:07:32 "
+    "DUE TO TIME LIMIT ***"
+)
+CANCELLED = (
+    "slurmstepd: error: *** JOB 4242 ON node1 CANCELLED AT 2026-12-24T06:09:10 ***"
+)
+OUT_OF_MEMORY = "slurmstepd: error: Detected 1 oom_kill event in StepId=4242.0"
+AFTER_PASS_2 = [0.05, LONG_S, 0.05, 0.05, 0.05, 0.05]
+"""The pauses of a run that has solved two of its six passes and refines the mesh for a minute."""
+
+
+def slurm_run(tmp_path: Path, **options) -> SimpleNamespace:
+    """A job of six passes that is refining after the second one, without a declared convergence."""
+    return prepared_run(
+        tmp_path,
+        **{
+            "profile": "slurm-single-node",
+            "node_check": False,
+            "declare": False,
+            "refine_s": AFTER_PASS_2,
+            **options,
+        },
+    )
+
+
+def slurm_ends(run: SimpleNamespace, process: subprocess.Popen, *lines: str) -> int:
+    """End the job as Slurm does, once its second pass is there; return the script's exit code."""
+    pids = read_pids(run.pids_path)
+    wait_for(run.root / OUTPUT_DIR / "iteration2/palace.json")
+    with (run.root / log_name(run)).open("a", encoding="utf-8") as log:
+        log.writelines(f"{line}\n" for line in lines)
+    # With a declared convergence the solver is in a session of its own, and still a process of the job.
+    if os.getpgid(pids["solver"]) != process.pid:
+        os.kill(pids["solver"], signal.SIGTERM)
+    os.killpg(process.pid, signal.SIGTERM)
+    return finish_script(run, process)
+
+
+def ended_by_slurm(run: SimpleNamespace, *lines: str) -> SimpleNamespace:
+    """``run``, started and ended as Slurm ends a job, with ``lines`` as Slurm's in its log."""
+    assert slurm_ends(run, start_script(run), *lines) != 0
+    return run
+
+
+def read(run: SimpleNamespace) -> UnfinishedPalaceRun:
+    """The run folder, read as a user reads it."""
+    return read_unfinished_run(run.root, expected_handoff_id=run.handoff_id)
+
+
+def assert_last_finished(summary: dict, number: int, stopped_by: str) -> dict:
+    """The summary is of a failed run, and has pass ``number`` beside its results, not as them; return its physics."""
+    assert summary["run"]["status"] == "failed"
+    assert summary["run"]["failure"]["cause"] == stopped_by
+    assert summary["physics"] is None and summary["benchmark"] is None
+    assert summary["last_finished_pass"]["number"] == number
+    return summary["last_finished_pass"]["physics"]
+
+
+# ---- A job that reaches its time limit, or is cancelled ------------------------------------------------------
+
+
+@pytest.mark.parametrize("declare", [False, True])
+@pytest.mark.parametrize(
+    ("line", "stopped_by"), [(TIME_LIMIT, "time_limit"), (CANCELLED, "cancelled")]
+)
+def test_the_finished_passes_of_a_job_slurm_ended_are_read(
+    tmp_path, declare, line, stopped_by
+):
+    """Two passes were solved: both are there with their values, and why the job ended, with the receipt's hashes."""
+    run = ended_by_slurm(slurm_run(tmp_path, declare=declare), line)
+    receipt = read_json(run.root / RETURNED_RECEIPT)
+    assert receipt["status"] == "failed"
+    # Which of the two comes first with a declared convergence: the solver's own end, or the runner's.
+    assert receipt["ending"] in ("job_terminated", *["runner_terminated"] * declare)
+
+    unfinished = read(run)
+    assert unfinished.finished_passes == (1, 2)
+    assert unfinished.stopped_by == stopped_by
+    for number in unfinished.finished_passes:
+        es = unfinished.electrostatic_result(palace_iteration=number)
+        assert es.capacitance["pad", "pad"] == pytest.approx(
+            SETTLES_AT_4[number - 1][0] * 1e-15, rel=1e-12
+        )
+        assert es.provenance["result_folder"] == f"{OUTPUT_DIR}/iteration{number}"
+        assert es.provenance["run_status"] == "failed"
+
+    summary = summary_of(run, tmp_path)
+    assert summary["convergence"]["stop_reason"] == stopped_by
+    physics = assert_last_finished(summary, 2, stopped_by)
+    assert physics["capacitance_farad"][0][0] == pytest.approx(
+        SETTLES_AT_4[1][0] * 1e-15
+    )
+
+
+def test_the_modes_of_a_finished_pass_are_read(tmp_path):
+    """An Eigenmode run: each pass has its own frequency."""
+    run = ended_by_slurm(slurm_run(tmp_path, problem="Eigenmode"), TIME_LIMIT)
+    epr = read(run).epr_result(palace_iteration=1)
+    assert epr.rows[0]["frequency_hz"] == 5e9
+    assert epr.provenance["source"] == "verified_iteration_palace_tables"
+    assert epr.provenance["run_status"] == "failed"
+    physics = assert_last_finished(summary_of(run, tmp_path), 2, "time_limit")
+    assert physics["modes"][0]["frequency_hertz"] == 5.2e9
+
+
+def sampling_log(status: str) -> str:
+    """What Palace prints of the adaptive sampling of a sweep."""
+    return (
+        f"Adaptive sampling {status} 3 frequency samples:\n"
+        " n = 3, error = 1.000e-04, tol = 1.000e-03, memory = 3/3\n"
+        " Sampled frequencies (GHz): 2.000e+00, 6.000e+00, 4.000e+00\n"
+    )
+
+
+def test_the_s_parameters_of_a_finished_pass_are_read(tmp_path):
+    """A Driven run: a pass has the whole sweep, and one whose adaptive sweep did not converge is no result."""
+    logs = [sampling_log("converged with"), sampling_log("reached maximum"), *[""] * 4]
+    run = ended_by_slurm(
+        slurm_run(tmp_path, problem="Driven", adaptive=True, logs=logs), TIME_LIMIT
+    )
+    unfinished = read(run)
+    assert unfinished.finished_passes == (1, 2)
+    driven = unfinished.driven_result(palace_iteration=1)
+    assert driven.magnitude_db[0][0][0] == -10.0
+    assert len(driven.magnitude_db) == len(driven.frequencies_hz) > 1
+    with pytest.raises(ValueError, match="reached its maximum of 3 frequency samples"):
+        unfinished.driven_result(palace_iteration=2)
+    summary = summary_of(run, tmp_path)
+    assert assert_last_finished(summary, 2, "time_limit") is None
+    reason = summary["last_finished_pass"]["null_reasons"]["physics"]
+    assert "reached its maximum of 3 frequency samples" in reason
+
+
+def test_a_job_that_is_started_again_is_judged_by_its_last_end(tmp_path):
+    """Slurm goes on in the log of a job it starts again, so an earlier time limit is not why this run ended."""
+    run = ended_by_slurm(slurm_run(tmp_path), TIME_LIMIT, CANCELLED)
+    assert read(run).stopped_by == "cancelled"
+
+
+def test_a_rank_out_of_memory_is_the_cause_also_when_the_job_ends_later(tmp_path):
+    """The other ranks can wait for the killed one until the time limit; more time would not have helped."""
+    run = ended_by_slurm(slurm_run(tmp_path), OUT_OF_MEMORY, TIME_LIMIT)
+    assert read(run).stopped_by == "out_of_memory"
+    assert summary_of(run, tmp_path)["convergence"]["stop_reason"] == "run_failed"
+
+
+def test_the_saved_fields_are_not_read_in_the_time_slurm_leaves(tmp_path):
+    """Slurm kills the job half a minute after it told it to end, and many fields take longer to hash than that."""
+    run = ended_by_slurm(slurm_run(tmp_path, save_fields=2), TIME_LIMIT)
+    outputs = {
+        entry["path"]: entry
+        for entry in read_json(run.root / RETURNED_RECEIPT)["output_files"]
+    }
+    assert outputs[FIELD_MANIFEST]["present"] is False
+    assert not (run.root / FIELD_MANIFEST).exists()
+    assert read(run).finished_passes == (1, 2)
+
+
+def test_a_palace_that_finishes_although_the_job_was_told_to_end_is_complete(tmp_path):
+    """Its last solve was done in that moment: the run is complete, and nothing says that it was cut short."""
+    run = slurm_run(tmp_path, refine_s=[0.05, 0.5, 0.05, 0.05, 0.05, 0.05])
+    process = start_script(run)
+    wait_for(run.root / OUTPUT_DIR / "iteration2")
+    process.terminate()
+    assert finish_script(run, process) == 0
+    resolved = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    assert resolved.solver_end.ending == "solver_ended"
+    with pytest.raises(ValueError, match="read its result with resolve_palace_result"):
+        read(run)
+
+
+def test_a_second_sigterm_does_not_end_the_recorder(tmp_path):
+    """A person may cancel a job that is ending at its limit: the receipt is still written."""
+    run = slurm_run(tmp_path)
+    recording = tmp_path / "recording"
+    python = tmp_path / "bin" / "python3"
+    started = python.read_text(encoding="utf-8")
+    python.write_text(
+        started.replace(
+            "exec ",
+            f'case "$*" in *"--execution-stage solver"*) touch "{recording}"; sleep 1;; esac\nexec ',
+        ),
+        encoding="utf-8",
+    )
+    process = start_script(run)
+    wait_for(run.root / OUTPUT_DIR / "iteration2/palace.json")
+    os.killpg(process.pid, signal.SIGTERM)
+    wait_for(recording)
+    os.killpg(process.pid, signal.SIGTERM)
+    assert finish_script(run, process) != 0
+    assert read(run).finished_passes == (1, 2)
+
+
+# ---- What the script does with SIGTERM otherwise --------------------------------------------------------------
+
+
+def test_a_job_told_to_end_before_the_solve_ends_at_once(tmp_path):
+    """During the dry run there is nothing to keep: the script does not go on to start Palace."""
+    run = slurm_run(tmp_path)
+    checking = tmp_path / "checking"
+    palace = tmp_path / "bin" / "palace"
+    text = palace.read_text(encoding="utf-8")
+    accepts = 'if arguments[:1] == ["--dry-run"]:\n        return 0'
+    assert accepts in text
+    palace.write_text(
+        text.replace(
+            accepts,
+            accepts.replace(
+                "return 0", f"Path({str(checking)!r}).touch(); time.sleep(60)"
+            ),
+        ),
+        encoding="utf-8",
+    )
+    process = start_script(run)
+    wait_for(checking)
+    os.killpg(process.pid, signal.SIGTERM)
+    assert process.wait(timeout=20) == -signal.SIGTERM
+    assert not run.pids_path.exists()
+    assert not (run.root / RETURNED_RECEIPT).exists()
+
+
+def test_a_script_without_slurm_ends_when_it_is_told_to(tmp_path):
+    """``kill`` on a script a person started: it does not wait for Palace, which runs on, and leaves no receipt."""
+    run = slurm_run(tmp_path, profile="direct-local", node_check=None)
+    process = start_script(run)
+    pids = read_pids(run.pids_path)
+    wait_for(run.root / OUTPUT_DIR / "iteration2/palace.json")
+    process.terminate()
+    try:
+        assert process.wait(timeout=20) == -signal.SIGTERM
+        assert alive(pids["solver"])
+    finally:
+        end_left_over(pids)
+    with pytest.raises(FileNotFoundError, match="inspect_run_trustworthiness"):
+        read(run)
+
+
+# ---- Other runs that did not complete -------------------------------------------------------------------------
+
+
+def test_a_killed_job_leaves_what_it_left_before(tmp_path):
+    """No receipt, so no hashes: the reader refuses, and the trust report shows the passes as unchecked."""
+    run = slurm_run(tmp_path)
+    process = start_script(run)
+    pids = read_pids(run.pids_path)
+    wait_for(run.root / OUTPUT_DIR / "iteration2/palace.json")
+    os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+    end_left_over(pids)
+    with pytest.raises(FileNotFoundError, match="inspect_run_trustworthiness"):
+        read(run)
+    report = inspect_run_trustworthiness(run.root)
+    assert [item.pass_number for item in report.passes] == [1, 2]
+    assert report.selection.integrity == "observed_unsealed"
+
+
+def test_a_solve_that_failed_is_no_finished_pass(tmp_path):
+    """Palace exits 2 in its third solve, whose tables are at the top level: passes 1 and 2 are finished."""
+    run = slurm_run(tmp_path, fail_after=3, refine_s=None)
+    assert run_script(run) == 2
+    unfinished = read(run)
+    assert unfinished.finished_passes == (1, 2)
+    assert unfinished.stopped_by == "solver_error"
+    assert_last_finished(summary_of(run, tmp_path), 2, "solver_error")
+
+
+def test_a_run_that_failed_after_its_last_solve_has_all_its_passes(tmp_path):
+    """Palace ended well and its log could not be written: the last pass is at the top level."""
+    run = slurm_run(tmp_path, profile="direct-local", node_check=None, refine_s=None)
+    tee = tmp_path / "bin" / "tee"
+    calls = tmp_path / "tee.calls"
+    tee.write_text(
+        f'#!/bin/sh\necho >> "{calls}"\ncall=$(wc -l < "{calls}")\n{shutil.which("tee")} "$@"\n'
+        'if [ "$call" -eq 2 ]; then exit 1; fi\n',
+        encoding="utf-8",
+    )
+    tee.chmod(0o755)
+    assert run_script(run) != 0
+    unfinished = read(run)
+    assert unfinished.stopped_by == "output_capture_error"
+    assert unfinished.finished_passes == (1, 2, 3, 4, 5, 6)
+    es = unfinished.electrostatic_result(palace_iteration=6)
+    assert es.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[5][0] * 1e-15)
+    assert es.provenance["result_folder"] == OUTPUT_DIR
+
+
+def test_without_the_earlier_passes_there_is_nothing_to_read(tmp_path):
+    """With ``save_adapt_iterations=False`` Palace writes each solve over the one before, so none is known whole."""
+    run = slurm_run(tmp_path)
+    rewrite_json(
+        tmp_path / "bin" / "palace.json",
+        lambda schedule: schedule.update(
+            keep_iterations=False,
+            passes=[
+                {**entry, "solve_s": LONG_S if number == 3 else 0.05}
+                for number, entry in enumerate(schedule["passes"], start=1)
+            ],
+        ),
+    )
+    process = start_script(run)
+    pids = read_pids(run.pids_path)
+    log = run.root / log_name(run)
+    while "solve/estimate iteration 3..." not in log.read_text(encoding="utf-8"):
+        assert alive(pids["solver"])
+    os.killpg(process.pid, signal.SIGTERM)
+    assert finish_script(run, process) != 0
+    assert read(run).finished_passes == ()
+    summary = summary_of(run, tmp_path)
+    assert summary["last_finished_pass"] is None
+    reason = summary["null_reasons"]["last_finished_pass"]
+    assert reason == "the run finished no pass"
+
+
+def test_a_pass_whose_table_is_not_whole_is_not_finished(tmp_path):
+    """A table of pass 1 has lost its last row: pass 2 is read all the same."""
+    run = slurm_run(tmp_path)
+    table = tmp_path / "solve/pass1/terminal-C.csv"
+    kept = table.read_text(encoding="utf-8").splitlines(keepends=True)[:-1]
+    table.write_text("".join(kept), encoding="utf-8")
+    assert read(ended_by_slurm(run, TIME_LIMIT)).finished_passes == (2,)
+
+
+# ---- What is refused --------------------------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def ended(tmp_path_factory) -> SimpleNamespace:
+    """A job that Slurm ended at its time limit after two passes; a test that changes it puts it back."""
+    return ended_by_slurm(slurm_run(tmp_path_factory.mktemp("ended")), TIME_LIMIT)
+
+
+def test_it_is_no_completed_run(ended):
+    """The reader of a completed run refuses it and says what reads it."""
+    with pytest.raises(ValueError, match="read_unfinished_run reads the passes"):
+        resolve_palace_result(ended.root, expected_handoff_id=ended.handoff_id)
+
+
+@pytest.mark.parametrize("number", [0, 3, True, None, "2"])
+def test_a_pass_that_was_not_finished_is_refused(ended, number):
+    """The message says which ones were."""
+    with pytest.raises(ValueError, match=r"it finished \[1, 2\]"):
+        read(ended).electrostatic_result(palace_iteration=number)
+
+
+def test_the_result_of_another_problem_is_refused(ended):
+    """An Electrostatic run has no modes and no S-parameters."""
+    with pytest.raises(TypeError, match="electrostatic_result"):
+        read(ended).epr_result(palace_iteration=1)
+    with pytest.raises(TypeError, match="electrostatic_result"):
+        read(ended).driven_result(palace_iteration=1)
+
+
+def test_a_table_changed_since_the_run_is_refused(ended):
+    """The receipt has the SHA-256 of every pass's tables."""
+    table = ended.root / OUTPUT_DIR / "iteration1/terminal-C.csv"
+    whole = table.read_bytes()
+    table.write_bytes(whole + b"\n")
+    try:
+        with pytest.raises(ValueError, match="hash: mismatch for .*iteration1"):
+            read(ended)
+    finally:
+        table.write_bytes(whole)
+
+
+def test_another_handoff_is_refused(ended):
+    """As for a completed run, the caller says which run it expects."""
+    with pytest.raises(ValueError, match="handoff"):
+        read_unfinished_run(ended.root, expected_handoff_id="0" * 64)
+
+
+def test_passes_of_a_run_whose_input_changed_are_refused(tmp_path):
+    """The mesh changed while Palace ran, and the folder is read with the prepared mesh in it again."""
+    run = slurm_run(tmp_path)
+    mesh = run.root / MESH
+    prepared_mesh = mesh.read_bytes()
+    process = start_script(run)
+    wait_for(run.root / OUTPUT_DIR / "iteration1")
+    mesh.write_bytes(prepared_mesh + b"\n")
+    assert slurm_ends(run, process, TIME_LIMIT) != 0
+    mesh.write_bytes(prepared_mesh)
+    with pytest.raises(ValueError, match=f"changed while the run ran.*: {MESH}"):
+        read(run)
+    summary = summary_of(run, tmp_path)
+    assert summary["last_finished_pass"] is None
+    assert MESH in summary["null_reasons"]["last_finished_pass"]
+
+
+def test_a_receipt_that_does_not_say_whether_an_input_changed_is_refused(tmp_path):
+    """The recorder of an earlier SCGSim did not record it, so nothing holds the passes to the prepared model."""
+    run = ended_by_slurm(slurm_run(tmp_path), TIME_LIMIT)
+    rewrite_json(
+        run.root / RETURNED_RECEIPT, lambda receipt: receipt.pop("changed_inputs")
+    )
+    with pytest.raises(ValueError, match="SCGSim 4.5 or earlier"):
+        read(run)
+    reason = summary_of(run, tmp_path)["null_reasons"]["last_finished_pass"]
+    assert "SCGSim 4.5 or earlier" in reason

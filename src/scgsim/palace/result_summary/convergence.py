@@ -131,6 +131,8 @@ def _stop_reason(
         return "converged"
     if end.ending == "not_recorded":
         return "reason_not_recorded"
+    if end.ending in ("job_terminated", "runner_terminated"):
+        return _told_to_end(run)
     if end.ending != "solver_ended":
         return end.ending
     if isinstance(run, UnfinishedRunData) and not _palace_finished(run, returned):
@@ -140,6 +142,14 @@ def _stop_reason(
     if at_limit is None:
         return why.null("stop_reason", _unknown_limit(end))
     return "pass_limit_reached" if at_limit else "ended_before_pass_limit"
+
+
+def _told_to_end(run: ResolvedRunData | UnfinishedRunData) -> SummaryStopReason:
+    """Which of the two ended the run; one out of memory can be told to end too, and had failed before that."""
+    failure = run.failure if isinstance(run, UnfinishedRunData) else None
+    if failure is not None and failure.category in ("time_limit", "cancelled"):
+        return failure.category
+    return "run_failed"
 
 
 def _palace_finished(run: UnfinishedRunData, returned: RecordedPasses | None) -> bool:

@@ -32,8 +32,8 @@ SIGINT or SIGHUP: the script, the scheduler or a person ending the job), it ends
 and records why; told so while the solver is already ending after the stop at convergence, the stop stands,
 since that is what ended the solver.  Ended without that chance (SIGKILL, to it or to the script's whole process group), it leaves
 the solver to its guard: a process in a session of its own, started before the solver, that sends SIGTERM to
-the solver's session as soon as the runner is gone, and stays until that session has ended.  It has the lock of the
-run folder open, as the script gave it to the runner, so no other run of the folder starts before that.
+the solver's session as soon as the runner is gone, and stays until that session has ended.  When the script could
+take the lock of the run folder, the guard has it open too, so no other run of the folder starts before that.
 
 The stop comes one to two seconds after a pass is complete (``LOOK_INTERVAL_S``, two looks), so a pass shorter
 than that still runs and is counted with the pass before it; a run that ends before the first look is

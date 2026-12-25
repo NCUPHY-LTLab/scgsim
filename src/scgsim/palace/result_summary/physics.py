@@ -46,7 +46,7 @@ from .records import (
 def run_physics(
     run: ResolvedRunData, why: NullReasons
 ) -> ElectrostaticPhysics | EigenmodePhysics | DrivenPhysics | None:
-    """The results of a completed run; null for a Driven run whose adaptive sweep did not converge.
+    """The results of a completed run, or of a finished pass; null when a Driven run's adaptive sweep did not converge.
 
     The S-parameters of such a run are in its folder and are not a result: ``driven_result`` refuses them, and the
     refusal, which names the port and the setting to raise, is the reason written.
