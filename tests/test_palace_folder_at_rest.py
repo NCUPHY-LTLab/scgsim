@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
-from palace_stop_support import prepared_run, run_script
+from palace_stop_support import SETTLES_AT_4, prepared_run, run_script
 
 from scgsim.contracts.palace_run_folder import (
     OUTPUT_DIR,
@@ -189,7 +189,7 @@ def test_another_run_s_table_cannot_give_the_numbers(tmp_path, monkeypatch, read
 def test_another_pass_s_table_cannot_give_the_numbers_of_a_pass(
     tmp_path, monkeypatch, completes
 ):
-    """The run was read before; a pass is asked for later, while another copy of the folder is laid over it."""
+    """A pass is asked for once the folder is run again: its receipt is gone, and a valid table comes in between."""
     run = prepared_run(tmp_path, declare=False, fail_after=None if completes else 4)
     assert (run_script(run) == 0) is completes, run.log
     reader = resolve_palace_result if completes else read_unfinished_run
@@ -203,7 +203,11 @@ def test_another_pass_s_table_cannot_give_the_numbers_of_a_pass(
             result_folder.read_result_table, tables[1], tables[0].read_text()
         ),
     )
-    with pytest.raises(ValueError, match=CHANGED):
+    (run.root / RETURNED_RECEIPT).unlink()
+    es = result.electrostatic_result(palace_iteration=2)
+    assert es.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[1][0] * 1e-15)
+    tables[1].write_text(tables[0].read_text(), encoding="utf-8")
+    with pytest.raises(ValueError, match="changed since the receipt recorded it"):
         result.electrostatic_result(palace_iteration=2)
 
 

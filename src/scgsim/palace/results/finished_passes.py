@@ -2,9 +2,11 @@
 
 A run that Slurm ended at its time limit, or that failed in its fifth pass, leaves the passes before in
 ``results/palace/iteration<k>/``: Palace moves the tables of a pass there once it has solved it and refines again.
-``read_finished_passes`` reads those the receipt records and whose tables are complete.  The tables at the top level
-are of the solve that was going on, or a mix of two solves, so they are a finished pass only when the log says that
-Palace had solved every pass, and the run failed afterwards.
+``read_finished_passes`` reads those the receipt records and whose tables are complete.  The top level holds the solve
+that was going on, or a pass that was just written: Palace writes a pass's number into ``palace.json`` last, so the files
+tell the two apart while the earlier passes have folders of their own (``files_tell_solves_apart``).  Where they have
+none, the top level can be a mix of two solves, and is a finished pass only when Palace had solved every pass and the run
+failed afterwards.
 """
 
 from __future__ import annotations

@@ -9,6 +9,7 @@ the folder and the receipt's record of each file a detached result was read from
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import replace
@@ -24,7 +25,6 @@ from scgsim.contracts.palace_run_folder import (
     sha256,
     table_name,
 )
-from scgsim.palace.results.folder_at_rest import folder_at_rest
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.tables import (
     count_index_entries,
@@ -48,13 +48,9 @@ def iteration_run(result: ResolvedRunData, iteration: int, where: str) -> Iterat
     Its optional tables are read when the receipt records them in that iteration's folder.  ``where`` is the
     call that asked for the iteration, named in the refusal of an iteration that is not a positive integer.
 
-    A caller asks for an iteration at any time after the run was read, so the folder is held at rest here.
+    A caller asks for an iteration at any time after the run was read, when the folder may be run again or copied over.
+    So each file is read once, and what is parsed is what was compared with the receipt.
     """
-    with folder_at_rest(result.run_dir):
-        return _iteration_run(result, iteration, where)
-
-
-def _iteration_run(result: ResolvedRunData, iteration: int, where: str) -> IterationRun:
     if type(iteration) is not int or iteration <= 0:
         raise ValueError(
             Declared("palace_iteration must be a positive integer", where).refusal(
@@ -63,11 +59,7 @@ def _iteration_run(result: ResolvedRunData, iteration: int, where: str) -> Itera
         )
     records = {item["path"]: item for item in result.returned_receipt.output_files}
     prefix = _iteration_prefix(records, iteration)
-    native = json.loads(
-        receipt_bound_file(result, f"{prefix}/{NATIVE_METADATA_NAME}").read_text(
-            encoding="utf-8"
-        )
-    )
+    native = json.loads(receipt_bound_bytes(result, f"{prefix}/{NATIVE_METADATA_NAME}"))
     if (
         not isinstance(native, dict)
         or not isinstance(native.get("Problem"), dict)
@@ -99,11 +91,13 @@ def _iteration_run(result: ResolvedRunData, iteration: int, where: str) -> Itera
         ),
     ]
     for family in families:
+        relative = f"{prefix}/{table_name(family)}"
         tables[family] = read_result_table(
-            receipt_bound_file(result, f"{prefix}/{table_name(family)}"),
+            confined_path(result.run_dir, relative),
             result.problem,
             counts,
             result.provenance.config,
+            receipt_bound_bytes(result, relative),
         )
     return IterationRun(
         replace(
@@ -149,13 +143,29 @@ def receipt_bound_file(result: ResolvedRunData, relative: str) -> Path:
         or path.stat().st_size != record.get("bytes")
         or sha256(path) != record.get("sha256")
     ):
-        raise ValueError(
-            Declared(
-                f"returned file {relative} is missing or changed since the receipt recorded it",
-                RETURNED_RUN_FOLDER,
-            ).refusal(found_text(record))
-        )
+        raise _not_as_recorded(relative, record)
     return path
+
+
+def receipt_bound_bytes(result: ResolvedRunData, relative: str) -> bytes:
+    """What the returned file ``relative`` holds, read once, only when it is what the receipt records."""
+    record = output_record(result, relative)
+    path = confined_path(result.run_dir, relative)
+    if record is None or record.get("present") is not True or not path.is_file():
+        raise _not_as_recorded(relative, record)
+    content = path.read_bytes()
+    if hashlib.sha256(content).hexdigest() != record.get("sha256"):
+        raise _not_as_recorded(relative, record)
+    return content
+
+
+def _not_as_recorded(relative: str, record: Mapping[str, Any] | None) -> ValueError:
+    return ValueError(
+        Declared(
+            f"returned file {relative} is missing or changed since the receipt recorded it",
+            RETURNED_RUN_FOLDER,
+        ).refusal(found_text(record))
+    )
 
 
 def table_folder(run: ResolvedRunData, family: str) -> str:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import math
 from collections.abc import Mapping
 from dataclasses import replace
@@ -408,11 +409,14 @@ def validate_surface_table(
     require_ordered_index(table, index_name, expected_rows)
 
 
-def read_csv_table(path: Path) -> ParsedTable:
-    """Parse a native CSV artifact into typed cells without changing header or row order."""
-    with path.open("r", encoding="utf-8") as handle:
-        reader = csv.reader(handle, skipinitialspace=True)
-        rows = list(reader)
+def read_csv_table(path: Path, content: bytes | None = None) -> ParsedTable:
+    """Parse a native CSV artifact into typed cells without changing header or row order.
+
+    ``content`` is what the file holds, from a caller that has compared it with the receipt; the file is then not
+    opened again, since it could be another one by now.
+    """
+    text = (path.read_bytes() if content is None else content).decode("utf-8")
+    rows = list(csv.reader(io.StringIO(text, newline=None), skipinitialspace=True))
 
     if not rows:
         raise ValueError(
@@ -467,9 +471,10 @@ def read_result_table(
     problem: str,
     index_counts: dict[str, int],
     config: dict[str, Any],
+    content: bytes | None = None,
 ) -> ParsedTable:
-    """Read one native result table as the sealed config and index map describe it."""
-    table = read_csv_table(path)
+    """Read one native result table, or its ``content``, as the sealed config and index map describe it."""
+    table = read_csv_table(path, content)
     if palace_problem(problem).solves_modes and table.name in _MODE_FAMILIES:
         table = requested_modes(table, eigenmode_count(config))
     validate_table(problem, table, index_counts, config)
