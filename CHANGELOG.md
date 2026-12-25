@@ -63,21 +63,20 @@ program that reads the result summary file has to change.
   contains the definition of the receipt.
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 
-## 4.5.1
-
 ### Fixed
 
 - Palace: the archive manifest of a run folder that is prepared again after a
   run lists `metadata/palace_run.lock` under `archive_members_excluded`. The
-  file was already left out of the archive.
+  file was already left out of the archive; now anything in a folder of that name
+  is left out too.
   ([#439](https://github.com/NCUPHY-LTLab/scgsim/issues/439))
 - The notes of 4.5.0 said that a killed run keeps the lock of its run folder
-  until Palace has ended. It can do so only when convergence was declared, the
-  run could take the lock in the first place, its `python3` keeps the files it is
-  given open, and the system has `/proc` and shows Palace's processes there. So
-  after you kill a `direct-local` run, check that its Palace has ended before you
-  start the folder again.
-  [One run at a time](https://ncuphy-ltlab.github.io/scgsim/v4.5.1/docs/reference/specs/execution-profiles.html#one-run-at-a-time)
+  until Palace has ended. It does so only when convergence was declared, the run
+  could take the lock in the first place, its `python3` keeps the files it is
+  given open, and the process that guards Palace can see Palace's remaining
+  processes through `/proc`. So after you kill a `direct-local` run, check that
+  its Palace has ended before you start the folder again.
+  [One run at a time](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#one-run-at-a-time)
   ([#439](https://github.com/NCUPHY-LTLab/scgsim/issues/439))
 
 ## 4.5.0
