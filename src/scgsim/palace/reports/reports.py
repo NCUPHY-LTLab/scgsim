@@ -442,7 +442,7 @@ class _FoundPasses:
             )
             whole = _up_to_the_last_whole_one(root, run, passes)
             shown = whole or passes
-            last = whole[-1].pass_number if whole else None
+            last = whole[-1].pass_number if whole and _failed(run) else None
             return cls(
                 replace(
                     collected,
@@ -469,6 +469,11 @@ class _FoundPasses:
             )
 
 
+def _failed(run: _InspectedRun) -> bool:
+    """Whether the receipt says that the run failed; without a receipt nothing does."""
+    return run.receipt is not None and run.receipt.get("status") == "failed"
+
+
 def _up_to_the_last_whole_one(
     root: Path, run: _InspectedRun, passes: tuple[AmrPassSnapshot, ...]
 ) -> tuple[AmrPassSnapshot, ...]:
@@ -478,7 +483,7 @@ def _up_to_the_last_whole_one(
     Without a receipt nothing says how the run ended, and the folder is shown as it is.
     """
     receipt = run.receipt
-    if receipt is None or receipt.get("status") != "failed":
+    if receipt is None or not _failed(run):
         return passes
     if run.config is None or run.index_map is None:
         return passes

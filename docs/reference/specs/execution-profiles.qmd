@@ -220,12 +220,13 @@ or on another node. The finished passes are not lost:
   and leaves out the solve at the top level of `results/palace/` when a file there
   has changed.
 - Palace may have moved a finished pass from the top level into such a folder after
-  the receipt was written. SCGSim reads it there when its files have the size and
-  the SHA-256 that the receipt records.
+  the receipt was written. SCGSim reads it there when all its files are there, with
+  the size and the SHA-256 that the receipt records.
 - The receipt may have recorded a pass's `palace.json` while Palace was copying it
-  into that folder. SCGSim then leaves out that record in place of refusing the run,
-  and reads the pass only when the whole file is the one the receipt records at the
-  top level.
+  into that folder. The file may then have become longer: it has to begin with
+  exactly the bytes that were recorded, and those have to be an incomplete JSON file.
+  SCGSim reads the pass only when the whole file is the one the receipt records at
+  the top level.
 - The log may have become longer.
 
 Any other file has to be as the receipt records it, or SCGSim refuses to read the

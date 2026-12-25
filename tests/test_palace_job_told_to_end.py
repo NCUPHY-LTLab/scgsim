@@ -250,6 +250,13 @@ def test_the_report_checks_no_pass_that_it_could_not_collect(tmp_path):
     assert report.selection.selected_pass_index == 0
     assert [item.number for item in report.convergence.passes] == [1]
 
+    # Without a receipt the report shows what the folder has, also where the two differ.
+    (run.root / RETURNED_RECEIPT).unlink()
+    unchecked = inspect_run_trustworthiness(run.root)
+    assert unchecked.selection.selected_pass_index == 0
+    assert unchecked.selection.integrity == "observed_unsealed"
+    assert [item.number for item in unchecked.convergence.passes] == [1, 2]
+
 
 def _record(run: SimpleNamespace, name: str, content: bytes | None) -> None:
     """Let the receipt have ``content`` for the output file ``name``, or no record of it."""
@@ -279,6 +286,15 @@ def _palace_moves_pass_3(run: SimpleNamespace, tmp_path: Path) -> None:
     )
 
 
+def test_a_pass_that_palace_was_still_moving_is_read_at_the_top_level(tmp_path):
+    """The receipt has pass 3 there, and Palace ended when it had moved one table and left a link to it."""
+    run = _run_that_archives_pass_3(tmp_path)
+    process = _started_until_pass_3_is_whole(run)
+    assert slurm_ends(run, process, TIME_LIMIT) != 0
+    _begin_to_move_pass_3(run, "terminal-C.csv")
+    _assert_finished(run, tmp_path, 3)
+
+
 @pytest.mark.parametrize("copied", [None, 0, 100])
 @pytest.mark.parametrize("declare", [False, True])
 def test_a_pass_that_palace_moved_after_the_receipt_is_read_where_it_is_now(
@@ -294,6 +310,8 @@ def test_a_pass_that_palace_moved_after_the_receipt_is_read_where_it_is_now(
         (results / "iteration3/palace.json").write_bytes(begun)
     assert slurm_ends(run, process, TIME_LIMIT) != 0
     _palace_moves_pass_3(run, tmp_path)
+    for name in ("iteration3-backup", "iteration3.old", "iteration-3", "iteration3b"):
+        shutil.copytree(results / "iteration3", results / name)
     _assert_finished(run, tmp_path, 3)
     pass_3 = read(run).electrostatic_result(palace_iteration=3)
     assert pass_3.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[2][0] * 1e-15)

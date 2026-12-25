@@ -13,11 +13,11 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from scgsim.contracts.palace_run_folder import (
-    ITERATION_PREFIX,
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
     TOLD_TO_END,
     confined_path,
+    iteration_number,
 )
 from scgsim.palace.results.artifacts import FileHash, compute_hash_entry
 
@@ -28,8 +28,8 @@ def receipt_of_what_stayed(
     """The receipt of the files that are still what it records, also where Palace has moved them since.
 
     * The top level is left out when one of its files is another one now: the next solve writes there.
-    * The pass that was there is recorded in its ``iteration<k>/``, when that has the recorded ``palace.json`` now, with
-      each file that is there byte for byte.
+    * The pass that was there is recorded in its ``iteration<k>/`` too, when every file of it is there now, byte for
+      byte.
     * The ``palace.json`` of an ``iteration<k>/`` is left out when the receipt has the first part of it only: Palace
       copies it there.  The tables of a pass are moved whole, and nothing else is written to these folders, so any
       other file there that changed is refused where the receipt is checked.
@@ -56,22 +56,24 @@ def receipt_of_what_stayed(
 def _moved_since(
     root: Path, top_level: list[dict[str, Any]], recorded: set[str]
 ) -> list[dict[str, Any]]:
-    """The records of the ``top_level`` files that Palace has moved into a pass's folder, with the path they have there.
+    """The records of the ``top_level`` files as those of the ``iteration<k>/`` that Palace has moved the pass into.
 
-    The folder is that of the pass at the top level only when it has the ``palace.json`` recorded there: a table alone
-    can be one of another solve.  Palace copies that file, so with nothing else in the folder the pass has not moved.
+    That folder has every one of them, its ``palace.json`` too, byte for byte: one table alone can be of another solve,
+    and until the last has moved the top level still has them all, through links.
     """
     present = [entry for entry in top_level if entry.get("present") is True]
-    for folder in (root / OUTPUT_DIR).glob(f"{ITERATION_PREFIX}*"):
-        there = [
-            entry
-            for entry in (_in_folder(entry, folder.name) for entry in present)
-            if _is_as_recorded(root, entry)
-        ]
-        metadata = f"{OUTPUT_DIR}/{folder.name}/{NATIVE_METADATA_NAME}"
-        if len(there) > 1 and any(entry["path"] == metadata for entry in there):
-            return [entry for entry in there if entry["path"] not in recorded]
-    return []
+    if f"{OUTPUT_DIR}/{NATIVE_METADATA_NAME}" not in {
+        entry["path"] for entry in present
+    }:
+        return []
+    moved: list[dict[str, Any]] = []
+    for folder in (root / OUTPUT_DIR).glob("*"):
+        if iteration_number(folder.name) is None:
+            continue
+        there = [_in_folder(entry, folder.name) for entry in present]
+        if all(_is_as_recorded(root, entry) for entry in there):
+            moved.extend(entry for entry in there if entry["path"] not in recorded)
+    return moved
 
 
 def _in_folder(entry: dict[str, Any], name: str) -> dict[str, Any]:

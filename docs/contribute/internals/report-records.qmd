@@ -401,9 +401,10 @@ ending `job_terminated` or `runner_terminated` (`receipt_of_what_stayed`):
 - The files at the top level of `results/palace` are left out when one of them is
   no longer as recorded.
 - Palace may have moved the pass that was there into its `iteration<k>/`. When that
-  folder has the `palace.json` that the receipt records at the top level, each file
-  there with the size and the SHA-256 recorded for the top level counts as recorded
-  there. A table alone is no evidence: it can be one of the next solve.
+  folder has every file that the receipt records at the top level, `palace.json`
+  included, with the same size and SHA-256, they count as recorded there. One table
+  alone is no evidence, since it can be of the next solve; and until the last file has
+  moved, the top level still has all of them through the links Palace leaves.
 - Palace copies `palace.json` into that folder, and the receipt may have caught the
   copy half written. The record is left out when the file now has more after exactly
   the recorded part, and that part is no complete JSON. The copy then counts when it
