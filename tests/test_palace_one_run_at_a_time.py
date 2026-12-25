@@ -140,6 +140,9 @@ def test_a_run_is_refused_while_the_solver_of_a_killed_one_is_still_ending(tmp_p
     assert content_of(run) == before
     wait_for(run.pids_path.with_name("launcher_ended"))
     assert not runner_processes_left(run)
+    # What the wait below looks for must be the new run's.
+    run.pids_path.unlink()
+    (run.root / log_name(run)).unlink()
     again = start_script(run)
     try:
         wait_for_the_second_solve(run)
@@ -276,10 +279,14 @@ def test_measurements_of_an_earlier_job_that_cannot_be_removed_are_not_judged(tm
     assert not (run.root / NODE_CHECK_RECORD).exists()
 
 
-def test_a_folder_prepared_again_after_a_run_does_not_pack_its_lock(tmp_path):
-    """The archive would carry the file, with its owner and mode, to where another run makes its own."""
+@pytest.mark.parametrize("left_there", ["file", "folder"])
+def test_a_folder_prepared_again_after_a_run_does_not_pack_its_lock(
+    tmp_path, left_there
+):
+    """The archive would carry it, with its owner and mode, to where another run makes its own file."""
     run = prepared_run(tmp_path)
-    (run.root / RUN_LOCK).touch(mode=0o600)
+    lock = run.root / RUN_LOCK
+    lock.touch(mode=0o600) if left_there == "file" else lock.mkdir()
     again = run.sim.prepare_handoff(
         profile="direct-local",
         executable=str(tmp_path / "bin" / "palace"),
@@ -291,4 +298,4 @@ def test_a_folder_prepared_again_after_a_run_does_not_pack_its_lock(tmp_path):
     listed = [entry["path"] for entry in manifest["members"]]
     assert not [name for name in (*packed, *listed) if name.endswith(RUN_LOCK)]
     assert manifest["archive_members_excluded"] == [RESOURCE_RECORD, RUN_LOCK]
-    assert (run.root / RUN_LOCK).is_file()
+    assert lock.exists()

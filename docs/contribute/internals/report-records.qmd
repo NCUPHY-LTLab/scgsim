@@ -604,12 +604,15 @@ SIGINT or SIGHUP), it ends the solver first and records why. Ended without that
 chance (SIGKILL, to the runner or to the script's whole process group), it
 leaves the solver to its guard: a process the runner starts with the solver, in
 a session of its own, which tells the solver's session to end once the runner is
-gone, and stays while it sees a process of that session in `/proc`. As a fork of
-the runner, the guard usually has the
-[lock of the run folder](../../reference/specs/execution-profiles.qmd#one-run-at-a-time)
-open too, which then keeps another run of the folder out meanwhile. It does not
-where `python3` is a program that starts another Python and closes the files it
-was given, or where there is no `/proc`.
+gone, and stays while it sees a process of that session in `/proc`. Meanwhile it
+can keep another run of the folder out, but only when all of this holds:
+
+- the run took the
+  [lock of the run folder](../../reference/specs/execution-profiles.qmd#one-run-at-a-time):
+  the file system has locks, and the computer's Bash and `python3` can hold one;
+- the runner was given the lock file too. A `python3` that is a program of its
+  own, which starts another Python, may close the files it was given;
+- the system has `/proc`.
 
 Palace 0.18.1 completes pass $k$ in `iteration<k>/` before it refines the mesh
 for pass $k+1$, so the stop comes during that refinement or at the start of the

@@ -25,10 +25,10 @@ heading decides which number of the version rises:
   file was already left out of the archive.
   ([#439](https://github.com/NCUPHY-LTLab/scgsim/issues/439))
 - The notes of 4.5.0 said that a killed run keeps the lock of its run folder
-  until Palace has ended. That holds for a run with declared convergence whose
-  `python3` keeps the files it is given open, on a system with `/proc`. After you
-  kill a `direct-local` run, check that its Palace has ended before you start the
-  folder again.
+  until Palace has ended. It can do so only when convergence was declared, the
+  run could take the lock in the first place, its `python3` keeps the files it is
+  given open, and the system has `/proc`. So after you kill a `direct-local` run,
+  check that its Palace has ended before you start the folder again.
   [One run at a time](https://ncuphy-ltlab.github.io/scgsim/v4.5.1/docs/reference/specs/execution-profiles.html#one-run-at-a-time)
   ([#439](https://github.com/NCUPHY-LTLab/scgsim/issues/439))
 
