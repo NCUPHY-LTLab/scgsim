@@ -19,6 +19,7 @@ from scgsim.contracts.palace_run_folder import (
     log_of_the_run,
     palace_finished,
     palace_problem,
+    slurm_ended_job,
     table_name,
 )
 from scgsim.palace.results.artifacts import (
@@ -196,7 +197,8 @@ def verify_receipt_file_record(
                 "must be bool"
             )
         )
-    observed = compute_hash_entry(confined_path(root, relative))
+    grew = present and relative == grows
+    observed = None if grew else compute_hash_entry(confined_path(root, relative))
     if present:
         size = entry.get("bytes")
         sha256 = entry.get("sha256")
@@ -213,7 +215,7 @@ def verify_receipt_file_record(
                 ).refusal("must have 64 digits")
             )
         require_receipt_file(root, relative)
-        if relative == grows:
+        if grew:
             recorded_bytes(root, relative, FileHash(size, sha256), may_have_grown=True)
         elif observed != FileHash(size, sha256):
             raise ValueError(
@@ -426,6 +428,7 @@ def failure_diagnosis(
     ):
         cause = _ENDED_EARLY_WITH_0
         evidence.append(_log_evidence(receipt, "no_palace_closing_line"))
+    changed = receipt.get("changed_inputs")
     return PalaceFailureDiagnosis(
         category=cause.category,
         exit_code=state.exit_code,
@@ -434,8 +437,18 @@ def failure_diagnosis(
         preflight_exit_code=state.preflight_exit_code,
         solver_exit_code=state.solver_exit_code,
         tee_exit_code=state.tee_exit_code,
-        summary=cause.summary,
+        summary=cause.summary + _of_changed_inputs(changed),
         evidence=tuple(evidence),
+    )
+
+
+def _of_changed_inputs(changed: object) -> str:
+    """What to know of the passes of a run whose receipt says that inputs changed; empty when it names none."""
+    if not isinstance(changed, list) or not changed:
+        return ""
+    return (
+        " These inputs changed while the run ran, so its passes may be of another model: "
+        f"{', '.join(map(str, changed))}."
     )
 
 
@@ -593,14 +606,23 @@ def _node_check_evidence(
     ]
 
 
+_STEP_OF_A_JOB = re.compile(r"\bstepid=(?P<job>\d+)\.")
+"""The step that slurmstepd names in its line about a rank out of memory, in lower case: ``stepid=4242.0``."""
+
+
 def _slurm_oom_evidence(
     root: Path,
     receipt: dict[str, Any],
     receipt_paths: frozenset[str],
 ) -> dict[str, Any] | None:
-    """Find scheduler out-of-memory markers only in receipt-bound log files."""
+    """Find scheduler out-of-memory markers only in receipt-bound log files, and none that names another job."""
+    job = receipt.get("job_identity")
+    job_id = str(job.get("job_id")) if isinstance(job, dict) else ""
     for line in _lines_of_the_run(root, receipt, receipt_paths):
         lowered = line.lower()
+        step = _STEP_OF_A_JOB.search(lowered)
+        if step is not None and job_id.isdigit() and step["job"] != job_id:
+            continue
         if "slurm" in lowered and (
             "oom_kill event" in lowered
             or "oom-kill event" in lowered
@@ -610,34 +632,25 @@ def _slurm_oom_evidence(
     return None
 
 
-_JOB_ENDED_BY_SLURM = re.compile(
-    r"\*\*\* JOB \S+ ON \S+ CANCELLED AT \S+(?P<why>.*) \*\*\*"
-)
-"""The line slurmstepd writes to a job's log before it signals the job, at its time limit and for any other end.
-
-Only a whole one counts: the reason stands at its end, and a line that was cut off can have lost it.
-"""
-
-
 def _told_to_end_by(
     root: Path, receipt: dict[str, Any], receipt_paths: frozenset[str]
 ) -> _FailureCause:
-    """What told the run to end: for a Slurm job its time limit or a cancellation, as Slurm's last line in its log says.
+    """What told the run to end: for a Slurm job its time limit or a cancellation, as Slurm's line in its log says.
 
-    Without that line it is not known which.  A run outside a Slurm job has no time limit, so it was cancelled.  The
-    last line counts, because the log of a run of SCGSim 4.5 or earlier does not say where a job was started again.
+    Without that line it is not known which.  A run outside a Slurm job has no time limit, so it was cancelled.
     """
     job = receipt.get("job_identity")
-    if isinstance(job, dict) and job.get("job_id") == NO_SLURM_JOB:
+    job_id = job.get("job_id") if isinstance(job, dict) else None
+    if job_id == NO_SLURM_JOB:
         return _CANCELLED
-    ended = [
-        found
-        for line in _lines_of_the_run(root, receipt, receipt_paths)
-        if (found := _JOB_ENDED_BY_SLURM.search(line)) is not None
-    ]
-    if not ended:
-        return _TOLD_TO_END
-    return _TIME_LIMIT if ended[-1]["why"] == " DUE TO TIME LIMIT" else _CANCELLED
+    log = _receipt_bound_log(root, receipt, receipt_paths)
+    match None if log is None else slurm_ended_job(log, job_id):
+        case "time_limit":
+            return _TIME_LIMIT
+        case "cancelled":
+            return _CANCELLED
+        case None:
+            return _TOLD_TO_END
 
 
 def _lines_of_the_run(

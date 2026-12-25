@@ -21,7 +21,7 @@ result.write_summary("launchers.json")
 result.write_summary("launchers-small.json", max_bytes=5_000_000)
 ```
 
-兩個呼叫都回傳路徑，也都不會取代已經存在的檔案。給了 `max_bytes`（大於 0 的整數）時，超過大小的檔案不會寫出，錯誤訊息會寫明它的大小與你的上限；沒給就沒有上限。對完成的計算，兩個呼叫寫出相同的檔案，也都會讀取執行資料夾，所以寫好之前請保留它。`write_result_summary` 也接受失敗的計算：檔案會說明[它如何結束](#run)，但沒有 `physics`；它算完的最後一個回合的數值另外放在 [`last_finished_pass`](#last-finished-pass)。檔案被改過的執行資料夾會被拒絕，和 `resolve_palace_result` 一樣。
+兩個呼叫都回傳路徑，也都不會取代已經存在的檔案。給了 `max_bytes`（大於 0 的整數）時，超過大小的檔案不會寫出，錯誤訊息會寫明它的大小與你的上限；沒給就沒有上限。對完成的計算，兩個呼叫寫出相同的檔案，也都會讀取執行資料夾，所以寫好之前請保留它。`write_result_summary` 也接受失敗的計算：檔案會說明[它如何結束](#run)，但沒有 `physics`；它算完的最後一個回合的數值另外放在 [`last_finished_pass`](#last-finished-pass)。檔案被改過的執行資料夾會被拒絕，和 `resolve_palace_result` 一樣。唯一的例外是被要求結束的計算：Palace 在收據之後寫的內容[會被略過](execution-profiles.qmd#ended-early)，其餘照常讀取。
 
 ## 一份真實的檔案 {#example}
 
@@ -243,6 +243,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 計算也可能在 Palace 完成之後才失敗，例如記錄檔無法寫入。這時 `stop_reason` 仍是 Palace 停止的原因，例如 `pass_limit_reached`，[`failure`](#failure) 則說明哪裡失敗。最後一次求解的檔案不完整時，才會是 `run_failed`。
 
 `not_recorded` 的計算，`stop_reason` 是 `null`，`passes` 是空的：沒有結束的紀錄，就無法證明資料夾裡的回合屬於這次計算。這時如果宣告過收斂條件，`verdict` 是 `null`；沒有宣告過，則是 `not_declared`。
+
+輸入可能在計算期間改變。這時各回合算的可能是另一個模型，而不是你準備的那一個，所以檔案不提供它們的數值：`passes` 的每一項只有 `number`；宣告過收斂條件時，`verdict` 與 `converged_at_pass` 是 `null`。[`failure`](#failure) 會列出改變的輸入。用 SCGSim 4.5 或更早的版本準備而失敗的計算也一樣，因為它的收據沒有說明輸入是否改變過。
 
 ### `criteria` {#criteria}
 

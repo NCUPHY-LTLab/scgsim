@@ -88,6 +88,7 @@ from scgsim.contracts.palace_run_folder import (
     record_for_path,
     refused,
     sha256,
+    slurm_ended_job,
     table_name,
     utc_timestamp,
     write_json_atomic,
@@ -240,7 +241,7 @@ class _ReturnRequest:
     """What the run script tells the recorder about one execution stage, from its arguments.
 
     ``exit_code`` is the stage's pipeline exit code; ``solver_exit_code`` is given only when the solver ran.
-    ``job_told_to_end`` is whether the script got a SIGTERM during the solve, which Slurm sends to a whole job.
+    ``script_told_to_end`` is whether the script got a SIGTERM during the solve, which Slurm sends to a whole job.
     """
 
     root: Path
@@ -251,7 +252,7 @@ class _ReturnRequest:
     preflight_exit_code: int
     solver_exit_code: int | None
     tee_exit_code: int | None
-    job_told_to_end: bool
+    script_told_to_end: bool
     diagnostic_after_the_fact: bool
     receipt_path: str
 
@@ -261,10 +262,25 @@ class _ReturnRequest:
         return self.execution_stage == "solver"
 
     @property
+    def job_told_to_end(self) -> bool:
+        """Whether the job was told to end during the solve.
+
+        The solver can get its SIGTERM, and end, before the script has got the one that tells it so.  Slurm wrote its
+        line to the job's log before that.
+        """
+        return self.script_told_to_end or (
+            slurm_ended_job(self._log(), self.job["job_id"]) is not None
+        )
+
+    @property
     def palace_finished(self) -> bool:
         """Whether the log says that Palace solved every pass it was going to solve."""
+        return palace_finished(self._log())
+
+    def _log(self) -> bytes:
+        """The solver log as it is now, empty when there is none."""
         log = confined_path(self.root, self.log_path)
-        return log.is_file() and palace_finished(log.read_bytes())
+        return log.read_bytes() if log.is_file() else b""
 
 
 @dataclass(frozen=True)
@@ -326,7 +342,7 @@ def _return_request(argv: list[str]) -> _ReturnRequest:
         preflight_exit_code=args.preflight_exit_code,
         solver_exit_code=args.solver_exit_code,
         tee_exit_code=args.tee_exit_code,
-        job_told_to_end=args.job_told_to_end == "yes",
+        script_told_to_end=args.job_told_to_end == "yes",
         diagnostic_after_the_fact=args.diagnostic_after_the_fact,
         receipt_path=args.receipt_path,
     )

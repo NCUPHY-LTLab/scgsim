@@ -32,7 +32,9 @@ run folder, so keep it until the file is written.
 [how it ended](#run) and has no `physics`. The numbers of the last pass such a
 run finished are in a field of their own,
 [`last_finished_pass`](#last-finished-pass). A run folder whose files were changed
-is refused, as `resolve_palace_result` refuses it.
+is refused, as `resolve_palace_result` refuses it. The one exception is a run that
+was told to end: what Palace wrote after the receipt
+[is left out](execution-profiles.qmd#ended-early), and the rest is read.
 
 ## A real file {#example}
 
@@ -298,6 +300,13 @@ For a run that is `not_recorded`, `stop_reason` is `null` and `passes` is empty:
 without a record of the end, nothing shows that the passes in the folder are the
 run's. `verdict` is then `null` if you declared a convergence, and
 `not_declared` if you did not.
+
+An input can change while a run runs. Its passes may then be of another model than
+the one you prepared, so the file gives none of their numbers. Each entry of
+`passes` has only its `number`, and if you declared a convergence, `verdict` and
+`converged_at_pass` are `null`.
+[`failure`](#failure) names the inputs. It is the same for a failed run prepared
+with SCGSim 4.5 or earlier, whose receipt does not say whether an input changed.
 
 ### `criteria` {#criteria}
 

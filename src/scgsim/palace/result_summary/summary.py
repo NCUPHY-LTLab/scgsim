@@ -63,13 +63,14 @@ def result_summary(run: ResolvedRunData | UnfinishedRunData) -> ResultSummary:
     completed = isinstance(run, ResolvedRunData)
     no_result = _no_result(run)
     returned = passes_of(run)
+    other_model = None if completed else _other_model(run)
     summary: ResultSummary = {
         "schema": RESULT_SUMMARY_SCHEMA,
         "scgsim_version": version("scgsim"),
         "source": _source(run),
         "palace": _palace(_receipt(run)),
         "run": _run(run),
-        "convergence": summary_convergence(run, returned),
+        "convergence": summary_convergence(run, returned, other_model),
         "physics": run_physics(run, why)
         if completed
         else why.null("physics", no_result),
@@ -77,7 +78,7 @@ def result_summary(run: ResolvedRunData | UnfinishedRunData) -> ResultSummary:
             "last_finished_pass", "the run completed; its results are in physics"
         )
         if completed
-        else _last_finished_pass(run, returned, why),
+        else _last_finished_pass(run, returned, other_model, why),
         "benchmark": _benchmark(run) if completed else why.null("benchmark", no_result),
     }
     return why.attached(summary)
@@ -88,16 +89,26 @@ def _no_result(run: ResolvedRunData | UnfinishedRunData) -> str:
     return _NO_RECEIPT if _receipt(run) is None else "the run failed"
 
 
+def _other_model(run: UnfinishedRunData) -> str | None:
+    """Why the passes of ``run`` may be of another model than the prepared one; None when no input changed."""
+    problem = (
+        None if run.returned_receipt is None else inputs_problem(run.returned_receipt)
+    )
+    return None if problem is None else f"the run's receipt {problem}"
+
+
 def _last_finished_pass(
-    run: UnfinishedRunData, returned: RecordedPasses | None, why: NullReasons
+    run: UnfinishedRunData,
+    returned: RecordedPasses | None,
+    other_model: str | None,
+    why: NullReasons,
 ) -> FinishedPassPhysics | None:
     """The numbers of the last pass the run finished, of the ``returned`` ones."""
     receipt = run.returned_receipt
     if receipt is None or returned is None:
         return why.null("last_finished_pass", _NO_RECEIPT)
-    problem = inputs_problem(receipt)
-    if problem is not None:
-        return why.null("last_finished_pass", f"the run's receipt {problem}")
+    if other_model is not None:
+        return why.null("last_finished_pass", other_model)
     last = last_finished_pass(run, receipt, returned)
     if last is None:
         return why.null(

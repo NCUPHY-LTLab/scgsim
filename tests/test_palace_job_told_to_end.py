@@ -5,6 +5,7 @@ The reading of such a run is in ``test_palace_unfinished_run``, whose jobs these
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import sys
@@ -24,6 +25,8 @@ from palace_stop_support import (
     wait_for,
 )
 from test_palace_unfinished_run import (
+    CANCELLED,
+    OUT_OF_MEMORY,
     TIME_LIMIT,
     ended_by_slurm,
     read,
@@ -54,12 +57,18 @@ def _wait_for_pass_3(log: Path) -> None:
 
 
 def _palace_ends_after_its_receipt(
-    tmp_path: Path, launcher: str, *, declare: bool, in_pass_3: bool
+    tmp_path: Path,
+    launcher: str,
+    *,
+    declare: bool = False,
+    in_pass_3: bool = False,
+    script_told: bool = True,
 ) -> SimpleNamespace:
     """A job whose Palace goes on for three seconds after its launcher has ended, and then still writes.
 
     What it writes is the tables of pass 3, or with ``in_pass_3`` the ``palace.json`` for the mesh after pass 3, which
-    was whole at the top level when the receipt was written.
+    was whole at the top level when the receipt was written.  Without ``script_told`` the launcher and Palace get their
+    SIGTERM so early that the launcher has ended before the script, or the convergence runner, gets one.
     """
     run = slurm_run(tmp_path, declare=declare, shutdown_s=3.0)
     (tmp_path / "bin" / "srun").write_text(f"#!/bin/sh\n{launcher}\n")
@@ -83,8 +92,12 @@ def _palace_ends_after_its_receipt(
             _wait_for_pass_3(log)
         with log.open("a", encoding="utf-8") as lines:
             lines.write(f"{TIME_LIMIT}\n")
-        for group in {process.pid, *map(os.getpgid, pids.values())}:
-            os.killpg(group, signal.SIGTERM)
+        if script_told:
+            for group in {process.pid, *map(os.getpgid, pids.values())}:
+                os.killpg(group, signal.SIGTERM)
+        else:
+            os.kill(pids["runner"], signal.SIGTERM)  # the launcher, Palace's parent
+            os.kill(pids["solver"], signal.SIGTERM)
         assert process.wait(timeout=30) != 0
         run.receipt = (run.root / RETURNED_RECEIPT).read_bytes()
         assert alive(pids["solver"])
@@ -96,17 +109,25 @@ def _palace_ends_after_its_receipt(
     return run
 
 
-@pytest.mark.parametrize("in_pass_3", [False, True])
 @pytest.mark.parametrize(
-    ("launcher", "declare"), [(_CHILD, False), (_ELSEWHERE, False), (_ELSEWHERE, True)]
+    ("launcher", "options"),
+    [
+        (_CHILD, {}),
+        (_CHILD, {"in_pass_3": True}),
+        (_CHILD, {"script_told": False}),
+        (_ELSEWHERE, {}),
+        (_ELSEWHERE, {"in_pass_3": True}),
+        (_ELSEWHERE, {"declare": True}),
+        (_ELSEWHERE, {"declare": True, "in_pass_3": True}),
+        (_ELSEWHERE, {"declare": True, "script_told": False}),
+    ],
 )
 def test_what_palace_writes_after_the_receipt_does_not_cost_the_passes_before(
-    tmp_path, launcher, declare, in_pass_3
+    tmp_path, launcher, options
 ):
     """The receipt is there while Palace still ends, once, and the passes in folders of their own are read by it."""
-    run = _palace_ends_after_its_receipt(
-        tmp_path, launcher, declare=declare, in_pass_3=in_pass_3
-    )
+    run = _palace_ends_after_its_receipt(tmp_path, launcher, **options)
+    assert json.loads(run.receipt)["ending"] in ("job_terminated", "runner_terminated")
     unfinished = read(run)
     assert (unfinished.finished_passes, unfinished.stopped_by) == ((1, 2), "time_limit")
     es = unfinished.electrostatic_result(palace_iteration=2)
@@ -114,14 +135,32 @@ def test_what_palace_writes_after_the_receipt_does_not_cost_the_passes_before(
     summary = summary_of(run, tmp_path)
     assert summary["convergence"]["stop_reason"] == "time_limit"
     assert summary["last_finished_pass"]["number"] == 2
-    assert inspect_run_trustworthiness(run.root).failure.category == "time_limit"
+    report = inspect_run_trustworthiness(run.root)
+    assert report.failure.category == "time_limit"
+    assert [item.source for item in report.passes] == ["iteration1", "iteration2"]
+    assert report.selection.selected_source == "iteration2"
+    assert report.selection.integrity == "receipt_bound"
+
+
+def test_the_report_of_a_sweep_leaves_out_what_palace_wrote_after_the_receipt(tmp_path):
+    """The tables of pass 3 came to the top level later, where ``palace.json`` is still that of pass 2."""
+    run = ended_by_slurm(
+        slurm_run(tmp_path, problem="Driven", declare=True), TIME_LIMIT
+    )
+    for table in (tmp_path / "solve" / "pass3").glob("*.csv"):
+        late = run.root / OUTPUT_DIR / table.name
+        late.unlink()
+        late.write_bytes(table.read_bytes())
+    report = inspect_run_trustworthiness(run.root)
+    assert report.passes_recorded == 2
+    folders = [run.root / OUTPUT_DIR / f"iteration{number}" for number in (1, 2)]
+    assert [item.folder for item in report.convergence.passes] == folders
+    assert not any(item.identity_problem for item in report.convergence.passes)
 
 
 def test_a_file_that_palace_no_longer_writes_has_to_be_as_recorded(tmp_path):
     """A file of a pass before, and what the log held already, may not change after the receipt."""
-    run = _palace_ends_after_its_receipt(
-        tmp_path, _CHILD, declare=False, in_pass_3=False
-    )
+    run = _palace_ends_after_its_receipt(tmp_path, _CHILD)
     table = run.root / OUTPUT_DIR / "iteration1/terminal-C.csv"
     for changed in (table, run.root / log_name(run)):
         whole = changed.read_bytes()
@@ -144,13 +183,36 @@ def test_the_s_parameters_are_read_with_a_log_that_grew(tmp_path):
     assert driven.adaptive_sampling[0].sampled_frequencies_hz == (2e9, 6e9, 4e9)
 
 
+def test_what_a_log_got_after_the_receipt_is_not_read(tmp_path):
+    """A program that goes on writing can make it long: what the receipt does not record costs no time."""
+    run = ended_by_slurm(slurm_run(tmp_path), TIME_LIMIT)
+    log, longer = run.root / log_name(run), 2**28
+    os.truncate(log, log.stat().st_size + longer)
+    before = _bytes_read()
+    assert read(run).stopped_by == "time_limit"
+    assert _bytes_read() - before < longer
+
+
+def _bytes_read() -> int:
+    """How many bytes this process has read so far, as Linux counts them."""
+    return int(Path("/proc/self/io").read_text().split()[1])
+
+
 _CUT_OFF = TIME_LIMIT.removesuffix("MIT ***")
+_ANOTHER_JOB = CANCELLED.replace("JOB 4242", "JOB 99")
 
 
-@pytest.mark.parametrize("lines", [(), (_CUT_OFF,)])
+def test_the_line_of_another_job_does_not_say_why_this_one_ended(tmp_path):
+    """A launcher of the user's own can bring what Slurm says of another job into this one's log."""
+    out_of_memory = OUT_OF_MEMORY.replace("StepId=4242", "StepId=99")
+    run = ended_by_slurm(slurm_run(tmp_path), out_of_memory, TIME_LIMIT, _ANOTHER_JOB)
+    assert read(run).stopped_by == "time_limit"
+
+
+@pytest.mark.parametrize("lines", [(), (_CUT_OFF,), (_ANOTHER_JOB,)])
 @pytest.mark.parametrize("exit_code", [0, 1])
 def test_a_job_whose_log_does_not_say_why_it_ended(tmp_path, exit_code, lines):
-    """Slurm's line was lost, or its end: the passes are read, and neither of the two reasons is given, nor an error of Palace."""
+    """Slurm's line was lost, or its end, or is of another job: the passes are read, and neither of the two reasons is given, nor an error of Palace."""
     run = slurm_run(tmp_path)
     schedule_change(tmp_path, told_to_end_exit=exit_code)
     ended_by_slurm(run, *lines)

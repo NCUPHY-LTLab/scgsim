@@ -841,6 +841,33 @@ def palace_finished(log: bytes) -> bool:
     return _PALACE_CLOSING_LINE.search(log_of_the_run(log)) is not None
 
 
+_JOB_ENDED_BY_SLURM = re.compile(
+    r"\*\*\* JOB (?P<job>\d+) ON \S+ CANCELLED AT \S+(?P<why>.*) \*\*\*"
+)
+"""The line slurmstepd writes to a job's log before it signals the job, at its time limit and for any other end.
+
+Only a whole one counts: the reason stands at its end, and a line that was cut off can have lost it.
+"""
+
+
+def slurm_ended_job(
+    log: bytes, job_id: object
+) -> Literal["time_limit", "cancelled"] | None:
+    """What the ``log`` of a run says that Slurm ended its job ``job_id`` for; None when it does not say so.
+
+    The line of another job, which a launcher can bring into the log, does not count, nor does that of a step.  The
+    last line counts: the log of a run of SCGSim 4.5 or earlier does not say where a job was started again.
+    """
+    ended = [
+        found["why"]
+        for found in _JOB_ENDED_BY_SLURM.finditer(log_of_the_run(log))
+        if found["job"] == job_id
+    ]
+    if not ended:
+        return None
+    return "time_limit" if ended[-1] == " DUE TO TIME LIMIT" else "cancelled"
+
+
 def read_json(path: Path) -> dict[str, Any]:
     """The JSON object in the file at ``path``; a file holding any other JSON value is refused."""
     parsed = json.loads(path.read_text(encoding="utf-8"))

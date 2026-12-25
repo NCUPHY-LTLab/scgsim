@@ -30,6 +30,7 @@ SCGSim 以外的程式，只受一項改變影響：`write_summary()` 與 `write
 - **接受新的 `schema`**：`scgsim.palace.result-summary.v2`。第 1 版的檔案維持原樣。
 - **認得兩個新的詞。** 被要求結束的執行，`convergence.stop_reason` 與 `run.failure.cause` 是 `time_limit` 或 `cancelled`。在 `stop_reason` 裡，它們取代了 `runner_terminated`。記錄檔沒有說明是哪一種時，會是 `reason_not_recorded` 與 `unknown`，這兩個詞第 1 版就有。
 - **需要時可以顯示 `last_finished_pass`**：沒有完成的執行所算完的最後一個回合的數值。這種執行的 `physics` 和以前一樣是 `null`。
+- **有些失敗的執行沒有收斂數值。** 輸入在執行期間改變過，或失敗的執行是用 4.5 或更早的版本準備的，宣告過的收斂條件，`verdict` 會是 `null`，`passes` 的每一項也只有 `number`：這些回合算的可能不是你準備的那個模型。
 
 用 4.x 準備的執行資料夾，在作業到達時限時不會留下已算完的回合。需要這項功能時，請用 5.0.0 重新準備。
 

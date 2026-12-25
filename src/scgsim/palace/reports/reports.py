@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from scgsim.contracts.palace_convergence import returned_passes
+from scgsim.contracts.palace_convergence import ConvergenceCheck, returned_passes
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     DRIVEN,
@@ -72,6 +72,10 @@ from scgsim.palace.results.inspection_records import (
     CollectedSnapshots,
     PalaceResultSelection,
     PassCostRecord,
+)
+from scgsim.palace.results.recorded_passes import (
+    check_in,
+    folder_of_the_passes,
 )
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.snapshots import collect_amr_passes
@@ -270,25 +274,14 @@ def _build_trust_report(
         raise
     if run.problem == DRIVEN.name:
         return _driven_trust_report(root, run, resolved, theme)
-    collected = collect_amr_passes(
-        root,
-        run.problem,
-        read_surface_bindings(run.index_map),
-        read_surface_margin_bindings(run.index_map),
-        mode_count=configured_mode_count(run.config),
-    )
+    found = _FoundPasses.read(root, run, resolved)
+    collected = found.collected
     solver_end, selection = _selected_result(root, run, resolved, collected)
     failure = failure_diagnosis(root, run.receipt, run.receipt_paths)
     palace_payload = latest_palace_json(collected.passes, resolved)
     durations = recorded_durations(palace_payload)
     cost = cost_cards(palace_payload, resolved)
     refinement = configured_refinement(run.config)
-    # A resolved run was checked on the same passes; a partial one is checked on the passes it holds.
-    convergence = (
-        resolved.convergence
-        if resolved is not None
-        else check_passes(read_plan(root, run.handoff, run.problem), root)
-    )
     return PalaceTrustReport(
         run_dir=root,
         problem=run.problem,
@@ -307,7 +300,7 @@ def _build_trust_report(
         provenance=_report_provenance(
             run.config, run.handoff, run.mesh_manifest, run.problem, run.receipt
         ),
-        convergence=convergence,
+        convergence=found.convergence,
         solver_end=solver_end,
         theme=checked_theme(theme),
     )
@@ -379,6 +372,49 @@ class _InspectedRun:
             receipt_paths,
             index_map,
         )
+
+
+@dataclass(frozen=True)
+class _FoundPasses:
+    """The passes a trust report shows, how many the folder has, and the check of the declared convergence on them."""
+
+    collected: CollectedSnapshots
+    count: int
+    convergence: ConvergenceCheck
+
+    @classmethod
+    def read(
+        cls, root: Path, run: _InspectedRun, resolved: ResolvedRunData | None
+    ) -> _FoundPasses:
+        """Read them where ``folder_of_the_passes`` says; every path is the one in the run folder ``root``."""
+        # A Driven run's passes are read for where they are and what they cost; driven_result() reads its tables.
+        driven = run.problem == DRIVEN.name
+        with folder_of_the_passes(root, run.receipt) as folder:
+            collected = collect_amr_passes(
+                folder,
+                run.problem,
+                None if driven else read_surface_bindings(run.index_map),
+                None if driven else read_surface_margin_bindings(run.index_map),
+                mode_count=None if driven else configured_mode_count(run.config),
+            )
+            return cls(
+                replace(
+                    collected,
+                    passes=tuple(
+                        replace(item, path=root / item.path.relative_to(folder))
+                        for item in collected.passes
+                    ),
+                ),
+                len(returned_passes(folder / OUTPUT_DIR).passes),
+                # A resolved run was checked on the same passes; a partial one is checked on the passes it holds.
+                resolved.convergence
+                if resolved is not None
+                else check_in(
+                    root,
+                    check_passes(read_plan(root, run.handoff, run.problem), folder),
+                    folder,
+                ),
+            )
 
 
 def _read_mesh_manifest(root: Path, handoff: dict[str, Any]) -> dict[str, Any] | None:
@@ -470,11 +506,10 @@ def _driven_trust_report(
     solve of its own, or for a solver stopped at convergence its last pass, bound by the receipt.  Its cost,
     timers and full solves are that pass's; its S-parameters are not read.
     """
-    # The passes are read for where they are and what they cost; driven_result() reads a Driven run's tables.
-    collected = collect_amr_passes(root, run.problem, None, None)
+    found = _FoundPasses.read(root, run, resolved)
+    collected = found.collected
     solver_end, selection = _selected_result(root, run, resolved, collected)
     palace_json = latest_palace_json(collected.passes, resolved)
-    returned = returned_passes(root / OUTPUT_DIR)
     detached, refusal = _detached_result(resolved)
     cost = cost_cards(palace_json, resolved)
     return DrivenTrustReport(
@@ -486,7 +521,7 @@ def _driven_trust_report(
         else _completeness(run.receipt, collected, selection),
         failure=failure_diagnosis(root, run.receipt, run.receipt_paths),
         identity=_report_identity(cost, run.handoff, run.receipt, resolved),
-        passes_recorded=len(returned.passes),
+        passes_recorded=found.count,
         sweep=None if run.config is None else requested_sweep(run.config),
         finite_element_order=_finite_element_order(run.config),
         full_solves=_full_solves(
@@ -497,9 +532,7 @@ def _driven_trust_report(
         provenance=_report_provenance(
             run.config, run.handoff, run.mesh_manifest, run.problem, run.receipt
         ),
-        convergence=resolved.convergence
-        if resolved is not None
-        else check_passes(read_plan(root, run.handoff, run.problem), root),
+        convergence=found.convergence,
         result=detached,
         readback_refusal=refusal,
         solver_end=solver_end,

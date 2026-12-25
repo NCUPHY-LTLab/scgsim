@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import os
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -24,6 +25,7 @@ from scgsim.contracts.palace_convergence import (
 from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
+    TOLD_TO_END,
     confined_path,
 )
 from scgsim.palace.results.artifacts import extract_hash_map, recorded_bytes
@@ -69,13 +71,7 @@ def read_recorded_passes(
         check = check_passes(plan, copy)
         check_recorded_passes(root, receipt, check, copy)
         returned = returned_passes(copy / OUTPUT_DIR)
-        if receipt.get("status") == "failed" and any(
-            folder.identity_problem is not None for folder in returned.passes
-        ):
-            # The run ended when Palace had written the tables of the next solve and not yet its palace.json, so the
-            # top level seems to be the pass before, which is in its own folder.
-            for table in (copy / OUTPUT_DIR).glob("*.csv"):
-                table.unlink()
+        if receipt.get("status") == "failed" and _leave_out_the_next_solve(copy):
             returned = returned_passes(copy / OUTPUT_DIR)
             check = check_passes(plan, copy)
         collected = collect_amr_passes(
@@ -88,8 +84,58 @@ def read_recorded_passes(
             ),
             ends_with_final_solve=returned.final == "pass",
             sizes={item.pass_number: item for item in collected.passes},
-            check=check,
+            check=check_in(root, check, copy),
         )
+
+
+@contextmanager
+def folder_of_the_passes(
+    root: Path, receipt: Mapping[str, Any] | None
+) -> Iterator[Path]:
+    """The folder a report of the run folder ``root`` finds the passes in: ``root``, as the run left it.
+
+    For a run that was told to end it is a temporary copy of what the ``receipt`` records, because Palace can have
+    written after it, and without the solve that was going on.
+    """
+    if receipt is None or receipt.get("ending") not in TOLD_TO_END:
+        yield root
+        return
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+        copy = Path(temporary)
+        _copy_recorded_tables(root, copy, receipt["output_files"])
+        _leave_out_the_next_solve(copy)
+        yield copy
+
+
+def check_in(root: Path, check: ConvergenceCheck, copy: Path) -> ConvergenceCheck:
+    """The ``check`` made in ``copy`` with the folders of the run folder ``root``, which are there later too."""
+    return replace(
+        check,
+        passes=tuple(
+            replace(item, folder=root / item.folder.relative_to(copy))
+            for item in check.passes
+        ),
+        set_aside=tuple(
+            replace(item, folder=root / item.folder.relative_to(copy))
+            for item in check.set_aside
+        ),
+    )
+
+
+def _leave_out_the_next_solve(copy: Path) -> bool:
+    """Take the tables of the next solve from the top level of ``copy`` when they seem to be those of the pass before.
+
+    That is so when the run ended after Palace had written them and before it wrote their ``palace.json``.  The pass
+    before is in a folder of its own.
+    """
+    results = copy / OUTPUT_DIR
+    if all(
+        folder.identity_problem is None for folder in returned_passes(results).passes
+    ):
+        return False
+    for table in results.glob("*.csv"):
+        table.unlink()
+    return True
 
 
 def _copy_recorded_tables(
@@ -125,4 +171,9 @@ def _copy_recorded_tables(
             target.write_bytes(content)
 
 
-__all__ = ["RecordedPasses", "read_recorded_passes"]
+__all__ = [
+    "RecordedPasses",
+    "check_in",
+    "folder_of_the_passes",
+    "read_recorded_passes",
+]

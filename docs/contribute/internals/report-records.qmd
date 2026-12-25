@@ -400,7 +400,13 @@ reader takes what Palace wrote afterwards into account. In a receipt with the en
 files at the top level of `results/palace` when one of them is no longer as
 recorded, and `recorded_bytes` compares only as much of the log as the receipt
 records. Palace no longer writes to the folders of the passes before, so a file
-there that has changed is refused.
+there that has changed is refused. The trust report finds the passes of such a run in
+a copy of what the receipt records (`folder_of_the_passes`), not in the folder.
+
+A launcher can also get its SIGTERM, and end, before the script gets its own. So the
+recorder also takes Slurm's line about this job in the log for the end of the job
+(`slurm_ended_job`). The line about a step does not count: Slurm writes that one
+too when only the step is told to end, as with `"signal": "TERM@120"`.
 
 []{#palace-solved-every-pass}A launcher can exit 0 because it was told to end, and with `SaveAdaptIterations`
 false each solve writes over the tables of the one before. So neither the exit
@@ -426,8 +432,9 @@ the end of Palace, under the same condition.
 
 The reader takes the reason from the log the receipt binds. Slurm writes there,
 before it sends the signal, `*** JOB <id> ON <node> CANCELLED AT <time> ***`,
-with `DUE TO TIME LIMIT` at the time limit. Without that line, or when its end is
-cut off, the ending says only
+with `DUE TO TIME LIMIT` at the time limit. The line has to name the job of the
+receipt, because a launcher can bring the output of another job into the log.
+Without that line, or when its end is cut off, the ending says only
 that the job was told to end, so the reason is `unknown`, and
 `reason_not_recorded` in the summary. A run outside a Slurm job has no time limit:
 it is `cancelled`.

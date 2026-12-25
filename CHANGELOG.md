@@ -30,7 +30,9 @@ for one Slurm setting. A program that reads the result summary file has to chang
   did not complete; `physics` stays `null` for such a run. In
   `convergence.stop_reason`, `time_limit` and `cancelled` replace
   `runner_terminated`, and `run.failure.cause` can be either of the two. A job
-  whose log does not say which has `reason_not_recorded` and `unknown`.
+  whose log does not say which has `reason_not_recorded` and `unknown`. A failed
+  run whose input changed while it ran, or that was prepared with 4.5 or earlier,
+  has no numbers in `convergence.passes` and no `verdict`.
   [Result summary](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/result-summary.html#last-finished-pass)
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 

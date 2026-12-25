@@ -57,6 +57,10 @@ If a program of yours reads that file:
 - **Show `last_finished_pass`, if you like**: the numbers of the last pass
   finished by a run that did not complete. For such a run `physics` is `null`, as
   before.
+- **Expect no convergence numbers for some failed runs.** When an input changed while
+  the run ran, or the failed run was prepared with 4.5 or earlier, a declared
+  convergence has the `verdict` `null`, and each entry of `passes` has only its
+  `number`: the passes may be of another model than the one you prepared.
 
 A run folder prepared with 4.x does not keep its finished passes when its job
 reaches the time limit. Prepare the run again with 5.0.0 for that.

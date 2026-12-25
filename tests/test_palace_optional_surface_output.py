@@ -54,7 +54,7 @@ def _record(root: Path) -> dict:
         preflight_exit_code=0,
         solver_exit_code=0,
         tee_exit_code=0,
-        job_told_to_end=False,
+        script_told_to_end=False,
         diagnostic_after_the_fact=False,
         receipt_path="metadata/palace_returned_run_receipt.json",
     )

@@ -739,9 +739,10 @@ def test_another_handoff_is_refused(ended):
         read_unfinished_run(ended.root, expected_handoff_id="0" * 64)
 
 
-def test_passes_of_a_run_whose_input_changed_are_refused(tmp_path):
+@pytest.mark.parametrize("declare", [False, True])
+def test_passes_of_a_run_whose_input_changed_are_refused(tmp_path, declare):
     """The mesh changed while Palace ran, and the folder is read with the prepared mesh in it again."""
-    run = slurm_run(tmp_path)
+    run = slurm_run(tmp_path, declare=declare)
     mesh = run.root / MESH
     prepared_mesh = mesh.read_bytes()
     process = start_script(run)
@@ -753,7 +754,14 @@ def test_passes_of_a_run_whose_input_changed_are_refused(tmp_path):
         read(run)
     summary = summary_of(run, tmp_path)
     assert summary["last_finished_pass"] is None
-    assert MESH in summary["null_reasons"]["last_finished_pass"]
+    reason = summary["null_reasons"]["last_finished_pass"]
+    assert MESH in reason and MESH in summary["run"]["failure"]["explanation"]
+    convergence = summary["convergence"]
+    assert convergence["verdict"] == (None if declare else "not_declared")
+    assert (convergence.get("null_reasons", {}).get("verdict") == reason) == declare
+    assert [item["number"] for item in convergence["passes"]] == [1, 2]
+    for item in convergence["passes"]:
+        assert item["tracked"] is None and item["null_reasons"]["tracked"] == reason
 
 
 @pytest.mark.parametrize("recorded", [False, 0, "", {}, None])

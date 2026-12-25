@@ -100,9 +100,8 @@ def recorded_bytes(
         ValueError: its size or SHA-256 is another one.
     """
     require_receipt_file(root, relative)
-    content = confined_path(root, relative).read_bytes()
-    if may_have_grown:
-        content = content[: recorded.bytes]
+    with confined_path(root, relative).open("rb") as handle:
+        content = handle.read(recorded.bytes) if may_have_grown else handle.read()
     if FileHash(len(content), hashlib.sha256(content).hexdigest()) != recorded:
         raise ValueError(
             Declared(f"returned file {relative}", RETURNED_RUN_FOLDER).refusal(
