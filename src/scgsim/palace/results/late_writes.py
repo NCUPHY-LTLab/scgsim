@@ -8,6 +8,7 @@ a pass that it has finished from there into a folder of its own.  Everything els
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -26,11 +27,12 @@ def receipt_of_what_stayed(
 ) -> dict[str, Any] | None:
     """The receipt of the files that are still what it records, also where Palace has moved them since.
 
-    * A file of the top level that is now in ``iteration<k>/``, byte for byte, is recorded there too.
     * The top level is left out when one of its files is another one now: the next solve writes there.
-    * The ``palace.json`` of the last ``iteration<k>/`` is left out when it grew: Palace copies it there, and the
-      receipt has the part that was written.  The tables of a pass are moved whole, and no other folder is written to,
-      so any other file there that changed is refused where the receipt is checked.
+    * The pass that was there is recorded in its ``iteration<k>/``, when that has the recorded ``palace.json`` now, with
+      each file that is there byte for byte.
+    * The ``palace.json`` of an ``iteration<k>/`` is left out when the receipt has the first part of it only: Palace
+      copies it there.  The tables of a pass are moved whole, and nothing else is written to these folders, so any
+      other file there that changed is refused where the receipt is checked.
     """
     outputs = None if receipt is None else receipt.get("output_files")
     if (
@@ -41,7 +43,7 @@ def receipt_of_what_stayed(
     ):
         return receipt
     top_level = [entry for entry in outputs if _folder(entry) == OUTPUT_DIR]
-    left_out = _metadata_in_the_making(root, outputs)
+    left_out = [entry for entry in outputs if _was_half_copied(root, entry)]
     if not all(_is_as_recorded(root, entry) for entry in top_level):
         left_out.extend(top_level)
     kept = [entry for entry in outputs if entry not in left_out]
@@ -56,24 +58,20 @@ def _moved_since(
 ) -> list[dict[str, Any]]:
     """The records of the ``top_level`` files that Palace has moved into a pass's folder, with the path they have there.
 
-    The folder is that of the solve at the top level only when its ``palace.json`` is the one recorded, there or here.
-    Palace copies that file, so with nothing else in the folder the pass is still at the top level.
+    The folder is that of the pass at the top level only when it has the ``palace.json`` recorded there: a table alone
+    can be one of another solve.  Palace copies that file, so with nothing else in the folder the pass has not moved.
     """
-    moved: list[dict[str, Any]] = []
-    for folder in sorted((root / OUTPUT_DIR).glob(f"{ITERATION_PREFIX}*")):
-        new = [
-            there
-            for entry in top_level
-            if entry.get("present") is True
-            and (there := _in_folder(entry, folder.name))["path"] not in recorded
-            and _is_as_recorded(root, there)
+    present = [entry for entry in top_level if entry.get("present") is True]
+    for folder in (root / OUTPUT_DIR).glob(f"{ITERATION_PREFIX}*"):
+        there = [
+            entry
+            for entry in (_in_folder(entry, folder.name) for entry in present)
+            if _is_as_recorded(root, entry)
         ]
-        inside = f"{OUTPUT_DIR}/{folder.name}/"
-        known = {path for path in recorded if path.startswith(inside)}
-        known.update(entry["path"] for entry in new)
-        if inside + NATIVE_METADATA_NAME in known and len(known) > 1:
-            moved.extend(new)
-    return moved
+        metadata = f"{OUTPUT_DIR}/{folder.name}/{NATIVE_METADATA_NAME}"
+        if len(there) > 1 and any(entry["path"] == metadata for entry in there):
+            return [entry for entry in there if entry["path"] not in recorded]
+    return []
 
 
 def _in_folder(entry: dict[str, Any], name: str) -> dict[str, Any]:
@@ -81,24 +79,35 @@ def _in_folder(entry: dict[str, Any], name: str) -> dict[str, Any]:
     return {**entry, "path": f"{OUTPUT_DIR}/{name}/{PurePosixPath(entry['path']).name}"}
 
 
-def _metadata_in_the_making(
-    root: Path, outputs: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """The record of the ``palace.json`` of the last pass that has a folder, when it grew since."""
-    of_passes = {
-        int(number): entry
-        for entry in outputs
-        if (number := _pass_of_metadata(entry["path"])).isdigit()
-    }
-    last = [of_passes[max(of_passes)]] if of_passes else []
-    return [entry for entry in last if _grew(root, entry)]
+def _was_half_copied(root: Path, entry: dict[str, Any]) -> bool:
+    """Whether a record is of the first part of a pass's ``palace.json``, which has the rest of it by now.
+
+    A part of a JSON object is no JSON, so a file that was whole when it was recorded is never taken for one.
+    """
+    path, size = confined_path(root, entry["path"]), entry.get("bytes")
+    if (
+        path.name != NATIVE_METADATA_NAME
+        or _folder(entry) == OUTPUT_DIR
+        or not isinstance(size, int)
+        or not path.is_file()
+    ):
+        return False
+    with path.open("rb") as handle:
+        first, more = handle.read(size), handle.read(1)
+    recorded = FileHash(size, entry.get("sha256"))
+    return (
+        bool(more)
+        and FileHash(len(first), hashlib.sha256(first).hexdigest()) == recorded
+        and not _is_json(first)
+    )
 
 
-def _pass_of_metadata(path: str) -> str:
-    """The ``<k>`` of ``results/palace/iteration<k>/palace.json``; empty for another path."""
-    start, end = f"{OUTPUT_DIR}/{ITERATION_PREFIX}", f"/{NATIVE_METADATA_NAME}"
-    inside = path.startswith(start) and path.endswith(end)
-    return path.removeprefix(start).removesuffix(end) if inside else ""
+def _is_json(content: bytes) -> bool:
+    try:
+        json.loads(content)
+    except ValueError:
+        return False
+    return True
 
 
 def _names_a_file(entry: Any) -> bool:
@@ -113,17 +122,6 @@ def _is_as_recorded(root: Path, entry: dict[str, Any]) -> bool:
     """Whether a file still is what its record says, or still is not there."""
     observed = compute_hash_entry(confined_path(root, entry["path"]))
     return observed == FileHash(entry.get("bytes"), entry.get("sha256"))
-
-
-def _grew(root: Path, entry: dict[str, Any]) -> bool:
-    """Whether a file has more in it now, after exactly what its record says."""
-    path, size = confined_path(root, entry["path"]), entry.get("bytes")
-    if not isinstance(size, int) or not path.is_file():
-        return False
-    with path.open("rb") as handle:
-        recorded, more = handle.read(size), handle.read(1)
-    observed = FileHash(len(recorded), hashlib.sha256(recorded).hexdigest())
-    return bool(more) and observed == FileHash(size, entry.get("sha256"))
 
 
 __all__ = ["receipt_of_what_stayed"]

@@ -116,7 +116,14 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 這份收據不包含存下的場，因為場檔很多時，計算雜湊的時間會超過 Slurm 等待的時間。場檔留在資料夾裡，但 SCGSim 不讀取它們。
 
-如果你的 `launcher` 比 Palace 早結束，或 Palace 在別的節點上，Palace 在這之後可能還會寫一下檔案。先前的回合不會因此遺失：SCGSim 這時讀取有自己資料夾的回合，也就是 `results/palace/iteration<k>/`，並略過 `results/palace/` 最上層的那次求解。其他檔案都必須與收據的記錄相同，否則 SCGSim 會拒絕讀取這次執行；只有記錄檔可以變長。
+如果你的 `launcher` 比 Palace 早結束，或 Palace 在別的節點上，Palace 在這之後可能還會寫一下檔案。算完的回合不會因此遺失：
+
+- SCGSim 讀取有自己資料夾的回合，也就是 `results/palace/iteration<k>/`；`results/palace/` 最上層有檔案變動時，就略過那裡的求解。
+- 收據寫好之後，Palace 可能把算完的回合從最上層移進這種資料夾。檔案的大小和 SHA-256 與收據的記錄相同時，SCGSim 會從新的位置讀取。
+- 收據記錄某個回合的 `palace.json` 時，Palace 可能還在把它複製到那個資料夾。SCGSim 這時會略過這筆記錄，而不是拒絕讀取這次執行；完整的檔案和收據記錄的最上層檔案相同時，才會讀取這個回合。
+- 記錄檔可以變長。
+
+其他檔案都必須與收據的記錄相同，否則 SCGSim 會拒絕讀取這次執行。
 
 請不要讓 Slurm 在作業結束前先通知腳本，例如 `resources` 裡的 `"signal": "B:TERM@60"`，或 `sbatch --signal=B:TERM@60`。`prepare_handoff` 會拒絕前者，但看不到後者。腳本會把這個訊號當成作業要結束了，而 Slurm 在這兩種情況下寫進記錄檔的句子相同，所以之後 Palace 自己出錯，或作業到達時限，都會被讀成 `cancelled`。如果 Palace 結束加上寫收據需要更多時間，請改用 `"signal": "TERM@120"` 提早結束 Palace：Slurm 會結束 `srun` 啟動的步驟，腳本寫出收據，`stopped_by` 則是 Palace 的錯誤。
 

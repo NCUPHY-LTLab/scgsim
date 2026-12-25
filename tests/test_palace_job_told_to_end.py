@@ -5,6 +5,7 @@ The reading of such a run is in ``test_palace_unfinished_run``, whose jobs these
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -163,9 +164,6 @@ mv {table} iteration3/ && ln -s iteration3/{table} ."""
 """Palace has moved the first ``table`` of pass 3, in the order in which the folder gives them."""
 
 
-_OF_PASS_2 = ("iteration2/terminal-V.csv", "palace/terminal-V.csv")
-"""Where the receipt records a table of pass 2: its folder, and the link to it at the top level."""
-
 _RECORDER = "--execution-stage solver"
 _RUNNER = "run_palace_until_converged.py"
 
@@ -242,6 +240,32 @@ def test_the_report_does_not_choose_a_pass_that_was_being_moved(
     assert summary["convergence"]["passes"][2]["mesh_elements"] is not None
 
 
+def test_the_report_checks_no_pass_that_it_could_not_collect(tmp_path):
+    """The matrix of pass 2 can be read, but its error indicators have no row."""
+    run = slurm_run(tmp_path, declare=True, refine_s=None)
+    indicators = tmp_path / "solve/pass2/error-indicators.csv"
+    indicators.write_text(indicators.read_text().splitlines()[0] + "\n")
+    ended_in_solve_3(run, tmp_path, alone=False)
+    report = inspect_run_trustworthiness(run.root)
+    assert report.selection.selected_pass_index == 0
+    assert [item.number for item in report.convergence.passes] == [1]
+
+
+def _record(run: SimpleNamespace, name: str, content: bytes | None) -> None:
+    """Let the receipt have ``content`` for the output file ``name``, or no record of it."""
+
+    def change(receipt: dict) -> None:
+        path = f"{OUTPUT_DIR}/{name}"
+        entry = next(item for item in receipt["output_files"] if item["path"] == path)
+        if content is None:
+            receipt["output_files"].remove(entry)
+        else:
+            digest = hashlib.sha256(content).hexdigest()
+            entry.update(bytes=len(content), sha256=digest)
+
+    rewrite_json(run.root / RETURNED_RECEIPT, change)
+
+
 def _palace_moves_pass_3(run: SimpleNamespace, tmp_path: Path) -> None:
     """Palace moves pass 3 into its own folder, and the next solve has written its first table."""
     subprocess.run(["bash", "-c", _PASS_3_IS_MOVED], cwd=run.root, check=True)
@@ -281,18 +305,47 @@ def test_a_pass_that_palace_moved_after_the_receipt_is_read_where_it_is_now(
     assert inspect_run_trustworthiness(run.root).selection.selected_pass_index == 1
 
 
-def test_the_metadata_of_a_pass_may_only_have_grown_since_the_receipt(tmp_path):
-    """Palace copies it into the last folder; what the receipt has of it has to be there still."""
+def test_only_metadata_that_was_half_copied_may_be_longer_than_the_receipt_says(
+    tmp_path,
+):
+    """Palace copies it into the folder of the pass; a copy that was whole, or has another beginning, is refused."""
     run = slurm_run(tmp_path, refine_s=None)
     ended_in_solve_3(run, tmp_path, alone=False)
     for number in (1, 2):
         metadata = run.root / OUTPUT_DIR / f"iteration{number}/palace.json"
         whole = metadata.read_bytes()
-        metadata.write_bytes(whole.replace(b"1", b"2", 1) + b"\n")
-        with pytest.raises(ValueError, match="output hash: mismatch"):
-            read(run)
+        for changed in (whole + b"\n", whole.replace(b"1", b"2", 1) + b"\n"):
+            metadata.write_bytes(changed)
+            with pytest.raises(ValueError, match="output hash: mismatch"):
+                read(run)
         metadata.write_bytes(whole)
     assert read(run).finished_passes == (1, 2)
+
+
+def test_a_half_copied_metadata_file_before_the_last_pass_costs_that_pass_only(
+    tmp_path,
+):
+    """The recorder read the copy of pass 1 too early, and listed the files again when pass 2 had its folder."""
+    run = slurm_run(tmp_path, refine_s=None)
+    ended_in_solve_3(run, tmp_path, alone=False)
+    begun = (run.root / OUTPUT_DIR / "iteration1/palace.json").read_bytes()[:100]
+    _record(run, "iteration1/palace.json", begun)
+    assert read(run).finished_passes == (2,)
+    assert summary_of(run, tmp_path)["last_finished_pass"]["number"] == 2
+    assert inspect_run_trustworthiness(run.root).selection.selected_pass_index == 1
+
+
+def test_a_table_of_the_next_solve_is_not_taken_for_one_that_was_moved(tmp_path):
+    """The run did not return the matrix of pass 2; that of pass 3, recorded at the top level, lay in its folder."""
+    run = slurm_run(tmp_path, refine_s=None)
+    tables = tmp_path / "solve" / "pass3"
+    ended_in_solve_3(run, tmp_path, alone=False, next_tables=str(tables))
+    lost = "iteration2/terminal-C.csv"
+    _record(run, lost, None)
+    shutil.copy(tables / "terminal-C.csv", run.root / OUTPUT_DIR / lost)
+    assert read(run).finished_passes == (1,)
+    assert summary_of(run, tmp_path)["last_finished_pass"]["number"] == 1
+    assert inspect_run_trustworthiness(run.root).selection.selected_pass_index == 0
 
 
 def test_the_next_solve_that_starts_while_the_receipt_is_written_is_not_taken_for_the_pass(
@@ -344,7 +397,7 @@ def test_a_killed_job_shows_the_pass_that_was_being_moved_as_before(tmp_path):
 
 
 @pytest.mark.parametrize("alone", [False, True])
-@pytest.mark.parametrize("lost", [_OF_PASS_2, "terminal-V.csv"])
+@pytest.mark.parametrize("lost", ["iteration2/terminal-V.csv", "terminal-V.csv"])
 @pytest.mark.parametrize("declare", [False, True])
 def test_the_report_does_not_choose_a_pass_with_a_table_that_was_not_recorded(
     tmp_path, declare, lost, alone

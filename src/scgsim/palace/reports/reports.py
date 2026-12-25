@@ -442,7 +442,7 @@ class _FoundPasses:
             )
             whole = _up_to_the_last_whole_one(root, run, passes)
             shown = whole or passes
-            last = shown[-1].pass_number if len(shown) < len(passes) else None
+            last = whole[-1].pass_number if whole else None
             return cls(
                 replace(
                     collected,

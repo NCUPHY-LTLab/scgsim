@@ -214,10 +214,22 @@ That receipt leaves out the saved fields, since many fields take longer to hash
 than Slurm waits. They stay in the folder, and SCGSim does not read them.
 
 Palace may still write for a moment after that, when your launcher ended before it
-or on another node. The passes before are not lost: SCGSim then reads the passes
-in folders of their own, `results/palace/iteration<k>/`, and leaves out the solve
-at the top level of `results/palace/`. Any other file has to be as the receipt
-records it, or SCGSim refuses to read the run; only the log may have become longer.
+or on another node. The finished passes are not lost:
+
+- SCGSim reads the passes in folders of their own, `results/palace/iteration<k>/`,
+  and leaves out the solve at the top level of `results/palace/` when a file there
+  has changed.
+- Palace may have moved a finished pass from the top level into such a folder after
+  the receipt was written. SCGSim reads it there when its files have the size and
+  the SHA-256 that the receipt records.
+- The receipt may have recorded a pass's `palace.json` while Palace was copying it
+  into that folder. SCGSim then leaves out that record in place of refusing the run,
+  and reads the pass only when the whole file is the one the receipt records at the
+  top level.
+- The log may have become longer.
+
+Any other file has to be as the receipt records it, or SCGSim refuses to read the
+run.
 
 Do not have Slurm signal the script before the end of the job, as
 `"signal": "B:TERM@60"` in `resources` or `sbatch --signal=B:TERM@60` does.
