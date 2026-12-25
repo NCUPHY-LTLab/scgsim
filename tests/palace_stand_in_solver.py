@@ -61,6 +61,13 @@ RANK = "import os, signal, time\n" + (
 ) + "launcher = os.getppid()\nwhile os.getppid() == launcher:\n    time.sleep(0.05)\ntime.sleep(0.3)\n"
 
 
+def pause(seconds):
+    # Python notices a signal that comes just before a sleep starts only when the sleep is over, so no sleep is long.
+    end = time.monotonic() + seconds
+    while (left := end - time.monotonic()) > 0:
+        time.sleep(min(left, 0.05))
+
+
 def main(arguments):
     arguments = [a for a in arguments if a != "-serial"]
     if arguments[:1] == ["--version"]:
@@ -111,7 +118,7 @@ def main(arguments):
                     (results / name).write_text(header + "\n")
         # What Palace prints during the solve, a Driven sweep's adaptive sampling say, before the solve ends.
         print(entry.get("log", ""), end="", flush=True)
-        time.sleep(entry["solve_s"])
+        pause(entry["solve_s"])
         source = Path(entry["tables"])
         for table in sorted(source.glob("*.csv")):
             target = results / table.name
@@ -133,7 +140,7 @@ def main(arguments):
             if SCHEDULE["ends_itself_on_decision"]:
                 while not Path("metadata/palace_convergence_decision.json").exists():
                     time.sleep(0.01)
-            time.sleep(SCHEDULE["finish_s"])
+            pause(SCHEDULE["finish_s"])
             break
         print(f"Adaptive mesh refinement (AMR) iteration {number}:", flush=True)
         if not SCHEDULE.get("keep_iterations", True):
@@ -151,7 +158,7 @@ def main(arguments):
         metadata = json.loads((results / "palace.json").read_text())
         metadata["Problem"]["DegreesOfFreedom"] *= 4
         (results / "palace.json").write_text(json.dumps(metadata))
-        time.sleep(entry["refine_s"])
+        pause(entry["refine_s"])
     rank.terminate()
     rank.wait()
     return 0

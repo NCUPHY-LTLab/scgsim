@@ -29,6 +29,7 @@ from palace_convergence_support import (
     write_electrostatic_pass,
 )
 from palace_stand_in_solver import (
+    alive,
     end_left_over,
     runner_processes,
     write_stand_in,
@@ -271,6 +272,15 @@ def finish_script(
     """Wait for the run script; whatever the test saw, leave none of the run's processes behind."""
     try:
         process.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired as error:
+        pids = json.loads(run.pids_path.read_text()) if run.pids_path.is_file() else {}
+        left = [name for name, pid in pids.items() if alive(pid)]
+        log = run.root / log_name(run)
+        text = (
+            log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+        )
+        error.add_note(f"still running: {left}; the end of the log:\n{text[-600:]}")
+        raise
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
