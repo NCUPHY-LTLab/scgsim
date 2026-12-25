@@ -64,12 +64,20 @@ def read_recorded_passes(
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         copy = Path(temporary)
         _copy_recorded_tables(root, copy, receipt["output_files"])
+        check = check_passes(plan, copy)
+        check_recorded_passes(root, receipt, check, copy)
+        returned = returned_passes(copy / OUTPUT_DIR)
+        if receipt.get("status") == "failed" and any(
+            folder.identity_problem is not None for folder in returned.passes
+        ):
+            # The run ended when Palace had written the tables of the next solve and not yet its palace.json, so the
+            # top level seems to be the pass before, which is in its own folder.
+            for table in (copy / OUTPUT_DIR).glob("*.csv"):
+                table.unlink()
+            returned = returned_passes(copy / OUTPUT_DIR)
         collected = collect_amr_passes(
             copy, problem, None, None, mode_count=configured_mode_count(config)
         )
-        returned = returned_passes(copy / OUTPUT_DIR)
-        check = check_passes(plan, copy)
-        check_recorded_passes(root, receipt, check, copy)
         return RecordedPasses(
             folders=tuple(
                 replace(folder, path=root / folder.path.relative_to(copy))

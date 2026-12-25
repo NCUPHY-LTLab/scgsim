@@ -27,7 +27,9 @@ no signal on, as Palace's own ``palace`` wrapper does with ``prterun`` (issue 24
 Palace): a signal to the solver's first process then reaches the wrapper only.  A schedule (JSON beside the
 script) sets the pass tables, the pauses, a failure after a pass, and whether it ignores SIGTERM.  A test can add
 ``version``, what it prints as its version, and ``keep_iterations`` false, to keep the last pass only, as Palace does
-with ``SaveAdaptIterations`` false, ``finishes_anyway``, to go on after SIGTERM until its solves are done, and ``cut_short``, the files of the results folder that SIGTERM leaves half written.
+with ``SaveAdaptIterations`` false, ``finishes_anyway``, to go on after SIGTERM until its solves are done, ``cut_short``, the files of the results folder that SIGTERM leaves half written,
+``next_tables``, the folder of the solve whose tables SIGTERM finds written at the top level without their
+``palace.json``, and ``told_to_end_exit``, what it exits with then, as a launcher of the user's own may exit with 0.
 It writes
 the ids of itself, the runner, its rank and its wrapper to ``pids`` in the schedule, so a test can check that
 none of them is left.
@@ -85,11 +87,17 @@ def main(arguments):
             time.sleep(SCHEDULE["shutdown_s"])
             rank.terminate()
             rank.wait()
+            if SCHEDULE.get("next_tables"):
+                # Every table of the next solve is written, and palace.json is still that of the pass before.
+                for table in sorted(Path(SCHEDULE["next_tables"]).glob("*.csv")):
+                    target = Path("results/palace", table.name)
+                    target.unlink()
+                    shutil.copyfile(table, target)
             for name in SCHEDULE.get("cut_short", []):
                 record = Path("results/palace", name)
                 record.write_bytes(record.read_bytes()[:40])
             Path(SCHEDULE["pids"]).with_name("launcher_ended").write_text(repr(time.time()))
-            os._exit(1)
+            os._exit(SCHEDULE.get("told_to_end_exit", 1))
         signal.signal(signal.SIGTERM, stop)
     results = Path("results/palace")
     passes = SCHEDULE["passes"]

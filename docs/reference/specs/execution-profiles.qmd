@@ -99,7 +99,8 @@ the handoff ID. A value is text or a number and is written as you give it:
 `sbatch` needs quotes around one with a space, such as
 `"chdir": "'/scratch/my run'"`. `launcher`, `command_style`, `threads` and
 `processes` are the script's own, and `output`, `error` and `open_mode` stay
-bound to the run's log.
+bound to the run's log. A `signal` with `B:` is refused
+([why](#ended-early)).
 
 Submit the script with `sbatch`. `srun` is the launcher, so the Slurm profiles
 take the Palace binary and `command_style="binary"`; the wrapper is refused
@@ -204,6 +205,15 @@ Palace finished
 
 That receipt leaves out the saved fields, since many fields take longer to hash
 than Slurm waits. They stay in the folder, and SCGSim does not read them.
+
+Do not have Slurm signal the script before the end of the job, as
+`"signal": "B:TERM@60"` in `resources` or `sbatch --signal=B:TERM@60` does.
+`prepare_handoff` refuses the first and cannot see the second. The script takes
+the signal for the end of the job, and Slurm writes the same line into the log for
+both, so a later error of Palace would read as `cancelled`, and so would the time
+limit. If Palace and the receipt need more time than the wait, end Palace earlier
+instead, with `"signal": "TERM@120"`: Slurm then ends the step that `srun` started,
+the script writes the receipt, and `stopped_by` is Palace's error.
 
 No receipt is written when:
 

@@ -18,8 +18,8 @@ heading decides which number of the version rises:
 
 ## 5.0.0
 
-Your code, and the models, run folders and results of 4.x, keep working. Only a
-program that reads the result summary file has to change.
+Your code, and the models, run folders and results of 4.x, keep working, except
+for one Slurm setting. A program that reads the result summary file has to change.
 [Upgrade SCGSim](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/guides/upgrade.html#to-5-0-0)
 
 ### Breaking
@@ -31,6 +31,13 @@ program that reads the result summary file has to change.
   `convergence.stop_reason`, `time_limit` and `cancelled` replace
   `runner_terminated`, and `run.failure.cause` can be either of the two.
   [Result summary](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/result-summary.html#last-finished-pass)
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+
+- Palace: `prepare_handoff` refuses a `signal` with `B:` in `resources`, such as
+  `"B:TERM@60"`, also for an input package. It goes to the run script, which it
+  ended in 4.x, and the job with it, without a receipt. Leave it out: the script
+  now writes the receipt when Slurm ends the job.
+  [When a job reaches its time limit](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#ended-early)
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 
 ### Added
@@ -67,6 +74,13 @@ program that reads the result summary file has to change.
 
 - Palace: a run with a declared convergence that finished its last solve just as
   it was told to end is a completed run. It was recorded as failed.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a run whose launcher exits with 0 although Palace was ended while it
+  refined is a failed run. Its receipt said `completed`, and
+  `resolve_palace_result` refused the folder.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a folder that is run again no longer keeps the record of the fields an
+  earlier run saved. A failed run could name it as its own.
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - Palace: when Slurm starts a job again, it goes on in the same log. What an
   earlier run of the job wrote there, such as an out-of-memory report or the

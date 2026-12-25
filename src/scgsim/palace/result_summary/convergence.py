@@ -64,11 +64,10 @@ _SI_UNITS = {
 
 
 def summary_convergence(
-    run: ResolvedRunData | UnfinishedRunData,
+    run: ResolvedRunData | UnfinishedRunData, returned: RecordedPasses | None
 ) -> SummaryConvergence:
-    """The declared convergence of ``run`` with its passes; a run that declared none has its passes' sizes only."""
+    """The declared convergence of ``run`` with its ``returned`` passes; without a declaration, their sizes only."""
     end, plan = run.solver_end, _declared_plan(run)
-    returned = _returned_passes(run, plan)
     # Without a declared convergence there is nothing to check, whatever became of the run.
     check = ConvergenceCheck.not_declared() if plan is None else None
     if returned is not None:
@@ -192,10 +191,8 @@ def _threshold_factor(criterion: PlannedCriterion) -> float:
 # ---- The passes -------------------------------------------------------------------------------------------
 
 
-def _returned_passes(
-    run: ResolvedRunData | UnfinishedRunData, plan: ConvergencePlan | None
-) -> RecordedPasses | None:
-    """The passes the run returned with the check of ``plan``; None for a run without a receipt to vouch for them."""
+def passes_of(run: ResolvedRunData | UnfinishedRunData) -> RecordedPasses | None:
+    """The passes the run returned, with the check of its declared convergence; None without a receipt to vouch for them."""
     if isinstance(run, ResolvedRunData):
         records, receipt = run.provenance, run.provenance.returned_receipt
     else:
@@ -207,7 +204,7 @@ def _returned_passes(
         records.handoff_metadata["problem"],
         records.config,
         receipt,
-        plan,
+        _declared_plan(run),
     )
 
 

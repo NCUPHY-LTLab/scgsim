@@ -10,6 +10,7 @@ from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONVERGENCE_DECISION,
     CONVERGENCE_RUNNER,
+    FIELD_MANIFEST,
     HANDOFF_METADATA,
     INDEX_MAP,
     LOGS_DIR,
@@ -387,6 +388,7 @@ def _cleanup_lines(
         *([CONVERGENCE_DECISION] if convergence_declared else []),
         *([NODE_CHECK_RECORD] if node_check else []),
         RUNTIME_COMPATIBILITY,
+        FIELD_MANIFEST,
         *([solver_log("*")] if profile == "direct-local" else []),
     ]
     folders = [*([NODE_CHECK_PROBES] if node_check else []), OUTPUT_DIR]

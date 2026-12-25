@@ -19,7 +19,9 @@ aliases:
 
 ## 5.0.0 {#to-5-0-0}
 
-為 4.x 寫的程式不必修改；用 4.x 準備或存下的模型、執行資料夾與結果，5.0.0 都能讀取。改變的只有一項，而且只影響 SCGSim 以外的程式：`write_summary()` 與 `write_result_summary()` 寫出的 JSON 檔，也就是[結果摘要](../reference/specs/result-summary.qmd)。
+為 4.x 寫的程式不必修改，只有一個例外；用 4.x 準備或存下的模型、執行資料夾與結果，5.0.0 都能讀取。例外是 `resources` 裡含有 `B:` 的 `signal`，例如 `"B:TERM@60"`，現在會被拒絕。請把它拿掉，因為 Slurm 結束作業時，執行腳本現在會自己寫出收據（[原因](../reference/specs/execution-profiles.qmd#ended-early)）。
+
+SCGSim 以外的程式，只受一項改變影響：`write_summary()` 與 `write_result_summary()` 寫出的 JSON 檔，也就是[結果摘要](../reference/specs/result-summary.qmd)。
 
 如果你有程式讀取這個檔案：
 

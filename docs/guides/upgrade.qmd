@@ -31,9 +31,13 @@ of every version.
 
 ## 5.0.0 {#to-5-0-0}
 
-Code written for 4.x runs unchanged, and 5.0.0 reads the models, run folders and
-results you prepared or saved with 4.x. One thing changes, for a program outside
-SCGSim: the
+Code written for 4.x runs unchanged, with one exception, and 5.0.0 reads the
+models, run folders and results you prepared or saved with 4.x. The exception is
+`resources` with a `signal` that has `B:`, such as `"B:TERM@60"`, which is refused:
+leave it out, because the run script now writes its receipt when Slurm ends the job
+([why](../reference/specs/execution-profiles.qmd#ended-early)).
+
+One thing changes for a program outside SCGSim: the
 [result summary](../reference/specs/result-summary.qmd), the JSON file that
 `write_summary()` and `write_result_summary()` write.
 

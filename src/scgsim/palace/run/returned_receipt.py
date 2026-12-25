@@ -37,6 +37,7 @@ from typing import Any, Literal, get_args
 from scgsim.contracts.palace_convergence import (
     ConvergenceDecision,
     completed_stop_problem,
+    last_solve_state,
 )
 from scgsim.contracts.palace_field_manifest import (
     field_manifest,
@@ -258,6 +259,11 @@ class _ReturnRequest:
         """Whether the solver ran: the preflight passed and the script reached the solve."""
         return self.execution_stage == "solver"
 
+    @property
+    def may_be_cut_short(self) -> bool:
+        """Whether Palace may have been ended while it wrote a file, whatever its launcher exited with."""
+        return self.solver_exit_code != 0 or self.job_told_to_end
+
 
 @dataclass(frozen=True)
 class _Handoff:
@@ -421,12 +427,7 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     runtime_compatibility = _runtime_compatibility(root, compatibility_schema)
     config = read_json(root / CONFIG)
     ended = _how_it_ended(request, handoff)
-    # Hashing many fields takes longer than Slurm waits for a job it told to end, so then only a run that can be
-    # complete has them read.
-    cut_short = ended.told_to_end or (
-        request.job_told_to_end and ended.ending == "stop_escalated"
-    )
-    if writes_paraview_fields(config) and not cut_short:
+    if _records_fields(request, config, ended):
         _write_field_manifest(request, handoff)
     changed_inputs = _changed_inputs(root, handoff.input_hashes)
     output_files = [
@@ -534,6 +535,18 @@ def _node_check_setting(metadata: dict[str, Any]) -> NodeCheckSetting:
     return {"enabled": enabled, "decided_by": decided_by, "slowdown_limit": limit}
 
 
+def _records_fields(
+    request: _ReturnRequest, config: dict[str, Any], ended: _Ended
+) -> bool:
+    """Whether the receipt records the saved fields: hashing many takes longer than Slurm waits for a job it told to
+    end, so then only a run that can be complete has them recorded.
+    """
+    cut_short = ended.told_to_end or (
+        request.job_told_to_end and ended.ending == "stop_escalated"
+    )
+    return writes_paraview_fields(config) and not cut_short
+
+
 def _write_field_manifest(request: _ReturnRequest, handoff: _Handoff) -> None:
     """Write the manifest of the ParaView files in the output folder and in each ``iteration<N>`` folder."""
     root = request.root
@@ -587,7 +600,7 @@ def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
     """The solver's ending: the runner's decision for a declared run, and whether the whole job was told to end.
 
     Slurm tells the solver to end as it tells the script and the runner, so the solver may have ended before the
-    runner could end it.  A solver that exits 0 had solved everything, also when the job was told to end just then.
+    runner could end it.  A solver can also have solved everything just then: it exits 0, and its last solve is there.
     """
     sealed = next(
         (
@@ -599,8 +612,11 @@ def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
     )
     if not request.solver_invoked:
         return _Ended("not_started", declared=sealed is not None)
-    cut_short = request.job_told_to_end and request.solver_exit_code != 0
-    without_a_stop: RunEnding = "job_terminated" if cut_short else "solver_ended"
+    ended_by_itself = not request.job_told_to_end or (
+        request.solver_exit_code == 0
+        and last_solve_state(request.root / OUTPUT_DIR) == "there"
+    )
+    without_a_stop: RunEnding = "solver_ended" if ended_by_itself else "job_terminated"
     if sealed is None:
         return _Ended(without_a_stop, declared=False)
     try:
@@ -655,7 +671,7 @@ def _solver_identity(request: _ReturnRequest) -> dict[str, Any] | None:
     if not palace_json_path.is_file():
         return {}
     payload = _read_native_metadata(
-        palace_json_path, may_be_cut_short=request.solver_exit_code != 0
+        palace_json_path, may_be_cut_short=request.may_be_cut_short
     )
     if payload is None:
         return None
@@ -741,7 +757,7 @@ def _output_paths(
     are recorded when present, and for a stop at convergence the tables of the last pass recorded are
     required instead.  The problem's optional tables, which only some Palace builds write, are recorded where
     they are present and never required.  A config that saves fields requires the field manifest, which stands
-    for the field files: they are recorded there, not here.
+    for the field files: they are recorded there, not here, and not at all for a run cut short (``_records_fields``).
     """
     families = _written_families(handoff.problem, config)
     result_folder = ended.required_result_folder()
@@ -769,13 +785,13 @@ def _output_paths(
             else []
         ),
         *([RUNTIME_COMPATIBILITY] if compatibility_schema is not None else []),
-        *([FIELD_MANIFEST] if writes_paraview_fields(config) else []),
+        *([FIELD_MANIFEST] if _records_fields(request, config, ended) else []),
         *node_check_outputs(handoff.metadata),
     ]
     if collects_adapted_meshes(handoff.metadata.get("palace_identity")):
         paths.extend(
             adapted_mesh_output_paths(
-                request.root, config, may_be_cut_short=request.solver_exit_code != 0
+                request.root, config, may_be_cut_short=request.may_be_cut_short
             )
         )
     return list(dict.fromkeys(paths))
@@ -928,7 +944,8 @@ def _status(
 ) -> ReceiptStatus:
     """Completed when the inputs match, the outputs are present, the dry run passed and the solver ended well.
 
-    The solver ended well in one of two ways.  ``solver_ended``: every exit code is 0, as for every run.
+    The solver ended well in one of two ways.  ``solver_ended``: every exit code is 0, as for every run, and the
+    files do not show that Palace was ended while it refined or solved again.
     ``stopped_at_convergence``: the runner's decision records a completed stop and the script's exit code is
     the solver's own, whatever the stop gave.  The output capture must have exited 0 in both.  Everything else
     is ``failed``.
@@ -946,7 +963,11 @@ def _status(
     ):
         return "failed"
     if ended.ending == "solver_ended":
-        ended_well = request.exit_code == 0 and request.solver_exit_code == 0
+        ended_well = (
+            request.exit_code == 0
+            and request.solver_exit_code == 0
+            and last_solve_state(request.root / OUTPUT_DIR) != "under_way"
+        )
     else:
         ended_well = (
             ended.ending == "stopped_at_convergence"

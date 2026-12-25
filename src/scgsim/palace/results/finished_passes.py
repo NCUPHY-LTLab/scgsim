@@ -9,6 +9,7 @@ well and the run failed afterwards.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -59,14 +60,35 @@ def read_finished_passes(run: UnfinishedRunData) -> tuple[FinishedPass, ...]:
     returned = read_recorded_passes(
         run.run_dir, prepared.problem, prepared.config, receipt, run.convergence_plan
     )
-    if not returned.folders:
-        return ()
+    return tuple(_finished(run, receipt, returned, returned.folders))
+
+
+def last_finished_pass(
+    run: UnfinishedRunData, receipt: dict[str, Any], returned: RecordedPasses
+) -> FinishedPass | None:
+    """The last finished pass of ``run`` among its ``returned`` passes, None without one; no pass before it is read.
+
+    That the ``receipt`` says that every input stayed as it was prepared is the caller's to check (``inputs_problem``).
+    """
+    return next(_finished(run, receipt, returned, returned.folders[::-1]), None)
+
+
+def _finished(
+    run: UnfinishedRunData,
+    receipt: dict[str, Any],
+    returned: RecordedPasses,
+    folders: tuple[PassFolder, ...],
+) -> Iterator[FinishedPass]:
+    """Those of ``folders`` that hold a finished pass, each read when it is asked for."""
+    if not folders:
+        return
+    prepared = run.prepared
     records = with_receipt(prepared, receipt)
     check_index_and_config(records, route=prepared.route, problem=prepared.problem)
-    finished = (
-        _finished_pass(run, records, returned, folder) for folder in returned.folders
-    )
-    return tuple(item for item in finished if item is not None)
+    for folder in folders:
+        finished = _finished_pass(run, records, returned, folder)
+        if finished is not None:
+            yield finished
 
 
 def inputs_problem(receipt: dict[str, Any]) -> str | None:
@@ -121,11 +143,22 @@ def _finished_pass(
 
 
 def _palace_ended_well(run: UnfinishedRunData) -> bool:
-    return run.failure is not None and run.failure.solver_exit_code == 0
+    """Whether Palace ended by itself without an error; a launcher that was told to end can exit with 0 too."""
+    ended_by_itself = run.solver_end.ending == "solver_ended"
+    return (
+        ended_by_itself
+        and run.failure is not None
+        and run.failure.solver_exit_code == 0
+    )
 
 
 def _relative(root: Path, path: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
-__all__ = ["FinishedPass", "inputs_problem", "read_finished_passes"]
+__all__ = [
+    "FinishedPass",
+    "inputs_problem",
+    "last_finished_pass",
+    "read_finished_passes",
+]

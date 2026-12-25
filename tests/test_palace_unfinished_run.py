@@ -77,6 +77,18 @@ def slurm_run(tmp_path: Path, **options) -> SimpleNamespace:
     )
 
 
+def schedule_change(tmp_path: Path, **changes) -> None:
+    """Change what the stand-in Palace of ``tmp_path`` does; ``slow_after=2`` makes it refine for long after pass 2."""
+    slow_after = changes.pop("slow_after", None)
+
+    def change(schedule: dict) -> None:
+        schedule.update(changes)
+        if slow_after is not None:
+            schedule["passes"][slow_after - 1]["refine_s"] = LONG_S
+
+    rewrite_json(tmp_path / "bin" / "palace.json", change)
+
+
 def slurm_ends(run: SimpleNamespace, process: subprocess.Popen, *lines: str) -> int:
     """End the job as Slurm does, once its second pass is there; return the script's exit code."""
     pids = read_pids(run.pids_path)
@@ -325,10 +337,7 @@ def test_a_record_palace_was_writing_does_not_cost_the_passes_before(
     """``palace.json`` is half written, and with ``save_adapt_mesh`` it is also read for the mesh it declares."""
     run = slurm_run(tmp_path, save_adapt_mesh=True, declare=declare)
     assert read_json(run.root / CONFIG)["Model"]["Refinement"]["SaveAdaptMesh"] is True
-    rewrite_json(
-        tmp_path / "bin" / "palace.json",
-        lambda schedule: schedule.update(cut_short=cut_short),
-    )
+    schedule_change(tmp_path, cut_short=cut_short)
     ended_by_slurm(run, TIME_LIMIT)
     assert read_json(run.root / RETURNED_RECEIPT)["solver_identity"] == {}
     unfinished = read(run)
@@ -352,9 +361,68 @@ def test_the_saved_fields_are_not_read_in_the_time_slurm_leaves(tmp_path):
         entry["path"]: entry
         for entry in read_json(run.root / RETURNED_RECEIPT)["output_files"]
     }
-    assert outputs[FIELD_MANIFEST]["present"] is False
+    assert FIELD_MANIFEST not in outputs
     assert not (run.root / FIELD_MANIFEST).exists()
     assert read(run).finished_passes == (1, 2)
+
+
+def test_the_fields_of_an_earlier_run_are_not_this_runs(tmp_path):
+    """A complete run saved fields; the folder's next run is cancelled, and nothing of the first is recorded."""
+    run = slurm_run(tmp_path, save_fields=2, values=NEVER_SETTLES, refine_s=[0.05] * 6)
+    assert run_script(run) == 0
+    assert (run.root / FIELD_MANIFEST).exists()
+    run.pids_path.unlink()
+    schedule_change(tmp_path, slow_after=2)
+    ended_by_slurm(run, CANCELLED)
+    receipt = read_json(run.root / RETURNED_RECEIPT)
+    assert FIELD_MANIFEST not in {entry["path"] for entry in receipt["output_files"]}
+    assert not (run.root / FIELD_MANIFEST).exists()
+    assert (read(run).finished_passes, read(run).stopped_by) == ((1, 2), "cancelled")
+
+
+@pytest.mark.parametrize("declare", [False, True])
+@pytest.mark.parametrize("exit_code", [0, 1])
+@pytest.mark.parametrize("next_tables", [False, True])
+def test_the_last_finished_pass_survives_the_solve_after_it(
+    tmp_path, declare, exit_code, next_tables
+):
+    """Palace refines after pass 2, or has written the tables of pass 3 and not yet its ``palace.json``.
+
+    Whatever its launcher exits with when it is told to end, the run is not complete and pass 2 is finished.
+    """
+    run = slurm_run(tmp_path, declare=declare)
+    tables = str(tmp_path / "solve" / "pass3") if next_tables else None
+    schedule_change(tmp_path, next_tables=tables, told_to_end_exit=exit_code)
+    ended_by_slurm(run, TIME_LIMIT)
+    top_level = run.root / OUTPUT_DIR / "terminal-C.csv"
+    assert top_level.is_symlink() is not next_tables
+    unfinished = read(run)
+    assert unfinished.finished_passes == (1, 2)
+    assert unfinished.stopped_by == "time_limit"
+    es = unfinished.electrostatic_result(palace_iteration=2)
+    assert es.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[1][0] * 1e-15)
+    summary = summary_of(run, tmp_path)
+    assert_last_finished(summary, 2, "time_limit")
+    assert [item["number"] for item in summary["convergence"]["passes"]] == [1, 2]
+    assert summary["convergence"]["passes"][1]["mesh_elements"]
+
+
+@pytest.mark.parametrize("next_tables", [False, True])
+def test_a_solver_ended_alone_with_exit_code_0_is_not_complete(tmp_path, next_tables):
+    """Only Palace's step was told to end, so the script knows of nothing; the files show it."""
+    run = slurm_run(tmp_path)
+    tables = str(tmp_path / "solve" / "pass3") if next_tables else None
+    schedule_change(tmp_path, next_tables=tables, told_to_end_exit=0)
+    process = start_script(run)
+    pids = read_pids(run.pids_path)
+    wait_for(run.root / OUTPUT_DIR / "iteration2/palace.json")
+    os.kill(pids["solver"], signal.SIGTERM)
+    assert finish_script(run, process) != 0
+    assert read_json(run.root / RETURNED_RECEIPT)["status"] == "failed"
+    assert (read(run).finished_passes, read(run).stopped_by) == ((1, 2), "unknown")
+    summary = summary_of(run, tmp_path)
+    assert summary["convergence"]["stop_reason"] == "run_failed"
+    assert summary["last_finished_pass"]["number"] == 2
 
 
 @pytest.mark.parametrize("declare", [False, True])
@@ -368,10 +436,7 @@ def test_a_palace_that_finishes_although_the_job_was_told_to_end_is_complete(
         values=NEVER_SETTLES,
         refine_s=[0.05, 0.5, 0.05, 0.05, 0.05, 0.05],
     )
-    rewrite_json(
-        tmp_path / "bin" / "palace.json",
-        lambda schedule: schedule.update(finishes_anyway=True),
-    )
+    schedule_change(tmp_path, finishes_anyway=True)
     process = start_script(run)
     pids = read_pids(run.pids_path)
     wait_for(run.root / OUTPUT_DIR / "iteration2")
@@ -408,6 +473,26 @@ def test_a_second_sigterm_does_not_end_the_recorder(tmp_path):
 
 
 # ---- What the script does with SIGTERM otherwise --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("signal_option", ["B:TERM@60", "RB:15@120", "'b:USR1'"])
+def test_a_signal_to_the_script_before_the_end_is_refused(tmp_path, signal_option):
+    """Slurm's line in the log is the same for it as for ``scancel``, so a later failure would read as cancelled."""
+    run = slurm_run(tmp_path)
+    prepare = {
+        "profile": "slurm-single-node",
+        "executable": "palace",
+        "node_check": False,
+    }
+    resources = {"ntasks": 1, "cpus_per_task": 1, "nodes": 1}
+    with pytest.raises(ValueError, match="resources.signal: must not have B:"):
+        run.sim.prepare_handoff(
+            **prepare, resources={**resources, "signal": signal_option}
+        )
+    plan = run.sim.prepare_handoff(
+        **prepare, resources={**resources, "signal": "R:TERM@120"}
+    )
+    assert "#SBATCH --signal=R:TERM@120\n" in plan.script_path.read_text("utf-8")
 
 
 def test_a_job_told_to_end_before_the_solve_ends_at_once(tmp_path):

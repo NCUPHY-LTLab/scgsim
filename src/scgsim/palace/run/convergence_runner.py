@@ -64,9 +64,9 @@ from scgsim.contracts.palace_convergence import (
     SolverStop,
     StopReason,
     check_convergence,
+    last_solve_state,
     recorded_check,
     returned_passes,
-    top_level_state,
 )
 from scgsim.contracts.palace_run_folder import (
     CONVERGENCE_DECISION,
@@ -317,7 +317,7 @@ def _stop_that_ended_the_solver(
     last solve and end in that moment.  It then exits with 0 and leaves that solve at the top of the results folder,
     as every run that ends by itself does: nothing was stopped, and the run is recorded as ended by itself.
     """
-    ended_by_itself = exit_code == 0 and top_level_state(results)[0] == "pass"
+    ended_by_itself = exit_code == 0 and last_solve_state(results) == "there"
     return None if ended_by_itself else stop
 
 

@@ -1208,6 +1208,25 @@ def top_level_state(
     return state, reason
 
 
+def last_solve_state(
+    results: Path,
+) -> Literal["there", "under_way", "not_shown"]:
+    """Whether ``results`` holds the last solve of a Palace that ended by itself, as its files show it.
+
+    A launcher can exit with 0 when it is told to end, so the exit code alone does not say it.  ``there``: the top
+    level is a solve of its own, of a pass no iteration folder holds.  ``under_way``: Palace was ended while it
+    refined or solved again.  The tables of that solve can all be there already, beside the ``palace.json`` of the
+    pass before.  ``not_shown``: there is no table, or no ``palace.json`` that records a pass.
+    """
+    returned = returned_passes(results)
+    if any(folder.path == results for folder in returned.passes):
+        return "there"
+    ended_before = returned.final in ("linked", "unfinished") or any(
+        folder.identity_problem is not None for folder in returned.passes
+    )
+    return "under_way" if ended_before else "not_shown"
+
+
 # ---- The decision record -----------------------------------------------------------------------------------
 #
 # The runner writes ``metadata/palace_convergence_decision.json`` twice: once when the verdict is converged,

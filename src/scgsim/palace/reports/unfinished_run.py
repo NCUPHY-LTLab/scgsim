@@ -36,7 +36,8 @@ def read_unfinished_run(
 
     ``run.finished_passes`` are their numbers, 1 the solve on the prepared mesh, and
     ``run.electrostatic_result(palace_iteration=4)`` the values of pass 4.  ``run.stopped_by`` says why the run
-    ended.  A pass that was being solved then is not among them.  Without refinement there is one solve, so a run
+    ended.  A pass that was being solved then is not among them.  A finished pass has all its tables; the S-parameters
+    of an adaptive Driven sweep that did not converge are refused all the same (``driven_result``).  Without refinement there is one solve, so a run
     that was ended during it has no finished pass.
 
     Every file is compared with its SHA-256 in the returned receipt.  A run that was killed before its script could
@@ -112,7 +113,12 @@ class UnfinishedPalaceRun:
         return epr_result(item.run, palace_iteration=_iteration(item))
 
     def driven_result(self, *, palace_iteration: int) -> PalaceDrivenResult:
-        """The S-parameters of finished pass ``palace_iteration`` over the whole sweep."""
+        """The S-parameters of finished pass ``palace_iteration`` over the whole sweep.
+
+        Raises:
+            ValueError: the pass is not finished, its adaptive sweep reached its maximum number of samples before it
+                converged, or the run's log does not say how the sweep ended.
+        """
         return driven_result(self._finished(palace_iteration, "driven_result").run)
 
     def _finished(self, number: int, call: str) -> FinishedPass:

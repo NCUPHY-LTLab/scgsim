@@ -38,7 +38,7 @@ if [ "$1" = "--dry-run" ]; then
   exit 0
 fi
 for family in eig domain-E error-indicators; do
-  echo "m,value" > "results/palace/$family.csv"
+  printf 'm,value\\n1,1\\n' > "results/palace/$family.csv"
 done
 echo '{"GitTag": "v0.18.1"}' > results/palace/palace.json
 """
