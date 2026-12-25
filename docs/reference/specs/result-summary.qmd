@@ -245,7 +245,7 @@ run that had ended. The error names both causes.
 | `convergence_stop` | The run was being stopped at convergence and did not end as a completed run, as `stop_reason` says; or the program that watches the convergence failed after Palace had ended | The one Palace ended with, 137 when it had to be killed; `null` when that was 0, or for `reason_not_recorded` |
 | `solver_error` | Palace ended with an error, or before its last solve was done although its exit code was 0 | Palace's; `null` when that was 0 |
 | `output_capture_error` | Palace's output could not be written to the log | That of the program that writes the log |
-| `unknown` | None of these: every step ended without an error, but an output is missing or an input changed while the run went on | `null` |
+| `unknown` | None of these. Either every step ended without an error, but an output is missing or an input changed while the run went on; or the Slurm job was told to end while Palace was solving, and its log does not say why | `null`; Palace's for a job told to end |
 
 : {tbl-colwidths="[34,34,32]"}
 
@@ -284,7 +284,7 @@ passes; in a `not_declared` run nobody checked whether it was still changing
 | `stop_escalated` | SCGSim stopped Palace at convergence, but Palace did not end in time and was killed; the run is `failed` |
 | `time_limit` | The Slurm job reached its time limit |
 | `cancelled` | The run was told to end before that, by `scancel` or by the cluster |
-| `reason_not_recorded` | The program that watches the convergence ended without a record, so the reason is not known |
+| `reason_not_recorded` | The reason is not known: the program that watches the convergence ended without a record, or the Slurm job was told to end and its log does not say why |
 | `not_started` | The run ended in a check before the solve |
 
 : {tbl-colwidths="[39,61]"}

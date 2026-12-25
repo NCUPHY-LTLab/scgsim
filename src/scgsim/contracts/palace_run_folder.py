@@ -347,6 +347,10 @@ readable decision record.
 """
 COMPLETED_ENDINGS: tuple[RunEnding, ...] = ("solver_ended", "stopped_at_convergence")
 """The endings a completed receipt can state."""
+TOLD_TO_END: tuple[RunEnding, ...] = ("job_terminated", "runner_terminated")
+"""The endings of a run that was told to end while the solver ran.  They do not say by what."""
+NO_SLURM_JOB = "manual"
+"""The job id in the receipt of a run outside a Slurm job."""
 
 
 class FileRecord(TypedDict):
@@ -856,6 +860,29 @@ def write_json_atomic(path: Path, payload: Any) -> None:
         handle.write(json_text(payload))
         temporary = Path(handle.name)
     os.replace(temporary, path)
+
+
+def session_processes(session: int) -> dict[int, int]:
+    """The processes of a session that have not ended, each with its parent, as ``/proc`` lists them; none without it.
+
+    A process that has ended and waits to be reaped is not one of them.
+    """
+    processes = {}
+    try:
+        entries = [entry for entry in os.scandir("/proc") if entry.name.isdigit()]
+    except OSError:
+        return processes
+    for entry in entries:
+        try:
+            # /proc/<pid>/stat: "pid (name) state ppid pgrp session ..."; the name may hold spaces.
+            state, parent, _group, recorded = (
+                Path(entry.path, "stat").read_text().rsplit(") ", 1)[1].split()[:4]
+            )
+        except (OSError, IndexError, ValueError):
+            continue  # the process ended while it was read
+        if state != "Z" and int(recorded) == session:
+            processes[int(entry.name)] = int(parent)
+    return processes
 
 
 def utc_timestamp() -> str:

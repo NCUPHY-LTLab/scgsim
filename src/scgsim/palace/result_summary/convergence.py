@@ -144,11 +144,13 @@ def _stop_reason(
 
 
 def _told_to_end(run: ResolvedRunData | UnfinishedRunData) -> SummaryStopReason:
-    """Which of the two ended the run; one out of memory can be told to end too, and had failed before that."""
+    """What told the run to end, as far as its log says; one out of memory can be told to end too, and had failed before that."""
     failure = run.failure if isinstance(run, UnfinishedRunData) else None
-    if failure is not None and failure.category in ("time_limit", "cancelled"):
+    if failure is None:
+        return "run_failed"
+    if failure.category in ("time_limit", "cancelled"):
         return failure.category
-    return "run_failed"
+    return "reason_not_recorded" if failure.category == "unknown" else "run_failed"
 
 
 def _palace_finished(run: UnfinishedRunData, returned: RecordedPasses | None) -> bool:

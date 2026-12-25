@@ -47,7 +47,7 @@ config_path = sim.write_config()
 | 檢查 | 拒絕的情況 |
 |---|---|
 | 來源 | 不是讀回的結果，或不是已完成的 Eigenmode 執行 |
-| 輪次 | 執行沒有解過這一輪；沒有存下這一輪的網格（需要 `save_adapt_mesh=True`，最後一輪之前的輪次還需要 `save_adapt_iterations=True`）；這一輪的 `palace.json` 記下的存檔網格，元素數不等於這一輪求解的網格，或屬性與網格清單不同；收據記錄之後，返回的檔案有了變動；或執行以 `amr_nonconformal=False` 加密，Palace 讀入這種存檔網格時會把它當成新的輸入重新前處理 |
+| 輪次 | 執行沒有解過這一輪；沒有存下這一輪的網格（需要 `save_adapt_mesh=True`；設定 `save_adapt_iterations=False` 時只留下最後一輪）；這一輪的 `palace.json` 記下的存檔網格，元素數不等於這一輪求解的網格，或屬性與網格清單不同；收據記錄之後，返回的檔案有了變動；或執行以 `amr_nonconformal=False` 加密，Palace 讀入這種存檔網格時會把它當成新的輸入重新前處理 |
 | 計畫 | 它建出不同的幾何：不同的路線、元件（包括 cell 名稱）、層疊或材料、Net、真空區域、集總元件薄片、近似設定檔，或 Surface-EPR 薄膜或邊距。網格清單記下幾何是由什麼建出的（`build_input`）；在 SCGSim 開始記錄它之前產生網格的執行會被拒絕 |
 | 單位 | 已返回 config 的 `Model.L0` 與新 config 寫出的 `Model.L0` 不同 |
 | 資料夾 | 輸出資料夾不是空的，或它就是、包含或位於已返回的執行資料夾之中（路徑在解析連結後比較） |

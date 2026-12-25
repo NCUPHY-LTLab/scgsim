@@ -190,7 +190,8 @@ def files_tell_solves_apart(config: dict[str, Any]) -> bool:
 
     Palace writes a pass's number into ``palace.json`` after its other files, and keeps each earlier pass in a folder
     of its own.  So a cut-off solve stands beside the number of the pass before, whose folder is there too.  With
-    ``Model.Refinement.SaveAdaptIterations`` false there is no such folder, unless the run solves only once.
+    ``Model.Refinement.SaveAdaptIterations`` false there is no such folder, unless the run solves only once.  A
+    config without the setting keeps the passes: true is the default of Palace 0.18.1 (``configfile.hpp``).
     """
     refinement = config.get("Model", {}).get("Refinement", {})
     return (

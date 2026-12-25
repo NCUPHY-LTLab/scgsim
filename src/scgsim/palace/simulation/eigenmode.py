@@ -194,7 +194,7 @@ class EigenmodeSim(PalaceSimulation):
         handoff id, the pass, the mesh's SHA-256, the Palace that wrote it and each lumped value that changed.
 
         A pass after the first needs a returned run that saved its meshes, with
-        ``set_numerical(save_adapt_mesh=True)``, and ``save_adapt_iterations=True`` for a pass before its last;
+        ``set_numerical(save_adapt_mesh=True)``, and not ``save_adapt_iterations=False`` for a pass before its last;
         its refinement must be the default nonconforming one.  The mesh is solved as it is: ``write_config()``
         refuses ``amr_max_passes`` other than 0.  The new run reports its own status, convergence and cost.
 

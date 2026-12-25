@@ -399,6 +399,7 @@ the number, and look at how much it still changed from pass to pass.
 | `time_limit` | The Slurm job reached its time limit |
 | `cancelled` | The run was told to end before that: `scancel`, or the cluster needed the node |
 | `out_of_memory` | Slurm reported that the job ran out of memory |
+| `unknown` | The Slurm job was told to end and its log does not say why, or the files are not those of a complete run |
 | another word | What failed, as [`failure`](../reference/specs/result-summary.qmd#failure) lists it |
 
 : {tbl-colwidths="[26,74]"}

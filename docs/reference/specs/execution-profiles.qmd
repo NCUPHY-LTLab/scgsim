@@ -204,7 +204,7 @@ Palace's output through.
 Slurm tells every process of a job to end when the job reaches its time limit,
 and when you cancel it. It kills what is left after a wait, 30 s unless the
 cluster sets another `KillWait`. The script uses that time: once Palace has
-ended, it writes the receipt, with `status="failed"` and `ending`
+ended, also when your `launcher` ended before it, it writes the receipt, with `status="failed"` and `ending`
 `job_terminated` (or `runner_terminated`, when the
 [convergence runner](#convergence-runner) ended Palace). So the passes that
 Palace finished
@@ -212,6 +212,11 @@ Palace finished
 
 That receipt leaves out the saved fields, since many fields take longer to hash
 than Slurm waits. They stay in the folder, and SCGSim does not read them.
+
+The script waits 15 s at most for a Palace whose launcher has ended, and for
+anything else that your setup commands or launcher left running. Then it writes
+the receipt all the same. A file that changes after that no longer matches the
+receipt, and SCGSim refuses to read the run.
 
 Do not have Slurm signal the script before the end of the job, as
 `"signal": "B:TERM@60"` in `resources` or `sbatch --signal=B:TERM@60` does.

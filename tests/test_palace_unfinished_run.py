@@ -269,7 +269,7 @@ def test_a_run_without_its_log_is_summarized(tmp_path):
     process.wait(timeout=30)
     end_left_over(read_pids(run.pids_path))
     assert not log.exists()
-    assert_no_sampling(run, tmp_path, "cancelled")
+    assert_no_sampling(run, tmp_path, "unknown")
 
 
 def assert_no_sampling(run: SimpleNamespace, tmp_path: Path, stopped_by: str) -> None:
@@ -663,7 +663,7 @@ def test_without_the_earlier_passes_there_is_nothing_to_read(tmp_path):
     summary = summary_of(run, tmp_path)
     assert summary["last_finished_pass"] is None
     reason = summary["null_reasons"]["last_finished_pass"]
-    assert reason == "the run finished no pass"
+    assert reason == "the files the run returned show no finished pass"
 
 
 @pytest.mark.parametrize("alone", [False, True])
@@ -676,7 +676,7 @@ def test_a_mix_of_two_solves_is_never_a_complete_run(tmp_path, alone):
     assert ending == ("solver_ended" if alone else "job_terminated")
     assert read(run).finished_passes == ()
     assert summary_of(run, tmp_path)["convergence"]["stop_reason"] == (
-        "run_failed" if alone else "cancelled"
+        "run_failed" if alone else "reason_not_recorded"
     )
     with pytest.raises(ValueError, match="failed"):
         resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)

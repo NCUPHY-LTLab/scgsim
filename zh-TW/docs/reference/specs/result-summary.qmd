@@ -202,7 +202,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `convergence_stop` | 計算正在收斂時被停止，但沒有以完成的計算結束，`stop_reason` 會說明是哪一種；或是 Palace 已經結束，監看收斂的程式自己卻失敗了 | Palace 的結束代碼，必須強制終止時是 137；該代碼為 0，或 `reason_not_recorded` 時是 `null` |
 | `solver_error` | Palace 以錯誤結束，或結束代碼是 0，但最後一次求解還沒算完 | Palace 的代碼；該代碼為 0 時是 `null` |
 | `output_capture_error` | Palace 的輸出無法寫入記錄檔 | 寫記錄檔的程式的代碼 |
-| `unknown` | 以上都不是：每一步都沒有錯誤，但缺少輸出檔，或輸入在計算期間改變了 | `null` |
+| `unknown` | 以上都不是：每一步都沒有錯誤，但缺少輸出檔，或輸入在計算期間改變了；或是 Palace 求解時 Slurm 作業被要求結束，記錄檔卻沒有說明原因 | `null`；作業被要求結束時是 Palace 的代碼 |
 
 : {tbl-colwidths="[34,34,32]"}
 
@@ -235,7 +235,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `stop_escalated` | SCGSim 在收斂時停止 Palace，但 Palace 沒有及時結束而被強制終止；計算是 `failed` |
 | `time_limit` | Slurm 作業到達時限 |
 | `cancelled` | 在時限之前，計算就被 `scancel` 或叢集要求結束 |
-| `reason_not_recorded` | 監看收斂的程式結束時沒有留下紀錄，所以不知道原因 |
+| `reason_not_recorded` | 不知道原因：監看收斂的程式結束時沒有留下紀錄，或 Slurm 作業被要求結束，記錄檔卻沒有說明原因 |
 | `not_started` | 計算在求解前的檢查就結束了 |
 
 : {tbl-colwidths="[39,61]"}

@@ -9,8 +9,10 @@ from typing import Any, Literal, NamedTuple, get_args
 
 from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA_NAME,
+    NO_SLURM_JOB,
     NODE_CHECK_RECORD,
     RUNTIME_COMPATIBILITY,
+    TOLD_TO_END,
     ExecutionStage,
     confined_path,
     log_of_the_run,
@@ -365,15 +367,15 @@ def failure_diagnosis(
     )
     if cause.category == "out_of_memory" and oom_evidence is not None:
         evidence.append(oom_evidence)
-    if cause.category == "cancelled":
-        limit = _slurm_time_limit_evidence(root, receipt, receipt_paths)
-        if limit is not None:
-            cause = _FailureCause("time_limit", "The Slurm job reached its time limit.")
-            evidence.append(limit)
+    if cause == _TOLD_TO_END:
+        cause = _told_to_end_by(root, receipt, receipt_paths)
+    if cause == _TIME_LIMIT:
+        evidence.append(_log_evidence(receipt, "slurm_time_limit"))
     if cause.category == "node_check":
         evidence.extend(_node_check_evidence(root, receipt, receipt_paths))
     if (
         cause.category == "unknown"
+        and cause != _TOLD_TO_END
         and state.solver_exit_code == 0
         and log_says_finished(root, receipt, receipt_paths) is False
     ):
@@ -409,6 +411,16 @@ class _FailureCause(NamedTuple):
     summary: str
 
 
+_TOLD_TO_END = _FailureCause(
+    "unknown",
+    "The Slurm job was told to end while Palace was solving. Its log does not say whether it had reached its time "
+    "limit or was cancelled.",
+)
+_TIME_LIMIT = _FailureCause("time_limit", "The Slurm job reached its time limit.")
+_CANCELLED = _FailureCause(
+    "cancelled",
+    "The run was told to end while Palace was solving, as scancel tells a Slurm job.",
+)
 _ENDED_EARLY_WITH_0 = _FailureCause(
     "solver_error",
     "The Palace solver exited with status 0 before it had solved its last pass: the log does not hold the line "
@@ -473,11 +485,8 @@ def _failure_cause(
         )
     if scheduler_oom:
         return _FailureCause("out_of_memory", "Slurm reported an out-of-memory event.")
-    if ending in ("job_terminated", "runner_terminated"):
-        return _FailureCause(
-            "cancelled",
-            "The run was told to end while Palace was solving, as scancel tells a Slurm job.",
-        )
+    if ending in TOLD_TO_END:
+        return _TOLD_TO_END
     if ending in _STOP_FAILURES:
         return _FailureCause("convergence_stop", _STOP_FAILURES[ending])
     # The code of a Palace stopped at convergence is the stop's, not an error of Palace.
@@ -562,23 +571,25 @@ _JOB_ENDED_BY_SLURM = re.compile(
 """The line slurmstepd writes to a job's log before it signals the job, at its time limit and for any other end."""
 
 
-def _slurm_time_limit_evidence(
-    root: Path,
-    receipt: dict[str, Any],
-    receipt_paths: frozenset[str],
-) -> dict[str, Any] | None:
-    """Whether Slurm's last word on the job in its receipt-bound log is that it reached its time limit.
+def _told_to_end_by(
+    root: Path, receipt: dict[str, Any], receipt_paths: frozenset[str]
+) -> _FailureCause:
+    """What told the run to end: for a Slurm job its time limit or a cancellation, as Slurm's last line in its log says.
 
-    The last one, because the log of a run of SCGSim 4.5 or earlier does not say where a job was started again.
+    Without that line it is not known which.  A run outside a Slurm job has no time limit, so it was cancelled.  The
+    last line counts, because the log of a run of SCGSim 4.5 or earlier does not say where a job was started again.
     """
+    job = receipt.get("job_identity")
+    if isinstance(job, dict) and job.get("job_id") == NO_SLURM_JOB:
+        return _CANCELLED
     ended = [
         found
         for line in _lines_of_the_run(root, receipt, receipt_paths)
         if (found := _JOB_ENDED_BY_SLURM.search(line)) is not None
     ]
-    if not ended or ended[-1]["limit"] is None:
-        return None
-    return _log_evidence(receipt, "slurm_time_limit")
+    if not ended:
+        return _TOLD_TO_END
+    return _CANCELLED if ended[-1]["limit"] is None else _TIME_LIMIT
 
 
 def _lines_of_the_run(

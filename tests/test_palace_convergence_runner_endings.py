@@ -208,9 +208,10 @@ def test_a_run_told_to_end_as_it_converges_is_not_complete(tmp_path, monkeypatch
     assert (receipt["status"], receipt["ending"]) == ("failed", "runner_terminated")
     unfinished = read_unfinished_run(run.root, expected_handoff_id=run.handoff_id)
     assert unfinished.finished_passes == (1, 2, 3, 4)
-    assert unfinished.stopped_by == "cancelled"
+    # No line of Slurm in the log: nothing says whether the job had reached its limit.
+    assert unfinished.stopped_by == "unknown"
     summary = summary_of(run, tmp_path)
-    assert summary["convergence"]["stop_reason"] == "cancelled"
+    assert summary["convergence"]["stop_reason"] == "reason_not_recorded"
     assert summary["last_finished_pass"]["number"] == 4
 
 

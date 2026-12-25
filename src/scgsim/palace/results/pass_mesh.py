@@ -38,8 +38,8 @@ from scgsim.refusal import Declared, found_text
 
 _WHERE_PASS = "the pass_number given to reuse_mesh"
 _WHERE_RETURNED_RUN = (
-    "the run whose mesh is reused: run it again with set_numerical(save_adapt_mesh=True, "
-    "save_adapt_iterations=True) and amr_nonconformal left True, or reuse a pass it saved"
+    "the run whose mesh is reused: run it again with set_numerical(save_adapt_mesh=True), with "
+    "save_adapt_iterations and amr_nonconformal left as they are, or reuse a pass it saved"
 )
 
 

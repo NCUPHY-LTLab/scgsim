@@ -51,7 +51,9 @@ If a program of yours reads that file:
   version 1 stays as it is.
 - **Know two new words.** A run that was told to end has `time_limit` or
   `cancelled` in `convergence.stop_reason` and in `run.failure.cause`. In
-  `stop_reason` they replace `runner_terminated`.
+  `stop_reason` they replace `runner_terminated`. When the job's log does not say
+  which of the two it was, you find `reason_not_recorded` and `unknown`, which
+  version 1 had too.
 - **Show `last_finished_pass`, if you like**: the numbers of the last pass
   finished by a run that did not complete. For such a run `physics` is `null`, as
   before.

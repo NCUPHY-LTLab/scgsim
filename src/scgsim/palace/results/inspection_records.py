@@ -232,7 +232,8 @@ FailureCategory = Literal[
 """What a failed run's diagnosis attributes the failure to.
 
 ``time_limit``: Slurm ended the job at its time limit.  ``cancelled``: the run was told to end before that, for
-example by ``scancel``.
+example by ``scancel``.  A Slurm job that was told to end, and whose log does not say which of the two it was, is
+``unknown``.
 """
 
 

@@ -290,6 +290,7 @@ C[pad][pad] of pass 3: 95.43 fF
 | `time_limit` | Slurm 作業到達時限 |
 | `cancelled` | 在時限之前就被要求結束：`scancel`，或叢集需要那個節點 |
 | `out_of_memory` | Slurm 回報作業用完了記憶體 |
+| `unknown` | Slurm 作業被要求結束，記錄檔卻沒有說明原因；或檔案不是一次完整執行的檔案 |
 | 其他 | 失敗的原因，見 [`failure`](../reference/specs/result-summary.qmd#failure) 的清單 |
 
 : {tbl-colwidths="[26,74]"}

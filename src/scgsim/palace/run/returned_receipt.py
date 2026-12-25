@@ -30,6 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -62,6 +63,7 @@ from scgsim.contracts.palace_run_folder import (
     RUN_METADATA,
     RUNTIME_COMPATIBILITY,
     RUNTIME_COMPATIBILITY_SCHEMA,
+    TOLD_TO_END,
     WHERE_RUN_FOLDER,
     ExecutionStage,
     FileRecord,
@@ -86,6 +88,7 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
     record_for_path,
     refused,
+    session_processes,
     sha256,
     table_name,
     utc_timestamp,
@@ -283,6 +286,8 @@ def _record_return(request: _ReturnRequest) -> int:
     The exit code is 0 for a completed or diagnostic receipt, else the stage's exit code (3 when the stage
     exited 0 but the receipt failed).
     """
+    if request.job_told_to_end:
+        _wait_for_the_solver_to_end()
     handoff = _read_handoff(request)
     receipt = _receipt(request, handoff)
     for path in (RESOURCE_RECORD, RUN_METADATA):
@@ -291,6 +296,37 @@ def _record_return(request: _ReturnRequest) -> int:
     if receipt["status"] == "completed" or request.diagnostic_after_the_fact:
         return 0
     return request.exit_code if request.exit_code != 0 else 3
+
+
+_SOLVER_END_WAIT_S = 15.0
+"""How long the receipt waits for a solver that was told to end: half of the 30 s Slurm gives a job (``KillWait``),
+because hashing the outputs takes time too."""
+
+
+def _wait_for_the_solver_to_end() -> None:
+    """Wait until the solve has left no process running, since one that is still ending can still write its outputs.
+
+    A launcher that is a shell script is ended at once by the signal, and the Palace it started a moment later.
+    """
+    deadline = time.monotonic() + _SOLVER_END_WAIT_S
+    while left := _left_by_the_solver():
+        if time.monotonic() >= deadline:
+            print(
+                f"processes {left} still run {_SOLVER_END_WAIT_S:g} s after the job was told to end; the receipt "
+                "records the files as they are now",
+                file=sys.stderr,
+            )
+            return
+        time.sleep(0.05)
+
+
+def _left_by_the_solver() -> list[int]:
+    """The processes of the run script's session, without this one and those it descends from."""
+    processes = session_processes(os.getsid(0))
+    ancestor: int | None = os.getpid()
+    while ancestor is not None:
+        ancestor = processes.pop(ancestor, None)
+    return sorted(processes)
 
 
 def _return_request(argv: list[str]) -> _ReturnRequest:
@@ -580,7 +616,7 @@ class _Ended:
     @property
     def told_to_end(self) -> bool:
         """Whether the job or the runner was told to end while the solver ran."""
-        return self.ending in ("job_terminated", "runner_terminated")
+        return self.ending in TOLD_TO_END
 
     @property
     def stopped(self) -> bool:

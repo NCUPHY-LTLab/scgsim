@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from importlib.metadata import version
 from typing import Any, assert_never, cast
 
-from scgsim.contracts.palace_run_folder import SourceInput
+from scgsim.contracts.palace_run_folder import TOLD_TO_END, SourceInput
 from scgsim.palace.results.convergence import SolverEnd
 from scgsim.palace.results.finished_passes import inputs_problem, last_finished_pass
 from scgsim.palace.results.inspection_records import PalaceFailureDiagnosis
@@ -100,7 +100,9 @@ def _last_finished_pass(
         return why.null("last_finished_pass", f"the run's receipt {problem}")
     last = last_finished_pass(run, receipt, returned)
     if last is None:
-        return why.null("last_finished_pass", "the run finished no pass")
+        return why.null(
+            "last_finished_pass", "the files the run returned show no finished pass"
+        )
     of_pass = NullReasons()
     return of_pass.attached(
         {"number": last.number, "physics": pass_physics(last.run, of_pass)}
@@ -227,7 +229,12 @@ def _failed_step_exit_code(
         case "output_capture_error":
             return failure.tee_exit_code
         case "unknown":
-            return why.null("exit_code", _NO_STEP_FAILED)
+            if end.ending in TOLD_TO_END and failure.solver_exit_code:
+                return failure.solver_exit_code
+            return why.null(
+                "exit_code",
+                _EXITED_WITH_0 if end.ending in TOLD_TO_END else _NO_STEP_FAILED,
+            )
         case (
             "solver_error"
             | "signal_killed"

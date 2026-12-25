@@ -81,7 +81,8 @@ class UnfinishedPalaceRun:
     An Electrostatic run has ``electrostatic_result``, an Eigenmode run ``epr_result``, a Driven run
     ``driven_result``; each needs the pass to read, ``palace_iteration=N``, one of ``finished_passes``.
     ``stopped_by`` is why the run ended: ``"time_limit"`` for a Slurm job that reached it, ``"cancelled"`` for a
-    run that was told to end before that, and otherwise what failed, such as ``"out_of_memory"``.
+    run that was told to end before that, and otherwise what failed, such as ``"out_of_memory"``.  It is ``"unknown"``
+    for a Slurm job that was told to end when its log does not say by what.
     """
 
     run_dir: Path
