@@ -417,7 +417,9 @@ class _FoundPasses:
                 None if driven else read_surface_margin_bindings(run.index_map),
                 mode_count=None if driven else configured_mode_count(run.config),
             )
-            whole = {item.pass_index for item in _whole_passes(run, collected.passes)}
+            whole = {
+                item.pass_index for item in _whole_passes(folder, run, collected.passes)
+            }
             final = collected.final_snapshot_status
             left_out = folder != root and any((root / OUTPUT_DIR).glob("*.csv"))
             shown = replace(
@@ -451,12 +453,13 @@ class _FoundPasses:
 
 
 def _whole_passes(
-    run: _InspectedRun, passes: tuple[AmrPassSnapshot, ...]
+    folder: Path, run: _InspectedRun, passes: tuple[AmrPassSnapshot, ...]
 ) -> tuple[AmrPassSnapshot, ...]:
-    """Those of ``passes`` that can be the run's result: of a failed run, those that have all of their tables.
+    """Those of ``passes``, found in ``folder``, that can be the run's result.
 
-    Palace can have been moving the tables of the last one when the run ended, and ``read_unfinished_run`` does not
-    give such a pass.  Without a receipt nothing says how the run ended, and the folder is shown as it is.
+    Of a failed run those that its receipt records with all of their tables: Palace can have been moving the tables
+    of the last one when the run ended, and ``read_unfinished_run`` does not give such a pass.  Without a receipt
+    nothing says how the run ended, and the folder is shown as it is.
     """
     failed = run.receipt is not None and run.receipt.get("status") == "failed"
     if not failed or run.config is None or run.index_map is None:
@@ -469,7 +472,10 @@ def _whole_passes(
     return tuple(
         item
         for item in passes
-        if all((item.path / table).is_file() for table in tables)
+        if all(
+            (item.path / table).relative_to(folder).as_posix() in run.receipt_paths
+            for table in tables
+        )
     )
 
 

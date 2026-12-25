@@ -252,6 +252,28 @@ def test_a_killed_job_shows_the_pass_that_was_being_moved_as_before(tmp_path):
     assert selection.integrity == "observed_unsealed"
 
 
+@pytest.mark.parametrize("alone", [False, True])
+def test_the_report_does_not_choose_a_pass_with_a_table_that_was_not_recorded(
+    tmp_path, alone
+):
+    """The run did not return a table of pass 2, and one lay in the folder that its files were brought back to."""
+    run = slurm_run(tmp_path, refine_s=None)
+    ended_in_solve_3(run, tmp_path, alone=alone)
+    of_pass_2 = f"{OUTPUT_DIR}/iteration2/terminal-V.csv"
+    receipt = read_json(run.root / RETURNED_RECEIPT)
+    files = [item for item in receipt["output_files"] if item["path"] != of_pass_2]
+    assert len(files) == len(receipt["output_files"]) - 1
+    rewrite_json(
+        run.root / RETURNED_RECEIPT, lambda receipt: receipt.update(output_files=files)
+    )
+    report = inspect_run_trustworthiness(run.root)
+    assert report.selection.selected_source == "iteration1"
+    assert report.selection.integrity == "receipt_bound"
+    assert [item.pass_number for item in report.passes] == [1, 2]
+    assert read(run).finished_passes == (1,)
+    assert summary_of(run, tmp_path)["last_finished_pass"]["number"] == 1
+
+
 def _begin_to_move_pass_3(run: SimpleNamespace, table: str) -> None:
     """Move the first ``table`` of pass 3 into its own folder, as Palace does."""
     commands = _PASS_3_IS_BEING_MOVED.format(table=table)
@@ -422,7 +444,15 @@ def test_the_line_of_another_job_does_not_say_why_this_one_ended(tmp_path, betwe
 
 
 @pytest.mark.parametrize(
-    "after", [" SIGTERM received", " JOB is ending", " STEP 3 of 4", "\tJOB 7", "done"]
+    "after",
+    [
+        " SIGTERM received",
+        " JOB is ending",
+        " STEP 3 of 4",
+        " STEP 4242.0 ON node1 exited",
+        "\tJOB 7",
+        "done",
+    ],
 )
 def test_a_program_that_goes_on_after_slurms_line_does_not_hide_it(tmp_path, after):
     """The output of a launcher can follow the closing stars on the same line."""
