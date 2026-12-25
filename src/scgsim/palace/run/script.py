@@ -331,7 +331,11 @@ def _script_start_lines(
 
 
 def _run_lines(execution: ExecutionSettings, *, mesh: str) -> list[str]:
-    """Set the variables of the run, after the setup commands: a file they read may set one of the same name."""
+    """Set the variables of the run, after the setup commands: a file they read may set one of the same name.
+
+    ``sbatch`` options of the user's own can send the output of a Slurm job elsewhere.  Without its log a run cannot be
+    told to have completed, so the script stops before the solve.
+    """
     return [
         f'PALACE_CONFIG="{CONFIG}"',
         f'PALACE_MESH="{mesh}"',
@@ -343,6 +347,15 @@ def _run_lines(execution: ExecutionSettings, *, mesh: str) -> list[str]:
         f'PALACE_RUNTIME_COMPATIBILITY="{RUNTIME_COMPATIBILITY}"',
         '[[ -f "$PALACE_CONFIG" ]] || { echo "missing $PALACE_CONFIG" >&2; exit 2; }',
         '[[ -f "$PALACE_MESH" ]] || { echo "missing $PALACE_MESH" >&2; exit 2; }',
+        *(
+            []
+            if execution.profile == "direct-local"
+            else [
+                '[[ -f "$PALACE_LOG" ]] || { echo "the output of this job does not go to $PALACE_LOG in '
+                "$SCGSIM_RUN_DIR, so Palace was not started: submit the script in that folder with sbatch, without "
+                '--chdir and --output" >&2; exit 2; }'
+            ]
+        ),
     ]
 
 

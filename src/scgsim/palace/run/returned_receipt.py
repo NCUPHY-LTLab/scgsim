@@ -633,6 +633,7 @@ def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
 
     Slurm tells the solver to end as it tells the script and the runner, so the solver may have ended before the
     runner could end it.  A solver can also have solved everything just then: it exits 0, and its log says so.
+    Slurm can end the runner before it has completed its decision too: the job was told to end all the same.
     """
     sealed = next(
         (
@@ -648,6 +649,7 @@ def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
         request.solver_exit_code == 0 and request.palace_finished
     )
     without_a_stop: RunEnding = "solver_ended" if ended_by_itself else "job_terminated"
+    without_a_record: RunEnding = "not_recorded" if ended_by_itself else without_a_stop
     if sealed is None:
         return _Ended(without_a_stop, declared=False)
     try:
@@ -656,12 +658,12 @@ def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
         )
     except (OSError, ValueError, TypeError) as error:
         return _Ended(
-            "not_recorded", declared=True, problem=f"{CONVERGENCE_DECISION}: {error}"
+            without_a_record, declared=True, problem=f"{CONVERGENCE_DECISION}: {error}"
         )
     ending = decision.ending
     if ending is None or decision.solver is None:
         return _Ended(
-            "not_recorded",
+            without_a_record,
             declared=True,
             decision=decision,
             problem=f"{CONVERGENCE_DECISION} was written before the stop and never completed",

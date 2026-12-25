@@ -97,10 +97,13 @@ Every other key of `resources` becomes an `#SBATCH` line, as `time` does here,
 sorted by name, so the order you give them in changes neither the script nor
 the handoff ID. A value is text or a number and is written as you give it:
 `sbatch` needs quotes around one with a space, such as
-`"chdir": "'/scratch/my run'"`. `launcher`, `command_style`, `threads` and
+`"comment": "'my run'"`. `launcher`, `command_style`, `threads` and
 `processes` are the script's own, and `output`, `error` and `open_mode` stay
 bound to the run's log. A `signal` with `B:` is refused
-([why](#ended-early)).
+([why](#ended-early)), and so is `chdir`: the script works in the folder you submit
+it from, so it would move only the log away. Do not give `sbatch` a `--chdir` or an
+`--output` of its own either. The script stops before the solve when the log is not
+in the run folder, because without it nothing shows that Palace had finished.
 
 Submit the script with `sbatch`. `srun` is the launcher, so the Slurm profiles
 take the Palace binary and `command_style="binary"`; the wrapper is refused
@@ -180,7 +183,7 @@ only one run is going on.
 | Exit code | What happened | Receipt |
 |---|---|---|
 | 0 | The run completed. | `status="completed"` |
-| 2 | Another run is [using the run folder](#one-run-at-a-time), the folder is incomplete or files of an earlier run cannot be removed, its resource record is missing or another run's, the script, a program beside it or an input is not the one the run was prepared with, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
+| 2 | Another run is [using the run folder](#one-run-at-a-time), the folder is incomplete or files of an earlier run cannot be removed, its resource record is missing or another run's, the script, a program beside it or an input is not the one the run was prepared with, a setup command failed, the output of the Slurm job does not go into the [run's log](#palace-command-shapes), or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
 | 3 | The [node check](#node-check) failed. Palace was not started. | `execution_stage="node_check"` |
 | 3 | Palace ended without an error, but the run is not complete: an output file is missing, an input changed while Palace ran, or the log lacks the line that Palace writes [after its last solve](#palace-finished). | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |
@@ -231,6 +234,10 @@ or on another node. The finished passes are not lost:
 
 Any other file has to be as the receipt records it, or SCGSim refuses to read the
 run.
+
+Palace may also have ended while it was moving a finished pass into its own folder.
+SCGSim then reads that pass at the top level, where Palace leaves a link to each
+file it has moved.
 
 Do not have Slurm signal the script before the end of the job, as
 `"signal": "B:TERM@60"` in `resources` or `sbatch --signal=B:TERM@60` does.

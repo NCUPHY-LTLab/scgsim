@@ -208,6 +208,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 在收斂時停止的計算是 `completed`，所以這裡沒有它的結束代碼，雖然 Palace 被停止時並不是以 0 結束。
 
+監看收斂的程式還沒記下 Palace 的代碼就被結束時，例如作業到達時限，這個代碼也是 `null`，`null_reasons` 會說明。
+
 ## `convergence` {#convergence}
 
 | 欄位 | 意義 |

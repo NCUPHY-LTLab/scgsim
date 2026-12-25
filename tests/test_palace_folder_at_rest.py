@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
-from palace_stop_support import SETTLES_AT_4, prepared_run, run_script
+from palace_stop_support import SETTLES_AT_4, STOPPED_AFTER_4, prepared_run, run_script
 
 from scgsim.contracts.palace_run_folder import (
     OUTPUT_DIR,
@@ -330,6 +330,18 @@ def test_a_pass_that_an_earlier_run_left_there_does_not_change_the_trust_report(
     if not completes:
         unfinished = read_unfinished_run(run.root, expected_handoff_id=run.handoff_id)
         assert unfinished.finished_passes[-1] == last
+
+
+@runs_the_script
+def test_a_table_the_receipt_does_not_record_does_not_make_the_run_partial(tmp_path):
+    """The run asked for no loss of surfaces, and such a table of an earlier run is beside its last pass."""
+    run = prepared_run(tmp_path, problem="Driven", refine_s=STOPPED_AFTER_4)
+    assert run_script(run) == 0, run.log
+    assert inspect_run_trustworthiness(run.root).completeness == "complete"
+    stray = run.root / output_table("surface-Q", f"{OUTPUT_DIR}/iteration4")
+    assert not stray.exists()
+    stray.write_text("of an earlier run\n")
+    assert inspect_run_trustworthiness(run.root).completeness == "complete"
 
 
 @runs_the_script

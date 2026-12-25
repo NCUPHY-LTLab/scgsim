@@ -75,6 +75,8 @@ def read_recorded_passes(
         if not failed or inputs_problem(receipt) is None:
             check_recorded_passes(root, receipt, check, copy)
         folder = copy
+        if failed and _put_back_a_pass_being_moved(copy):
+            check = check_passes(plan, copy)
         if failed and _holds_the_next_solve(copy):
             folder = _earlier_passes(copy, copy / _VIEW)
             check = check_passes(plan, folder)
@@ -135,10 +137,10 @@ def folder_of_the_passes(
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         folder = copy = Path(temporary)
         _copy_recorded_tables(root, copy, receipt["output_files"])
-        if receipt["status"] == "failed" and (
-            not tells_solves_apart or _holds_the_next_solve(copy)
-        ):
-            folder = _earlier_passes(copy, copy / _VIEW)
+        if receipt["status"] == "failed":
+            _put_back_a_pass_being_moved(copy)
+            if not tells_solves_apart or _holds_the_next_solve(copy):
+                folder = _earlier_passes(copy, copy / _VIEW)
         yield folder
 
 
@@ -154,6 +156,44 @@ def check_in(root: Path, check: ConvergenceCheck, copy: Path) -> ConvergenceChec
             replace(item, folder=root / item.folder.relative_to(copy))
             for item in check.set_aside
         ),
+    )
+
+
+def _put_back_a_pass_being_moved(copy: Path) -> bool:
+    """Leave a pass that Palace was moving into its ``iteration<k>/`` at the top level of the temporary ``copy``, whole.
+
+    Palace moves its files one by one, leaves a link to each, and writes to the top level again only after the last.  So
+    while the folder has a part of what is at the top level, and nothing else, the top level still has the whole pass.
+    Returns whether there was such a folder.
+    """
+    results = copy / OUTPUT_DIR
+    whole = _contents(results)
+    for folder in results.glob(f"{ITERATION_PREFIX}*"):
+        if folder.is_dir() and _is_a_part(_contents(folder), whole):
+            for name, content in whole.items():
+                (results / name).unlink()
+                (results / name).write_bytes(content)
+            shutil.rmtree(folder)
+            return True
+    return False
+
+
+def _contents(folder: Path) -> dict[str, bytes]:
+    """What each file in ``folder`` holds, by its name, also through a link."""
+    return {path.name: path.read_bytes() for path in folder.glob("*") if path.is_file()}
+
+
+def _is_a_part(moved: dict[str, bytes], whole: dict[str, bytes]) -> bool:
+    """Whether the files ``moved`` are a part of the ``whole`` pass; of ``palace.json``, which is copied, it can be a half."""
+    return (
+        NATIVE_METADATA_NAME in whole
+        and moved != whole
+        and all(
+            whole.get(name, b"").startswith(content)
+            if name == NATIVE_METADATA_NAME
+            else whole.get(name) == content
+            for name, content in moved.items()
+        )
     )
 
 

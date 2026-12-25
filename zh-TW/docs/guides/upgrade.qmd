@@ -19,7 +19,10 @@ aliases:
 
 ## 5.0.0 {#to-5-0-0}
 
-為 4.x 寫的程式不必修改，只有一個例外；用 4.x 準備或存下的模型、執行資料夾與結果，5.0.0 都能讀取。例外是 `resources` 裡含有 `B:` 的 `signal`，例如 `"B:TERM@60"`，現在會被拒絕。請把它拿掉，因為 Slurm 結束作業時，執行腳本現在會自己寫出收據（[原因](../reference/specs/execution-profiles.qmd#ended-early)）。
+為 4.x 寫的程式不必修改，只有兩個例外；用 4.x 準備或存下的模型、執行資料夾與結果，5.0.0 都能讀取。例外是 `resources` 裡的兩項設定，現在會被拒絕，請把它們拿掉：
+
+- 含有 `B:` 的 `signal`，例如 `"B:TERM@60"`，因為 Slurm 結束作業時，執行腳本現在會自己寫出收據（[原因](../reference/specs/execution-profiles.qmd#ended-early)）；
+- `chdir`，因為腳本在你提交它的資料夾裡工作。如果這裡給的是別的資料夾，就會找不到記錄檔，執行也從來不會算完成（[說明](../reference/specs/execution-profiles.qmd#palace-command-shapes)）。
 
 如果你用自己的腳本啟動 Palace，請讓 Palace 的輸出照常印出來：現在記錄檔裡要有 Palace 在[最後一次求解之後](../reference/specs/execution-profiles.qmd#palace-finished)寫的那一句，執行才算完成。
 

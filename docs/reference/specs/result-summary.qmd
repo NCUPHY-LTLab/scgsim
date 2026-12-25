@@ -254,6 +254,9 @@ run that had ended. The error names both causes.
 A run stopped at convergence is `completed`, so it has no exit code here,
 although Palace itself does not end with 0 when it is stopped.
 
+Palace's code is also `null` when the program that watches the convergence was ended
+before it could record it, as can happen at a time limit; `null_reasons` says so.
+
 ## `convergence` {#convergence}
 
 | Field | Meaning |

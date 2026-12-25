@@ -417,6 +417,12 @@ recorder reads the files. It moves the last pass into its `iteration<k>/` first,
 the recorder lists the files again after it has read them and adds the new ones
 (`_output_records`): the folder shows that the top level is no longer that pass.
 
+A run can also end while Palace moves a pass. The receipt then has in
+`iteration<k>/` a part of the files that it has at the top level, the same ones and no
+other, since Palace writes to the top level again only after the last has moved. In
+the copy that the readers make of the recorded files, such a pass stays at the top
+level, which has all of it through the links (`_put_back_a_pass_being_moved`).
+
 The trust report finds the passes of a run with a receipt in a copy of what the
 receipt records (`folder_of_the_passes`), not in the folder, as the other readers
 do. A pass that an earlier run left there is not shown.
@@ -762,10 +768,10 @@ exit code:
 |---|---|---|
 | `solver_ended` | Palace ended without a stop from SCGSim | `completed` when every exit code is 0 and the log says that Palace solved every pass, `failed` otherwise |
 | `stopped_at_convergence` | the runner stopped it after a pass at which the verdict is converged, and it ended within the wait | `completed`, with the exit code the stop gave: 143 for Palace's `palace` wrapper script, which the signal ends, 1 for `mpirun` started directly, and 137 for `srun`, which ends its step |
-| `job_terminated` | the Slurm job was told to end while the solver ran, and the solver ended by itself with an error or without its last solve, with or without a declaration | `failed` |
+| `job_terminated` | the Slurm job was told to end while the solver ran, and the solver ended by itself with an error or without its last solve, with or without a declaration; or the runner was ended before it had completed its record | `failed` |
 | `stop_escalated` | the runner stopped it at convergence, but it did not end on SIGTERM and was killed | `failed` |
 | `runner_terminated` | the runner itself was told to end and ended Palace for that reason, with SIGKILL when SIGTERM did not. Told to end while Palace is already ending after the stop at convergence, the stop stands | `failed` |
-| `not_recorded` | the runner left no complete decision record | `failed` |
+| `not_recorded` | the runner left no complete decision record, and the job was not told to end | `failed` |
 
 The result of a run stopped at convergence is its last pass: result reading
 takes the tables and the cost from `iteration<k>/`, since the top level holds
@@ -782,8 +788,8 @@ the run, naming what disagrees, when:
   not the one the receipt binds;
 - the decision record and the receipt state different endings, or different
   exit codes of the solver. The one difference allowed is `job_terminated` for a
-  solver the runner saw end by itself: only the script knows that the job was
-  told to end;
+  solver the runner saw end by itself, or whose end it did not record: only the
+  script knows that the job was told to end;
 - the top level holds links or a solve under way, and the receipt says Palace
   ended by itself;
 - a decision record is present without a plan, or a plan has none;

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import errno
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -31,9 +32,11 @@ from scgsim.contracts.palace_run_folder import (
     LOGS_DIR,
     NODE_CHECK_PROBES,
     NODE_CHECK_RECORD,
+    OUTPUT_DIR,
     RESOURCE_RECORD,
     RUN_LOCK,
     read_json,
+    solver_log,
 )
 
 fcntl = pytest.importorskip("fcntl", reason="Windows runs no run script")
@@ -51,12 +54,13 @@ def content_of(run) -> dict[str, tuple[int, bytes | None]]:
             path.read_bytes() if path.is_file() else None,
         )
         for path in run.root.rglob("*")
-        if path.parent != run.root / LOGS_DIR
+        if run.root / LOGS_DIR not in (path, path.parent)
     }
 
 
 def run_once_more(run, before_it: str = ":") -> subprocess.CompletedProcess:
     """Run the script as another Slurm job of the folder, after the shell command ``before_it``."""
+    (run.root / solver_log("4243")).touch()
     return subprocess.run(
         ["bash", "-c", f'{before_it}; exec bash "$0"', str(run.plan.script_path)],
         env={
@@ -122,6 +126,21 @@ def test_a_second_run_of_the_folder_is_refused_until_the_first_is_gone(
         wait_for(run.pids_path)
     finally:
         kill(run, again)
+
+
+def test_a_job_whose_output_goes_elsewhere_starts_no_palace(tmp_path):
+    """``sbatch --chdir`` puts the log elsewhere, and without it nobody could tell that Palace solved everything."""
+    run = prepared_run(tmp_path, profile="slurm-single-node", node_check=False)
+    results = run.root / OUTPUT_DIR
+    results.mkdir(parents=True, exist_ok=True)
+    (results / "terminal-C.csv").write_text("of the run before")
+    before = content_of(run)
+    done = run_once_more(run, f"rm {shlex.quote(str(run.root / solver_log('4243')))}")
+    assert done.returncode == 2
+    assert "does not go to logs/palace-4243.log" in done.stderr
+    assert "without --chdir and --output" in done.stderr
+    assert content_of(run) == before
+    assert not run.pids_path.exists()
 
 
 def test_a_run_is_refused_while_the_solver_of_a_killed_one_is_still_ending(tmp_path):

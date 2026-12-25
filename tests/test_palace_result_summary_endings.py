@@ -22,6 +22,7 @@ from palace_stop_support import (
     STOPPED_AFTER_4,
     decision_of,
     finish_script,
+    log_name,
     prepared_run,
     rewrite_json,
     run_script,
@@ -31,8 +32,10 @@ from palace_stop_support import (
     write_failing_tee,
 )
 from test_palace_pinned_palace import palace_on, pin_of, prepared
+from test_palace_unfinished_run import TIME_LIMIT, slurm_run
 
 from scgsim.contracts.palace_run_folder import (
+    CONVERGENCE_DECISION,
     CONVERGENCE_RUNNER,
     MESH,
     OUTPUT_DIR,
@@ -281,6 +284,44 @@ def test_a_runner_that_left_no_record_of_the_end_is_said(tmp_path):
     assert outcome(summary) == ("failed", "not_converged", "reason_not_recorded")
     assert failure_of(summary) == ("convergence_stop", None)
     assert "watches the convergence" in no_code_reason(summary)
+
+
+@pytest.mark.parametrize("stopping", [False, True])
+def test_a_time_limit_that_costs_the_runner_s_record_is_still_the_time_limit(
+    tmp_path, monkeypatch, stopping
+):
+    """The runner has no time to record how Palace ended, once also after it began to stop it at convergence."""
+    shorten_the_stop_wait(monkeypatch)
+    run = slurm_run(
+        tmp_path,
+        declare=True,
+        refine_s=STOPPED_AFTER_4 if stopping else [LONG_S] * 6,
+        ignore_sigterm=stopping,
+    )
+    process = start_script(run)
+    pids = read_pids(run.pids_path)
+    wait_for(
+        run.root
+        / (
+            CONVERGENCE_DECISION
+            if stopping
+            else "results/palace/iteration1/palace.json"
+        )
+    )
+    with (run.root / log_name(run)).open("a", encoding="utf-8") as log:
+        log.write(f"{TIME_LIMIT}\n")
+    process.terminate()
+    os.kill(pids["runner"], signal.SIGKILL)
+    assert finish_script(run, process) != 0
+    receipt = read_json(run.root / RETURNED_RECEIPT)
+    assert (receipt["ending"], receipt["solver_exit_code"]) == ("job_terminated", 137)
+    assert receipt["convergence_decision"]["present"] is stopping
+    summary = summary_of(run, tmp_path)
+    assert summary["convergence"]["stop_reason"] == "time_limit"
+    assert failure_of(summary) == ("time_limit", None)
+    assert "watches the convergence" in no_code_reason(summary)
+    assert summary["last_finished_pass"]["number"] == (4 if stopping else 1)
+    assert inspect_run_trustworthiness(run.root).failure.category == "time_limit"
 
 
 @pytest.mark.parametrize(

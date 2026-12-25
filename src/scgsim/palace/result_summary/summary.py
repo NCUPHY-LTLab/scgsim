@@ -239,22 +239,18 @@ def _failed_step_exit_code(
             return failure.preflight_exit_code
         case "output_capture_error":
             return failure.tee_exit_code
-        case "unknown":
-            if end.ending in TOLD_TO_END and failure.solver_exit_code:
-                return failure.solver_exit_code
-            return why.null(
-                "exit_code",
-                _EXITED_WITH_0 if end.ending in TOLD_TO_END else _NO_STEP_FAILED,
-            )
+        case "unknown" if end.ending not in TOLD_TO_END:
+            return why.null("exit_code", _NO_STEP_FAILED)
         case (
-            "solver_error"
+            "unknown"
+            | "solver_error"
             | "signal_killed"
             | "out_of_memory"
             | "time_limit"
             | "cancelled"
             | "convergence_stop"
         ):
-            if end.ending == "not_recorded":
+            if end.runner_lost:
                 return why.null("exit_code", _RUNNER_LOST)
             return failure.solver_exit_code or why.null("exit_code", _EXITED_WITH_0)
         case _:

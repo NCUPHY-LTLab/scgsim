@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
 
 from scgsim.contracts.palace_run_folder import (
-    NATIVE_METADATA_NAME,
     NO_SLURM_JOB,
     NODE_CHECK_RECORD,
     RUNTIME_COMPATIBILITY,
@@ -17,9 +16,7 @@ from scgsim.contracts.palace_run_folder import (
     confined_path,
     log_of_the_run,
     palace_finished,
-    palace_problem,
     slurm_ended_job,
-    table_name,
 )
 from scgsim.palace.results.artifacts import (
     FileHash,
@@ -287,16 +284,15 @@ def _receipt_execution_state(receipt: dict[str, Any]) -> _ExecutionState:
 def result_selection(
     *,
     root: Path,
-    problem: str,
     collected: CollectedSnapshots,
-    receipt_paths: frozenset[str],
+    receipt_bound: bool,
     stopped_at_convergence: bool,
 ) -> PalaceResultSelection:
     """Choose final or iteration data from completion state and receipt-bound readable snapshots.
 
     The last readable pass is selected.  It is the final snapshot when it is the top level, the result of
     the run when the convergence runner stopped the solver after it, and otherwise the evidence a failed
-    attempt left.
+    attempt left.  ``receipt_bound`` says that the passes were read from the files the receipt records alone.
     """
     if not collected.passes:
         return PalaceResultSelection(
@@ -319,30 +315,14 @@ def result_selection(
         if stopped_at_convergence
         else "latest_complete_iteration_after_failed_attempt"
     )
-    artifact_paths = _snapshot_artifact_paths(selected.path, problem)
-    relative_paths = {path.relative_to(root).as_posix() for path in artifact_paths}
-    integrity: Literal["receipt_bound", "observed_unsealed"] = (
-        "receipt_bound"
-        if relative_paths and relative_paths.issubset(receipt_paths)
-        else "observed_unsealed"
-    )
     return PalaceResultSelection(
         final_snapshot_status=collected.final_snapshot_status,
         selected_source=selected.source,
         selected_path=selected.path.relative_to(root),
         selected_pass_index=selected.pass_index,
         reason=reason,
-        integrity=integrity,
+        integrity="receipt_bound" if receipt_bound else "observed_unsealed",
     )
-
-
-def _snapshot_artifact_paths(path: Path, problem: str) -> tuple[Path, ...]:
-    """Enumerate the problem-specific files that establish one complete result snapshot."""
-    names = (
-        *(table_name(family) for family in palace_problem(problem).snapshot_tables),
-        NATIVE_METADATA_NAME,
-    )
-    return tuple(candidate for name in names if (candidate := path / name).is_file())
 
 
 def failure_diagnosis(

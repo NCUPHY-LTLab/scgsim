@@ -403,13 +403,15 @@ class _FoundPasses:
 
     ``whole`` are those up to the last one that can be the run's result, which is the one selected
     (``_up_to_the_last_whole_one``).  The report shows and checks the same, so every value it shows as the latest is of
-    the selected pass; when none is whole it shows all that were read, and none is selected.
+    the selected pass; when none is whole it shows all that were read, and none is selected.  ``receipt_bound`` says
+    that they were read from the files the receipt records alone.
     """
 
     collected: CollectedSnapshots
     whole: tuple[AmrPassSnapshot, ...]
     count: int
     convergence: ConvergenceCheck
+    receipt_bound: bool
 
     @classmethod
     def read(
@@ -466,6 +468,7 @@ class _FoundPasses:
                     ),
                     folder,
                 ),
+                receipt_bound=folder != root,
             )
 
 
@@ -546,9 +549,8 @@ def _selected_result(
     )
     selection = result_selection(
         root=root,
-        problem=run.problem,
         collected=replace(found.collected, passes=found.whole),
-        receipt_paths=run.receipt_paths,
+        receipt_bound=found.receipt_bound,
         stopped_at_convergence=solver_end.ending == "stopped_at_convergence",
     )
     return solver_end, selection

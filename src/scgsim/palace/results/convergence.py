@@ -54,11 +54,14 @@ class SolverEnd:
     ``ending`` is the receipt's (``RunEnding``), None for a folder without a receipt.  ``stopped_after`` is the
     pass after which the runner stopped the solver, None when it did not.  ``passes_allowed`` is the number of
     solves the config's pass limit allows: ``amr_max_passes`` (Palace's ``MaxIts``) plus the first solve.
+    ``runner_lost`` says that the convergence runner ended before it could record how Palace did, so the exit code in
+    the receipt is the runner's.
     """
 
     ending: RunEnding | None
     stopped_after: int | None
     passes_allowed: int | None
+    runner_lost: bool = False
 
 
 @dataclass(frozen=True)
@@ -300,10 +303,12 @@ def inspected_end(
     decision = recorded_decision(root, receipt)
     stop = None if decision is None else decision.stop
     stopped_after = None if stop is None else stop.after_pass
+    declared = receipt is not None and receipt.get("convergence_decision") is not None
     return SolverEnd(
         ending if isinstance(ending, str) else None,  # type: ignore[arg-type]
         stopped_after,
         passes_allowed,
+        runner_lost=declared and (decision is None or decision.solver is None),
     )
 
 
@@ -314,8 +319,8 @@ def check_recorded_ending(
 
     A run that did not reach the solve has not started, and without a convergence plan nothing but the solver
     itself ends a solve.  With one, the ending is the one the runner's decision record states; a record that was
-    not completed, or cannot be read, gives ``not_recorded``.  A solver no runner ended may have ended with its
-    job, which only the run script knows.
+    not completed, or cannot be read, gives ``not_recorded``.  In both cases the solver may have ended with its job,
+    which only the run script knows.
     """
     expected: tuple[str, ...]
     if receipt.get("execution_stage") != "solver":
@@ -324,9 +329,12 @@ def check_recorded_ending(
         expected = ("solver_ended",)
     else:
         decision = recorded_decision(root, receipt)
-        expected = ((decision and decision.ending) or "not_recorded",)
-    if expected == ("solver_ended",):
-        expected = ("solver_ended", "job_terminated")
+        if decision is None or decision.solver is None:
+            expected = ("not_recorded",)
+        else:
+            expected = (decision.ending or "not_recorded",)
+    if expected in (("solver_ended",), ("not_recorded",)):
+        expected = (*expected, "job_terminated")
     elif expected == ("runner_terminated",):
         # What the recorder of SCGSim 4.5 or earlier wrote when the solver had to be killed.
         expected = ("runner_terminated", "stop_escalated")
