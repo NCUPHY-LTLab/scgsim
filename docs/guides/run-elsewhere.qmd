@@ -125,9 +125,9 @@ The rules behind the table:
 
 ## The check of the nodes {#node-check}
 
-With `slurm-multi-node`, the script checks the nodes the job was given before
-Palace starts. One slow node can keep a whole job running until its time
-limit, and the check takes about half a minute. Every Palace process of the
+Under Slurm, on one node or several, the script checks the nodes the job was
+given before Palace starts. One slow node can keep a whole job running until its
+time limit, and the check takes about half a minute. Every Palace process of the
 job (a rank) runs a short measurement on its node at the same moment: it
 checks that it has at least its `cpus_per_task` CPUs, shared with no other
 rank, and times a short calculation and a memory copy. The check fails when a
@@ -139,7 +139,10 @@ the ratio of the numbers of ranks.
 
 The ranks are compared with one another, so a pass does not prove that every
 node is fast. The check can miss slow nodes when fewer than a quarter of the
-ranks are healthy, and it passes when all nodes are equally slow. Put the same
+ranks are healthy, and it passes when all ranks are equally slow, such as those
+of a job on one node that is slow as a whole. To notice that, compare the
+medians in `metadata/node_check.json` with those of an earlier job with as many
+ranks on the same kind of node. In a job of several nodes, put the same
 number of ranks on every node: otherwise slow copies are found later, or not
 at all when most of the ranks are on the slow node. The
 [reference](../reference/specs/execution-profiles.qmd#node-check) has the
@@ -163,9 +166,18 @@ handoff = sim.prepare_handoff(
 )
 ```
 
-`node_check=False` switches the check off, and the run records that it was
-off. `node_check=True` switches it on for `slurm-single-node`. Each rank uses
-about 1 GiB of memory for a moment during the check. The
+The check needs three things for each rank, and fails without them:
+
+- **A little more than 1 GiB of memory** for a moment. If the job requests less,
+  such as `"mem": "4G"` for 4 ranks, Slurm can end a rank. Request more.
+- **CPUs of its own.** Ranks that are not bound to CPUs all share the job's.
+  Where the cluster's `srun` does not bind them by itself, add
+  `"launcher": ["srun", "--cpu-bind=cores"]` to `resources`.
+- **`python3` where Palace runs.** A launcher that starts Palace inside a
+  container starts the check there too.
+
+For a job that cannot give them, `node_check=False` switches the check off, and
+the run records that it was off. The
 [execution profiles reference](../reference/specs/execution-profiles.qmd#node-check)
 lists everything the check records.
 
@@ -229,7 +241,13 @@ elsewhere:
    described under [what the solver computer needs](#prepare-the-solver-host).
 3. Wait for the run to end. Under Slurm, `sbatch` returns as soon as the job
    is queued; the run has ended when the job has, and
-   `metadata/palace_returned_run_receipt.json` then records how it ended.
+   `metadata/palace_returned_run_receipt.json` then records how it ended. A
+   run folder takes
+   [one run at a time](../reference/specs/execution-profiles.qmd#one-run-at-a-time).
+   If you submit it twice by mistake, cancel one of the jobs. Otherwise one of
+   them may stop with exit code 2, say so in its own log and write no receipt,
+   or start after the other has ended, run again and replace its result. The
+   receipt's `job_identity` names the job the results are of.
 4. [Bring the result back](#bring-back), into the folder the run was prepared
    in.
 

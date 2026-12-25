@@ -181,6 +181,7 @@ def test_every_profile_and_command_style_stops_the_same_way(tmp_path, profile, s
         tmp_path,
         profile=profile,
         style=style,
+        node_check=False,
         refine_s=[0.05, 0.05, 0.05, LONG_S, 0.05, 0.05],
     )
     script = run.plan.script_path.read_text()

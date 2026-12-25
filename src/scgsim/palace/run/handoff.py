@@ -35,6 +35,7 @@ from scgsim.contracts.palace_run_folder import (
     RESOURCE_RECORD,
     RETURNED_RECEIPT,
     REUSED_MESH_RECORD,
+    RUN_LOCK,
     RUN_METADATA,
     RUN_RECORD_SCHEMA_VERSION,
     RUNTIME_COMPATIBILITY,
@@ -391,7 +392,8 @@ def _create_archive(
     run_dir = paths.run_dir
     archive_relative = sibling_run_archive_relative(run_dir)
     # The resource record holds the archive's SHA-256, so it cannot be in the archive; it travels beside it.
-    excluded = {paths.resource_record}
+    # The lock file is there when this folder has run before; a run makes its own.
+    excluded = {paths.resource_record, run_dir / RUN_LOCK}
     members = _members(run_dir, exclude=excluded | {paths.archive_manifest})
     write_json(
         paths.archive_manifest,

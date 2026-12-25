@@ -475,8 +475,17 @@ def _by_rank(entry: NodeCheckRank) -> tuple[bool, int]:
 
 
 def verdict_lines(record: NodeCheckRecord) -> list[str]:
-    """What the judge prints: one line per problem and failing rank, then the verdict."""
+    """What the judge prints: one line per problem and failing rank, then the verdict.
+
+    A rank without the memory for its copy is ended by Slurm and only missing here, which reads like a bad node:
+    a line of its own says what a rank needs.
+    """
     lines = [f"node check: {problem}" for problem in record["problems"]]
+    if len(record["ranks"]) < record["expected_ranks"]:
+        lines.append(
+            f"node check: each rank needs a little more than {2 * MEMORY_MIB / 1024:g} GiB of memory for the check; "
+            "Slurm can end one whose job requested less, and it is then missing here"
+        )
     lines.extend(
         f"node check: rank {entry['rank']} on {entry['host']}: {reason}"
         for entry in record["ranks"]

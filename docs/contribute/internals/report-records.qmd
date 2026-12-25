@@ -602,8 +602,10 @@ The runner does not leave the solver running unwatched. Told to end (SIGTERM,
 SIGINT or SIGHUP), it ends the solver first and records why. Ended without that
 chance (SIGKILL, to the runner or to the script's whole process group), it
 leaves the solver to its guard: a process the runner starts with the solver, in
-a session of its own, which ends the solver's session in the same way once the
-runner is gone.
+a session of its own, which tells the solver's session to end once the runner is
+gone, and stays until it has. The guard holds the
+[lock of the run folder](../../reference/specs/execution-profiles.qmd#one-run-at-a-time)
+meanwhile, so another run of the folder does not start before that.
 
 Palace 0.18.1 completes pass $k$ in `iteration<k>/` before it refines the mesh
 for pass $k+1$, so the stop comes during that refinement or at the start of the
