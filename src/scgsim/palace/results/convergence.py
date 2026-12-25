@@ -235,11 +235,20 @@ def check_recorded_passes(
 
 
 def _settled_passes(passes: list[dict[str, Any]]) -> set[int]:
-    """The numbers of those ``passes`` that were read in folders of their own, which Palace writes to no more."""
+    """The numbers of those ``passes`` that were read whole in folders of their own, which Palace writes to no more.
+
+    A look while Palace moves the tables of a pass there finds some of them, and has no value for the others.
+    """
     return {
         entry["number"]
         for entry in passes
-        if entry["folder"] != OUTPUT_DIR and entry["identity_problem"] is None
+        if entry["folder"] != OUTPUT_DIR
+        and entry["identity_problem"] is None
+        and all(
+            value["value"] is not None
+            for criterion in entry["criteria"]
+            for value in criterion["values"]
+        )
     }
 
 

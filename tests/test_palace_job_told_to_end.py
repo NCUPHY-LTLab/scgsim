@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -153,9 +154,12 @@ def test_what_palace_writes_after_the_receipt_does_not_cost_the_passes_before(
 
 _PASS_3_IS_WHOLE = "cp {pass_3}/palace.json results/palace/"
 """Palace writes the number of pass 3 after its tables."""
-_PASS_3_IS_MOVED = """cd results/palace && mkdir iteration3 && mv *.csv iteration3/ && cp palace.json iteration3/
-for table in iteration3/*.csv; do ln -s "$table" .; done"""
+_PASS_3_IS_MOVED = """cd results/palace && mkdir -p iteration3 && cp palace.json iteration3/
+for table in *.csv; do [ -L "$table" ] || { mv "$table" iteration3/ && ln -s "iteration3/$table" .; }; done"""
 """Palace moves pass 3 into a folder of its own and refines again."""
+_PASS_3_IS_BEING_MOVED = """cd results/palace && mkdir iteration3 && cp palace.json iteration3/
+mv error-indicators.csv iteration3/ && ln -s iteration3/error-indicators.csv ."""
+"""Palace has moved one table of pass 3, and not yet its capacitance matrix."""
 
 
 _RECORDER = "--execution-stage solver"
@@ -189,22 +193,64 @@ def test_what_the_runner_saw_in_the_middle_of_a_write_is_not_compared(
     _assert_finished(run, tmp_path, 3 if before_the_receipt else 2)
 
 
-def test_a_pass_that_palace_moved_after_the_runner_had_seen_it_is_read(tmp_path):
-    """The runner saw pass 3 at the top level, and the receipt has it in a folder of its own."""
-    run = slurm_run(tmp_path, declare=True, refine_s=None)
+@pytest.mark.parametrize("being_moved", [False, True])
+def test_a_pass_that_palace_moved_after_the_runner_had_seen_it_is_read(
+    tmp_path, being_moved
+):
+    """The runner saw pass 3 at the top level, or on its way to the folder of its own that the receipt has it in."""
+    run = _run_that_archives_pass_3(tmp_path)
+    _just_before(run, _RECORDER, _PASS_3_IS_MOVED)
+    process = _started_until_pass_3_is_whole(run)
+    if being_moved:
+        subprocess.run(["bash", "-c", _PASS_3_IS_BEING_MOVED], cwd=run.root, check=True)
+    assert slurm_ends(run, process, TIME_LIMIT) != 0
+    seen = read_json(run.root / CONVERGENCE_DECISION)["passes"]
+    assert Path(seen[-1]["folder"]).name == ("iteration3" if being_moved else "palace")
+    _assert_finished(run, tmp_path, 3)
+
+
+@pytest.mark.parametrize("declare", [False, True])
+def test_the_report_does_not_choose_a_pass_without_its_matrix(tmp_path, declare):
+    """The receipt was written while Palace moved pass 3; the capacitance matrix followed, and then that of pass 4."""
+    run = _run_that_archives_pass_3(tmp_path, declare=declare)
+    process = _started_until_pass_3_is_whole(run)
+    subprocess.run(["bash", "-c", _PASS_3_IS_BEING_MOVED], cwd=run.root, check=True)
+    assert slurm_ends(run, process, TIME_LIMIT) != 0
+    schedule = read_json(tmp_path / "bin" / "palace.json")
+    pass_4 = Path(schedule["passes"][3]["tables"])
+    results = run.root / OUTPUT_DIR
+    shutil.move(results / "terminal-C.csv", results / "iteration3")
+    shutil.copy(pass_4 / "terminal-C.csv", results)
+    assert read(run).finished_passes == (1, 2)
+    selection = inspect_run_trustworthiness(run.root).selection
+    assert selection.selected_source == "iteration2"
+    assert selection.integrity == "receipt_bound"
+    summary = summary_of(run, tmp_path)
+    assert summary["last_finished_pass"]["number"] == 2
+    # The convergence record has the pass that was solved after it, with what its folder holds.
+    assert [item["number"] for item in summary["convergence"]["passes"]] == [1, 2, 3]
+    assert summary["convergence"]["passes"][2]["mesh_elements"] is not None
+
+
+def _run_that_archives_pass_3(
+    tmp_path: Path, *, declare: bool = True
+) -> SimpleNamespace:
+    """A run whose Palace waits between the solve of pass 3 and moving it into a folder of its own."""
+    run = slurm_run(tmp_path, declare=declare, refine_s=None)
     rewrite_json(
         tmp_path / "bin" / "palace.json",
         lambda schedule: schedule["passes"][2].update(archive_s=LONG_S),
     )
-    _just_before(run, _RECORDER, _PASS_3_IS_MOVED)
+    return run
+
+
+def _started_until_pass_3_is_whole(run: SimpleNamespace) -> subprocess.Popen[bytes]:
+    """The process of the started run script, whose Palace has written pass 3."""
     process = start_script(run)
     read_pids(run.pids_path)
     wait_for(run.root / OUTPUT_DIR / "iteration2/palace.json")
     _wait_for_pass_3(run.root / log_name(run))
-    assert slurm_ends(run, process, TIME_LIMIT) != 0
-    seen = read_json(run.root / CONVERGENCE_DECISION)["passes"]
-    assert seen[-1]["folder"] == OUTPUT_DIR
-    _assert_finished(run, tmp_path, 3)
+    return process
 
 
 def _assert_finished(run: SimpleNamespace, tmp_path: Path, last: int) -> None:
@@ -247,8 +293,12 @@ def test_the_report_takes_no_pass_from_a_mix_of_two_solves(  # noqa: PLR0913 -- 
     assert as_it_is.integrity == "observed_unsealed"
 
 
-def test_the_summary_of_a_run_whose_plan_changed_says_so(tmp_path):
-    """The runner checked another plan than the prepared one, which is in the folder again when it is read."""
+@pytest.mark.parametrize("recorded", [True, False])
+def test_the_summary_of_a_run_whose_plan_changed_says_so(tmp_path, recorded):
+    """The runner checked another plan than the prepared one, which is in the folder again when it is read.
+
+    The receipt says so, or is ``recorded`` as by SCGSim 4.5 or earlier, which did not look.
+    """
     run = slurm_run(tmp_path, declare=True)
     plan = run.root / CONVERGENCE_PLAN
     prepared, changed = plan.read_bytes(), tmp_path / "changed.json"
@@ -259,12 +309,17 @@ def test_the_summary_of_a_run_whose_plan_changed_says_so(tmp_path):
     ended_by_slurm(run, TIME_LIMIT)
     assert "another name" in (run.root / CONVERGENCE_DECISION).read_text()
     plan.write_bytes(prepared)
+    if not recorded:
+        rewrite_json(
+            run.root / RETURNED_RECEIPT, lambda receipt: receipt.pop("changed_inputs")
+        )
     summary = summary_of(run, tmp_path)
-    assert CONVERGENCE_PLAN in summary["run"]["failure"]["explanation"]
+    said = CONVERGENCE_PLAN if recorded else "SCGSim 4.5 or earlier"
+    assert (said in summary["run"]["failure"]["explanation"]) is recorded
     assert summary["last_finished_pass"] is None
     convergence = summary["convergence"]
     assert convergence["verdict"] is None and convergence["converged_at_pass"] is None
-    assert CONVERGENCE_PLAN in convergence["null_reasons"]["verdict"]
+    assert said in convergence["null_reasons"]["verdict"]
     assert [(item["number"], item["tracked"]) for item in convergence["passes"]] == [
         (1, None),
         (2, None),
@@ -340,6 +395,20 @@ def test_the_line_of_another_job_does_not_say_why_this_one_ended(tmp_path, betwe
     assert read(run).stopped_by == "time_limit"
 
 
+@pytest.mark.parametrize("events", ["1 oom_kill event", "2 oom_kill events"])
+def test_a_rank_of_another_job_out_of_memory_does_not_hide_the_time_limit(
+    tmp_path, events
+):
+    """Slurm says something else of this job on the same line."""
+    of_another = OUT_OF_MEMORY.replace("StepId=4242", "StepId=99")
+    of_another = of_another.replace("1 oom_kill event", events)
+    of_this = "slurmstepd: error: StepId=4242.0 is slow to end"
+    run = slurm_run(tmp_path)
+    ended_by_slurm(run, f"{of_this} {of_another} {of_this}", TIME_LIMIT)
+    assert read(run).stopped_by == "time_limit"
+    assert summary_of(run, tmp_path)["convergence"]["stop_reason"] == "time_limit"
+
+
 def test_a_rank_out_of_memory_is_found_beside_that_of_another_job(tmp_path):
     """Slurm says it of both jobs, on one line."""
     of_another = OUT_OF_MEMORY.replace("StepId=4242", "StepId=99")
@@ -355,6 +424,8 @@ def test_a_rank_out_of_memory_is_found_beside_that_of_another_job(tmp_path):
         (_ANOTHER_JOB,),
         (f"{_CUT_OFF}{_ANOTHER_JOB}",),
         (f"{TIME_LIMIT.partition('DUE')[0]}{_ANOTHER_JOB}",),
+        (f"{TIME_LIMIT.partition(' DUE')[0]}{_ANOTHER_JOB}",),
+        (f"{TIME_LIMIT.partition(' DUE')[0]}{_ANOTHER_JOB.partition('error: ')[2]}",),
     ],
 )
 @pytest.mark.parametrize("exit_code", [0, 1])

@@ -186,6 +186,7 @@ class SnapshotReader:
             surface_margin_epr=surface_margin_epr,
             native_iteration=_native_iteration(problem_block),
             phase_timers=recorded_phase_timers(palace_payload),
+            holds_primary_table=_has_primary_table(self.path, self.problem),
         )
 
     def _electrical_tables(self) -> _ElectricalTables:

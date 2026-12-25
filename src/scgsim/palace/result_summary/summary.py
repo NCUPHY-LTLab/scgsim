@@ -13,9 +13,9 @@ from typing import Any, assert_never, cast
 
 from scgsim.contracts.palace_run_folder import TOLD_TO_END, SourceInput
 from scgsim.palace.results.convergence import SolverEnd
-from scgsim.palace.results.finished_passes import inputs_problem, last_finished_pass
+from scgsim.palace.results.finished_passes import last_finished_pass
 from scgsim.palace.results.inspection_records import PalaceFailureDiagnosis
-from scgsim.palace.results.recorded_passes import RecordedPasses
+from scgsim.palace.results.recorded_passes import RecordedPasses, inputs_problem
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.unfinished_run import UnfinishedRunData
 from scgsim.refusal import internal

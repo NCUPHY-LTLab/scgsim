@@ -70,12 +70,13 @@ def read_recorded_passes(
         copy = Path(temporary)
         _copy_recorded_tables(root, copy, receipt["output_files"])
         # The runner's record holds what it found, so it is compared before anything is set aside.  A plan that changed
-        # while the run ran gave it other criteria than the prepared ones.
+        # while a failed run ran gave it other criteria than the prepared ones.
         check = check_passes(plan, copy)
-        if not receipt.get("changed_inputs"):
+        failed = receipt.get("status") == "failed"
+        if not failed or inputs_problem(receipt) is None:
             check_recorded_passes(root, receipt, check, copy)
         folder = copy
-        if receipt.get("status") == "failed" and _holds_the_next_solve(copy):
+        if failed and _holds_the_next_solve(copy):
             folder = _earlier_passes(copy, copy / _VIEW)
             check = check_passes(plan, folder)
         returned = returned_passes(folder / OUTPUT_DIR)
@@ -91,6 +92,31 @@ def read_recorded_passes(
             sizes={item.pass_number: item for item in collected.passes},
             check=check_in(root, check, folder),
         )
+
+
+def inputs_problem(receipt: Mapping[str, Any]) -> str | None:
+    """Why the passes may be of another model than the prepared one; None when no input changed during the run.
+
+    A failed receipt does not show it otherwise, and the folder may have been brought back over the prepared one,
+    whose inputs are as they were.
+    """
+    if "changed_inputs" not in receipt:
+        return (
+            "does not say whether an input changed while the run ran: the run folder was prepared with SCGSim 4.5 "
+            "or earlier, so its passes are not given as results"
+        )
+    changed = receipt["changed_inputs"]
+    if not isinstance(changed, list):
+        return (
+            f"has changed_inputs {changed!r}, which is not the list the recorder writes, so it does not say whether "
+            "an input changed while the run ran"
+        )
+    if changed:
+        return (
+            f"says that these inputs changed while the run ran, so its passes may be of another model: "
+            f"{', '.join(map(str, changed))}"
+        )
+    return None
 
 
 @contextmanager
@@ -203,5 +229,6 @@ __all__ = [
     "RecordedPasses",
     "check_in",
     "folder_of_the_passes",
+    "inputs_problem",
     "read_recorded_passes",
 ]

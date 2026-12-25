@@ -22,7 +22,11 @@ from scgsim.palace.results.convergence import (
     ReturnedConvergence,
     files_tell_solves_apart,
 )
-from scgsim.palace.results.recorded_passes import RecordedPasses, read_recorded_passes
+from scgsim.palace.results.recorded_passes import (
+    RecordedPasses,
+    inputs_problem,
+    read_recorded_passes,
+)
 from scgsim.palace.results.resolve import (
     check_index_and_config,
     read_result_folder,
@@ -96,31 +100,6 @@ def _finished(
             yield finished
 
 
-def inputs_problem(receipt: dict[str, Any]) -> str | None:
-    """Why the passes may be of another model than the prepared one; None when no input changed during the run.
-
-    A failed receipt does not show it otherwise, and the folder may have been brought back over the prepared one,
-    whose inputs are as they were.
-    """
-    if "changed_inputs" not in receipt:
-        return (
-            "does not say whether an input changed while the run ran: the run folder was prepared with SCGSim 4.5 "
-            "or earlier, so its passes are not given as results"
-        )
-    changed = receipt["changed_inputs"]
-    if not isinstance(changed, list):
-        return (
-            f"has changed_inputs {changed!r}, which is not the list the recorder writes, so it does not say whether "
-            "an input changed while the run ran"
-        )
-    if changed:
-        return (
-            f"says that these inputs changed while the run ran, so its passes may be of another model: "
-            f"{', '.join(map(str, changed))}"
-        )
-    return None
-
-
 def _finished_pass(
     run: UnfinishedRunData,
     records: PalaceProvenance,
@@ -155,7 +134,6 @@ def _relative(root: Path, path: Path) -> str:
 
 __all__ = [
     "FinishedPass",
-    "inputs_problem",
     "last_finished_pass",
     "read_finished_passes",
 ]

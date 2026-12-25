@@ -408,8 +408,9 @@ cannot be told from it.
 The convergence runner looks at the passes before the receipt is written, so Palace
 can also have written between the two. Of a run that was told to end,
 `check_recorded_passes` therefore compares only the passes that the runner and the
-reader both found whole in the same `iteration<k>/`. When an input changed during the
-run, nothing is compared: the runner may have had another plan.
+reader both found whole in the same `iteration<k>/`. When an input changed during a
+failed run, or its receipt does not say whether one did, nothing is compared: the
+runner may have had another plan.
 
 A launcher can also get its SIGTERM, and end, before the script gets its own. So the
 recorder also takes Slurm's line about this job in the log for the end of the job

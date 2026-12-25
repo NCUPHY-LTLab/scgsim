@@ -328,11 +328,12 @@ def result_selection(
 ) -> PalaceResultSelection:
     """Choose final or iteration data from completion state and receipt-bound readable snapshots.
 
-    The last readable pass is selected.  It is the final snapshot when it is the top level, the result of
-    the run when the convergence runner stopped the solver after it, and otherwise the evidence a failed
-    attempt left.
+    The last pass that was read with the problem's own table is selected: Palace can have been moving the tables of
+    a later one.  It is the final snapshot when it is the top level, the result of the run when the convergence
+    runner stopped the solver after it, and otherwise the evidence a failed attempt left.
     """
-    if not collected.passes:
+    whole = [item for item in collected.passes if item.holds_primary_table]
+    if not whole:
         return PalaceResultSelection(
             final_snapshot_status=collected.final_snapshot_status,
             selected_source=None,
@@ -341,7 +342,7 @@ def result_selection(
             reason="no_complete_snapshot",
             integrity="unavailable",
         )
-    selected = collected.passes[-1]
+    selected = whole[-1]
     reason: Literal[
         "final_snapshot",
         "last_pass_of_a_stopped_run",
@@ -606,8 +607,10 @@ def _node_check_evidence(
     ]
 
 
-_STEP_OF_A_JOB = re.compile(r"\bstepid=(\d+)\.")
-"""The job of the step that slurmstepd names when a rank is out of memory, in lower case: ``stepid=4242.0``."""
+_OUT_OF_MEMORY = re.compile(
+    r"(?:oom[_-]kill event|out_of_memory)(?:s|\(s\))?(?: in (?:stepid=|step )(?P<job>\d+)\b)?"
+)
+"""What Slurm writes, in lower case, when a rank is out of memory, with the job of the step when it names one."""
 
 
 def _slurm_oom_evidence(
@@ -620,13 +623,9 @@ def _slurm_oom_evidence(
     job_id = str(job.get("job_id")) if isinstance(job, dict) else ""
     for line in _lines_of_the_run(root, receipt, receipt_paths):
         lowered = line.lower()
-        named = _STEP_OF_A_JOB.findall(lowered)
-        if named and job_id.isdigit() and job_id not in named:
-            continue
-        if "slurm" in lowered and (
-            "oom_kill event" in lowered
-            or "oom-kill event" in lowered
-            or "out_of_memory" in lowered
+        if "slurm" in lowered and any(
+            event["job"] in (None, job_id) or not job_id.isdigit()
+            for event in _OUT_OF_MEMORY.finditer(lowered)
         ):
             return _log_evidence(receipt, "slurm_out_of_memory")
     return None

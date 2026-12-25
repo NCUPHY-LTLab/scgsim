@@ -119,6 +119,7 @@ class AmrPassSnapshot:
     ``pass_index`` counts the refinements before the pass (0 for the solve on the input mesh);
     ``pass_number`` is the pass as Palace counts its solves, from 1, as the folder records it.
     ``phase_timers`` are the per-phase timers of the pass's ``palace.json``, None when it records none.
+    ``holds_primary_table`` says whether the problem's own table was there: Palace can have been moving it.
     """
 
     pass_index: int
@@ -138,6 +139,7 @@ class AmrPassSnapshot:
     surface_margin_epr: tuple[SurfaceMarginEprSeriesSnapshot, ...] | None = None
     native_iteration: int | None = None
     phase_timers: PhaseTimers | None = None
+    holds_primary_table: bool = True
 
     @property
     def pass_number(self) -> int:
