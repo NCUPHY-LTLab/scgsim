@@ -153,8 +153,12 @@ def _told_to_end(run: ResolvedRunData | UnfinishedRunData) -> SummaryStopReason:
 
 def _palace_finished(run: UnfinishedRunData, returned: RecordedPasses | None) -> bool:
     """Whether Palace ended well by itself before the run failed, and its last solve is there to say which it was."""
-    ended_well = run.failure is not None and run.failure.solver_exit_code == 0
-    if not ended_well or returned is None or not returned.ends_with_final_solve:
+    exited_with_0 = run.failure is not None and run.failure.solver_exit_code == 0
+    if (
+        not (exited_with_0 and run.palace_finished)
+        or returned is None
+        or not returned.ends_with_final_solve
+    ):
         return False
     return final_solve_is_whole(run)
 

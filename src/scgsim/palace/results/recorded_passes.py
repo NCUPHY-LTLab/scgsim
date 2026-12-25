@@ -37,8 +37,9 @@ from scgsim.palace.results.tables import configured_mode_count
 class RecordedPasses:
     """The returned passes in order, what each cost by its number, and the check of the declared convergence.
 
-    ``folders`` are the run folder's own.  ``ends_with_final_solve`` says that the last one is the solve at the top level, which Palace did not refine
-    after; whether its tables are complete is not looked at (``unfinished_run.final_solve_is_whole``).
+    ``folders`` are the run folder's own, and ``check`` is made on them.  ``ends_with_final_solve`` says that the last
+    one is the solve at the top level, which Palace did not refine after; whether its tables are complete is not looked
+    at (``unfinished_run.final_solve_is_whole``).
     """
 
     folders: tuple[PassFolder, ...]
@@ -64,8 +65,8 @@ def read_recorded_passes(
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         copy = Path(temporary)
         _copy_recorded_tables(root, copy, receipt["output_files"])
-        check = check_passes(plan, copy)
-        check_recorded_passes(root, receipt, check, copy)
+        # The runner's record holds what it found, so it is compared before anything is set aside.
+        check_recorded_passes(root, receipt, check_passes(plan, copy), copy)
         returned = returned_passes(copy / OUTPUT_DIR)
         if receipt.get("status") == "failed" and any(
             folder.identity_problem is not None for folder in returned.passes
@@ -85,7 +86,7 @@ def read_recorded_passes(
             ),
             ends_with_final_solve=returned.final == "pass",
             sizes={item.pass_number: item for item in collected.passes},
-            check=check,
+            check=check_passes(plan, copy),
         )
 
 

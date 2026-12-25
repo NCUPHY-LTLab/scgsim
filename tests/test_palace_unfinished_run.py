@@ -407,22 +407,45 @@ def test_the_last_finished_pass_survives_the_solve_after_it(
     assert summary["convergence"]["passes"][1]["mesh_elements"]
 
 
-@pytest.mark.parametrize("next_tables", [False, True])
-def test_a_solver_ended_alone_with_exit_code_0_is_not_complete(tmp_path, next_tables):
-    """Only Palace's step was told to end, so the script knows of nothing; the files show it."""
+def test_the_criteria_of_a_recovered_pass_are_read_from_its_own_folder(tmp_path):
+    """The tables of pass 3 beside the ``palace.json`` of pass 2 take nothing from what pass 2 fulfilled."""
+    settled = [(100.0, 300.0), *[(100.01, 300.01)] * 5]
+    run = slurm_run(tmp_path, declare=True, values=settled)
+    schedule_change(tmp_path, next_tables=str(tmp_path / "solve" / "pass3"))
+    ended_by_slurm(run, TIME_LIMIT)
+    convergence = summary_of(run, tmp_path)["convergence"]
+    assert convergence["verdict"] == "not_converged"
+    first, second = convergence["passes"]
+    assert not any(item["holds"] for item in first["tracked"])
+    assert all(item["holds"] for item in second["tracked"])
+
+
+@pytest.mark.parametrize(
+    "left", [{}, {"next_tables": "pass3"}, {"cut_short": ["palace.json"]}]
+)
+def test_a_solver_ended_alone_with_exit_code_0_is_not_complete(tmp_path, left):
+    """Only Palace's step was told to end, so the script knows of nothing; the log lacks Palace's closing line."""
     run = slurm_run(tmp_path)
-    tables = str(tmp_path / "solve" / "pass3") if next_tables else None
-    schedule_change(tmp_path, next_tables=tables, told_to_end_exit=0)
+    if "next_tables" in left:
+        left = {"next_tables": str(tmp_path / "solve" / left["next_tables"])}
+    schedule_change(tmp_path, told_to_end_exit=0, **left)
     process = start_script(run)
     pids = read_pids(run.pids_path)
     wait_for(run.root / OUTPUT_DIR / "iteration2/palace.json")
     os.kill(pids["solver"], signal.SIGTERM)
     assert finish_script(run, process) != 0
     assert read_json(run.root / RETURNED_RECEIPT)["status"] == "failed"
-    assert (read(run).finished_passes, read(run).stopped_by) == ((1, 2), "unknown")
+    unfinished = read(run)
+    assert (unfinished.finished_passes, unfinished.stopped_by) == (
+        (1, 2),
+        "solver_error",
+    )
     summary = summary_of(run, tmp_path)
     assert summary["convergence"]["stop_reason"] == "run_failed"
-    assert summary["last_finished_pass"]["number"] == 2
+    assert_last_finished(summary, 2, "solver_error")
+    failure = summary["run"]["failure"]
+    assert "before it had solved its last pass" in failure["explanation"]
+    assert failure["exit_code"] is None
 
 
 @pytest.mark.parametrize("declare", [False, True])
@@ -610,6 +633,40 @@ def test_without_the_earlier_passes_there_is_nothing_to_read(tmp_path):
     assert summary["last_finished_pass"] is None
     reason = summary["null_reasons"]["last_finished_pass"]
     assert reason == "the run finished no pass"
+
+
+@pytest.mark.parametrize("alone", [False, True])
+def test_a_mix_of_two_solves_is_never_a_complete_run(tmp_path, alone):
+    """Every table of pass 3 is there beside the ``palace.json`` of pass 2, no folder tells, and the launcher exits 0."""
+    run = slurm_run(tmp_path)
+    schedule_change(
+        tmp_path,
+        keep_iterations=False,
+        next_tables=str(tmp_path / "solve" / "pass3"),
+        told_to_end_exit=0,
+    )
+    rewrite_json(
+        tmp_path / "bin" / "palace.json",
+        lambda schedule: schedule["passes"][2].update(solve_s=LONG_S),
+    )
+    process = start_script(run)
+    pids = read_pids(run.pids_path)
+    log = run.root / log_name(run)
+    while "solve/estimate iteration 3..." not in log.read_text(encoding="utf-8"):
+        assert alive(pids["solver"])
+    if alone:
+        os.kill(pids["solver"], signal.SIGTERM)
+    else:
+        os.killpg(process.pid, signal.SIGTERM)
+    assert finish_script(run, process) != 0
+    ending = read_json(run.root / RETURNED_RECEIPT)["ending"]
+    assert ending == ("solver_ended" if alone else "job_terminated")
+    assert read(run).finished_passes == ()
+    assert summary_of(run, tmp_path)["convergence"]["stop_reason"] == (
+        "run_failed" if alone else "cancelled"
+    )
+    with pytest.raises(ValueError, match="failed"):
+        resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
 
 
 def test_a_pass_whose_table_is_not_whole_is_not_finished(tmp_path):

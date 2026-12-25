@@ -101,12 +101,14 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 | 0 | 執行完成。 | `status="completed"` |
 | 2 | 另一次執行[正在使用這個執行資料夾](#one-run-at-a-time)、執行資料夾不完整、前一次執行的檔案無法刪除、資源紀錄缺少或屬於另一次執行、腳本、旁邊的輔助程式或某個輸入檔不是準備這次執行時的那一份、某個設定命令失敗，或從輸入套件準備的執行遇到 [PETSc 選項檔](#package-petsc)。Palace 沒有啟動。 | 沒有 |
 | 3 | [節點檢查](#node-check)不通過。Palace 沒有啟動。 | `execution_stage="node_check"` |
-| 3 | Palace 沒有回報錯誤就結束，但執行不完整：缺少某個輸出檔，或某個輸入在 Palace 執行期間改變。 | `execution_stage="solver"` |
+| 3 | Palace 沒有回報錯誤就結束，但執行不完整：缺少某個輸出檔、某個輸入在 Palace 執行期間改變，或記錄檔裡沒有 Palace [最後一次求解之後](#palace-finished)寫的那一句。 | `execution_stage="solver"` |
 | 4 | 找到的 Palace 不是 [`expected_palace`](#expected-palace) 指定的那一份。沒有求解。 | `execution_stage="config_compatibility"` |
 | 78 | Palace 在 dry run 中不接受 `config.json`。沒有求解。 | `execution_stage="config_compatibility"` |
 | 其他 | 求解失敗，或[作業在完成之前就結束](#ended-early)。詳情見記錄檔與收據的 `solver_exit_code`。 | `execution_stage="solver"` |
 
 結束代碼不是 0 的收據都是 `status="failed"`，在求解前寫出的收據則是 `solver_invoked=false`。求解器自己也可能以其中某個數字結束。收據的 `execution_stage` 說明執行停在哪一步。
+
+[]{#palace-finished}記錄檔裡有 `Completed <n> iterations of adaptive mesh refinement (AMR):`，才表示 Palace 已經算完。Palace 會在最後一次求解之後寫下這一句，沒有細化網格時也一樣。只看結束代碼 0 並不夠，因為啟動 Palace 的程式被要求結束時，也可能以 0 結束。所以，如果你用自己的腳本包住 Palace（透過 `executable` 或設定命令），請讓 Palace 的輸出照常印出來。
 
 ## 作業到達時限或被取消時 {#ended-early}
 

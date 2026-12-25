@@ -41,6 +41,7 @@ for family in eig domain-E error-indicators; do
   printf 'm,value\\n1,1\\n' > "results/palace/$family.csv"
 done
 echo '{"GitTag": "v0.18.1"}' > results/palace/palace.json
+echo 'Completed 0 iterations of adaptive mesh refinement (AMR):'
 """
 
 

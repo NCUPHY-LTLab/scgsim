@@ -64,7 +64,6 @@ from scgsim.contracts.palace_convergence import (
     SolverStop,
     StopReason,
     check_convergence,
-    last_solve_state,
     recorded_check,
     returned_passes,
 )
@@ -315,10 +314,12 @@ def _stop_that_ended_the_solver(
 
     The stop comes a moment after the verdict, or after the runner was told to end, and a solver can complete its
     last solve and end in that moment.  It then exits with 0 and leaves that solve at the top of the results folder,
-    as every run that ends by itself does: nothing was stopped, and the run is recorded as ended by itself.
+    as every run that ends by itself does: nothing was stopped, and the run is recorded as ended by itself.  A run
+    with a declared convergence keeps every pass before the last in a folder of its own, which tells that solve apart.
     """
-    ended_by_itself = exit_code == 0 and last_solve_state(results) == "there"
-    return None if ended_by_itself else stop
+    passes = returned_passes(results).passes
+    last_solve_is_there = any(folder.path == results for folder in passes)
+    return None if exit_code == 0 and last_solve_is_there else stop
 
 
 def _stop(solver: _Running, stop: SolverStop) -> SolverStop:

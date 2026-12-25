@@ -54,7 +54,7 @@ _RUNNER_LOST = (
     "the program that watches the convergence ended without recording how Palace ended, so Palace's exit code is "
     "not known"
 )
-_PALACE_ENDED_WELL = "Palace ended with exit code 0, which is no error"
+_EXITED_WITH_0 = "Palace ended with exit code 0, which does not say what failed"
 
 
 def result_summary(run: ResolvedRunData | UnfinishedRunData) -> ResultSummary:
@@ -238,7 +238,7 @@ def _failed_step_exit_code(
         ):
             if end.ending == "not_recorded":
                 return why.null("exit_code", _RUNNER_LOST)
-            return failure.solver_exit_code or why.null("exit_code", _PALACE_ENDED_WELL)
+            return failure.solver_exit_code or why.null("exit_code", _EXITED_WITH_0)
         case _:
             assert_never(failure.category)
 

@@ -37,7 +37,6 @@ from typing import Any, Literal, get_args
 from scgsim.contracts.palace_convergence import (
     ConvergenceDecision,
     completed_stop_problem,
-    last_solve_state,
 )
 from scgsim.contracts.palace_field_manifest import (
     field_manifest,
@@ -82,6 +81,7 @@ from scgsim.contracts.palace_run_folder import (
     iteration_number,
     node_check_outputs,
     output_table,
+    palace_finished,
     palace_problem,
     read_json,
     record_for_path,
@@ -260,9 +260,10 @@ class _ReturnRequest:
         return self.execution_stage == "solver"
 
     @property
-    def may_be_cut_short(self) -> bool:
-        """Whether Palace may have been ended while it wrote a file, whatever its launcher exited with."""
-        return self.solver_exit_code != 0 or self.job_told_to_end
+    def palace_finished(self) -> bool:
+        """Whether the log says that Palace solved every pass it was going to solve."""
+        log = confined_path(self.root, self.log_path)
+        return log.is_file() and palace_finished(log.read_bytes())
 
 
 @dataclass(frozen=True)
@@ -600,7 +601,7 @@ def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
     """The solver's ending: the runner's decision for a declared run, and whether the whole job was told to end.
 
     Slurm tells the solver to end as it tells the script and the runner, so the solver may have ended before the
-    runner could end it.  A solver can also have solved everything just then: it exits 0, and its last solve is there.
+    runner could end it.  A solver can also have solved everything just then: it exits 0, and its log says so.
     """
     sealed = next(
         (
@@ -613,8 +614,7 @@ def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
     if not request.solver_invoked:
         return _Ended("not_started", declared=sealed is not None)
     ended_by_itself = not request.job_told_to_end or (
-        request.solver_exit_code == 0
-        and last_solve_state(request.root / OUTPUT_DIR) == "there"
+        request.solver_exit_code == 0 and request.palace_finished
     )
     without_a_stop: RunEnding = "solver_ended" if ended_by_itself else "job_terminated"
     if sealed is None:
@@ -665,14 +665,12 @@ def _decision_problem(
 def _solver_identity(request: _ReturnRequest) -> dict[str, Any] | None:
     """The release and peak memory Palace recorded in ``palace.json``; empty when Palace wrote none.
 
-    None when Palace was ended while it wrote the file.
+    None when the file is not whole: such a run is not complete.
     """
     palace_json_path = request.root / NATIVE_METADATA
     if not palace_json_path.is_file():
         return {}
-    payload = _read_native_metadata(
-        palace_json_path, may_be_cut_short=request.may_be_cut_short
-    )
+    payload = _read_native_metadata(palace_json_path)
     if payload is None:
         return None
     return {
@@ -682,19 +680,15 @@ def _solver_identity(request: _ReturnRequest) -> dict[str, Any] | None:
     }
 
 
-def _read_native_metadata(
-    path: Path, *, may_be_cut_short: bool
-) -> dict[str, Any] | None:
-    """A ``palace.json``; None for one that is no whole JSON, which only a Palace that did not end well may leave.
+def _read_native_metadata(path: Path) -> dict[str, Any] | None:
+    """A ``palace.json``; None for one that is no whole JSON, which a Palace ended while it wrote the file leaves.
 
     The receipt still records the file as it is, and the passes before it.
     """
     try:
         return read_json(path)
     except ValueError:
-        if may_be_cut_short:
-            return None
-        raise
+        return None
 
 
 def _compatibility_schema(handoff_metadata: dict[str, Any]) -> str | None:
@@ -789,11 +783,7 @@ def _output_paths(
         *node_check_outputs(handoff.metadata),
     ]
     if collects_adapted_meshes(handoff.metadata.get("palace_identity")):
-        paths.extend(
-            adapted_mesh_output_paths(
-                request.root, config, may_be_cut_short=request.may_be_cut_short
-            )
-        )
+        paths.extend(adapted_mesh_output_paths(request.root, config))
     return list(dict.fromkeys(paths))
 
 
@@ -864,16 +854,13 @@ def _iteration_directories(root: Path) -> list[Path]:
     return [path for _, path in sorted(numbered, key=lambda item: item[0])]
 
 
-def adapted_mesh_output_paths(
-    root: Path, config: dict[str, Any], *, may_be_cut_short: bool = False
-) -> list[str]:
+def adapted_mesh_output_paths(root: Path, config: dict[str, Any]) -> list[str]:
     """The adapted meshes Palace declares it saved, each after the ``palace.json`` that declares it.
 
     Palace 0.18.1 writes the ``Model.Mesh`` stem plus ``.meshgz`` (zlib) or ``.mesh`` next to
     ``palace.json``, in the output folder and in each ``iteration<N>`` folder (``SaveAdaptIterations`` can
     leave confined links there).  Without a ``SaveAdaptMesh`` request no adapted mesh is expected, and the
-    sealed input mesh is never among the paths.  With ``may_be_cut_short``, a ``palace.json`` that is no whole JSON
-    declares none.
+    sealed input mesh is never among the paths.  A ``palace.json`` that is no whole JSON declares none.
     """
     if config.get("Model", {}).get("Refinement", {}).get("SaveAdaptMesh") is not True:
         return []
@@ -882,21 +869,19 @@ def adapted_mesh_output_paths(
         return []
     outputs: list[str] = []
     for directory in [root / OUTPUT_DIR, *_iteration_directories(root)]:
-        metadata = _declared_adapted_mesh(root, directory, may_be_cut_short)
+        metadata = _declared_adapted_mesh(root, directory)
         if metadata is not None:
             outputs.extend(_adapted_mesh_paths_in(root, directory, mesh_name, metadata))
     return outputs
 
 
-def _declared_adapted_mesh(
-    root: Path, directory: Path, may_be_cut_short: bool
-) -> str | None:
+def _declared_adapted_mesh(root: Path, directory: Path) -> str | None:
     """The path of one output folder's ``palace.json`` when it declares an adapted mesh, None otherwise."""
     metadata_relative = (directory / NATIVE_METADATA_NAME).relative_to(root).as_posix()
     metadata_path = confined_path(root, metadata_relative)
     if not metadata_path.is_file():
         return None  # The receipt records the missing palace.json among the required outputs.
-    metadata = _read_native_metadata(metadata_path, may_be_cut_short=may_be_cut_short)
+    metadata = _read_native_metadata(metadata_path)
     if metadata is None or "SavedAdaptedMesh" not in metadata:
         return None
     if not isinstance(metadata["SavedAdaptedMesh"], dict):
@@ -945,7 +930,7 @@ def _status(
     """Completed when the inputs match, the outputs are present, the dry run passed and the solver ended well.
 
     The solver ended well in one of two ways.  ``solver_ended``: every exit code is 0, as for every run, and the
-    files do not show that Palace was ended while it refined or solved again.
+    log says that Palace solved every pass it was going to solve.
     ``stopped_at_convergence``: the runner's decision records a completed stop and the script's exit code is
     the solver's own, whatever the stop gave.  The output capture must have exited 0 in both.  Everything else
     is ``failed``.
@@ -966,7 +951,7 @@ def _status(
         ended_well = (
             request.exit_code == 0
             and request.solver_exit_code == 0
-            and last_solve_state(request.root / OUTPUT_DIR) != "under_way"
+            and request.palace_finished
         )
     else:
         ended_well = (

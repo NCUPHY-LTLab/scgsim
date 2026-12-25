@@ -182,7 +182,7 @@ only one run is going on.
 | 0 | The run completed. | `status="completed"` |
 | 2 | Another run is [using the run folder](#one-run-at-a-time), the folder is incomplete or files of an earlier run cannot be removed, its resource record is missing or another run's, the script, a program beside it or an input is not the one the run was prepared with, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
 | 3 | The [node check](#node-check) failed. Palace was not started. | `execution_stage="node_check"` |
-| 3 | Palace ended without an error, but the run is not complete: an output file is missing, or an input changed while Palace ran. | `execution_stage="solver"` |
+| 3 | Palace ended without an error, but the run is not complete: an output file is missing, an input changed while Palace ran, or the log lacks the line that Palace writes [after its last solve](#palace-finished). | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |
 | 78 | Palace did not accept `config.json` in its dry run. Nothing was solved. | `execution_stage="config_compatibility"` |
 | another | The solve failed, or [the job ended before it was complete](#ended-early). The log and the receipt's `solver_exit_code` say more. | `execution_stage="solver"` |
@@ -191,6 +191,13 @@ Every receipt of a code other than 0 has `status="failed"`, and one written
 before the solve has `solver_invoked=false`. A solver may also exit with one
 of these numbers itself. The receipt's `execution_stage` says at which step the
 run ended.
+
+[]{#palace-finished}Palace has finished when the run's log holds
+`Completed <n> iterations of adaptive mesh refinement (AMR):`, which Palace writes
+after its last solve, also when it refined nothing. Exit code 0 is not enough,
+because a program that starts Palace can also exit with 0 when it is told to end.
+So if `executable` or a setup command puts a script of your own around Palace, let
+Palace's output through.
 
 ## When a job reaches its time limit or is cancelled {#ended-early}
 

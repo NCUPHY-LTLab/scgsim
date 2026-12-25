@@ -25,13 +25,13 @@ from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA_NAME,
     PORT_S_MAGNITUDE_COLUMN,
     PORT_S_PHASE_COLUMN,
+    log_of_the_run,
 )
 from scgsim.palace.config.driven_sweep import DrivenSweep
 from scgsim.palace.results.artifacts import (
     FileHash,
     checked_number,
     expect_mapping,
-    log_of_the_run,
     recorded_bytes,
 )
 from scgsim.palace.results.driven_records import (

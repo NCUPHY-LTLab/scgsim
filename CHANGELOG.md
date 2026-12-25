@@ -75,9 +75,13 @@ for one Slurm setting. A program that reads the result summary file has to chang
 - Palace: a run with a declared convergence that finished its last solve just as
   it was told to end is a completed run. It was recorded as failed.
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
-- Palace: a run whose launcher exits with 0 although Palace was ended while it
-  refined is a failed run. Its receipt said `completed`, and
-  `resolve_palace_result` refused the folder.
+- Palace: a run whose launcher exits with 0 although Palace was ended before it had
+  finished is a failed run. Its receipt said `completed`; with
+  `save_adapt_iterations=False`, `resolve_palace_result` could then give numbers
+  of two solves as one result. A run is now completed only when its log holds the
+  line that Palace writes after its last solve, so a script of your own around
+  Palace has to let Palace's output through.
+  [When Palace has finished](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#palace-finished)
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - Palace: a folder that is run again no longer keeps the record of the fields an
   earlier run saved. A failed run could name it as its own.

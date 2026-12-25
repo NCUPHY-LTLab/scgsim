@@ -200,7 +200,7 @@ sim.set_convergence(
 
 | `ending` | 何時 | 計算 |
 |---|---|---|
-| `solver_ended` | Palace 自行結束 | 每個結束代碼都是 0 時為完成 |
+| `solver_ended` | Palace 自行結束 | 每個結束代碼都是 0，而且 Palace [已經算完](execution-profiles.qmd#palace-finished)時為完成 |
 | `stopped_at_convergence` | SCGSim 在收斂的回合之後停止它 | 完成 |
 | `job_terminated`、`runner_terminated` | Palace 求解時計算被要求結束，例如 [Slurm 作業到達時限](execution-profiles.qmd#ended-early) | 失敗 |
 | `stop_escalated`、`not_recorded` | 停止沒有順利完成 | 失敗 |

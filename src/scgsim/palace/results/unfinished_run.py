@@ -37,6 +37,7 @@ from scgsim.palace.results.handoff_records import (
 )
 from scgsim.palace.results.inspection import (
     failure_diagnosis,
+    log_says_finished,
     validate_inspection_receipt,
     verify_receipt_file_record,
 )
@@ -59,13 +60,15 @@ class UnfinishedRunData:
 
     ``failure`` says why a failed run failed; it is None, as ``returned_receipt`` is, for a folder without a
     receipt: its run was not started, has not ended, or was ended before its script could record how.
-    ``convergence_plan`` is the convergence the run declared, None for one that declared none.
+    ``palace_finished`` says that Palace had solved every pass it was going to solve, as its log tells: the run failed
+    afterwards.  ``convergence_plan`` is the convergence the run declared, None for one that declared none.
     """
 
     run_dir: Path
     prepared: HandoffRecords
     returned_receipt: dict[str, Any] | None
     failure: PalaceFailureDiagnosis | None
+    palace_finished: bool
     convergence_plan: ConvergencePlan | None
     solver_end: SolverEnd
 
@@ -145,6 +148,7 @@ def _checked_unfinished_run(
         prepared=prepared,
         returned_receipt=receipt,
         failure=failure_diagnosis(root, receipt, receipt_paths),
+        palace_finished=log_says_finished(root, receipt, receipt_paths) is True,
         convergence_plan=plan,
         solver_end=inspected_end(root, receipt, passes_allowed(prepared.config)),
     )

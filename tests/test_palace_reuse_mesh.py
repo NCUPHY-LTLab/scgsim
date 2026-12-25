@@ -88,6 +88,7 @@ if [ "$1" = "--dry-run" ]; then
   exit 0
 fi
 cp -R "{solve}"/. results/palace/
+echo 'Completed 0 iterations of adaptive mesh refinement (AMR):'
 """
 
 

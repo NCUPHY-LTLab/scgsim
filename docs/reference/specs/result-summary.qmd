@@ -243,7 +243,7 @@ run that had ended. The error names both causes.
 | `cancelled` | The run was told to end before that, by `scancel` or by the cluster | Palace's |
 | `signal_killed` | Palace was killed from outside; running out of memory is a common reason and is not proven | 137 |
 | `convergence_stop` | The run was being stopped at convergence and did not end as a completed run, as `stop_reason` says; or the program that watches the convergence failed after Palace had ended | The one Palace ended with, 137 when it had to be killed; `null` when that was 0, or for `reason_not_recorded` |
-| `solver_error` | Palace ended with an error | Palace's |
+| `solver_error` | Palace ended with an error, or before its last solve was done although its exit code was 0 | Palace's; `null` when that was 0 |
 | `output_capture_error` | Palace's output could not be written to the log | That of the program that writes the log |
 | `unknown` | None of these: every step ended without an error, but an output is missing or an input changed while the run went on | `null` |
 
@@ -262,7 +262,7 @@ although Palace itself does not end with 0 when it is stopped.
 | `passes_allowed` | The passes the limit allows: `amr_max_passes` refinements and the first solve |
 | `passes_in_a_row` | How many passes in a row every criterion must hold (`minimum_converged_passes`) |
 | `criteria` | The criteria you declared ([below](#criteria)); empty when you declared none |
-| `passes` | The passes solved, in order ([below](#passes)). `physics` holds the results of the last one. |
+| `passes` | The passes solved, in order ([below](#passes)). The results of the last one are in `physics` when the run completed; for a failed run, `last_finished_pass` holds those of the last pass it [finished](#last-finished-pass). |
 
 : {tbl-colwidths="[32,68]"}
 

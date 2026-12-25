@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
@@ -14,6 +13,8 @@ from scgsim.contracts.palace_run_folder import (
     RUNTIME_COMPATIBILITY,
     ExecutionStage,
     confined_path,
+    log_of_the_run,
+    palace_finished,
     palace_problem,
     table_name,
 )
@@ -21,7 +22,6 @@ from scgsim.palace.results.artifacts import (
     FileHash,
     compute_hash_entry,
     extract_hash_map,
-    log_of_the_run,
     read_run_record,
     require_receipt_file,
 )
@@ -372,6 +372,13 @@ def failure_diagnosis(
             evidence.append(limit)
     if cause.category == "node_check":
         evidence.extend(_node_check_evidence(root, receipt, receipt_paths))
+    if (
+        cause.category == "unknown"
+        and state.solver_exit_code == 0
+        and log_says_finished(root, receipt, receipt_paths) is False
+    ):
+        cause = _ENDED_EARLY_WITH_0
+        evidence.append(_log_evidence(receipt, "no_palace_closing_line"))
     return PalaceFailureDiagnosis(
         category=cause.category,
         exit_code=state.exit_code,
@@ -385,6 +392,16 @@ def failure_diagnosis(
     )
 
 
+def log_says_finished(
+    root: Path, receipt: dict[str, Any] | None, receipt_paths: frozenset[str]
+) -> bool | None:
+    """Whether the log says that Palace solved every pass it was going to solve; None when the receipt binds no log."""
+    if receipt is None:
+        return None
+    log = _receipt_bound_log(root, receipt, receipt_paths)
+    return None if log is None else palace_finished(log)
+
+
 class _FailureCause(NamedTuple):
     """The category a failed run falls in and the sentence that tells a person why."""
 
@@ -392,6 +409,11 @@ class _FailureCause(NamedTuple):
     summary: str
 
 
+_ENDED_EARLY_WITH_0 = _FailureCause(
+    "solver_error",
+    "The Palace solver exited with status 0 before it had solved its last pass: the log does not hold the line "
+    "that Palace writes then. A launcher can exit so when it is told to end.",
+)
 _STOP_FAILURES = {
     "stop_escalated": "The convergence runner stopped Palace at convergence, but Palace did not end on "
     "SIGTERM within the runner's wait and was killed with SIGKILL; such a stop is not a completed run.",
@@ -523,7 +545,7 @@ def _slurm_oom_evidence(
     receipt_paths: frozenset[str],
 ) -> dict[str, Any] | None:
     """Find scheduler out-of-memory markers only in receipt-bound log files."""
-    for line in _receipt_bound_log(root, receipt, receipt_paths):
+    for line in _lines_of_the_run(root, receipt, receipt_paths):
         lowered = line.lower()
         if "slurm" in lowered and (
             "oom_kill event" in lowered
@@ -551,7 +573,7 @@ def _slurm_time_limit_evidence(
     """
     ended = [
         found
-        for line in _receipt_bound_log(root, receipt, receipt_paths)
+        for line in _lines_of_the_run(root, receipt, receipt_paths)
         if (found := _JOB_ENDED_BY_SLURM.search(line)) is not None
     ]
     if not ended or ended[-1]["limit"] is None:
@@ -559,15 +581,23 @@ def _slurm_time_limit_evidence(
     return _log_evidence(receipt, "slurm_time_limit")
 
 
+def _lines_of_the_run(
+    root: Path, receipt: dict[str, Any], receipt_paths: frozenset[str]
+) -> list[str]:
+    """The lines this run wrote to the solver log, none when the receipt does not bind it."""
+    log = _receipt_bound_log(root, receipt, receipt_paths)
+    return [] if log is None else log_of_the_run(log).splitlines()
+
+
 def _receipt_bound_log(
     root: Path, receipt: dict[str, Any], receipt_paths: frozenset[str]
-) -> Iterator[str]:
-    """The lines this run wrote to the solver log, none when the receipt does not bind it."""
+) -> bytes | None:
+    """The solver log, None when the receipt does not bind it."""
     log = receipt.get("log")
     relative = log.get("path") if isinstance(log, dict) else None
     if not isinstance(relative, str) or relative not in receipt_paths:
-        return
-    yield from log_of_the_run(confined_path(root, relative).read_bytes()).splitlines()
+        return None
+    return confined_path(root, relative).read_bytes()
 
 
 def _log_evidence(receipt: dict[str, Any], marker: str) -> dict[str, Any]:

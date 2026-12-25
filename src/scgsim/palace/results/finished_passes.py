@@ -3,8 +3,8 @@
 A run that Slurm ended at its time limit, or that failed in its fifth pass, leaves the passes before in
 ``results/palace/iteration<k>/``: Palace moves the tables of a pass there once it has solved it and refines again.
 ``read_finished_passes`` reads those the receipt records and whose tables are complete.  The tables at the top level
-are of the solve that was going on, or a mix of two solves, so they are a finished pass only when Palace itself ended
-well and the run failed afterwards.
+are of the solve that was going on, or a mix of two solves, so they are a finished pass only when the log says that
+Palace had solved every pass, and the run failed afterwards.
 """
 
 from __future__ import annotations
@@ -126,7 +126,7 @@ def _finished_pass(
     relative = _relative(run.run_dir, folder.path)
     at_top_level = relative == OUTPUT_DIR
     if folder.identity_problem is not None or (
-        at_top_level and not _palace_ended_well(run)
+        at_top_level and not run.palace_finished
     ):
         return None
     convergence = ReturnedConvergence(
@@ -140,16 +140,6 @@ def _finished_pass(
     except (FileNotFoundError, TypeError, ValueError):
         return None
     return FinishedPass(folder.number, at_top_level, read)
-
-
-def _palace_ended_well(run: UnfinishedRunData) -> bool:
-    """Whether Palace ended by itself without an error; a launcher that was told to end can exit with 0 too."""
-    ended_by_itself = run.solver_end.ending == "solver_ended"
-    return (
-        ended_by_itself
-        and run.failure is not None
-        and run.failure.solver_exit_code == 0
-    )
 
 
 def _relative(root: Path, path: Path) -> str:

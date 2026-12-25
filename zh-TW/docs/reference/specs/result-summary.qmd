@@ -200,7 +200,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `cancelled` | 在時限之前，計算就被 `scancel` 或叢集要求結束 | Palace 的代碼 |
 | `signal_killed` | Palace 被外部終止；常見原因是記憶體不足，但沒有證明 | 137 |
 | `convergence_stop` | 計算正在收斂時被停止，但沒有以完成的計算結束，`stop_reason` 會說明是哪一種；或是 Palace 已經結束，監看收斂的程式自己卻失敗了 | Palace 的結束代碼，必須強制終止時是 137；該代碼為 0，或 `reason_not_recorded` 時是 `null` |
-| `solver_error` | Palace 以錯誤結束 | Palace 的代碼 |
+| `solver_error` | Palace 以錯誤結束，或結束代碼是 0，但最後一次求解還沒算完 | Palace 的代碼；該代碼為 0 時是 `null` |
 | `output_capture_error` | Palace 的輸出無法寫入記錄檔 | 寫記錄檔的程式的代碼 |
 | `unknown` | 以上都不是：每一步都沒有錯誤，但缺少輸出檔，或輸入在計算期間改變了 | `null` |
 
@@ -218,7 +218,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `passes_allowed` | 上限允許的回合數：`amr_max_passes` 次細化，加上第一次求解 |
 | `passes_in_a_row` | 每個條件必須連續成立幾個回合（`minimum_converged_passes`） |
 | `criteria` | 你宣告的條件（[見下](#criteria)）；沒有宣告時是空的 |
-| `passes` | 依序列出求解過的回合（[見下](#passes)）。`physics` 是最後一個回合的結果。 |
+| `passes` | 依序列出求解過的回合（[見下](#passes)）。計算完成時，最後一個回合的結果在 `physics`；計算失敗時，`last_finished_pass` 是[算完的](#last-finished-pass)最後一個回合的結果。 |
 
 : {tbl-colwidths="[32,68]"}
 

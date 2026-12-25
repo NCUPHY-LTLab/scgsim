@@ -45,6 +45,7 @@ stage.
 import hashlib
 import json
 import os
+import re
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -109,6 +110,9 @@ file stays after the run; the lock does not."""
 RUN_START_LINE = "SCGSim: a run of this folder starts here"
 """The line a Slurm profile's script writes to the job's log before it starts anything.  Slurm goes on in the same log
 when it starts a job again, so the log of the run the receipt is of begins after the last such line."""
+_PALACE_CLOSING_LINE = re.compile(
+    r"Completed \d+ iterations? of adaptive mesh refinement \(AMR\):"
+)
 FIELD_MANIFEST = "metadata/palace_field_manifest.json"
 """The recorder's record of the ParaView field files Palace saved (``scgsim.contracts.palace_field_manifest``)."""
 RUNTIME_COMPATIBILITY = "metadata/palace_runtime_compatibility.json"
@@ -797,6 +801,29 @@ def record_for_path(root: Path, relative_path: str) -> FileRecord:
         "sha256": sha256(path),
         "present": True,
     }
+
+
+def log_of_the_run(content: bytes) -> str:
+    """The part of a solver log the last run of the folder wrote: what follows its start line (``RUN_START_LINE``).
+
+    A job that Slurm starts again goes on in the log of its earlier run, which has passes and an end of its own.  A log
+    without the line is returned whole: a ``direct-local`` run starts a new log, and SCGSim 4.5 or earlier wrote none.
+    A run can be killed in the middle of a character, which is then replaced.
+    """
+    text = content.decode("utf-8", errors="replace")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    _before, _line, last = f"\n{text}".rpartition(f"\n{RUN_START_LINE}\n")
+    return last
+
+
+def palace_finished(log: bytes) -> bool:
+    """Whether the ``log`` of a run says that its Palace solved every pass it was going to solve.
+
+    Palace 0.18.1 writes this line once, after its last solve and that solve's files, for every problem and also
+    without refinement.  An exit code of 0 does not say it: a launcher can exit with 0 when it is told to end.  Nor do
+    the tables: with ``SaveAdaptIterations`` false each solve writes over those of the one before.
+    """
+    return _PALACE_CLOSING_LINE.search(log_of_the_run(log)) is not None
 
 
 def read_json(path: Path) -> dict[str, Any]:
