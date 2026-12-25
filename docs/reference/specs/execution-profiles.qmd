@@ -86,10 +86,12 @@ PALACE_THREADS=1
 timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 ```
 
+with the [node check](#node-check) before the solve.
+
 **`slurm-multi-node`**:
 `resources={"nodes": 2, "ntasks": 64, "cpus_per_task": 1, "mem_per_cpu": "4G"}`
 gives the same script with `#SBATCH --nodes=2`, `--ntasks=64` and
-`--mem-per-cpu=4G`, and the [node check](#node-check) before the solve.
+`--mem-per-cpu=4G`.
 
 Every other key of `resources` becomes an `#SBATCH` line, as `time` does here,
 sorted by name, so the order you give them in changes neither the script nor
@@ -119,7 +121,15 @@ list for one with options, such as `"launcher": ["srun", "--mpi=pmix"]`.
 - **The launcher has to start `ntasks` processes.** SCGSim cannot tell that from
   its words: without `srun`, `["env", "NAME=value"]` starts Palace as one process.
   The [node check](#node-check) counts the processes and stops such a job before
-  the solve; on `slurm-single-node`, turn it on with `node_check=True`.
+  the solve.
+- **The launcher starts the node check too,** unless you switch it off: `python3`,
+  once per rank, as it later starts Palace. So Python 3.10 or later must be where
+  Palace runs, inside the container if the launcher enters one. The launcher must
+  give each rank its number, in `OMPI_COMM_WORLD_RANK`, `PMI_RANK`, `PMIX_RANK`
+  or `SLURM_PROCID`, which `srun` sets, and CPUs of its own. Where `srun` does
+  not bind the ranks to CPUs by itself, set
+  `"launcher": ["srun", "--cpu-bind=cores"]`. Under Slurm on one node, 4 ranks
+  passed with it and failed with `--cpu-bind=none`.
 
 `OMP_NUM_THREADS` is `cpus_per_task` unless you give `threads`. The executable,
 launcher and setup commands must suit the target host; SCGSim does not guess an
@@ -128,7 +138,7 @@ MPI setup.
 Before the solve, each script runs Palace with `--dry-run` on the copied
 `config.json`; if Palace refuses it, nothing is solved and the receipt records
 why ([details](palace-electrostatic-sgb.qmd#electrostatic-calls)). On
-`slurm-multi-node` the node check runs first.
+the Slurm profiles the node check runs first.
 
 []{#palace-identity}The script also records which Palace it met, as facts no
 check requires: the version tag Palace prints for `--version`, and the
@@ -142,12 +152,34 @@ is `metadata/palace_runtime_compatibility.json`; a detached Electrostatic
 result carries it as `provenance["runtime_identity"]`. To accept one Palace
 only, [pin it](#expected-palace).
 
+## One run at a time {#one-run-at-a-time}
+
+Two runs of one run folder would write the same files, and neither could be
+trusted. So a script that finds another run going on in its folder, such as a
+job submitted twice, stops with exit code 2 after its setup commands, before it
+changes a file or starts Palace. What a setup command itself writes in the
+folder is up to you. Submit it again once the first run has ended: the new run
+replaces its results. Jobs that run side by side each take a run folder of their
+own, from their own `prepare_handoff()`.
+
+The script keeps the second run out as long as the first one's script runs. If
+you kill a `direct-local` run, Palace may need a moment more to end, and the
+script does not always see that: check that no Palace of that run is left before
+you start it again. Slurm ends every program of a job with the job.
+
+While it runs, the script holds a lock on `metadata/palace_run.lock`, an empty
+file it creates and leaves there. Where the file system has no locks, or the
+computer's Bash or `python3` cannot hold one, as the Bash that comes with macOS
+cannot, the script says so in its output and goes on. A file system that keeps
+locks to each computer goes unnoticed. In these cases, take care yourself that
+only one run is going on.
+
 ## The exit codes of the script {#exit-codes}
 
 | Exit code | What happened | Receipt |
 |---|---|---|
 | 0 | The run completed. | `status="completed"` |
-| 2 | The run folder is incomplete, its resource record is missing or another run's, the script, a program beside it or an input is not the one the run was prepared with, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
+| 2 | Another run is [using the run folder](#one-run-at-a-time), the folder is incomplete or files of an earlier run cannot be removed, its resource record is missing or another run's, the script, a program beside it or an input is not the one the run was prepared with, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
 | 3 | The [node check](#node-check) failed. Palace was not started. | `execution_stage="node_check"` |
 | 3 | Palace ended without an error, but the run is not complete: an output file is missing, or an input changed while Palace ran. | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |
@@ -238,12 +270,14 @@ hash, on the computer that prepares the handoff.
 
 ## The node check {#node-check}
 
-On `slurm-multi-node`, the script checks every rank's node before Palace
+On both Slurm profiles, the script checks every rank's node before Palace
 starts, and stops the job if one is not as allocated or is far slower than the
 others. One bad node can hold a whole job to its time limit: a node has been
-seen whose memory copies ran 26 times slower than its neighbours', with its
-cores, its single-core speed and its network normal. The check takes about
-half a minute.
+seen where the ranks on its second processor copied memory 26 times slower
+than the others, with its cores, its single-core speed and its network normal.
+A job on such a node alone fails the check too when it has ranks on both
+processors, since those on the first are healthy. The check takes about half a
+minute.
 
 It runs after the setup commands, the check of the run folder and the removal of
 an earlier run's outputs, and before the dry run. The launcher that starts
@@ -263,7 +297,11 @@ Each rank records its node, its rank number and the logical CPUs it may run
 on. At
 the common start, 25 s after the launch so that every rank has started, all
 ranks time a single-core pure-Python loop of 15 million turns, and 10 s later
-four copies of a 512 MiB buffer; a rank holds about 1 GiB for that moment.
+four copies of a 512 MiB buffer; a rank holds a little more than 1 GiB for that
+moment. Request at least that much per rank with `mem` or `mem_per_cpu`: where
+Slurm enforces the request, it ends a rank that goes over it, and the check
+fails for the missing rank. Under Slurm on one node, 4 ranks failed so with
+`"mem": "4G"` and passed with `"5G"`.
 The launcher has 120 s; a rank that has not reported by then is missing. The
 check fails when
 
@@ -299,10 +337,11 @@ The check compares the ranks of one job with one another, so it needs healthy
 ones among them. With the same number of ranks on every node, it finds slow
 nodes as long as at least a quarter of the ranks are healthy, such as one slow
 node of two. When fewer are healthy, the reference can be the time of a slow
-rank, and other slow ranks can pass. When all ranks are equally slow, as in a
-job on one slow node, the check passes. To see either, compare `median_cpu_s` and
-`median_memory_s` in `metadata/node_check.json` with those of an earlier job
-with as many ranks per node on the same kind of node.
+rank, and other slow ranks can pass. When all ranks are equally slow, the check
+passes. On `slurm-single-node` this is the case to look for: a node that is slow
+as a whole has no healthy rank to be held against. To see either, compare
+`median_cpu_s` and `median_memory_s` in `metadata/node_check.json` with those of
+an earlier job with as many ranks per node on the same kind of node.
 
 The counts are the job's allocation, `ntasks` and `cpus_per_task`, also when
 you set `threads` or `processes`. A rank with more logical CPUs than
@@ -339,7 +378,7 @@ lost or changed. A check switched off is recorded in both as
 
 | `node_check=` | `direct-local` | `slurm-single-node` | `slurm-multi-node` |
 |---|---|---|---|
-| not given (`None`) | off | off | on |
+| not given (`None`) | off | on | on |
 | `True` | refused | on | on |
 | `False` | off | off | off |
 
@@ -373,10 +412,7 @@ python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" 
 
 On Slurm the command after `--` is the `srun` line, and Slurm writes the log. A job stopped at
 convergence still ends as completed, and the script exits 0, although the
-solver itself exited non-zero when it was stopped. Run a run folder once at a
-time: two runs of one folder would write one results folder, and neither could
-be trusted. Jobs that run side by side each take a run folder of their own,
-from their own `prepare_handoff()`. How the runner watches and stops Palace is
+solver itself exited non-zero when it was stopped. How the runner watches and stops Palace is
 in [the internals](../../contribute/internals/report-records.qmd#convergence-runner).
 
 `slurm-single-node` has been run under Slurm with a declaration; a job ended

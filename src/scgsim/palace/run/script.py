@@ -14,13 +14,13 @@ from scgsim.contracts.palace_run_folder import (
     INDEX_MAP,
     LOGS_DIR,
     MESH_MANIFEST,
-    METADATA_DIR,
     NODE_CHECK_PROBES,
     NODE_CHECK_RECORD,
     NODE_CHECK_SCRIPT,
     OUTPUT_DIR,
     RECORDER,
     RETURNED_RECEIPT,
+    RUN_LOCK,
     RUN_METADATA,
     RUNTIME_COMPATIBILITY,
     PalacePin,
@@ -85,6 +85,7 @@ def render_script(
     lines.extend(_run_lines(execution, mesh=mesh))
     if from_input_package:
         lines.extend(_NO_PETSC_OPTIONS)
+    lines.extend(_OPEN_RUN_LOCK)
     # After the setup commands, which may put a newer ``python3`` on ``PATH``; still before Palace starts.
     lines.append(_RUN_FOLDER_CHECK)
     lines.extend(_pinned_executable_lines(execution.expected_palace))
@@ -255,8 +256,29 @@ def _compatibility_probe(config_schema: str, execution: ExecutionSettings) -> st
     )
 
 
-_RUN_FOLDER_CHECK = f'python3 {RECORDER} check-record-and-inputs "$(pwd)" || exit 2'
-"""The first recorder call: it runs after the setup commands and before anything is removed or Palace starts.
+_OPEN_RUN_LOCK = (
+    "RUN_LOCK_DESCRIPTOR=-",
+    "if ( exec {RUN_LOCK_DESCRIPTOR}</dev/null ) 2>/dev/null; then",
+    f"  exec {{RUN_LOCK_DESCRIPTOR}}>>{RUN_LOCK}",
+    "else",
+    f"  : >>{RUN_LOCK}",
+    f'fi || {{ echo "cannot write {RUN_LOCK} in $SCGSIM_RUN_DIR, so Palace was not started" >&2; exit 2; }}',
+)
+"""Open the file on which the next step takes the lock of the run folder, and keep it open until the script ends.
+
+It comes after the setup commands, so that nothing they leave running holds the lock.  Bash chooses the number of the
+descriptor, because a setup command may have one open itself.  A Bash that cannot, such as the one that comes with
+macOS (3.2), is asked in a shell of its own, which it ends: it only makes the file, and the next step gets no input
+(``<&-``).  A file that cannot be written ends the script: the receipt goes into the same folder.
+"""
+
+
+_RUN_FOLDER_CHECK = (
+    f'python3 {RECORDER} check-record-and-inputs "$(pwd)" <&"$RUN_LOCK_DESCRIPTOR" '
+    "|| exit 2"
+)
+"""The first recorder call, which also takes the lock of the run folder: it runs after the setup commands and before
+anything is changed or Palace starts.
 
 The scripts of SCGSim 4.0.0 to 4.2.2 do not compare themselves with their handoff.  They call this step
 ``check-resource-record``, which the recorder no longer has, so one of them stops here in the run folder of a newer
@@ -274,14 +296,14 @@ def _script_start_lines(
     """Check the files of the run folder and go there, where the setup commands start.
 
     ``programs`` are the files of the run folder the script starts beside Palace.  Bash can take options from its
-    environment (``SHELLOPTS``, ``BASHOPTS``), so the ones that would end the script at a failure it records, or
-    change its redirections and file patterns, are turned off first.
+    environment (``SHELLOPTS``, ``BASHOPTS``), so the ones that would end the script at a failure it records or
+    reports, or change its redirections and file patterns, are turned off first.
     """
     return [
         "#!/usr/bin/env bash",
         *directives,
         "",
-        "set +efC -u",
+        "set +efC +o posix -u",
         "shopt -u failglob nullglob",
         *run_directory_lines,
         *(
@@ -304,7 +326,6 @@ def _script_start_lines(
 def _run_lines(execution: ExecutionSettings, *, mesh: str) -> list[str]:
     """Set the variables of the run, after the setup commands: a file they read may set one of the same name."""
     return [
-        f"mkdir -p {LOGS_DIR} {OUTPUT_DIR} {METADATA_DIR}",
         f'PALACE_CONFIG="{CONFIG}"',
         f'PALACE_MESH="{mesh}"',
         f"PALACE_EXECUTABLE={shlex.quote(execution.executable)}",
@@ -349,19 +370,24 @@ def _own_programs_lines(programs: Sequence[str]) -> list[str]:
 def _cleanup_lines(
     profile: str, *, convergence_declared: bool, node_check: bool
 ) -> list[str]:
-    """Remove the earlier run's outputs; they come after the check of the run folder, so a refused folder keeps them."""
+    """Remove the earlier run's outputs; they come after the check of the run folder, so a refused folder keeps them.
+
+    One that stays could be read as this run's, such as an earlier job's measurements by the node check, so the script
+    stops when a file cannot be removed.
+    """
+    files = [
+        RETURNED_RECEIPT,
+        *([CONVERGENCE_DECISION] if convergence_declared else []),
+        *([NODE_CHECK_RECORD] if node_check else []),
+        RUNTIME_COMPATIBILITY,
+        *([solver_log("*")] if profile == "direct-local" else []),
+    ]
+    folders = [*([NODE_CHECK_PROBES] if node_check else []), OUTPUT_DIR]
     return [
-        f"rm -f {RETURNED_RECEIPT}",
-        *([f"rm -f {CONVERGENCE_DECISION}"] if convergence_declared else []),
-        *(
-            [f"rm -f {NODE_CHECK_RECORD}", f"rm -rf {NODE_CHECK_PROBES}"]
-            if node_check
-            else []
-        ),
-        f"rm -f {RUNTIME_COMPATIBILITY}",
-        *([f"rm -f {solver_log('*')}"] if profile == "direct-local" else []),
-        f"rm -rf {OUTPUT_DIR}",
-        f"mkdir -p {OUTPUT_DIR}",
+        f"{{ rm -f {' '.join(files)} && rm -rf {' '.join(folders)} && "
+        f"mkdir -p {LOGS_DIR} {' '.join(folders)}; }} || {{ echo "
+        '"the files of an earlier run in $SCGSIM_RUN_DIR could not be removed, so Palace was not started" >&2; '
+        "exit 2; }",
     ]
 
 
@@ -436,7 +462,6 @@ def _node_check_lines(
         '--launch-exit-code "$NODE_CHECK_LAUNCH_EXIT"'
     )
     return [
-        f"mkdir -p {NODE_CHECK_PROBES}",
         f"NODE_CHECK_START=$(( $(date +%s) + {START_DELAY_S} ))",
         probe,
         "NODE_CHECK_LAUNCH_EXIT=$?",

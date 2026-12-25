@@ -3,7 +3,8 @@
 """The receipt recorder of a manual Palace run: it runs in the run folder with only a Python interpreter.
 
 The run script calls it three times: ``check-record-and-inputs`` first, which stops the script before Palace
-starts unless the run folder holds its handoff's resource record and the inputs the handoff sealed;
+starts when another run of the folder is going on, or unless the folder holds its handoff's resource record and the
+inputs the handoff sealed;
 ``verify-config`` before the solve, which records Palace's dry run of ``config.json``; and then with the solver's
 exit codes, which writes the returned-run receipt and the run's status into that resource record and the run
 metadata.  For a handoff that pins its Palace,
@@ -22,6 +23,7 @@ the standard library.
 from __future__ import annotations
 
 import argparse
+import errno
 import os
 import re
 import shutil
@@ -55,6 +57,7 @@ from scgsim.contracts.palace_run_folder import (
     RETURNED_RECEIPT,
     RETURNED_RECEIPT_SCHEMA,
     RETURNED_RECEIPT_SCHEMA_VERSION,
+    RUN_LOCK,
     RUN_METADATA,
     RUNTIME_COMPATIBILITY,
     RUNTIME_COMPATIBILITY_SCHEMA,
@@ -107,7 +110,7 @@ def _script_main() -> None:
 
 
 def _check_record_and_inputs(argv: list[str]) -> int:
-    """Require the run folder to hold its own handoff's resource record and sealed inputs; exit 2 when it does not.
+    """Require the run folder to be free and to hold its handoff's resource record and inputs; exit 2 otherwise.
 
     The run script calls this after its setup commands, and before it removes an earlier run's outputs and starts
     Palace.  The receipt step writes the run's status into the record: without it, a run would end with no status
@@ -120,6 +123,10 @@ def _check_record_and_inputs(argv: list[str]) -> int:
     )
     parser.add_argument("run_dir", type=Path, help="The run folder of the handoff.")
     root = parser.parse_args(argv).run_dir.expanduser().resolve()
+    refusal = _run_lock_refusal(root)
+    if refusal is not None:
+        print(refusal, file=sys.stderr)
+        return 2
     problem = _resource_record_problem(root)
     if problem is not None:
         print(
@@ -138,6 +145,70 @@ def _check_record_and_inputs(argv: list[str]) -> int:
         )
         return 2
     return 0
+
+
+_STANDARD_INPUT = 0
+_NO_LOCKS = {errno.ENOLCK, errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOTSUP}
+"""How a file system says that it has no locks.  NFS says ``ENOLCK`` when its lock service cannot be reached or has
+none to give, and says it to every run."""
+
+
+def _run_lock_refusal(root: Path) -> str | None:
+    """Take the lock of the run folder, or say why this run must not go on: two runs would write the same files.
+
+    The lock is on ``RUN_LOCK`` as the script opened it.  So it outlasts this process, through the solve and the
+    receipt, and ends with the last process that has the file open: a job that Slurm killed leaves none behind.
+    Where no lock can be had the run says so and goes on, because it would otherwise run nowhere there.
+    """
+    import fcntl  # noqa: PLC0415 -- Windows has none, where this module is imported but no run script runs.
+
+    try:
+        handed_over = _run_lock_is_the_input(root)
+    except OSError as error:
+        return _lock_failure(root, error)
+    if not handed_over:
+        _say_unlocked(root, "this Bash or python3 cannot hold a lock")
+        return None
+    try:
+        fcntl.flock(_STANDARD_INPUT, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return (
+            f"another run, or a Palace that a stopped run left behind, is using {root}, so Palace was not started "
+            "and no file was changed. Wait until it ends, or prepare another run folder."
+        )
+    except OSError as error:
+        if error.errno not in _NO_LOCKS:
+            return _lock_failure(root, error)
+        _say_unlocked(root, f"the file system has no locks ({error})")
+    return None
+
+
+def _run_lock_is_the_input(root: Path) -> bool:
+    """Whether the script's open ``RUN_LOCK`` arrived as the standard input; no input at all is a no.
+
+    A ``python3`` that starts another one passes the standard input on, and closes any other file it was given.
+    The script has made the file, so any error in looking at it is raised, and does not say that no lock can be held.
+    """
+    try:
+        given = os.fstat(_STANDARD_INPUT)
+    except OSError as error:
+        if error.errno == errno.EBADF:
+            return False
+        raise
+    return os.path.samestat(given, os.stat(root / RUN_LOCK))
+
+
+def _lock_failure(root: Path, error: OSError) -> str:
+    """The refusal of a run whose lock failed: another run may be going on."""
+    return f"{RUN_LOCK} in {root} could not be locked ({error}), so Palace was not started."
+
+
+def _say_unlocked(root: Path, reason: str) -> None:
+    """Say in the run's log that nothing keeps a second run out of the folder."""
+    print(
+        f"{reason}, so another run of {root} would not be noticed",
+        file=sys.stderr,
+    )
 
 
 def _resource_record_problem(root: Path) -> str | None:

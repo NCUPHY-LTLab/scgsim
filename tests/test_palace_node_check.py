@@ -98,7 +98,9 @@ def test_a_rank_that_did_not_report_fails_the_check():
         "no measurement from rank 2",
     ]
     assert record["failing_hosts"] == []
-    assert verdict_lines(record)[-1] == (
+    lines = verdict_lines(record)
+    assert any("each rank needs a little more than 1 GiB" in line for line in lines)
+    assert lines[-1] == (
         "node check failed (no host named): Palace was not started; see metadata/node_check.json"
     )
 
@@ -223,7 +225,7 @@ def test_slow_nodes_are_found_until_they_are_most_of_the_job(
 
 
 def test_the_slow_half_of_one_node_is_found():
-    """``node_check=True`` on one node whose second processor is slow: its 8 ranks fail, the first 8 do not."""
+    """A job on one node whose second processor is slow: its 8 ranks fail, the first 8 do not."""
     probes = job_of_nodes((16, 1))
     for probe in probes[8:]:
         probe["memory_s"] *= 26
@@ -325,6 +327,13 @@ def test_a_slow_single_core_loop_fails_like_a_slow_copy():
     assert reasons_of(record, 0)[0].startswith("its single-core loop took 10.000 s")
 
 
+def write_probes(folder, probes):
+    """Write each measurement into ``folder``, named as a rank names its own."""
+    folder.mkdir(parents=True)
+    for probe in probes:
+        (folder / f"{probe['host']}-{probe['pid']}.json").write_text(json.dumps(probe))
+
+
 def judge(run_dir, **changed):
     """The exit code of the judge the run script calls, for 2 ranks of 2 cores at the default limit."""
     options = {
@@ -358,9 +367,7 @@ def test_the_judge_refuses_a_setting_that_would_switch_a_condition_off(
 def test_the_judge_writes_the_record_removes_the_measurements_and_exits_3(tmp_path):
     """A measurement that is not one fails the check; the record stays and the measurements go."""
     folder = tmp_path / NODE_CHECK_PROBES
-    folder.mkdir(parents=True)
-    for probe in healthy(2, 2):
-        (folder / f"{probe['host']}-{probe['pid']}.json").write_text(json.dumps(probe))
+    write_probes(folder, healthy(2, 2))
     (folder / "node0-9.json").write_text('{"rank": 1')
     assert judge(tmp_path) == FAILED_EXIT_CODE == 3
     assert not folder.exists()
@@ -392,11 +399,8 @@ def test_a_time_no_rank_can_take_is_no_measurement(tmp_path, field, time):
 
 def test_impossible_times_of_most_ranks_do_not_hide_a_slow_node(tmp_path):
     """Seven ranks at 1e308 s, doubled for a node with two ranks, made its reference infinite and passed it."""
-    folder = tmp_path / NODE_CHECK_PROBES
-    folder.mkdir(parents=True)
     probes = job_of_nodes((2, 100), *[(1, 1e308)] * 7)
-    for probe in probes:
-        (folder / f"{probe['host']}-{probe['pid']}.json").write_text(json.dumps(probe))
+    write_probes(tmp_path / NODE_CHECK_PROBES, probes)
     assert judge(tmp_path, ranks=9, cores_per_rank=1) == FAILED_EXIT_CODE
     text = (tmp_path / NODE_CHECK_RECORD).read_text()
     assert not re.search("Infinity|NaN", text)
@@ -448,7 +452,7 @@ def handoff(tmp_path, profile="slurm-multi-node", resources=None, **options):
             "slurm-single-node",
             {"nodes": 1, "ntasks": 4, "cpus_per_task": 2},
             None,
-            (False, "profile", None),
+            (True, "profile", 3.0),
         ),
         ("slurm-multi-node", MULTI_NODE, None, (True, "profile", 3.0)),
         (
@@ -457,13 +461,19 @@ def handoff(tmp_path, profile="slurm-multi-node", resources=None, **options):
             True,
             (True, "caller", 3.0),
         ),
+        (
+            "slurm-single-node",
+            {"nodes": 1, "ntasks": 4, "cpus_per_task": 2},
+            False,
+            (False, "caller", None),
+        ),
         ("slurm-multi-node", MULTI_NODE, False, (False, "caller", None)),
     ],
 )
 def test_the_profile_decides_unless_the_caller_does(
     tmp_path, profile, resources, requested, expected
 ):
-    """On by default for several nodes only; either way the handoff records the setting and who chose it."""
+    """On by default under Slurm, on one node as on several; either way the handoff records the setting and who chose it."""
     plan = handoff(tmp_path, profile, resources, node_check=requested)
     enabled, decided_by, limit = expected
     setting = {"enabled": enabled, "decided_by": decided_by, "slowdown_limit": limit}

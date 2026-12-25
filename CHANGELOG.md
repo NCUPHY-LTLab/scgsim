@@ -16,6 +16,47 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 4.5.0
+
+### Added
+
+- Palace: a Slurm job on one node now checks its node before Palace starts, as
+  a job on several nodes does. `profile="slurm-single-node"` no longer needs
+  `node_check=True`; `node_check=False` switches the check off, and the run
+  records that. The check takes about half a minute. A single-node job that ran
+  before can now stop at the check with exit code 3: when it has 1 GiB of memory
+  or less per rank, such as `"mem": "4G"` for 4 ranks, when its ranks are not
+  bound to CPUs of their own, or when its launcher enters a container without
+  `python3`. The guide says what to set. A run folder prepared with an earlier
+  version keeps the setting it was prepared with.
+  [The check of the nodes](https://ncuphy-ltlab.github.io/scgsim/v4.5.0/docs/guides/run-elsewhere.html#node-check)
+  ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
+
+### Fixed
+
+- Palace: when fewer ranks report to the node check than the job has, the job's
+  log also says how much memory a rank needs. A rank that Slurm had ended for
+  lack of memory looked like a bad node.
+  ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
+- Palace: while one run of a run folder is going on, a second one, such as a job
+  submitted twice, now stops with exit code 2 after its setup commands, before it
+  changes a file or starts Palace. Until now, both wrote the same files, and the
+  node check could count the ranks of one for the other. The run script holds a
+  lock on a new empty file, `metadata/palace_run.lock`, while it runs. Where no
+  lock can be had, or the file system does not share locks between computers, the
+  second run goes on as before.
+  [One run at a time](https://ncuphy-ltlab.github.io/scgsim/v4.5.0/docs/reference/specs/execution-profiles.html#one-run-at-a-time)
+  ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
+- Palace: a run whose folder holds files of an earlier run that cannot be
+  removed now stops with exit code 2. Until now it went on, and could read them
+  as its own.
+  ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
+- The programs every Palace run folder carries changed: `metadata/node_check.py`
+  as described above; `metadata/record_palace_return.py`, whose first step takes
+  the lock; and `metadata/run_palace_until_converged.py`: when the run is killed,
+  the process that then ends Palace keeps the lock until Palace has ended.
+  ([#433](https://github.com/NCUPHY-LTLab/scgsim/issues/433))
+
 ## 4.4.0
 
 ### Added

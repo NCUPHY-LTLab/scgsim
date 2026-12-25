@@ -627,10 +627,10 @@ class PalaceSimulation(ABC):
     ) -> HandoffPlan:
         """Write the run script, metadata and ``.tar.gz`` archive that hand the run folder to a manual Palace run.
 
-        ``node_check`` turns on the check of the job's nodes before the solve; None leaves it to the profile, on
-        for ``slurm-multi-node`` only.  A rank fails it when it takes more than ``node_check_slowdown_limit`` times
-        its reference: the time of the fastest quarter of the ranks, for the memory copies adjusted to how many ranks
-        share its node.
+        ``node_check`` turns the check of the job's nodes before the solve on or off; None leaves it to the
+        profile, on for both Slurm profiles.  Each rank needs about 1 GiB of memory for it.  A rank fails it when it
+        takes more than ``node_check_slowdown_limit`` times its reference: the time of the fastest quarter of the
+        ranks, for the memory copies adjusted to how many ranks share its node.
 
         ``expected_palace`` pins the Palace the script may start, by SHA-256: ``binary_sha256`` of the binary that
         solves and, with ``command_style="wrapper"``, ``executable_sha256`` of the ``palace`` script.  The script
