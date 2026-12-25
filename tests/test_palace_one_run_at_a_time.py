@@ -286,7 +286,11 @@ def test_a_folder_prepared_again_after_a_run_does_not_pack_its_lock(
     """The archive would carry it, with its owner and mode, to where another run makes its own file."""
     run = prepared_run(tmp_path)
     lock = run.root / RUN_LOCK
-    lock.touch(mode=0o600) if left_there == "file" else lock.mkdir()
+    if left_there == "file":
+        lock.touch(mode=0o600)
+    else:
+        lock.mkdir()
+        (lock / "leftover.txt").touch()
     again = run.sim.prepare_handoff(
         profile="direct-local",
         executable=str(tmp_path / "bin" / "palace"),
@@ -296,6 +300,6 @@ def test_a_folder_prepared_again_after_a_run_does_not_pack_its_lock(
         packed = archive.getnames()
     manifest = read_json(again.manifest_path)
     listed = [entry["path"] for entry in manifest["members"]]
-    assert not [name for name in (*packed, *listed) if name.endswith(RUN_LOCK)]
+    assert not [name for name in (*packed, *listed) if RUN_LOCK in name]
     assert manifest["archive_members_excluded"] == [RESOURCE_RECORD, RUN_LOCK]
     assert lock.exists()
