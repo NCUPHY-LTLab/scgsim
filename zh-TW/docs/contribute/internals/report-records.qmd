@@ -115,7 +115,11 @@ index map 的表面列必須和 sidecar 涵蓋相同的面，不只是名稱相�
 
 憑證的 `changed_inputs` 把這些回合綁定到準備好的模型：它列出執行結束時內容已經不同的封存輸入。這個欄位有內容的憑證會被拒絕；沒有這個欄位的也會被拒絕，那是 SCGSim 4.5 或更早版本的記錄器寫的，因為失敗的憑證除此之外不會說明輸入改變過。
 
-Slurm 設定檔的執行腳本會記下求解期間收到的 SIGTERM（`trap`），等求解器結束，忽略之後的訊號，並把 `--job-told-to-end yes` 交給記錄器。求解器的結束碼不是 0 時，憑證的 `ending` 就是 `job_terminated`。這種憑證與 `runner_terminated` 的憑證都沒有場檔清單：場檔很多時，計算雜湊的時間會超過 Slurm 等待的時間。讀取程式從憑證綁定的日誌得知原因。Slurm 在送出訊號之前，會在日誌寫下 `*** JOB <id> ON <node> CANCELLED AT <time> ***`，到達時限時還有 `DUE TO TIME LIMIT`。以最後一行為準，因為重新啟動的作業會接著寫同一個日誌。
+Slurm 設定檔的執行腳本會記下求解期間收到的 SIGTERM（`trap`），等求解器結束，忽略之後的訊號，並把 `--job-told-to-end yes` 交給記錄器。求解器的結束碼不是 0 時，憑證的 `ending` 就是 `job_terminated`。這種憑證與 `runner_terminated` 的憑證都沒有場檔清單：場檔很多時，計算雜湊的時間會超過 Slurm 等待的時間。讀取程式從憑證綁定的日誌得知原因。Slurm 在送出訊號之前，會在日誌寫下 `*** JOB <id> ON <node> CANCELLED AT <time> ***`，到達時限時還有 `DUE TO TIME LIMIT`。
+
+Slurm 重新啟動的作業會接著寫同一個日誌。因此腳本在啟動任何程式之前，會先在日誌寫一行標記（`RUN_START_LINE`），讀取程式只看最後一個標記之後的內容：執行為什麼結束、Slurm 有沒有回報某個行程用完記憶體，以及 Driven 掃頻的自適應取樣如何收斂。以 SCGSim 4.5 或更早版本準備的執行，日誌沒有這一行，所以整份都讀。
+
+Palace 可能在寫 `palace.json` 的途中被結束。求解器的結束碼不是 0 時，記錄器照原樣記錄這個檔案，`solver_identity` 留空，這次執行也不算完成。其他資料夾裡的回合不受影響。
 
 每個公開呼叫都用一次 `results.folder_at_rest` 包住它讀取的所有內容，裡面的讀取程式不再重複檢查資料夾。
 

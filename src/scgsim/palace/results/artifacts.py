@@ -17,6 +17,7 @@ from typing import Any, Literal, NamedTuple, overload
 from scgsim.contracts.palace_run_folder import (
     RETURNED_RECEIPT,
     RUN_RECORD_SCHEMA_VERSION,
+    RUN_START_LINE,
     confined_path,
     read_json,
     sha256,
@@ -103,6 +104,16 @@ def recorded_bytes(root: Path, relative: str, recorded: FileHash) -> bytes:
             )
         )
     return content
+
+
+def log_of_the_run(text: str) -> str:
+    """The part of a solver log the last run of the folder wrote: what follows its start line (``RUN_START_LINE``).
+
+    A job that Slurm starts again goes on in the log of its earlier run, which has passes and an end of its own.  A log
+    without the line is returned whole: a ``direct-local`` run starts a new log, and SCGSim 4.5 or earlier wrote none.
+    """
+    _before, _line, last = f"\n{text}".rpartition(f"\n{RUN_START_LINE}\n")
+    return last
 
 
 def compute_hash_entry(path: Path) -> FileHash:

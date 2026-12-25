@@ -21,6 +21,7 @@ from scgsim.palace.results.artifacts import (
     FileHash,
     compute_hash_entry,
     extract_hash_map,
+    log_of_the_run,
     read_run_record,
     require_receipt_file,
 )
@@ -546,7 +547,7 @@ def _slurm_time_limit_evidence(
 ) -> dict[str, Any] | None:
     """Whether Slurm's last word on the job in its receipt-bound log is that it reached its time limit.
 
-    The last one, because a job that Slurm starts again goes on in the same log.
+    The last one, because the log of a run of SCGSim 4.5 or earlier does not say where a job was started again.
     """
     ended = [
         found
@@ -561,15 +562,13 @@ def _slurm_time_limit_evidence(
 def _receipt_bound_log(
     root: Path, receipt: dict[str, Any], receipt_paths: frozenset[str]
 ) -> Iterator[str]:
-    """The lines of the solver log, none when the receipt does not bind it."""
+    """The lines this run wrote to the solver log, none when the receipt does not bind it."""
     log = receipt.get("log")
     relative = log.get("path") if isinstance(log, dict) else None
     if not isinstance(relative, str) or relative not in receipt_paths:
         return
-    with confined_path(root, relative).open(
-        encoding="utf-8", errors="replace"
-    ) as lines:
-        yield from lines
+    text = confined_path(root, relative).read_text(encoding="utf-8", errors="replace")
+    yield from log_of_the_run(text).splitlines()
 
 
 def _log_evidence(receipt: dict[str, Any], marker: str) -> dict[str, Any]:

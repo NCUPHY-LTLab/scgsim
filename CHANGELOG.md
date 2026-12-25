@@ -65,6 +65,14 @@ program that reads the result summary file has to change.
 
 ### Fixed
 
+- Palace: a run with a declared convergence that finished its last solve just as
+  it was told to end is a completed run. It was recorded as failed.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: when Slurm starts a job again, it goes on in the same log. What an
+  earlier run of the job wrote there, such as an out-of-memory report or the
+  sampling of a Driven sweep, is no longer taken for the last run's. This holds
+  for run folders prepared with this version or a later one.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - Palace: the archive manifest of a run folder that is prepared again after a
   run lists `metadata/palace_run.lock` under `archive_members_excluded`. The
   file was already left out of the archive; now anything in a folder of that name

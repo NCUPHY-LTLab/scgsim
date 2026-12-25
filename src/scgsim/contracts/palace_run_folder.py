@@ -106,6 +106,9 @@ RETURNED_RECEIPT = "metadata/palace_returned_run_receipt.json"
 RUN_LOCK = "metadata/palace_run.lock"
 """The empty file the run script holds a lock on while it runs, so that a second run of the folder is refused.  The
 file stays after the run; the lock does not."""
+RUN_START_LINE = "SCGSim: a run of this folder starts here"
+"""The line a Slurm profile's script writes to the job's log before it starts anything.  Slurm goes on in the same log
+when it starts a job again, so the log of the run the receipt is of begins after the last such line."""
 FIELD_MANIFEST = "metadata/palace_field_manifest.json"
 """The recorder's record of the ParaView field files Palace saved (``scgsim.contracts.palace_field_manifest``)."""
 RUNTIME_COMPATIBILITY = "metadata/palace_runtime_compatibility.json"

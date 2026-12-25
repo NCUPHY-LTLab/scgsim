@@ -20,6 +20,7 @@ from palace_result_summary_support import summary_of
 from palace_stand_in_solver import alive, end_left_over, read_pids
 from palace_stop_support import (
     LONG_S,
+    NEVER_SETTLES,
     SETTLES_AT_4,
     finish_script,
     log_name,
@@ -31,6 +32,7 @@ from palace_stop_support import (
 )
 
 from scgsim.contracts.palace_run_folder import (
+    CONFIG,
     FIELD_MANIFEST,
     MESH,
     OUTPUT_DIR,
@@ -182,10 +184,67 @@ def test_the_s_parameters_of_a_finished_pass_are_read(tmp_path):
     assert "reached its maximum of 3 frequency samples" in reason
 
 
-def test_a_job_that_is_started_again_is_judged_by_its_last_end(tmp_path):
-    """Slurm goes on in the log of a job it starts again, so an earlier time limit is not why this run ended."""
-    run = ended_by_slurm(slurm_run(tmp_path), TIME_LIMIT, CANCELLED)
+@pytest.mark.parametrize("earlier", [TIME_LIMIT, OUT_OF_MEMORY])
+def test_a_job_that_is_started_again_is_judged_by_its_last_end(tmp_path, earlier):
+    """Slurm goes on in the log of a job it starts again, so how the earlier run ended is not why this one did."""
+    run = ended_by_slurm(slurm_run(tmp_path), earlier)
+    # The earlier run was killed while it wrote a line.
+    with (run.root / log_name(run)).open("a", encoding="utf-8") as log:
+        log.write("Residual norms for")
+    run.pids_path.unlink()
+    ended_by_slurm(run, CANCELLED)
+    assert earlier in run.log and CANCELLED in run.log
     assert read(run).stopped_by == "cancelled"
+    assert summary_of(run, tmp_path)["convergence"]["stop_reason"] == "cancelled"
+
+
+def test_the_sampling_of_an_earlier_run_of_the_job_is_not_this_runs(tmp_path):
+    """The first run's sweep converged in pass 1; the second's did not, so its pass 1 has no S-parameters."""
+    converged = [sampling_log("converged with")] * 2 + [""] * 4
+    run = ended_by_slurm(
+        slurm_run(tmp_path, problem="Driven", adaptive=True, logs=converged),
+        TIME_LIMIT,
+    )
+    assert read(run).driven_result(palace_iteration=1).adaptive_sampling
+    run.pids_path.unlink()
+    rewrite_json(
+        tmp_path / "bin" / "palace.json",
+        lambda schedule: schedule["passes"][0].update(
+            log=sampling_log("reached maximum")
+        ),
+    )
+    ended_by_slurm(run, TIME_LIMIT)
+    unfinished = read(run)
+    with pytest.raises(ValueError, match="reached its maximum of 3 frequency samples"):
+        unfinished.driven_result(palace_iteration=1)
+    assert unfinished.driven_result(palace_iteration=2).adaptive_sampling
+
+
+@pytest.mark.parametrize("declare", [False, True])
+@pytest.mark.parametrize(
+    ("cut_short", "finished"),
+    [
+        (["palace.json"], (1, 2)),
+        (["palace.json", "iteration2/palace.json"], (1,)),
+    ],
+)
+def test_a_record_palace_was_writing_does_not_cost_the_passes_before(
+    tmp_path, declare, cut_short, finished
+):
+    """``palace.json`` is half written, and with ``save_adapt_mesh`` it is also read for the mesh it declares."""
+    run = slurm_run(tmp_path, save_adapt_mesh=True, declare=declare)
+    assert read_json(run.root / CONFIG)["Model"]["Refinement"]["SaveAdaptMesh"] is True
+    rewrite_json(
+        tmp_path / "bin" / "palace.json",
+        lambda schedule: schedule.update(cut_short=cut_short),
+    )
+    ended_by_slurm(run, TIME_LIMIT)
+    assert read_json(run.root / RETURNED_RECEIPT)["solver_identity"] == {}
+    unfinished = read(run)
+    assert unfinished.finished_passes == finished
+    assert unfinished.stopped_by == "time_limit"
+    assert_last_finished(summary_of(run, tmp_path), finished[-1], "time_limit")
+    assert inspect_run_trustworthiness(run.root).passes
 
 
 def test_a_rank_out_of_memory_is_the_cause_also_when_the_job_ends_later(tmp_path):
@@ -207,12 +266,27 @@ def test_the_saved_fields_are_not_read_in_the_time_slurm_leaves(tmp_path):
     assert read(run).finished_passes == (1, 2)
 
 
-def test_a_palace_that_finishes_although_the_job_was_told_to_end_is_complete(tmp_path):
+@pytest.mark.parametrize("declare", [False, True])
+def test_a_palace_that_finishes_although_the_job_was_told_to_end_is_complete(
+    tmp_path, declare
+):
     """Its last solve was done in that moment: the run is complete, and nothing says that it was cut short."""
-    run = slurm_run(tmp_path, refine_s=[0.05, 0.5, 0.05, 0.05, 0.05, 0.05])
+    run = slurm_run(
+        tmp_path,
+        declare=declare,
+        values=NEVER_SETTLES,
+        refine_s=[0.05, 0.5, 0.05, 0.05, 0.05, 0.05],
+    )
+    rewrite_json(
+        tmp_path / "bin" / "palace.json",
+        lambda schedule: schedule.update(finishes_anyway=True),
+    )
     process = start_script(run)
+    pids = read_pids(run.pids_path)
     wait_for(run.root / OUTPUT_DIR / "iteration2")
     process.terminate()
+    if declare:
+        os.kill(pids["runner"], signal.SIGTERM)
     assert finish_script(run, process) == 0
     resolved = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
     assert resolved.solver_end.ending == "solver_ended"

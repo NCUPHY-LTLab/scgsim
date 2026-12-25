@@ -416,7 +416,7 @@ def _diagnostic_handoff_id(
 def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     """Observe the run's outputs and inputs, judge its status, and assemble its receipt."""
     root = request.root
-    solver_identity = _solver_identity(root)
+    solver_identity = _solver_identity(request)
     compatibility_schema = _compatibility_schema(handoff.metadata)
     runtime_compatibility = _runtime_compatibility(root, compatibility_schema)
     config = read_json(root / CONFIG)
@@ -432,7 +432,8 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     status = _status(
         request,
         ended,
-        outputs_present=all(record["present"] is True for record in output_files),
+        outputs_present=solver_identity is not None
+        and all(record["present"] is True for record in output_files),
         inputs_match=not changed_inputs,
         runtime_compatible=_runtime_compatibility_verified(
             root, compatibility_schema, runtime_compatibility
@@ -462,7 +463,7 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
         "convergence_decision": record_for_path(root, CONVERGENCE_DECISION)
         if ended.declared
         else None,
-        "solver_identity": solver_identity,
+        "solver_identity": solver_identity or {},
     }
     if compatibility_schema is not None:
         receipt["runtime_compatibility"] = runtime_compatibility
@@ -640,17 +641,39 @@ def _decision_problem(
     return None
 
 
-def _solver_identity(root: Path) -> dict[str, Any]:
-    """The release and peak memory Palace recorded in ``palace.json``; empty when Palace wrote none."""
-    palace_json_path = root / NATIVE_METADATA
+def _solver_identity(request: _ReturnRequest) -> dict[str, Any] | None:
+    """The release and peak memory Palace recorded in ``palace.json``; empty when Palace wrote none.
+
+    None when Palace was ended while it wrote the file.
+    """
+    palace_json_path = request.root / NATIVE_METADATA
     if not palace_json_path.is_file():
         return {}
-    payload = read_json(palace_json_path)
+    payload = _read_native_metadata(
+        palace_json_path, may_be_cut_short=request.solver_exit_code != 0
+    )
+    if payload is None:
+        return None
     return {
         k: payload[k]
         for k in ("GitTag", "PeakMemoryMegabytes", "PeakNodeMemoryMegabytes")
         if k in payload
     }
+
+
+def _read_native_metadata(
+    path: Path, *, may_be_cut_short: bool
+) -> dict[str, Any] | None:
+    """A ``palace.json``; None for one that is no whole JSON, which only a Palace that did not end well may leave.
+
+    The receipt still records the file as it is, and the passes before it.
+    """
+    try:
+        return read_json(path)
+    except ValueError:
+        if may_be_cut_short:
+            return None
+        raise
 
 
 def _compatibility_schema(handoff_metadata: dict[str, Any]) -> str | None:
@@ -745,7 +768,11 @@ def _output_paths(
         *node_check_outputs(handoff.metadata),
     ]
     if collects_adapted_meshes(handoff.metadata.get("palace_identity")):
-        paths.extend(adapted_mesh_output_paths(request.root, config))
+        paths.extend(
+            adapted_mesh_output_paths(
+                request.root, config, may_be_cut_short=request.solver_exit_code != 0
+            )
+        )
     return list(dict.fromkeys(paths))
 
 
@@ -816,13 +843,16 @@ def _iteration_directories(root: Path) -> list[Path]:
     return [path for _, path in sorted(numbered, key=lambda item: item[0])]
 
 
-def adapted_mesh_output_paths(root: Path, config: dict[str, Any]) -> list[str]:
+def adapted_mesh_output_paths(
+    root: Path, config: dict[str, Any], *, may_be_cut_short: bool = False
+) -> list[str]:
     """The adapted meshes Palace declares it saved, each after the ``palace.json`` that declares it.
 
     Palace 0.18.1 writes the ``Model.Mesh`` stem plus ``.meshgz`` (zlib) or ``.mesh`` next to
     ``palace.json``, in the output folder and in each ``iteration<N>`` folder (``SaveAdaptIterations`` can
     leave confined links there).  Without a ``SaveAdaptMesh`` request no adapted mesh is expected, and the
-    sealed input mesh is never among the paths.
+    sealed input mesh is never among the paths.  With ``may_be_cut_short``, a ``palace.json`` that is no whole JSON
+    declares none.
     """
     if config.get("Model", {}).get("Refinement", {}).get("SaveAdaptMesh") is not True:
         return []
@@ -831,19 +861,23 @@ def adapted_mesh_output_paths(root: Path, config: dict[str, Any]) -> list[str]:
         return []
     outputs: list[str] = []
     for directory in [root / OUTPUT_DIR, *_iteration_directories(root)]:
-        outputs.extend(_adapted_mesh_paths_in(root, directory, mesh_name))
+        metadata = _declared_adapted_mesh(root, directory, may_be_cut_short)
+        if metadata is not None:
+            outputs.extend(_adapted_mesh_paths_in(root, directory, mesh_name, metadata))
     return outputs
 
 
-def _adapted_mesh_paths_in(root: Path, directory: Path, mesh_name: str) -> list[str]:
-    """The ``palace.json`` of one output folder and the adapted mesh it declares; none when it declares none."""
+def _declared_adapted_mesh(
+    root: Path, directory: Path, may_be_cut_short: bool
+) -> str | None:
+    """The path of one output folder's ``palace.json`` when it declares an adapted mesh, None otherwise."""
     metadata_relative = (directory / NATIVE_METADATA_NAME).relative_to(root).as_posix()
     metadata_path = confined_path(root, metadata_relative)
     if not metadata_path.is_file():
-        return []  # The receipt records the missing palace.json among the required outputs.
-    metadata = read_json(metadata_path)
-    if "SavedAdaptedMesh" not in metadata:
-        return []
+        return None  # The receipt records the missing palace.json among the required outputs.
+    metadata = _read_native_metadata(metadata_path, may_be_cut_short=may_be_cut_short)
+    if metadata is None or "SavedAdaptedMesh" not in metadata:
+        return None
     if not isinstance(metadata["SavedAdaptedMesh"], dict):
         raise TypeError(
             refused(
@@ -852,6 +886,13 @@ def _adapted_mesh_paths_in(root: Path, directory: Path, mesh_name: str) -> list[
                 WHERE_RUN_FOLDER,
             )
         )
+    return metadata_relative
+
+
+def _adapted_mesh_paths_in(
+    root: Path, directory: Path, mesh_name: str, metadata_relative: str
+) -> list[str]:
+    """The ``palace.json`` of one output folder (``metadata_relative``) and the adapted mesh it declares."""
     alternatives = [
         (directory / f"{mesh_name}{suffix}").relative_to(root).as_posix()
         for suffix in ADAPTED_MESH_SUFFIXES

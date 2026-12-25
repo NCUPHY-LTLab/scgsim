@@ -22,6 +22,7 @@ from scgsim.contracts.palace_run_folder import (
     RETURNED_RECEIPT,
     RUN_LOCK,
     RUN_METADATA,
+    RUN_START_LINE,
     RUNTIME_COMPATIBILITY,
     PalacePin,
     solver_log,
@@ -375,10 +376,11 @@ def _own_programs_lines(programs: Sequence[str]) -> list[str]:
 def _cleanup_lines(
     profile: str, *, convergence_declared: bool, node_check: bool
 ) -> list[str]:
-    """Remove the earlier run's outputs; they come after the check of the run folder, so a refused folder keeps them.
+    """Remove the earlier run's outputs, or in a job's log, which Slurm goes on writing, mark where this run starts.
 
-    One that stays could be read as this run's, such as an earlier job's measurements by the node check, so the script
-    stops when a file cannot be removed.
+    They come after the check of the run folder, so a refused folder keeps its files.
+    An output that stays could be read as this run's, such as an earlier job's measurements by the node check, so the
+    script stops when a file cannot be removed.
     """
     files = [
         RETURNED_RECEIPT,
@@ -393,6 +395,12 @@ def _cleanup_lines(
         f"mkdir -p {LOGS_DIR} {' '.join(folders)}; }} || {{ echo "
         '"the files of an earlier run in $SCGSIM_RUN_DIR could not be removed, so Palace was not started" >&2; '
         "exit 2; }",
+        # On a line of its own, whatever an earlier run of the job was writing when it was killed.
+        *(
+            []
+            if profile == "direct-local"
+            else [f"printf '\\n%s\\n' {shlex.quote(RUN_START_LINE)}"]
+        ),
     ]
 
 

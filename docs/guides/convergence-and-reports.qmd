@@ -373,9 +373,10 @@ from scgsim.palace import read_unfinished_run
 run = read_unfinished_run(returned_run_dir, expected_handoff_id=expected_id)
 print("Finished passes:", run.finished_passes)
 print("Ended by:", run.stopped_by)
-last = run.finished_passes[-1]
-capacitance = run.electrostatic_result(palace_iteration=last).capacitance
-print(f"C[pad][pad] of pass {last}: {capacitance['pad', 'pad'] * 1e15:.2f} fF")
+if run.finished_passes:
+    last = run.finished_passes[-1]
+    capacitance = run.electrostatic_result(palace_iteration=last).capacitance
+    print(f"C[pad][pad] of pass {last}: {capacitance['pad', 'pad'] * 1e15:.2f} fF")
 ```
 
 Had the run of this page been a Slurm job that reached its time limit during
@@ -403,8 +404,8 @@ the number, and look at how much it still changed from pass to pass.
 : {tbl-colwidths="[26,74]"}
 
 The pass Palace was solving when the run ended is not among the finished ones.
-With `save_adapt_iterations=False` Palace keeps no earlier pass, so there is
-nothing to read. The run folder has to be prepared with SCGSim 5.0 or later.
+`finished_passes` is empty when the run ended before the first one was done, and
+with `save_adapt_iterations=False`, where Palace keeps no earlier pass. The run folder has to be prepared with SCGSim 5.0 or later.
 
 A run that was killed at once had no time to record what it wrote.
 `read_unfinished_run` refuses its folder, and `inspect_run_trustworthiness`

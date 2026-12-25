@@ -388,8 +388,17 @@ has the ending `job_terminated`. Such a receipt, and one of `runner_terminated`,
 has no field manifest: hashing many saved fields takes longer than Slurm waits.
 The reader takes the reason from the log the receipt binds. Slurm writes there,
 before it sends the signal, `*** JOB <id> ON <node> CANCELLED AT <time> ***`,
-with `DUE TO TIME LIMIT` at the time limit. The last such line counts, since a
-job that is started again goes on in the same log.
+with `DUE TO TIME LIMIT` at the time limit.
+
+A job that Slurm starts again goes on in the same log. So the script writes a
+line there before it starts anything (`RUN_START_LINE`), and a reader takes only
+what follows the last one: why the run ended, whether Slurm reported a rank out
+of memory, and how a Driven sweep's adaptive sampling converged. The log of a run
+prepared with SCGSim 4.5 or earlier has no such line and is read whole.
+
+Palace can be ended while it writes `palace.json`. When the solver did not exit
+0, the recorder records such a file as it is, with an empty `solver_identity`,
+and the run is not complete. The passes in other folders are not affected.
 
 Each public call holds `results.folder_at_rest` around everything it reads, once.
 The readers inside do not look at the folder again.

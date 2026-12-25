@@ -27,7 +27,8 @@ no signal on, as Palace's own ``palace`` wrapper does with ``prterun`` (issue 24
 Palace): a signal to the solver's first process then reaches the wrapper only.  A schedule (JSON beside the
 script) sets the pass tables, the pauses, a failure after a pass, and whether it ignores SIGTERM.  A test can add
 ``version``, what it prints as its version, and ``keep_iterations`` false, to keep the last pass only, as Palace does
-with ``SaveAdaptIterations`` false.  It writes
+with ``SaveAdaptIterations`` false, ``finishes_anyway``, to go on after SIGTERM until its solves are done, and ``cut_short``, the files of the results folder that SIGTERM leaves half written.
+It writes
 the ids of itself, the runner, its rank and its wrapper to ``pids`` in the schedule, so a test can check that
 none of them is left.
 """
@@ -74,7 +75,7 @@ def main(arguments):
         runner = int(Path(f"/proc/{wrapper}/stat").read_text().rsplit(") ", 1)[1].split()[1])
         pids.update(wrapper=wrapper, runner=runner)
     Path(SCHEDULE["pids"]).write_text(json.dumps(pids))
-    if SCHEDULE["ignore_sigterm"] or SCHEDULE["ends_itself_on_decision"]:
+    if SCHEDULE["ignore_sigterm"] or SCHEDULE["ends_itself_on_decision"] or SCHEDULE.get("finishes_anyway"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
     else:
         def stop(_signum, _frame):
@@ -84,6 +85,9 @@ def main(arguments):
             time.sleep(SCHEDULE["shutdown_s"])
             rank.terminate()
             rank.wait()
+            for name in SCHEDULE.get("cut_short", []):
+                record = Path("results/palace", name)
+                record.write_bytes(record.read_bytes()[:40])
             Path(SCHEDULE["pids"]).with_name("launcher_ended").write_text(repr(time.time()))
             os._exit(1)
         signal.signal(signal.SIGTERM, stop)

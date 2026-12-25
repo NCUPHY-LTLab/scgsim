@@ -32,6 +32,7 @@ from scgsim.palace.results.artifacts import (
     FileHash,
     checked_number,
     expect_mapping,
+    log_of_the_run,
     recorded_bytes,
 )
 from scgsim.palace.results.driven_records import (
@@ -288,9 +289,8 @@ def _adaptive_sampling(
         run.run_dir, log["path"], FileHash(log["bytes"], log["sha256"])
     )
     result_pass = _result_pass(run)
-    logged = _logged_sampling(
-        io.TextIOWrapper(io.BytesIO(content), encoding="utf-8").read(), excitations
-    ).get(result_pass, {})
+    text = io.TextIOWrapper(io.BytesIO(content), encoding="utf-8").read()
+    logged = _logged_sampling(log_of_the_run(text), excitations).get(result_pass, {})
     sampling = []
     for number, port in zip(excitations, ports, strict=True):
         status = logged.get(number)

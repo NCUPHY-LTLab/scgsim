@@ -526,7 +526,10 @@ def _validate_returned_outputs(
     )
     if collects_adapted_meshes(handoff_metadata.get("palace_identity")):
         required_outputs += tuple(
-            {"path": relative} for relative in adapted_mesh_output_paths(root, config)
+            {"path": relative}
+            for relative in adapted_mesh_output_paths(
+                root, config, may_be_cut_short=ending != "solver_ended"
+            )
         )
     required_outputs += tuple(
         {"path": relative} for relative in node_check_outputs(handoff_metadata)

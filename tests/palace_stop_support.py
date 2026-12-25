@@ -123,6 +123,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     save_fields: int | str = 0,
     correction=None,
     node_check: bool | None = None,
+    save_adapt_mesh: bool | None = None,
 ) -> SimpleNamespace:
     """Write the config and handoff of a six-pass run with its stand-in Palace; nothing runs yet.
 
@@ -132,7 +133,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     is an Electrostatic run's ``set_electrostatic(save_fields=...)`` and an Eigenmode run's
     ``set_eigenmode(save=...)``; an Eigenmode run has as many modes as each pass of ``values`` has frequencies.
     ``correction`` is an Electrostatic plan's sealed Surface-EPR correction record, or None.  ``node_check`` is
-    ``prepare_handoff``'s.
+    ``prepare_handoff``'s, and ``save_adapt_mesh`` ``set_numerical``'s.
     """
     if problem == "Electrostatic":
         sim = sim or electrostatic(tmp_path / "model", correction=correction)
@@ -158,6 +159,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     # An undeclared Eigenmode or Driven run states its own AMR tolerance; a declared one takes the declaration's.
     sim.set_numerical(
         amr_max_passes=len(values) - 1,
+        save_adapt_mesh=save_adapt_mesh,
         **(
             {}
             if problem == "Electrostatic"
