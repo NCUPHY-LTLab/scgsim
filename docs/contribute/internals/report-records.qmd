@@ -401,7 +401,15 @@ files at the top level of `results/palace` when one of them is no longer as
 recorded, and `recorded_bytes` compares only as much of the log as the receipt
 records. Palace no longer writes to the folders of the passes before, so a file
 there that has changed is refused. The trust report finds the passes of such a run in
-a copy of what the receipt records (`folder_of_the_passes`), not in the folder.
+a copy of what the receipt records (`folder_of_the_passes`), not in the folder. For
+every failed run it leaves out the top level when that holds the next solve, or
+cannot be told from it.
+
+The convergence runner looks at the passes before the receipt is written, so Palace
+can also have written between the two. Of a run that was told to end,
+`check_recorded_passes` therefore compares only the passes that the runner and the
+reader both found whole in the same `iteration<k>/`. When an input changed during the
+run, nothing is compared: the runner may have had another plan.
 
 A launcher can also get its SIGTERM, and end, before the script gets its own. So the
 recorder also takes Slurm's line about this job in the log for the end of the job

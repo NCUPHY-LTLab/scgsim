@@ -9,6 +9,7 @@ found and read there, by the code that reads a run folder.  That nothing changes
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -23,6 +24,7 @@ from scgsim.contracts.palace_convergence import (
     returned_passes,
 )
 from scgsim.contracts.palace_run_folder import (
+    ITERATION_PREFIX,
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
     TOLD_TO_END,
@@ -67,44 +69,51 @@ def read_recorded_passes(
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         copy = Path(temporary)
         _copy_recorded_tables(root, copy, receipt["output_files"])
-        # The runner's record holds what it found, so it is compared before anything is set aside.
+        # The runner's record holds what it found, so it is compared before anything is set aside.  A plan that changed
+        # while the run ran gave it other criteria than the prepared ones.
         check = check_passes(plan, copy)
-        check_recorded_passes(root, receipt, check, copy)
-        returned = returned_passes(copy / OUTPUT_DIR)
-        if receipt.get("status") == "failed" and _leave_out_the_next_solve(copy):
-            returned = returned_passes(copy / OUTPUT_DIR)
-            check = check_passes(plan, copy)
+        if not receipt.get("changed_inputs"):
+            check_recorded_passes(root, receipt, check, copy)
+        folder = copy
+        if receipt.get("status") == "failed" and _holds_the_next_solve(copy):
+            folder = _earlier_passes(copy, copy / _VIEW)
+            check = check_passes(plan, folder)
+        returned = returned_passes(folder / OUTPUT_DIR)
         collected = collect_amr_passes(
-            copy, problem, None, None, mode_count=configured_mode_count(config)
+            folder, problem, None, None, mode_count=configured_mode_count(config)
         )
         return RecordedPasses(
             folders=tuple(
-                replace(folder, path=root / folder.path.relative_to(copy))
-                for folder in returned.passes
+                replace(found, path=root / found.path.relative_to(folder))
+                for found in returned.passes
             ),
             ends_with_final_solve=returned.final == "pass",
             sizes={item.pass_number: item for item in collected.passes},
-            check=check_in(root, check, copy),
+            check=check_in(root, check, folder),
         )
 
 
 @contextmanager
 def folder_of_the_passes(
-    root: Path, receipt: Mapping[str, Any] | None
+    root: Path, receipt: Mapping[str, Any] | None, *, tells_solves_apart: bool
 ) -> Iterator[Path]:
     """The folder a report of the run folder ``root`` finds the passes in: ``root``, as the run left it.
 
-    For a run that was told to end it is a temporary copy of what the ``receipt`` records, because Palace can have
-    written after it, and without the solve that was going on.
+    A run that failed can have ended in the middle of a solve.  Its top level is left out when the solve there cannot be
+    told from the one before: the folder does not say so (``tells_solves_apart``), or shows that the two are mixed.  Of a
+    run that was told to end, only what the ``receipt`` records is there, because Palace can have written after it.
     """
-    if receipt is None or receipt.get("ending") not in TOLD_TO_END:
+    if receipt is None or receipt.get("status") != "failed":
         yield root
         return
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
-        copy = Path(temporary)
-        _copy_recorded_tables(root, copy, receipt["output_files"])
-        _leave_out_the_next_solve(copy)
-        yield copy
+        folder, copy = root, Path(temporary)
+        if receipt.get("ending") in TOLD_TO_END:
+            _copy_recorded_tables(root, copy, receipt["output_files"])
+            folder = copy
+        if not tells_solves_apart or _holds_the_next_solve(folder):
+            folder = _earlier_passes(folder, copy / _VIEW)
+        yield folder
 
 
 def check_in(root: Path, check: ConvergenceCheck, copy: Path) -> ConvergenceCheck:
@@ -122,20 +131,39 @@ def check_in(root: Path, check: ConvergenceCheck, copy: Path) -> ConvergenceChec
     )
 
 
-def _leave_out_the_next_solve(copy: Path) -> bool:
-    """Take the tables of the next solve from the top level of ``copy`` when they seem to be those of the pass before.
+def _holds_the_next_solve(folder: Path) -> bool:
+    """Whether the top level of ``folder`` has tables of the next solve and seems to be the pass before.
 
     That is so when the run ended after Palace had written them and before it wrote their ``palace.json``.  The pass
     before is in a folder of its own.
     """
-    results = copy / OUTPUT_DIR
-    if all(
-        folder.identity_problem is None for folder in returned_passes(results).passes
-    ):
-        return False
-    for table in results.glob("*.csv"):
-        table.unlink()
-    return True
+    found = returned_passes(folder / OUTPUT_DIR).passes
+    return any(item.identity_problem is not None for item in found)
+
+
+_VIEW = "earlier_passes"
+"""Where a temporary copy of a run folder holds the one without its top level."""
+
+
+def _earlier_passes(folder: Path, view: Path) -> Path:
+    """Make ``view`` a copy of ``folder`` with the passes in folders of their own, and nothing at the top level."""
+    results = view / OUTPUT_DIR
+    results.mkdir(parents=True)
+    for earlier in (folder / OUTPUT_DIR).glob(f"{ITERATION_PREFIX}*"):
+        if earlier.is_dir():
+            shutil.copytree(
+                earlier, results / earlier.name, symlinks=True, ignore=_no_table
+            )
+    return view
+
+
+def _no_table(_folder: str, names: list[str]) -> list[str]:
+    """The ``names`` in a pass's folder that no pass is read from, such as its saved fields."""
+    return [
+        name
+        for name in names
+        if name != NATIVE_METADATA_NAME and not name.endswith(".csv")
+    ]
 
 
 def _copy_recorded_tables(

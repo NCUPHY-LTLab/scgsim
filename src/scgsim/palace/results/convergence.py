@@ -36,9 +36,9 @@ from scgsim.contracts.palace_run_folder import (
     CONVERGENCE_DECISION,
     CONVERGENCE_PLAN,
     HANDOFF_METADATA,
-    NATIVE_METADATA,
     OUTPUT_DIR,
     RETURNED_RECEIPT,
+    TOLD_TO_END,
     RunEnding,
     sha256,
 )
@@ -218,17 +218,29 @@ def check_recorded_passes(
     """Refuse passes that are not those the runner recorded once the solver had ended, also of a run that failed.
 
     ``check`` was made on the passes in ``read_in``, which holds the files the receipt records and no other.  So
-    the folders set aside are not compared: a file the receipt does not record may be why.  When Palace still wrote at
-    the top level after the ``receipt``, that is without its files, and the pass the runner found there is not compared.
+    the folders set aside are not compared: a file the receipt does not record may be why.  Of a run that was told to
+    end, only the passes that both found whole in the same folder of their own are compared: Palace could still write at
+    the top level after the runner had looked, and move the pass there into its folder.
     """
     decision = recorded_decision(root, receipt)
     if decision is None or decision.solver is None:
         return
     read = recorded_check(check, read_in)["passes"]
     recorded = decision.checked["passes"]
-    if all(entry["path"] != NATIVE_METADATA for entry in receipt["output_files"]):
-        recorded = recorded[: len(read)]
+    if receipt.get("ending") in TOLD_TO_END:
+        settled = _settled_passes(recorded) & _settled_passes(read)
+        recorded = [entry for entry in recorded if entry["number"] in settled]
+        read = [entry for entry in read if entry["number"] in settled]
     _check_same(root, {"passes": recorded}, {"passes": read})
+
+
+def _settled_passes(passes: list[dict[str, Any]]) -> set[int]:
+    """The numbers of those ``passes`` that were read in folders of their own, which Palace writes to no more."""
+    return {
+        entry["number"]
+        for entry in passes
+        if entry["folder"] != OUTPUT_DIR and entry["identity_problem"] is None
+    }
 
 
 def _check_same(root: Path, recorded: dict[str, Any], read: dict[str, Any]) -> None:

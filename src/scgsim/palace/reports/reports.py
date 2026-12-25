@@ -50,6 +50,7 @@ from scgsim.palace.results.artifacts import (
 from scgsim.palace.results.convergence import (
     SolverEnd,
     check_passes,
+    files_tell_solves_apart,
     inspected_end,
     passes_allowed,
     read_plan,
@@ -85,6 +86,7 @@ from scgsim.palace.results.surface_readers import (
     read_surface_margin_bindings,
 )
 from scgsim.palace.results.tables import configured_mode_count
+from scgsim.palace.results.unfinished_run import palace_had_finished
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared
 
@@ -386,10 +388,18 @@ class _FoundPasses:
     def read(
         cls, root: Path, run: _InspectedRun, resolved: ResolvedRunData | None
     ) -> _FoundPasses:
-        """Read them where ``folder_of_the_passes`` says; every path is the one in the run folder ``root``."""
+        """Read them where ``folder_of_the_passes`` says; every path is the one in the run folder ``root``.
+
+        A top level that holds tables and was left out there is ``unreadable``, as every solve under way is.
+        """
         # A Driven run's passes are read for where they are and what they cost; driven_result() reads its tables.
         driven = run.problem == DRIVEN.name
-        with folder_of_the_passes(root, run.receipt) as folder:
+        told = (
+            run.config is None
+            or files_tell_solves_apart(run.config)
+            or palace_had_finished(root, run.config, run.receipt, run.receipt_paths)
+        )
+        with folder_of_the_passes(root, run.receipt, tells_solves_apart=told) as folder:
             collected = collect_amr_passes(
                 folder,
                 run.problem,
@@ -397,9 +407,14 @@ class _FoundPasses:
                 None if driven else read_surface_margin_bindings(run.index_map),
                 mode_count=None if driven else configured_mode_count(run.config),
             )
+            final = collected.final_snapshot_status
+            left_out = folder != root and any((root / OUTPUT_DIR).glob("*.csv"))
             return cls(
                 replace(
                     collected,
+                    final_snapshot_status="unreadable"
+                    if left_out and final == "missing"
+                    else final,
                     passes=tuple(
                         replace(item, path=root / item.path.relative_to(folder))
                         for item in collected.passes

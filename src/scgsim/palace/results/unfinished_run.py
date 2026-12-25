@@ -153,11 +153,24 @@ def _checked_unfinished_run(
         prepared=prepared,
         returned_receipt=receipt,
         failure=failure_diagnosis(root, receipt, receipt_paths),
-        palace_finished=log_says_finished(root, receipt, receipt_paths) is True
-        or _finished_without_its_log(prepared.config, receipt),
+        palace_finished=palace_had_finished(
+            root, prepared.config, receipt, receipt_paths
+        ),
         convergence_plan=plan,
         solver_end=inspected_end(root, receipt, passes_allowed(prepared.config)),
     )
+
+
+def palace_had_finished(
+    root: Path,
+    config: dict[str, Any],
+    receipt: dict[str, Any] | None,
+    receipt_paths: frozenset[str],
+) -> bool:
+    """Whether Palace had solved every pass it was going to solve, as the log the ``receipt`` binds says."""
+    return log_says_finished(
+        root, receipt, receipt_paths
+    ) is True or _finished_without_its_log(config, receipt)
 
 
 def _finished_without_its_log(
@@ -227,4 +240,9 @@ def _check_recorded_state(
     )
 
 
-__all__ = ["UnfinishedRunData", "final_solve_is_whole", "read_returned_run"]
+__all__ = [
+    "UnfinishedRunData",
+    "final_solve_is_whole",
+    "palace_had_finished",
+    "read_returned_run",
+]

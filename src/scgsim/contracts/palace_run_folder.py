@@ -842,11 +842,12 @@ def palace_finished(log: bytes) -> bool:
 
 
 _JOB_ENDED_BY_SLURM = re.compile(
-    r"\*\*\* JOB (?P<job>\d+) ON \S+ CANCELLED AT \S+(?P<why>.*) \*\*\*"
+    r"\*\*\* JOB (?P<job>\d+) ON \S+ CANCELLED AT \S+(?P<why>[^*\n]*) \*\*\*(?! (?:JOB|STEP) )"
 )
-"""The line slurmstepd writes to a job's log before it signals the job, at its time limit and for any other end.
+"""What slurmstepd writes to a job's log before it signals the job, at its time limit and for any other end.
 
-Only a whole one counts: the reason stands at its end, and a line that was cut off can have lost it.
+Only a whole one counts: the reason stands at its end, and one that was cut off can have lost it.  Two can stand on one
+line, so each is read to its own closing stars, which are not those another one starts with.
 """
 
 
@@ -855,8 +856,8 @@ def slurm_ended_job(
 ) -> Literal["time_limit", "cancelled"] | None:
     """What the ``log`` of a run says that Slurm ended its job ``job_id`` for; None when it does not say so.
 
-    The line of another job, which a launcher can bring into the log, does not count, nor does that of a step.  The
-    last line counts: the log of a run of SCGSim 4.5 or earlier does not say where a job was started again.
+    What it says of another job, which a launcher can bring into the log, does not count, nor of a step.  The last
+    counts: the log of a run of SCGSim 4.5 or earlier does not say where a job was started again.
     """
     ended = [
         found["why"]

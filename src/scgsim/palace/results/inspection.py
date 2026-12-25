@@ -606,8 +606,8 @@ def _node_check_evidence(
     ]
 
 
-_STEP_OF_A_JOB = re.compile(r"\bstepid=(?P<job>\d+)\.")
-"""The step that slurmstepd names in its line about a rank out of memory, in lower case: ``stepid=4242.0``."""
+_STEP_OF_A_JOB = re.compile(r"\bstepid=(\d+)\.")
+"""The job of the step that slurmstepd names when a rank is out of memory, in lower case: ``stepid=4242.0``."""
 
 
 def _slurm_oom_evidence(
@@ -620,8 +620,8 @@ def _slurm_oom_evidence(
     job_id = str(job.get("job_id")) if isinstance(job, dict) else ""
     for line in _lines_of_the_run(root, receipt, receipt_paths):
         lowered = line.lower()
-        step = _STEP_OF_A_JOB.search(lowered)
-        if step is not None and job_id.isdigit() and step["job"] != job_id:
+        named = _STEP_OF_A_JOB.findall(lowered)
+        if named and job_id.isdigit() and job_id not in named:
             continue
         if "slurm" in lowered and (
             "oom_kill event" in lowered

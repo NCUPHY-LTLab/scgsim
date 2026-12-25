@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import sys
 import time
@@ -29,13 +30,21 @@ from test_palace_unfinished_run import (
     OUT_OF_MEMORY,
     TIME_LIMIT,
     ended_by_slurm,
+    ended_in_solve_3,
     read,
     sampling_log,
     schedule_change,
+    slurm_ends,
     slurm_run,
 )
 
-from scgsim.contracts.palace_run_folder import OUTPUT_DIR, RETURNED_RECEIPT, read_json
+from scgsim.contracts.palace_run_folder import (
+    CONVERGENCE_DECISION,
+    CONVERGENCE_PLAN,
+    OUTPUT_DIR,
+    RETURNED_RECEIPT,
+    read_json,
+)
 from scgsim.palace import inspect_run_trustworthiness
 
 pytestmark = pytest.mark.skipif(
@@ -142,6 +151,126 @@ def test_what_palace_writes_after_the_receipt_does_not_cost_the_passes_before(
     assert report.selection.integrity == "receipt_bound"
 
 
+_PASS_3_IS_WHOLE = "cp {pass_3}/palace.json results/palace/"
+"""Palace writes the number of pass 3 after its tables."""
+_PASS_3_IS_MOVED = """cd results/palace && mkdir iteration3 && mv *.csv iteration3/ && cp palace.json iteration3/
+for table in iteration3/*.csv; do ln -s "$table" .; done"""
+"""Palace moves pass 3 into a folder of its own and refines again."""
+
+
+_RECORDER = "--execution-stage solver"
+_RUNNER = "run_palace_until_converged.py"
+
+
+def _just_before(run: SimpleNamespace, program: str, commands: str) -> None:
+    """Let the run script's ``python3`` run ``commands`` in the run folder before it starts ``program``."""
+    python = Path(run.python) / "python3"
+    first, rest = python.read_text().split("\n", 1)
+    python.write_text(
+        f'{first}\ncase "$*" in *"{program}"*) ({commands}) ;; esac\n{rest}'
+    )
+
+
+@pytest.mark.parametrize("before_the_receipt", [False, True])
+def test_what_the_runner_saw_in_the_middle_of_a_write_is_not_compared(
+    tmp_path, before_the_receipt
+):
+    """The runner saw the tables of pass 3 beside the ``palace.json`` of pass 2; that of pass 3 came afterwards."""
+    run = slurm_run(tmp_path, declare=True)
+    schedule_change(tmp_path, next_tables=str(tmp_path / "solve" / "pass3"))
+    if before_the_receipt:
+        pass_3 = tmp_path / "solve" / "pass3"
+        _just_before(run, _RECORDER, _PASS_3_IS_WHOLE.format(pass_3=pass_3))
+    ended_by_slurm(run, TIME_LIMIT)
+    seen = read_json(run.root / CONVERGENCE_DECISION)["passes"]
+    assert [bool(item["identity_problem"]) for item in seen] == [False, True]
+    if not before_the_receipt:
+        shutil.copy(tmp_path / "solve/pass3/palace.json", run.root / OUTPUT_DIR)
+    _assert_finished(run, tmp_path, 3 if before_the_receipt else 2)
+
+
+def test_a_pass_that_palace_moved_after_the_runner_had_seen_it_is_read(tmp_path):
+    """The runner saw pass 3 at the top level, and the receipt has it in a folder of its own."""
+    run = slurm_run(tmp_path, declare=True, refine_s=None)
+    rewrite_json(
+        tmp_path / "bin" / "palace.json",
+        lambda schedule: schedule["passes"][2].update(archive_s=LONG_S),
+    )
+    _just_before(run, _RECORDER, _PASS_3_IS_MOVED)
+    process = start_script(run)
+    read_pids(run.pids_path)
+    wait_for(run.root / OUTPUT_DIR / "iteration2/palace.json")
+    _wait_for_pass_3(run.root / log_name(run))
+    assert slurm_ends(run, process, TIME_LIMIT) != 0
+    seen = read_json(run.root / CONVERGENCE_DECISION)["passes"]
+    assert seen[-1]["folder"] == OUTPUT_DIR
+    _assert_finished(run, tmp_path, 3)
+
+
+def _assert_finished(run: SimpleNamespace, tmp_path: Path, last: int) -> None:
+    """The passes up to ``last`` are read, and the summary and the trust report have ``last`` as the last one."""
+    assert read(run).finished_passes == tuple(range(1, last + 1))
+    summary = summary_of(run, tmp_path)
+    assert summary["last_finished_pass"]["number"] == last
+    assert len(summary["convergence"]["passes"]) == last
+    report = inspect_run_trustworthiness(run.root)
+    assert report.selection.selected_pass_index == last - 1
+    assert report.selection.integrity == "receipt_bound"
+
+
+@pytest.mark.parametrize("alone", [False, True])
+@pytest.mark.parametrize("problem", ["Electrostatic", "Driven"])
+@pytest.mark.parametrize(("keeps_passes", "found"), [(True, 2), (False, 0)])
+def test_the_report_takes_no_pass_from_a_mix_of_two_solves(  # noqa: PLR0913 -- one case each
+    tmp_path, problem, keeps_passes, found, alone
+):
+    """The tables of pass 3 stand beside the ``palace.json`` of pass 2; the folders of the passes before are read."""
+    run = slurm_run(
+        tmp_path, problem=problem, refine_s=None, save_adapt_iterations=keeps_passes
+    )
+    tables = str(tmp_path / "solve" / "pass3")
+    ended_in_solve_3(run, tmp_path, alone=alone, next_tables=tables)
+    assert len(read(run).finished_passes) == found
+    report = inspect_run_trustworthiness(run.root)
+    assert report.completeness == "partial"
+    if problem == "Driven":
+        assert report.passes_recorded == found
+        return
+    selection = report.selection
+    assert selection.selected_source == (f"iteration{found}" if found else None)
+    assert selection.integrity == ("receipt_bound" if found else "unavailable")
+    assert selection.final_snapshot_status == "unreadable"
+    # Without a receipt nothing says that the run was cut off, and the folder is shown as it is.
+    (run.root / RETURNED_RECEIPT).unlink()
+    as_it_is = inspect_run_trustworthiness(run.root).selection
+    assert as_it_is.selected_source == ("iteration1" if found else "final")
+    assert as_it_is.integrity == "observed_unsealed"
+
+
+def test_the_summary_of_a_run_whose_plan_changed_says_so(tmp_path):
+    """The runner checked another plan than the prepared one, which is in the folder again when it is read."""
+    run = slurm_run(tmp_path, declare=True)
+    plan = run.root / CONVERGENCE_PLAN
+    prepared, changed = plan.read_bytes(), tmp_path / "changed.json"
+    payload = json.loads(prepared)
+    payload["criteria"][0]["label"] = "another name"
+    changed.write_text(json.dumps(payload))
+    _just_before(run, _RUNNER, f"cp {changed} {plan}")
+    ended_by_slurm(run, TIME_LIMIT)
+    assert "another name" in (run.root / CONVERGENCE_DECISION).read_text()
+    plan.write_bytes(prepared)
+    summary = summary_of(run, tmp_path)
+    assert CONVERGENCE_PLAN in summary["run"]["failure"]["explanation"]
+    assert summary["last_finished_pass"] is None
+    convergence = summary["convergence"]
+    assert convergence["verdict"] is None and convergence["converged_at_pass"] is None
+    assert CONVERGENCE_PLAN in convergence["null_reasons"]["verdict"]
+    assert [(item["number"], item["tracked"]) for item in convergence["passes"]] == [
+        (1, None),
+        (2, None),
+    ]
+
+
 def test_the_report_of_a_sweep_leaves_out_what_palace_wrote_after_the_receipt(tmp_path):
     """The tables of pass 3 came to the top level later, where ``palace.json`` is still that of pass 2."""
     run = ended_by_slurm(
@@ -202,14 +331,32 @@ _CUT_OFF = TIME_LIMIT.removesuffix("MIT ***")
 _ANOTHER_JOB = CANCELLED.replace("JOB 4242", "JOB 99")
 
 
-def test_the_line_of_another_job_does_not_say_why_this_one_ended(tmp_path):
-    """A launcher of the user's own can bring what Slurm says of another job into this one's log."""
+@pytest.mark.parametrize("between", ["\n", " ", ""])
+def test_the_line_of_another_job_does_not_say_why_this_one_ended(tmp_path, between):
+    """A launcher of the user's own can bring what Slurm says of another job into this one's log, or line."""
     out_of_memory = OUT_OF_MEMORY.replace("StepId=4242", "StepId=99")
-    run = ended_by_slurm(slurm_run(tmp_path), out_of_memory, TIME_LIMIT, _ANOTHER_JOB)
+    said = between.join([_ANOTHER_JOB, TIME_LIMIT, _ANOTHER_JOB])
+    run = ended_by_slurm(slurm_run(tmp_path), out_of_memory, said)
     assert read(run).stopped_by == "time_limit"
 
 
-@pytest.mark.parametrize("lines", [(), (_CUT_OFF,), (_ANOTHER_JOB,)])
+def test_a_rank_out_of_memory_is_found_beside_that_of_another_job(tmp_path):
+    """Slurm says it of both jobs, on one line."""
+    of_another = OUT_OF_MEMORY.replace("StepId=4242", "StepId=99")
+    run = ended_by_slurm(slurm_run(tmp_path), f"{of_another}. {OUT_OF_MEMORY}")
+    assert read(run).stopped_by == "out_of_memory"
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        (),
+        (_CUT_OFF,),
+        (_ANOTHER_JOB,),
+        (f"{_CUT_OFF}{_ANOTHER_JOB}",),
+        (f"{TIME_LIMIT.partition('DUE')[0]}{_ANOTHER_JOB}",),
+    ],
+)
 @pytest.mark.parametrize("exit_code", [0, 1])
 def test_a_job_whose_log_does_not_say_why_it_ended(tmp_path, exit_code, lines):
     """Slurm's line was lost, or its end, or is of another job: the passes are read, and neither of the two reasons is given, nor an error of Palace."""
