@@ -415,8 +415,9 @@ def read_csv_table(path: Path, content: bytes | None = None) -> ParsedTable:
     ``content`` is what the file holds, from a caller that has compared it with the receipt; the file is then not
     opened again, since it could be another one by now.
     """
-    text = (path.read_bytes() if content is None else content).decode("utf-8")
-    rows = list(csv.reader(io.StringIO(text, newline=None), skipinitialspace=True))
+    with path.open("rb") if content is None else io.BytesIO(content) as source:
+        lines = io.TextIOWrapper(source, encoding="utf-8")
+        rows = list(csv.reader(lines, skipinitialspace=True))
 
     if not rows:
         raise ValueError(

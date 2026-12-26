@@ -535,11 +535,11 @@ The reader takes the reason from the log the receipt binds. Slurm writes there,
 before it sends the signal, `*** JOB <id> ON <node> CANCELLED AT <time> ***`,
 with `DUE TO TIME LIMIT` at the time limit. The line has to name the job of the
 receipt, because a launcher can bring the output of another job into the log. The last
-such line counts. Without one, or when its end is cut off, the ending says only
-that the job was told to end, so the reason is `unknown`, and
-`reason_not_recorded` in the summary (`why_slurm_ended_job`). For the recorder a line
-that is cut off after the time is enough: it needs to know only that Slurm ended the
-job (`slurm_ended_job`). A run outside a Slurm job has no time limit:
+such line counts, also when it is cut off after the job's number. Without one, or when
+its end is cut off, the ending says only that the job was told to end, so the reason is
+`unknown`, and `reason_not_recorded` in the summary (`why_slurm_ended_job`). For the
+recorder a line that is cut off after `CANCELLED AT` is enough: it needs to know only
+that Slurm ended the job (`slurm_ended_job`). A run outside a Slurm job has no time limit:
 it is `cancelled`.
 
 A job that Slurm starts again goes on in the same log. So the script writes a

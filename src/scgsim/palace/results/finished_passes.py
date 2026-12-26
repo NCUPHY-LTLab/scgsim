@@ -88,11 +88,8 @@ def read_finished_passes(run: UnfinishedRunData) -> tuple[FinishedPass, ...]:
         raise ValueError(
             Declared(f"{RETURNED_RECEIPT}", RETURNED_RUN_FOLDER).refusal(problem)
         )
-    prepared = run.prepared
     returned = read_recorded_passes(
         run.run_dir,
-        prepared.problem,
-        prepared.config,
         receipt,
         run.convergence_plan,
         progress=run.progress,

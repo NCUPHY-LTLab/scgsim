@@ -32,17 +32,27 @@ from scgsim.contracts.palace_run_folder import (
     iteration_number,
     read_json,
 )
-from scgsim.palace.results.artifacts import extract_hash_map, recorded_bytes
+from scgsim.palace.results.artifacts import (
+    as_int,
+    extract_hash_map,
+    read_optional_json,
+    recorded_bytes,
+)
 from scgsim.palace.results.convergence import check_passes, check_recorded_passes
 from scgsim.palace.results.inspection import PalaceProgress
-from scgsim.palace.results.inspection_records import AmrPassSnapshot
-from scgsim.palace.results.snapshots import collect_amr_passes
-from scgsim.palace.results.tables import configured_mode_count
+
+
+@dataclass(frozen=True)
+class MeshSize:
+    """The mesh of a pass, as its ``palace.json`` records it; None for a number that is not there."""
+
+    elements: int | None
+    degrees_of_freedom: int | None
 
 
 @dataclass(frozen=True)
 class RecordedPasses:
-    """The returned passes in order, what each cost by its number, and the check of the declared convergence.
+    """The returned passes in order, the mesh of each by its number, and the check of the declared convergence.
 
     ``folders`` are the run folder's own, and ``check`` is made on them.  ``ends_with_final_solve`` says that the last
     one is the solve at the top level, which Palace did not refine after; whether its tables are complete is not looked
@@ -51,20 +61,18 @@ class RecordedPasses:
 
     folders: tuple[PassFolder, ...]
     ends_with_final_solve: bool
-    sizes: Mapping[int, AmrPassSnapshot]
+    sizes: Mapping[int, MeshSize]
     check: ConvergenceCheck
 
 
-def read_recorded_passes(  # noqa: PLR0913 -- the run's records, and how far its log says that Palace had come
+def read_recorded_passes(
     root: Path,
-    problem: str,
-    config: dict[str, Any],
     receipt: Mapping[str, Any],
     plan: ConvergencePlan | None,
     *,
     progress: PalaceProgress,
 ) -> RecordedPasses:
-    """Read the passes of the run folder ``root`` that its ``receipt`` records.
+    """Find the passes of the run folder ``root`` that its ``receipt`` records, and hold none of their tables.
 
     ``progress`` tells whether the solve at the top level of a failed run was finished.
 
@@ -86,18 +94,29 @@ def read_recorded_passes(  # noqa: PLR0913 -- the run's records, and how far its
             _leave_out_a_cut_off_solve(copy, progress)
             check = check_passes(plan, copy)
         returned = returned_passes(copy / OUTPUT_DIR)
-        collected = collect_amr_passes(
-            copy, problem, None, None, mode_count=configured_mode_count(config)
-        )
         return RecordedPasses(
             folders=tuple(
                 replace(found, path=root / found.path.relative_to(copy))
                 for found in returned.passes
             ),
             ends_with_final_solve=returned.final == "pass",
-            sizes={item.pass_number: item for item in collected.passes},
+            sizes={
+                found.number: _mesh_size(found.path)
+                for found in returned.passes
+                if found.identity_problem is None
+            },
             check=check_in(root, check, copy),
         )
+
+
+def _mesh_size(folder: Path) -> MeshSize:
+    record = read_optional_json(folder / NATIVE_METADATA_NAME) or {}
+    problem = record.get("Problem")
+    counts = problem if isinstance(problem, dict) else {}
+    return MeshSize(
+        elements=as_int(counts.get("MeshElements")),
+        degrees_of_freedom=as_int(counts.get("DegreesOfFreedom")),
+    )
 
 
 def inputs_problem(receipt: Mapping[str, Any]) -> str | None:
@@ -275,6 +294,7 @@ def _copy_recorded_tables(
 
 
 __all__ = [
+    "MeshSize",
     "RecordedPasses",
     "check_in",
     "folder_of_the_passes",

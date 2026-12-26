@@ -45,6 +45,8 @@ from scgsim.contracts.palace_run_folder import (
 )
 from scgsim.palace import inspect_run_trustworthiness, resolve_palace_result
 from scgsim.palace.results import finished_passes
+from scgsim.palace.results.snapshots import SnapshotReader
+from scgsim.palace.results.tables import read_csv_table
 from scgsim.palace.run import returned_receipt
 
 pytestmark = pytest.mark.skipif(
@@ -446,10 +448,18 @@ def test_the_tables_of_one_pass_at_a_time_are_held(tmp_path, monkeypatch):
         held.append(weakref.ref(result))
         return result
 
+    def of_every_pass(*_args):
+        raise AssertionError("what the tables of every pass hold is collected")
+
+    monkeypatch.setattr(SnapshotReader, "load_optional", of_every_pass)
     monkeypatch.setattr(finished_passes, "read_result_folder", counted)
     unfinished = read(run)
     assert unfinished.finished_passes == (1, 2, 3, 4, 5, 6)
     assert most == [0] * 6
+    passes = summary_of(run, tmp_path)["convergence"]["passes"]
+    assert [item["mesh_elements"] for item in passes] == [
+        500 * number for number in range(1, 7)
+    ]
 
     # So a pass is compared with the receipt again when it is asked for.
     table = run.root / OUTPUT_DIR / "iteration2/terminal-C.csv"
@@ -457,6 +467,21 @@ def test_the_tables_of_one_pass_at_a_time_are_held(tmp_path, monkeypatch):
     assert unfinished.electrostatic_result(palace_iteration=1).capacitance
     with pytest.raises(ValueError, match="iteration2.* changed after"):
         unfinished.electrostatic_result(palace_iteration=2)
+
+
+def test_a_table_of_a_completed_run_is_read_line_by_line(tmp_path, monkeypatch):
+    """A Driven sweep can be long, and only a caller that compared the bytes with the receipt has them already."""
+    path = tmp_path / "port-S.csv"
+    path.write_bytes(b"f (GHz), |S[1][1]| (dB)\r\n4.0, -1.5\r\n\r\n5.0, -2.5\r\n")
+    of_bytes = read_csv_table(path, path.read_bytes())
+
+    def whole(*_args, **_options):
+        raise AssertionError("the whole file is held as one text")
+
+    monkeypatch.setattr(Path, "read_bytes", whole)
+    monkeypatch.setattr(Path, "read_text", whole)
+    assert read_csv_table(path) == of_bytes
+    assert [row["f (GHz)"] for row in of_bytes.rows] == [4.0, 5.0]
 
 
 # ---- The output of a Slurm job -------------------------------------------------------------------------------

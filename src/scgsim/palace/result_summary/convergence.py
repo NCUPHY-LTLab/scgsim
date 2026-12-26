@@ -21,8 +21,8 @@ from scgsim.contracts.palace_convergence import (
 from scgsim.palace.results.convergence import SolverEnd, ended_at_pass_limit
 from scgsim.palace.results.finished_passes import FinishedPass
 from scgsim.palace.results.inspection import PalaceProgress
-from scgsim.palace.results.inspection_records import AmrPassSnapshot
 from scgsim.palace.results.recorded_passes import (
+    MeshSize,
     RecordedPasses,
     read_recorded_passes,
 )
@@ -214,15 +214,13 @@ def _threshold_factor(criterion: PlannedCriterion) -> float:
 def passes_of(run: ResolvedRunData | UnfinishedRunData) -> RecordedPasses | None:
     """The passes the run returned, with the check of its declared convergence; None without a receipt to vouch for them."""
     if isinstance(run, ResolvedRunData):
-        records, receipt = run.provenance, run.provenance.returned_receipt
+        receipt = run.provenance.returned_receipt
     else:
-        records, receipt = run.prepared, run.returned_receipt
+        receipt = run.returned_receipt
     if receipt is None:
         return None
     return read_recorded_passes(
         run.run_dir,
-        records.handoff_metadata["problem"],
-        records.config,
         receipt,
         _declared_plan(run),
         progress=PalaceProgress(finished=True)
@@ -261,13 +259,13 @@ def _pass_without_numbers(number: int, reason: str) -> SummaryPass:
 
 def _pass(
     folder: PassFolder,
-    size: AmrPassSnapshot | None,
+    size: MeshSize | None,
     criteria: tuple[CriterionAtPass, ...],
 ) -> SummaryPass:
     """One returned pass."""
     why = NullReasons()
     unread = folder.identity_problem or "Palace's record of the pass does not give it"
-    elements = None if size is None else size.mesh_elements
+    elements = None if size is None else size.elements
     unknowns = None if size is None else size.degrees_of_freedom
     summary: SummaryPass = {
         "number": folder.number,
