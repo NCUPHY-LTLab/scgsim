@@ -151,6 +151,8 @@ def main(arguments):
         print(f"Adaptive mesh refinement (AMR) iteration {number}:", flush=True)
         if not keeps_passes:
             continue
+        # A test waits for iteration<k>/palace.json and then ends the solver: that finds the whole pass archived.
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
         folder = results / f"iteration{number}"
         folder.mkdir()
         tables = sorted(results.glob("*.csv"))
@@ -164,6 +166,7 @@ def main(arguments):
         metadata = json.loads((results / "palace.json").read_text())
         metadata["Problem"]["DegreesOfFreedom"] *= 4
         (results / "palace.json").write_text(json.dumps(metadata))
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
         pause(entry["refine_s"])
     rank.terminate()
     rank.wait()
