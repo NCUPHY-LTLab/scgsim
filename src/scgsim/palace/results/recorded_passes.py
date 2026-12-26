@@ -82,22 +82,21 @@ def read_recorded_passes(  # noqa: PLR0913 -- the run's records, and how far its
         failed = receipt.get("status") == "failed"
         if not failed or inputs_problem(receipt) is None:
             check_recorded_passes(root, receipt, check, copy)
-        folder = copy
         if failed:
-            folder = _without_a_cut_off_solve(copy, progress)
-            check = check_passes(plan, folder)
-        returned = returned_passes(folder / OUTPUT_DIR)
+            _leave_out_a_cut_off_solve(copy, progress)
+            check = check_passes(plan, copy)
+        returned = returned_passes(copy / OUTPUT_DIR)
         collected = collect_amr_passes(
-            folder, problem, None, None, mode_count=configured_mode_count(config)
+            copy, problem, None, None, mode_count=configured_mode_count(config)
         )
         return RecordedPasses(
             folders=tuple(
-                replace(found, path=root / found.path.relative_to(folder))
+                replace(found, path=root / found.path.relative_to(copy))
                 for found in returned.passes
             ),
             ends_with_final_solve=returned.final == "pass",
             sizes={item.pass_number: item for item in collected.passes},
-            check=check_in(root, check, folder),
+            check=check_in(root, check, copy),
         )
 
 
@@ -140,11 +139,11 @@ def folder_of_the_passes(
         yield root
         return
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
-        folder = copy = Path(temporary)
+        copy = Path(temporary)
         _copy_recorded_tables(root, copy, receipt["output_files"])
         if receipt["status"] == "failed":
-            folder = _without_a_cut_off_solve(copy, progress)
-        yield folder
+            _leave_out_a_cut_off_solve(copy, progress)
+        yield copy
 
 
 def check_in(root: Path, check: ConvergenceCheck, copy: Path) -> ConvergenceCheck:
@@ -162,8 +161,8 @@ def check_in(root: Path, check: ConvergenceCheck, copy: Path) -> ConvergenceChec
     )
 
 
-def _without_a_cut_off_solve(copy: Path, progress: PalaceProgress) -> Path:
-    """The folder with the finished passes of a failed run: ``copy``, or one without its top level.
+def _leave_out_a_cut_off_solve(copy: Path, progress: PalaceProgress) -> None:
+    """Remove the top level of the temporary ``copy`` of a failed run, unless it is a finished pass.
 
     Palace writes the tables of a pass there, then its number into ``palace.json``, and then what it took.  Only after
     that does it say so in the log and move the pass into a folder of its own, or end.  So the solve at the top level
@@ -174,8 +173,10 @@ def _without_a_cut_off_solve(copy: Path, progress: PalaceProgress) -> Path:
         or _put_back_a_pass_being_moved(copy)
         or _is_written_and_not_moved(copy, progress.written_pass)
     ):
-        return copy
-    return _earlier_passes(copy, copy / _VIEW)
+        return
+    for path in [*(copy / OUTPUT_DIR).glob("*")]:
+        if not path.is_dir():
+            path.unlink()
 
 
 def _is_written_and_not_moved(copy: Path, written_pass: int | None) -> bool:
@@ -235,27 +236,6 @@ def _is_a_part(moved: dict[str, bytes], whole: dict[str, bytes]) -> bool:
             for name, content in moved.items()
         )
     )
-
-
-_VIEW = "earlier_passes"
-"""Where a temporary copy of a run folder holds the one without its top level."""
-
-
-def _earlier_passes(folder: Path, view: Path) -> Path:
-    """Make ``view`` a copy of ``folder`` with the passes in folders of their own, and nothing at the top level."""
-    results = view / OUTPUT_DIR
-    results.mkdir(parents=True)
-    for earlier in (folder / OUTPUT_DIR).glob(f"{ITERATION_PREFIX}*"):
-        if earlier.is_dir():
-            shutil.copytree(
-                earlier, results / earlier.name, symlinks=True, ignore=_no_table
-            )
-    return view
-
-
-def _no_table(_folder: str, names: list[str]) -> list[str]:
-    """The ``names`` in a pass's folder that no pass is read from, such as its saved fields."""
-    return [name for name in names if not is_read(name)]
 
 
 def is_read(name: str) -> bool:

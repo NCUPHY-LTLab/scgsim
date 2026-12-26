@@ -123,7 +123,8 @@ _PALACE_LINE_STARTS = re.compile(
 )
 """Lines that Palace prints from the first column on, one of which is in the log of every run that solved a pass."""
 _JOB_MESSAGE = re.compile(
-    r"(?:(?:srun|slurmstepd)[^\s:]*: .*|(?:PRTE|mpirun|mpiexec|orterun): Forwarding signal \d+ to job)\n"
+    r"(?:(?:srun|slurmstepd)[^\s:]*: (?:error: \*\*\* .*?\*\*\*\n?|.*\n)"
+    r"|(?:PRTE|mpirun|mpiexec|orterun): Forwarding signal \d+ to job\n)"
 )
 """A line that Slurm writes into a job's log, or Open MPI when it passes Slurm's signal on: at any moment, and so also
 between two of Palace's that belong together.  Another message of Open MPI brings an empty line with it, which must not
@@ -838,30 +839,30 @@ def log_of_the_run(content: bytes) -> str:
 
     A job that Slurm starts again goes on in the log of its earlier run, which has passes and an end of its own.  A log
     without the line is returned whole: a ``direct-local`` run starts a new log, and SCGSim 4.5 or earlier wrote none.
-    A run can be killed in the middle of a character, which is then replaced.  What a launcher puts before each line of
-    a rank, as ``srun --label`` does, is left out.
+    A run can be killed in the middle of a character, which is then replaced.
     """
     text = content.decode("utf-8", errors="replace")
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     _before, _line, last = f"\n{text}".rpartition(f"\n{RUN_START_LINE}\n")
-    return _without_labels(last)
-
-
-def _without_labels(text: str) -> str:
-    """The log ``text`` without what stands before the lines that Palace starts in the first column, on every line."""
-    labels = {
-        text[text.rfind("\n", 0, line.start()) + 1 : line.start()]
-        for line in _PALACE_LINE_STARTS.finditer(text)
-    } - {""}
-    if not labels:
-        return text
-    label = "|".join(re.escape(item) for item in sorted(labels, key=len, reverse=True))
-    return re.sub(f"^(?:{label})", "", text, flags=re.MULTILINE)
+    return last
 
 
 def palace_output(text: str) -> str:
-    """What Palace printed in the ``text`` of a log (``log_of_the_run``): all of it but the messages about the job."""
-    return _JOB_MESSAGE.sub("", text)
+    """What Palace printed in the ``text`` of a log (``log_of_the_run``).
+
+    The messages about the job are left out, and so is what a launcher puts before each line of a rank, as
+    ``srun --label`` does: whatever stands before the lines that Palace starts in the first column.  What ended the job
+    is looked for in the log itself, never here.
+    """
+    labels = {
+        _JOB_MESSAGE.sub("", text[text.rfind("\n", 0, line.start()) + 1 : line.start()])
+        for line in _PALACE_LINE_STARTS.finditer(text)
+    }
+    label = "|".join(re.escape(item) for item in sorted(labels, key=len, reverse=True))
+    rank = f"^(?:{label})"
+    messages = f"(?:{rank})?{_JOB_MESSAGE.pattern}"
+    printed = re.sub(messages, "", text, flags=re.MULTILINE)
+    return re.sub(rank, "", printed, flags=re.MULTILINE)
 
 
 def palace_finished(log: bytes) -> bool:

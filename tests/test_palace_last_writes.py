@@ -219,11 +219,15 @@ def _record_again(
     return read_json(run.root / RETURNED_RECEIPT)
 
 
+@pytest.mark.parametrize("end", ["\n", ""])
 @pytest.mark.parametrize("before", ["Completed 5", "\nPeak Memory", "\n\n", None])
 def test_a_run_is_complete_only_when_palace_had_ended_before_slurm_ended_the_job(
-    tmp_path, before
+    tmp_path, before, end
 ):
-    """The line that Slurm writes is in the log before Palace's end, or after it while the recorder still works."""
+    """The line that Slurm writes is in the log before Palace's end, or after it while the recorder still works.
+
+    The launcher ended with 0 and the script was told nothing.  What Palace prints next can be on the same line.
+    """
     run = _finished_run(tmp_path)
     log = run.root / log_name(run)
     text = log.read_text()
@@ -231,15 +235,19 @@ def test_a_run_is_complete_only_when_palace_had_ended_before_slurm_ended_the_job
     if before == "\n\n":
         assert text[:at].splitlines()[-1].startswith("Total")
         at += 1
-    log.write_text(f"{text[:at]}{TIME_LIMIT}\n{text[at:]}")
+    log.write_text(f"{text[:at]}{TIME_LIMIT}{end}{text[at:]}")
     receipt = _record_again(run)
     if before is None:
         assert (receipt["status"], receipt["ending"]) == ("completed", "solver_ended")
         resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
         return
     assert (receipt["status"], receipt["ending"]) == ("failed", "job_terminated")
-    assert read(run).finished_passes == (1, 2, 3, 4, 5, 6)
+    # The line break right after Slurm's message is its own, so then the empty line at Palace's end is not there.
+    last = 5 if (before, end) == ("\n\n", "") else 6
+    assert read(run).finished_passes == tuple(range(1, last + 1))
     assert read(run).stopped_by == "time_limit"
+    summary = summary_of(run, tmp_path)
+    assert summary["convergence"]["stop_reason"] == "time_limit"
 
 
 @pytest.mark.parametrize(
