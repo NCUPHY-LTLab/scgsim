@@ -110,11 +110,18 @@ file stays after the run; the lock does not."""
 RUN_START_LINE = "SCGSim: a run of this folder starts here"
 """The line a Slurm profile's script writes to the job's log before it starts anything.  Slurm goes on in the same log
 when it starts a job again, so the log of the run the receipt is of begins after the last such line."""
+_WRITTEN_PASS = re.compile(
+    r"^Adaptive mesh refinement \(AMR\) iteration (\d+):", re.MULTILINE
+)
 _CLOSING_LINE = r"Completed \d+ iterations? of adaptive mesh refinement \(AMR\):"
 _PALACE_CLOSING_LINE = re.compile(_CLOSING_LINE)
 _PALACE_LAST_LINES = re.compile(
     rf"{_CLOSING_LINE}(?s:.*?)\nPeak Memory .*\n(?:.+\n)*?Total .*\n\n"
 )
+_PALACE_LINE_STARTS = re.compile(
+    rf"Adaptive mesh refinement \(AMR\) iteration \d+:|Proceeding with solve/estimate iteration \d+|{_CLOSING_LINE}"
+)
+"""Lines that Palace prints from the first column on, one of which is in the log of every run that solved a pass."""
 FIELD_MANIFEST = "metadata/palace_field_manifest.json"
 """The recorder's record of the ParaView field files Palace saved (``scgsim.contracts.palace_field_manifest``)."""
 RUNTIME_COMPATIBILITY = "metadata/palace_runtime_compatibility.json"
@@ -825,12 +832,25 @@ def log_of_the_run(content: bytes) -> str:
 
     A job that Slurm starts again goes on in the log of its earlier run, which has passes and an end of its own.  A log
     without the line is returned whole: a ``direct-local`` run starts a new log, and SCGSim 4.5 or earlier wrote none.
-    A run can be killed in the middle of a character, which is then replaced.
+    A run can be killed in the middle of a character, which is then replaced.  What a launcher puts before each line of
+    a rank, as ``srun --label`` does, is left out.
     """
     text = content.decode("utf-8", errors="replace")
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     _before, _line, last = f"\n{text}".rpartition(f"\n{RUN_START_LINE}\n")
-    return last
+    return _without_labels(last)
+
+
+def _without_labels(text: str) -> str:
+    """The log ``text`` without what stands before the lines that Palace starts in the first column, on every line."""
+    labels = {
+        text[text.rfind("\n", 0, line.start()) + 1 : line.start()]
+        for line in _PALACE_LINE_STARTS.finditer(text)
+    } - {""}
+    if not labels:
+        return text
+    label = "|".join(re.escape(item) for item in sorted(labels, key=len, reverse=True))
+    return re.sub(f"^(?:{label})", "", text, flags=re.MULTILINE)
 
 
 def palace_finished(log: bytes) -> bool:
@@ -851,6 +871,17 @@ def palace_wrote_everything(log: bytes) -> bool:
     (``palace/driver.cpp``).  A run that was told to end can end between the two.
     """
     return _PALACE_LAST_LINES.search(log_of_the_run(log)) is not None
+
+
+def last_written_pass(log: bytes) -> int | None:
+    """The number of the last pass that the ``log`` of a run says Palace had written before it refined the mesh again.
+
+    Palace 0.18.1 writes the tables of a pass, its number into ``palace.json``, and then what it took.  Then it prints
+    this line, and only after that it begins to move the pass into ``iteration<k>/`` (``SolveEstimateMarkRefine`` in
+    ``palace/drivers/basesolver.cpp``).  So the line is there for a pass only when ``palace.json`` has its own costs.
+    """
+    written = _WRITTEN_PASS.findall(log_of_the_run(log))
+    return int(written[-1]) if written else None
 
 
 _ENDED = r"ON [^\s*]+ CANCELLED AT \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"

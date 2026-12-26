@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
@@ -14,6 +15,7 @@ from scgsim.contracts.palace_run_folder import (
     TOLD_TO_END,
     ExecutionStage,
     confined_path,
+    last_written_pass,
     log_of_the_run,
     palace_finished,
     palace_wrote_everything,
@@ -399,20 +401,43 @@ def _of_changed_inputs(changed: object) -> str:
     )
 
 
-def palace_had_finished(
-    root: Path, receipt: dict[str, Any] | None, receipt_paths: frozenset[str]
-) -> bool:
-    """Whether Palace had solved every pass and written its last file, as the log the ``receipt`` binds says.
+@dataclass(frozen=True)
+class PalaceProgress:
+    """How far Palace had come, as the log that the receipt binds says.
 
-    Palace's closing line is enough for that when Palace ended by itself with exit code 0.
+    ``finished`` says that it had solved every pass and written its last file.  ``written_pass`` is the last pass it had
+    written whole before it refined the mesh again.  It is None when the run kept no earlier pass, since the next
+    solve then writes over that one.
+    """
+
+    finished: bool = False
+    written_pass: int | None = None
+
+
+def palace_progress(
+    root: Path,
+    receipt: dict[str, Any] | None,
+    receipt_paths: frozenset[str],
+    config: Mapping[str, Any] | None,
+) -> PalaceProgress:
+    """How far the Palace of the run in ``root`` had come; without a log in the ``receipt`` nothing says it.
+
+    Palace's closing line is enough for ``finished`` when Palace ended by itself with exit code 0.  Whether the run kept
+    its earlier passes, the ``config`` says.
     """
     log = None if receipt is None else _receipt_bound_log(root, receipt, receipt_paths)
     if receipt is None or log is None:
-        return False
+        return PalaceProgress()
     ended_well = (
         receipt.get("ending") == "solver_ended" and receipt.get("solver_exit_code") == 0
     )
-    return palace_wrote_everything(log) or (ended_well and palace_finished(log))
+    keeps_passes = config is not None and config.get("Model", {}).get(
+        "Refinement", {}
+    ).get("SaveAdaptIterations", True)
+    return PalaceProgress(
+        finished=palace_wrote_everything(log) or (ended_well and palace_finished(log)),
+        written_pass=last_written_pass(log) if keeps_passes else None,
+    )
 
 
 def log_says_finished(

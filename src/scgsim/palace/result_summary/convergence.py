@@ -20,6 +20,7 @@ from scgsim.contracts.palace_convergence import (
 )
 from scgsim.palace.results.convergence import SolverEnd, ended_at_pass_limit
 from scgsim.palace.results.finished_passes import FinishedPass
+from scgsim.palace.results.inspection import PalaceProgress
 from scgsim.palace.results.inspection_records import AmrPassSnapshot
 from scgsim.palace.results.recorded_passes import (
     RecordedPasses,
@@ -83,7 +84,7 @@ def summary_convergence(
     if returned is not None and plan is not None and other_model is None:
         check = returned.check
         if isinstance(run, UnfinishedRunData):
-            check = check.up_to(0) if last is None else last.run.convergence
+            check = check.up_to(0) if last is None else last.convergence.check
     unchecked = other_model or _NO_RECEIPT
     why = NullReasons()
     convergence: SummaryConvergence = {
@@ -170,7 +171,7 @@ def _palace_finished(run: UnfinishedRunData, returned: RecordedPasses | None) ->
     """Whether Palace ended well by itself before the run failed, and its last solve is there to say which it was."""
     exited_with_0 = run.failure is not None and run.failure.solver_exit_code == 0
     if (
-        not (exited_with_0 and run.palace_finished)
+        not (exited_with_0 and run.progress.finished)
         or returned is None
         or not returned.ends_with_final_solve
     ):
@@ -224,7 +225,9 @@ def passes_of(run: ResolvedRunData | UnfinishedRunData) -> RecordedPasses | None
         records.config,
         receipt,
         _declared_plan(run),
-        palace_finished=isinstance(run, ResolvedRunData) or run.palace_finished,
+        progress=PalaceProgress(finished=True)
+        if isinstance(run, ResolvedRunData)
+        else run.progress,
     )
 
 

@@ -66,7 +66,7 @@ from scgsim.palace.results.index_contract import (
 )
 from scgsim.palace.results.inspection import (
     failure_diagnosis,
-    palace_had_finished,
+    palace_progress,
     result_selection,
     validate_inspection_receipt,
 )
@@ -431,10 +431,8 @@ class _FoundPasses:
         """
         # A Driven run's passes are read for where they are and what they cost; driven_result() reads its tables.
         driven = run.problem == DRIVEN.name
-        finished = palace_had_finished(root, run.receipt, run.receipt_paths)
-        with folder_of_the_passes(
-            root, run.receipt, palace_finished=finished
-        ) as folder:
+        progress = palace_progress(root, run.receipt, run.receipt_paths, run.config)
+        with folder_of_the_passes(root, run.receipt, progress) as folder:
             collected = collect_amr_passes(
                 folder,
                 run.problem,

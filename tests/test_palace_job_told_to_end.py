@@ -21,6 +21,7 @@ from palace_moved_pass_support import (
     begin_to_move_pass_3,
     record_in_receipt,
     run_that_archives_pass_3,
+    say_that_pass_3_is_written,
     started_until_pass_3_is_whole,
     wait_for_pass_3,
 )
@@ -153,9 +154,11 @@ def test_what_palace_writes_after_the_receipt_does_not_cost_the_passes_before(
 
 
 _PASS_3_IS_WHOLE = (
-    "cp {pass_3}/palace.json results/palace/ && mkdir results/palace/iteration3"
+    "cp {pass_3}/palace.json results/palace/ && "
+    "echo 'Adaptive mesh refinement (AMR) iteration 3:' >>{log} && "
+    "mkdir results/palace/iteration3"
 )
-"""Palace writes the number of pass 3 and what it took after its tables, and begins to move it."""
+"""Palace writes the number of pass 3 and what it took after its tables, says so, and begins to move it."""
 _RECORDER = "--execution-stage solver"
 _RUNNER = "run_palace_until_converged.py"
 
@@ -178,7 +181,8 @@ def test_what_the_runner_saw_in_the_middle_of_a_write_is_not_compared(
     schedule_change(tmp_path, next_tables=str(tmp_path / "solve" / "pass3"))
     if before_the_receipt:
         pass_3 = tmp_path / "solve" / "pass3"
-        _just_before(run, _RECORDER, _PASS_3_IS_WHOLE.format(pass_3=pass_3))
+        commands = _PASS_3_IS_WHOLE.format(pass_3=pass_3, log=log_name(run))
+        _just_before(run, _RECORDER, commands)
     ended_by_slurm(run, TIME_LIMIT)
     seen = read_json(run.root / CONVERGENCE_DECISION)["passes"]
     assert [bool(item["identity_problem"]) for item in seen] == [False, True]
@@ -305,6 +309,7 @@ def test_a_pass_that_palace_moved_after_the_receipt_is_read_where_it_is_now(
     process = started_until_pass_3_is_whole(run)
     results = run.root / OUTPUT_DIR
     if copied is not None:
+        say_that_pass_3_is_written(run)
         (results / "iteration3").mkdir()
         begun = (results / "palace.json").read_bytes()[:copied]
         (results / "iteration3/palace.json").write_bytes(begun)

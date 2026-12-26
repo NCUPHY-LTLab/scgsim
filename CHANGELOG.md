@@ -117,6 +117,10 @@ summary file has to change.
   after the receipt. The folder was refused, because the log was no longer the one
   the receipt records. SCGSim now compares and reads the part it records.
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: `driven_result()` reads an adaptive sweep whose launcher puts something
+  before each line of the log, as `srun --label` puts the rank. It refused the
+  run, saying that the log does not record how the sweep converged.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - Palace: `show_run_trustworthiness()` and the other views of a result refuse a run
   folder in which the handoff was run once more. They showed the passes of the new
   run beside the convergence and the cost of the old one. Read the folder again with

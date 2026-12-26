@@ -224,7 +224,7 @@ def test_another_pass_s_table_cannot_give_the_numbers_of_a_pass(
     assert linked.provenance["result_folder"] == f"{OUTPUT_DIR}/iteration2"
     tables[1].unlink()
     tables[1].write_text(tables[0].read_text(), encoding="utf-8")
-    with pytest.raises(ValueError, match="changed since the receipt recorded it"):
+    with pytest.raises(ValueError, match="changed (since the receipt|after .*receipt)"):
         result.electrostatic_result(palace_iteration=2)
 
 

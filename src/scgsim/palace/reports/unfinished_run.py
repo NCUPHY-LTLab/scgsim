@@ -86,7 +86,8 @@ class UnfinishedPalaceRun:
     """A run that did not complete, with the values of each pass it finished.
 
     An Electrostatic run has ``electrostatic_result``, an Eigenmode run ``epr_result``, a Driven run
-    ``driven_result``; each needs the pass to read, ``palace_iteration=N``, one of ``finished_passes``.
+    ``driven_result``; each needs the pass to read, ``palace_iteration=N``, one of ``finished_passes``.  The pass is
+    read from the run folder at that moment, and its files are compared with the receipt again.
     ``stopped_by`` is why the run ended: ``"time_limit"`` for a Slurm job that reached it, ``"cancelled"`` for a
     run that was told to end before that, and otherwise what failed, such as ``"out_of_memory"``.  It is ``"unknown"``
     for a Slurm job that was told to end when its log does not say by what.
@@ -109,16 +110,18 @@ class UnfinishedPalaceRun:
     ) -> PalaceElectrostaticResult:
         """The capacitance matrices of finished pass ``palace_iteration``, as ``resolve_palace_result`` gives a run's."""
         item = self._finished(palace_iteration, "electrostatic_result")
-        return electrostatic_result(
-            item.run,
-            palace_iteration=_iteration(item),
-            surface_correction=surface_correction,
-        )
+        with folder_at_rest(self.run_dir):
+            return electrostatic_result(
+                item.read(),
+                palace_iteration=_iteration(item),
+                surface_correction=surface_correction,
+            )
 
     def epr_result(self, *, palace_iteration: int) -> PalaceEprResult:
         """The modes of finished pass ``palace_iteration``, with their frequencies, Q and participations."""
         item = self._finished(palace_iteration, "epr_result")
-        return epr_result(item.run, palace_iteration=_iteration(item))
+        with folder_at_rest(self.run_dir):
+            return epr_result(item.read(), palace_iteration=_iteration(item))
 
     def driven_result(self, *, palace_iteration: int) -> PalaceDrivenResult:
         """The S-parameters of finished pass ``palace_iteration`` over the whole sweep.
@@ -127,7 +130,9 @@ class UnfinishedPalaceRun:
             ValueError: the pass is not finished, its adaptive sweep reached its maximum number of samples before it
                 converged, or the run's log does not say how the sweep ended.
         """
-        return driven_result(self._finished(palace_iteration, "driven_result").run)
+        item = self._finished(palace_iteration, "driven_result")
+        with folder_at_rest(self.run_dir):
+            return driven_result(item.read())
 
     def _finished(self, number: int, call: str) -> FinishedPass:
         """The finished pass ``number``, which ``call`` asks for."""

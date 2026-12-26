@@ -123,7 +123,7 @@ def _finished_pass(
         )
     of_pass = NullReasons()
     return of_pass.attached(
-        {"number": last.number, "physics": pass_physics(last.run, of_pass)}
+        {"number": last.number, "physics": pass_physics(last.read(), of_pass)}
     )
 
 

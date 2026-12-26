@@ -168,8 +168,13 @@ def _provenance(run: ResolvedRunData, sweep: DrivenSweep) -> dict[str, Any]:
         for name, table in run.tables.items()
         if name in {"port-S", "surface-Q"}
     }
+    files = [
+        item for item in run.returned_receipt.output_files if item.get("path") in read
+    ]
     if sweep.adaptive and run.returned_receipt.log is not None:
-        read.add(run.returned_receipt.log["path"])
+        # The record that the sampling was read by: SCGSim 4.x recorded the log a second time among the outputs, maybe
+        # after it had become longer.
+        files.append(run.returned_receipt.log)
     return {
         "solver": "Palace",
         "problem": DRIVEN.name,
@@ -179,9 +184,7 @@ def _provenance(run: ResolvedRunData, sweep: DrivenSweep) -> dict[str, Any]:
         "solver_git_tag": run.cost.git_tag,
         "receipt_timestamp_utc": run.returned_receipt.timestamp_utc,
         "source_files": [
-            {"path": item["path"], "sha256": item["sha256"]}
-            for item in run.returned_receipt.output_files
-            if item.get("path") in read
+            {"path": item["path"], "sha256": item["sha256"]} for item in files
         ],
     }
 

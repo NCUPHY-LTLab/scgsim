@@ -46,6 +46,15 @@ def record_in_receipt(run: SimpleNamespace, name: str, content: bytes | None) ->
     rewrite_json(run.root / RETURNED_RECEIPT, change)
 
 
+def say_that_pass_3_is_written(run: SimpleNamespace, *, label: str = "") -> None:
+    """The line that Palace prints when it has written all of pass 3, right before it makes a folder for it.
+
+    The launcher puts ``label`` before each line.
+    """
+    with (run.root / log_name(run)).open("a", encoding="utf-8") as log:
+        log.write(f"{label}\n{label}Adaptive mesh refinement (AMR) iteration 3:\n")
+
+
 def begin_to_move_pass_3(run: SimpleNamespace, table: str) -> None:
     """Move the first ``table`` of pass 3 into its own folder, as Palace does."""
     commands = PASS_3_IS_BEING_MOVED.format(table=table)

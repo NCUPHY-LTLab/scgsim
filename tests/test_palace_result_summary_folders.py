@@ -235,10 +235,13 @@ def test_a_file_replaced_by_a_link_never_hides_a_pass(
 
 
 def test_a_link_that_hides_the_last_pass_of_a_failed_run_is_refused(tmp_path):
-    """Passes 5 and 6 have the same matrix.  Palace leaves such links during a solve; the runner recorded pass 6."""
+    """Passes 5 and 6 have the same matrix.  Palace leaves such links during a solve; the runner recorded pass 6.
+
+    Palace said that it had written pass 6 and failed before it moved it, so the run finished that one too.
+    """
     run = prepared_run(tmp_path, fail_after=6)
     assert run_script(run) == 2
-    assert len(summary_of(run, tmp_path)["convergence"]["passes"]) == 5
+    assert len(summary_of(run, tmp_path)["convergence"]["passes"]) == 6
     table = run.root / output_table("terminal-C")
     same = table.parent / "iteration5" / table.name
     assert table.read_bytes() == same.read_bytes()
@@ -303,10 +306,14 @@ def test_a_file_that_changed_after_the_run_was_read_is_refused(
     )
     path = completed.root / relative
     original = path.read_bytes()
+    old, new = b"1", b"2"
+    if relative == RETURNED_RECEIPT:
+        old, new = completed.handoff_id.encode(), b"0" * len(completed.handoff_id)
+    assert old in original
     if change == "removed":
         path.unlink()
     else:
-        path.write_bytes(original.replace(b"1", b"2"))
+        path.write_bytes(original.replace(old, new))
     try:
         with pytest.raises((FileNotFoundError, ValueError), match=named):
             result.write_summary(tmp_path / "s.json")

@@ -11,6 +11,7 @@ from palace_moved_pass_support import (
     record_in_receipt,
     run_that_archives_pass_3,
     run_that_converges_at_pass_3,
+    say_that_pass_3_is_written,
     started_until_pass_3_is_whole,
 )
 from palace_result_summary_support import summary_of
@@ -63,7 +64,7 @@ def test_a_run_without_a_whole_pass_did_not_converge(tmp_path):
     """Every pass lost a table that no criterion reads."""
     run = run_that_converges_at_pass_3(tmp_path)
     process = started_until_pass_3_is_whole(run)
-    (run.root / OUTPUT_DIR / "iteration3").mkdir()
+    say_that_pass_3_is_written(run)
     assert slurm_ends(run, process, TIME_LIMIT) != 0
     whole = inspect_run_trustworthiness(run.root).convergence.verdict
     assert (whole.state, whole.pass_number) == ("converged", 3)

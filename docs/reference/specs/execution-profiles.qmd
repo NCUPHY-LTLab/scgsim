@@ -235,8 +235,8 @@ before it is written. The passes that Palace had finished by then are not lost:
 - SCGSim reads the passes in folders of their own, `results/palace/iteration<k>/`.
   Palace writes a pass at the top level of `results/palace/` first: its tables, then
   its number, and then the time and the memory it took. The pass there is finished
-  once Palace has made its folder, or when the log shows that Palace had written
-  everything. Before that SCGSim leaves it out, because its `palace.json` can still
+  when the log shows that Palace had written all of it, or when Palace was moving it
+  into its folder. Before that SCGSim leaves it out, because its `palace.json` can still
   have the time of the pass before. It is left out too when a file there has changed.
 - Palace may have moved a finished pass from the top level into such a folder after
   the receipt was written. SCGSim reads it there when all its files are there, with
@@ -252,6 +252,7 @@ before it is written. The passes that Palace had finished by then are not lost:
   the top level.
 - The log may have become longer, also after a run that completed: Slurm or your
   launcher can still write into it. SCGSim reads the part that the receipt records.
+  Your launcher may also put the rank before each line, as `srun --label` does.
 
 Any other file has to be as the receipt records it, or SCGSim refuses to read the
 run.

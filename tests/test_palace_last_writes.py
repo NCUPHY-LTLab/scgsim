@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import shutil
 import sys
 import time
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from palace_moved_pass_support import (
     run_that_archives_pass_3,
+    say_that_pass_3_is_written,
     started_until_pass_3_is_whole,
 )
 from palace_result_summary_support import summary_of
@@ -24,10 +27,22 @@ from palace_stop_support import (
     run_script,
     start_script,
 )
-from test_palace_unfinished_run import TIME_LIMIT, read, slurm_ends, slurm_run
+from test_palace_unfinished_run import (
+    TIME_LIMIT,
+    read,
+    sampling_log,
+    slurm_ends,
+    slurm_run,
+)
 
-from scgsim.contracts.palace_run_folder import OUTPUT_DIR, RETURNED_RECEIPT, read_json
+from scgsim.contracts.palace_run_folder import (
+    OUTPUT_DIR,
+    RETURNED_RECEIPT,
+    RUN_START_LINE,
+    read_json,
+)
 from scgsim.palace import inspect_run_trustworthiness, resolve_palace_result
+from scgsim.palace.results import finished_passes
 from scgsim.palace.run import returned_receipt
 
 pytestmark = pytest.mark.skipif(
@@ -45,14 +60,16 @@ def _seconds(run: SimpleNamespace) -> float:
 
 @pytest.mark.parametrize("declare", [False, True])
 @pytest.mark.parametrize(
-    ("written", "moving"), [(0, False), (1, False), (2, False), (3, False), (3, True)]
+    ("written", "said"), [(0, False), (1, False), (2, False), (3, False), (3, True)]
 )
-def test_a_pass_is_given_only_with_what_it_took_itself(
-    tmp_path, declare, written, moving
+@pytest.mark.parametrize("left_over", [False, True])
+def test_a_pass_is_given_only_with_what_it_took_itself(  # noqa: PLR0913 -- each switch independent
+    tmp_path, declare, written, said, left_over
 ):
     """The run ends when ``palace.json`` has the number of pass 3 and still some costs of pass 2, or all of its own.
 
-    Palace makes the folder of the pass after the last of them, so only then are they known to be its own.
+    Palace says in its log that it refines again after the last of them, so only then are they known to be its own.  The
+    empty folder of the pass does not say it: it can be ``left_over`` from an earlier run of the folder.
     """
     run = run_that_archives_pass_3(tmp_path, declare=declare)
     process = started_until_pass_3_is_whole(run)
@@ -64,10 +81,12 @@ def test_a_pass_is_given_only_with_what_it_took_itself(
             {name: before[name] for name in COSTS[written:]}
         ),
     )
-    if moving:
-        (results / "iteration3").mkdir()
+    if said:
+        say_that_pass_3_is_written(run)
     assert slurm_ends(run, process, TIME_LIMIT) != 0
-    last = 3 if moving else 2
+    if left_over:
+        (results / "iteration3").mkdir()
+    last = 3 if said else 2
     assert read(run).finished_passes == (1, 2, 3)[:last]
     summary = summary_of(run, tmp_path)
     assert summary["last_finished_pass"]["number"] == last
@@ -134,10 +153,13 @@ def _finished_run(tmp_path: Path) -> SimpleNamespace:
     return run
 
 
-def _record_again(run: SimpleNamespace) -> dict:
-    """The receipt that the recorder writes for a launcher that exited 0, called in this process."""
-    call = f"{run.root} 0 --log-path {log_name(run)} --tee-exit-code 0 --job-id 4242 --job-name stop --execution-stage solver "
-    call += "--preflight-exit-code 0 --solver-exit-code 0 --job-told-to-end no"
+def _record_again(
+    run: SimpleNamespace, *, solver_exit_code: int = 0, told_to_end: bool = False
+) -> dict:
+    """The receipt that the recorder writes for how the launcher ended, called in this process."""
+    call = f"{run.root} {solver_exit_code} --log-path {log_name(run)} --tee-exit-code 0 --job-id 4242 --job-name stop --execution-stage solver "
+    call += f"--preflight-exit-code 0 --solver-exit-code {solver_exit_code} "
+    call += f"--job-told-to-end {'yes' if told_to_end else 'no'}"
     returned_receipt._record_return(returned_receipt._return_request(call.split()))  # noqa: SLF001 -- the recorder's own call, in this process
     return read_json(run.root / RETURNED_RECEIPT)
 
@@ -187,6 +209,93 @@ def test_everything_the_receipt_says_of_a_file_is_of_the_same_bytes(
     assert receipt["solver_identity"]["PeakMemoryMegabytes"]["Max"] == 11
     resolved = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
     assert resolved.cost.peak_memory_megabytes["Max"] == 11
+
+
+@pytest.mark.parametrize("label", ["0: ", " 0: ", "[1,0]<stdout>:"])
+def test_a_launcher_can_put_the_rank_before_each_line(tmp_path, label):
+    """``srun --label`` and ``mpirun --tag-output`` do, on the empty line at Palace's end too.
+
+    Slurm ends the job when Palace has written everything and the launcher has not returned yet.
+    """
+    run = _finished_run(tmp_path)
+    log = run.root / log_name(run)
+    before, start, text = log.read_text().partition(f"{RUN_START_LINE}\n")
+    lines = "".join(f"{label}{line}\n" for line in text.splitlines())
+    log.write_text(f"{before}{start}{lines}{TIME_LIMIT}\n")
+    receipt = _record_again(run, solver_exit_code=143, told_to_end=True)
+    assert (receipt["status"], receipt["ending"]) == ("failed", "job_terminated")
+    assert read(run).finished_passes == (1, 2, 3, 4, 5, 6)
+    summary = summary_of(run, tmp_path)
+    assert summary["last_finished_pass"]["number"] == 6
+    assert summary["convergence"]["stop_reason"] == "time_limit"
+
+
+def test_a_pass_that_was_written_is_known_by_a_line_with_the_rank_before_it(tmp_path):
+    """As above, for the line that Palace prints before it moves the pass into its folder."""
+    run = run_that_archives_pass_3(tmp_path)
+    process = started_until_pass_3_is_whole(run)
+    say_that_pass_3_is_written(run, label="0: ")
+    assert slurm_ends(run, process, TIME_LIMIT) != 0
+    assert read(run).finished_passes == (1, 2, 3)
+
+
+def test_the_provenance_names_the_part_of_the_log_that_the_sampling_was_read_from(
+    tmp_path,
+):
+    """SCGSim 4.x recorded the log twice, and a launcher could write into it in between: both records are right."""
+    logs = [sampling_log("converged with")] * 6
+    run = slurm_run(tmp_path, problem="Driven", adaptive=True, logs=logs, refine_s=None)
+    assert run_script(run) == 0, run.log
+    log = run.root / log_name(run)
+    with log.open("a") as handle:
+        handle.write("srun: a message of the launcher\n")
+    longer = returned_receipt.record_for_path(run.root, log_name(run))
+
+    def as_4x_wrote_it(receipt: dict) -> None:
+        files = receipt["output_files"]
+        files[files.index(receipt["log"])] = longer
+
+    rewrite_json(run.root / RETURNED_RECEIPT, as_4x_wrote_it)
+    first = read_json(run.root / RETURNED_RECEIPT)["log"]["sha256"]
+    assert first != longer["sha256"]
+    resolved = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    result = resolved.driven_result()
+    assert result.adaptive_sampling
+    named = {item["path"]: item["sha256"] for item in result.provenance["source_files"]}
+    assert named[log_name(run)] == first
+
+
+# ---- The passes that are held --------------------------------------------------------------------------------
+
+
+def test_the_tables_of_one_pass_at_a_time_are_held(tmp_path, monkeypatch):
+    """A Driven pass has a row for each frequency, and a run can have many passes."""
+    run = slurm_run(tmp_path, refine_s=None, finish_s=LONG_S)
+    process = start_script(run)
+    _wait_for_line(run, "Peak Memory")
+    assert slurm_ends(run, process, TIME_LIMIT) != 0
+    held: list[weakref.ref] = []
+    most = []
+    read_folder = finished_passes.read_result_folder
+
+    def counted(*args):
+        gc.collect()
+        most.append(sum(item() is not None for item in held))
+        result = read_folder(*args)
+        held.append(weakref.ref(result))
+        return result
+
+    monkeypatch.setattr(finished_passes, "read_result_folder", counted)
+    unfinished = read(run)
+    assert unfinished.finished_passes == (1, 2, 3, 4, 5, 6)
+    assert most == [0] * 6
+
+    # So a pass is compared with the receipt again when it is asked for.
+    table = run.root / OUTPUT_DIR / "iteration2/terminal-C.csv"
+    table.write_bytes(table.read_bytes().replace(b"1", b"2", 1))
+    assert unfinished.electrostatic_result(palace_iteration=1).capacitance
+    with pytest.raises(ValueError, match="iteration2.* changed after"):
+        unfinished.electrostatic_result(palace_iteration=2)
 
 
 # ---- The output of a Slurm job -------------------------------------------------------------------------------
