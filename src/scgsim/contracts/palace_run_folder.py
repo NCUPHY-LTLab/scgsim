@@ -935,14 +935,15 @@ def why_slurm_ended_job(
 ) -> Literal["time_limit", "cancelled"] | None:
     """What the ``log`` of a run says that Slurm ended its job ``job_id`` for; None when it does not say so.
 
-    The last reason counts: the log of a run of SCGSim 4.5 or earlier does not say where a job was started again.
+    The last message about the job counts: the log of a run of SCGSim 4.5 or earlier does not say where a job was
+    started again.  When its reason cannot be told, that of an earlier one is not given in its place.
     """
     text = log_of_the_run(log)
-    ends = [_WHY.match(text, end.end()) for end in _slurm_ends_of_job(text, job_id)]
-    reasons = [end["why"] for end in ends if end is not None]
-    if not reasons:
+    ends = _slurm_ends_of_job(text, job_id)
+    reason = _WHY.match(text, ends[-1].end()) if ends else None
+    if reason is None:
         return None
-    return "time_limit" if reasons[-1] == " DUE TO TIME LIMIT" else "cancelled"
+    return "time_limit" if reason["why"] == " DUE TO TIME LIMIT" else "cancelled"
 
 
 def slurm_ended_solve(log: bytes, job_id: object) -> bool:

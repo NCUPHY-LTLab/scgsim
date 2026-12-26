@@ -639,20 +639,29 @@ def test_a_program_that_goes_on_after_slurms_line_does_not_hide_it(tmp_path, aft
 
 
 @pytest.mark.parametrize(
-    ("earlier", "why"), [(TIME_LIMIT, "time_limit"), (CANCELLED, "cancelled")]
+    ("earlier", "later"), [(TIME_LIMIT, CANCELLED), (CANCELLED, TIME_LIMIT)]
 )
-def test_a_line_that_was_cut_off_does_not_change_why_the_job_ended(earlier, why):
-    """The next message can follow the cut, and be cut off too: its opening stars do not close the one before."""
-    later = CANCELLED if earlier == TIME_LIMIT else TIME_LIMIT
+def test_lines_that_were_cut_off_or_joined_give_no_wrong_reason(earlier, later):
+    """The last line about the job is cut off at any character, or whole, and the next follows on it, cut off or whole.
+
+    Then its own reason is told, or none: not the other's, and not that of an earlier line.
+    """
+    reasons = {TIME_LIMIT: "time_limit", CANCELLED: "cancelled"}
+    names_the_job = later.index("T0") + len("T00:00:00")
+    looks_whole = f"{later[:names_the_job]} ***"
     of_another = _ANOTHER_JOB.partition("error: ")[2]
-    for cut in range(len(later)):
+    for cut in range(len(later) + 1):
+        of_job = later if cut >= names_the_job else earlier
         for following in (_ANOTHER_JOB, of_another, "*** REASON: launcher ***"):
             for end in range(len(following) + 1):
                 line = f"{later[:cut]}{following[:end]}"
-                if line == later:
+                if cut < len(later) and line == looks_whole:
                     continue
                 log = f"{earlier}\n{line}\n".encode()
-                assert why_slurm_ended_job(log, "4242") == why, line
+                told = why_slurm_ended_job(log, "4242")
+                assert told in (reasons[of_job], None), line
+                if line == later or cut < names_the_job:
+                    assert told == reasons[of_job], line
 
 
 @pytest.mark.parametrize(
