@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -615,28 +616,17 @@ _CUT_OFF = TIME_LIMIT.removesuffix("MIT ***")
 _ANOTHER_JOB = CANCELLED.replace("JOB 4242", "JOB 99")
 
 
-@pytest.mark.parametrize("between", ["\n", " ", ""])
-def test_the_line_of_another_job_does_not_say_why_this_one_ended(tmp_path, between):
+@pytest.mark.parametrize(
+    ("between", "reason"), [("\n", "time_limit"), (" ", "unknown"), ("", "unknown")]
+)
+def test_the_line_of_another_job_does_not_say_why_this_one_ended(
+    tmp_path, between, reason
+):
     """A launcher of the user's own can bring what Slurm says of another job into this one's log, or line."""
     out_of_memory = OUT_OF_MEMORY.replace("StepId=4242", "StepId=99")
     said = between.join([_ANOTHER_JOB, TIME_LIMIT, _ANOTHER_JOB])
     run = ended_by_slurm(slurm_run(tmp_path), out_of_memory, said)
-    assert read(run).stopped_by == "time_limit"
-
-
-@pytest.mark.parametrize(
-    "after",
-    [
-        "\tJOB 7",
-        " JOB is ending",
-        "done",
-    ],
-)
-def test_a_program_that_goes_on_after_slurms_line_does_not_hide_it(tmp_path, after):
-    """The output of a launcher can follow the closing stars on the same line."""
-    run = ended_by_slurm(slurm_run(tmp_path), f"{TIME_LIMIT}{after}")
-    assert read(run).stopped_by == "time_limit"
-    assert summary_of(run, tmp_path)["convergence"]["stop_reason"] == "time_limit"
+    assert read(run).stopped_by == reason
 
 
 @pytest.mark.parametrize(
@@ -658,6 +648,7 @@ def test_lines_that_were_cut_off_or_joined_give_no_wrong_reason(earlier, later):
             of_another,
             "*** REASON: launcher ***",
             "FAILED to flush ***",
+            "0: Completed 5",
         ):
             for end in range(len(following) + 1):
                 line = f"{later[:cut]}{following[:end]}"
@@ -666,7 +657,7 @@ def test_lines_that_were_cut_off_or_joined_give_no_wrong_reason(earlier, later):
                 log = f"{earlier}\n{line}\n".encode()
                 told = why_slurm_ended_job(log, "4242")
                 assert told in (reasons[of_job], None), line
-                if line == later or cut < names_the_job:
+                if line == later or not re.search(r"JOB \d", line):
                     assert told == reasons[of_job], line
 
 
@@ -690,15 +681,16 @@ def test_lines_that_were_cut_off_or_joined_give_no_wrong_reason(earlier, later):
 )
 @pytest.mark.parametrize("did_not", ["ENDING WITH SIGNALS", "RUNNING"])
 def test_each_message_of_slurm_about_the_job(words, reason, did_not):
-    """As Slurm 18.08 to 25.05 word them; that its processes did not end in time can follow each."""
+    """As Slurm 18.08 to 25.05 word them; that its processes did not end in time can follow each, or another job's."""
     time, begin = "2026-12-24T06:08:32", "slurmstepd: error: *** JOB 4242"
     message = f"{begin} ON node1 {words.format(time=time)} ***"
     did_not_end = (
         f"{begin} STEPD TERMINATED ON node1 AT {time} DUE TO JOB NOT {did_not} ***"
     )
     earlier = CANCELLED if reason == "time_limit" else TIME_LIMIT
-    for lines in ([earlier, message], [earlier, message, did_not_end]):
-        log = "\n".join([*lines, ""]).encode()
+    of_another = earlier.replace("4242", "42420")
+    for after in ([], [did_not_end], [of_another], [did_not_end, of_another]):
+        log = "\n".join([earlier, message, *after, ""]).encode()
         assert why_slurm_ended_job(log, "4242") == reason
 
 
@@ -768,6 +760,9 @@ def test_a_rank_out_of_memory_is_found_beside_that_of_another_job(tmp_path):
         (f"{TIME_LIMIT.partition(' DUE')[0]}{_ANOTHER_JOB.partition('error: ')[2]}",),
         (CANCELLED, f"{TIME_LIMIT.partition('CANCELLED')[0]}FAILED to flush"),
         (f"{TIME_LIMIT.partition('TIME')[0]}FAILED ***",),
+        (f"{TIME_LIMIT.partition('TIME')[0]}PREEMPTION *** (launcher status)",),
+        (CANCELLED, f"{TIME_LIMIT.partition(' ON')[0]}0: Completed 5"),
+        *((CANCELLED, f"{TIME_LIMIT}{after}") for after in (" ", " JOB is", "done")),
         (CANCELLED, TIME_LIMIT[: TIME_LIMIT.index("T0") + len("T00:")]),
     ],
 )

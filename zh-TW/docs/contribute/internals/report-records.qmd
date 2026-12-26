@@ -139,7 +139,7 @@ Slurm 設定檔的執行腳本會記下求解期間收到的 SIGTERM（`trap`）
 
 啟動程式也可能比腳本先收到 SIGTERM 並結束。所以日誌裡有 Slurm 關於這個作業的那一行時（`slurm_ended_job`），記錄器也當成作業被要求結束。關於步驟的那一行不算：只有步驟被要求結束時，例如 `"signal": "TERM@120"`，Slurm 也會寫下它。
 
-讀取程式從憑證綁定的日誌得知原因。Slurm 在送出訊號之前，會在日誌寫下 `*** JOB <id> ON <node> CANCELLED AT <time> ***`，到達時限時還有 `DUE TO TIME LIMIT`；從 Slurm 25.05 起，作業被取消時則有 `DUE to SIGNAL Terminated`。這一行必須寫著憑證裡的作業編號，因為啟動程式可能把另一個作業的輸出帶進日誌。有好幾行時，只看最後一行，即使它在作業編號之後就被截斷；只有說明作業的程序沒有及時結束的那一行（`STEPD TERMINATED`）會略過。原因只從 Slurm 原始碼裡的完整句子得知。沒有這樣的句子時，`ending` 只說明作業被要求結束，所以原因是 `unknown`，在摘要裡是 `reason_not_recorded`（`why_slurm_ended_job`）。記錄器只需要知道 Slurm 結束了這個作業，所以那一行只要寫到 `CANCELLED AT` 就夠了（`slurm_ended_job`）。不在 Slurm 作業裡的執行沒有時限，原因就是 `cancelled`。
+讀取程式從憑證綁定的日誌得知原因。Slurm 在送出訊號之前，會在日誌寫下 `*** JOB <id> ON <node> CANCELLED AT <time> ***`，到達時限時還有 `DUE TO TIME LIMIT`；從 Slurm 25.05 起，作業被取消時則有 `DUE to SIGNAL Terminated`。這一行必須寫著憑證裡的作業編號，因為啟動程式可能把另一個作業的輸出帶進日誌。有好幾行時，只看最後一行；只有說明作業的程序沒有及時結束的那一行（`STEPD TERMINATED`）會略過。原因只從行尾是 Slurm 原始碼裡完整句子的那一行得知。寫著作業編號卻沒有這種句子的行，是被截斷或和下一行黏在一起的，它之後就不再採用更早的原因。這時`ending` 只說明作業被要求結束，所以原因是 `unknown`，在摘要裡是 `reason_not_recorded`（`why_slurm_ended_job`）。記錄器只需要知道 Slurm 結束了這個作業，所以那一行只要寫到 `CANCELLED AT` 就夠了（`slurm_ended_job`）。不在 Slurm 作業裡的執行沒有時限，原因就是 `cancelled`。
 
 []{#palace-solved-every-pass}啟動程式被要求結束時也可能以 0 結束；`SaveAdaptIterations` 為 false 時，下一次求解的表格又會蓋過前一次的。所以結束碼和檔案都不能說明 Palace 是否解完，只有日誌可以，而且分成兩步：
 

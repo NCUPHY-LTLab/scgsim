@@ -536,11 +536,12 @@ before it sends the signal, `*** JOB <id> ON <node> CANCELLED AT <time> ***`,
 with `DUE TO TIME LIMIT` at the time limit and, since Slurm 25.05, `DUE to SIGNAL
 Terminated` for a job that is cancelled. The line has to name the job of the receipt,
 because a launcher can bring the output of another job into the log. The last such line
-counts, also when it is cut off after the job's number; only the line that the processes
-of the job did not end in time (`STEPD TERMINATED`) is passed over. The reason is told
-from the whole sentences in Slurm's source. Without one, the ending says only that the
-job was told to end, so the reason is `unknown`, and `reason_not_recorded` in the
-summary (`why_slurm_ended_job`). For the recorder a line that is cut off after
+counts; only the line that the processes of the job did not end in time (`STEPD
+TERMINATED`) is passed over. The reason is told only from a line that ends with one of
+the whole sentences in Slurm's source. A line that names a job without such a sentence
+was cut off or joined with the next, and after it no earlier reason is given. Then the
+ending says only that the job was told to end, so the reason is `unknown`, and
+`reason_not_recorded` in the summary (`why_slurm_ended_job`). For the recorder a line that is cut off after
 `CANCELLED AT` is enough: it needs to know only that Slurm ended the job
 (`slurm_ended_job`). A run outside a Slurm job has no time limit: it is `cancelled`.
 

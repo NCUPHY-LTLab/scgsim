@@ -909,28 +909,23 @@ def last_written_pass(log: bytes) -> int | None:
 
 # What slurmstepd writes to a job's log about the job, as Slurm 18.08 to 25.05 word it (``slurmstepd/req.c`` and
 # ``step_terminate_monitor.c``).  Of one start of a job it says once why it ends it, before it signals it; after that it
-# can only say that the processes of the job did not end in time.
-_SLURM_TIME = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"
-_ABOUT_JOB = re.compile(
-    r"\*\*\* JOB (?P<job>\d+)(?!\d)"
-    rf"(?! STEPD TERMINATED ON \S+ AT {_SLURM_TIME} DUE TO JOB NOT (?:ENDING WITH SIGNALS|RUNNING) \*\*\*$)",
+# can only say that the processes of the job did not end in time.  Each sentence ends its line.
+_AT = r"AT \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"
+_NAMES_A_JOB = re.compile(r"\*\*\* JOB (?=\d)")
+_JOB_ENDED = re.compile(r"\*\*\* JOB (?P<job>\d+) ON [^\s*]+ CANCELLED AT ")
+_SENTENCE = re.compile(
+    r"\*\*\* JOB (?P<job>\d+) (?:"
+    rf"ON [^\s*]+ CANCELLED {_AT}(?:"
+    r"(?P<time_limit> DUE TO TIME LIMIT)|(?P<cancelled>"
+    r"| DUE to SIGNAL (?:Terminated|Killed)| DUE TO (?:PREEMPTION|JOB REQUEUE"
+    r"|NODE FAILURE, SEE SLURMCTLD LOG FOR DETAILS))| DUE TO TASK FAILURE)"
+    r"|ON [^\s*]+ FAILED \(non-zero exit code or other failure mode\)"
+    rf"|ON [^\s*]+ UNCORRECTABLE MEMORY ERROR {_AT}"
+    rf"|(?P<not_why>STEPD TERMINATED ON [^\s*]+ {_AT}"
+    r" DUE TO JOB NOT (?:ENDING WITH SIGNALS|RUNNING))) \*\*\*$",
     re.MULTILINE,
 )
-"""How a message about a job begins, except the one that its processes did not end in time."""
-_ENDED = re.compile(r" ON [^\s*]+ CANCELLED AT ")
-"""What follows the number of a job that Slurm ends, for any reason."""
-_WHY = re.compile(
-    rf"{_ENDED.pattern}{_SLURM_TIME}"
-    r"(?:(?P<time_limit> DUE TO TIME LIMIT)"
-    r"| DUE TO (?:PREEMPTION|JOB REQUEUE|NODE FAILURE, SEE SLURMCTLD LOG FOR DETAILS)"
-    r"| DUE to SIGNAL (?:Terminated|Killed)|(?= \*\*\*$)) \*\*\*",
-    re.MULTILINE,
-)
-"""The whole message, with its reason; Slurm before 25.05 gives none for a job that is cancelled.
-
-In a log where lines were cut off or joined, other words can follow the time, and stars can be those of the next
-message.  So only the reasons that Slurm knows count, and stars without one have to end the line.
-"""
+"""One of these sentences, whole.  Slurm before 25.05 gives no reason for a job that is cancelled."""
 
 
 def slurm_ended_job(log: bytes, job_id: object) -> bool:
@@ -938,24 +933,7 @@ def slurm_ended_job(log: bytes, job_id: object) -> bool:
 
     What it says of another job, which a launcher can bring into the log, does not count, nor of a step.
     """
-    return _slurm_end_of_job(log_of_the_run(log), job_id) is not None
-
-
-def why_slurm_ended_job(
-    log: bytes, job_id: object
-) -> Literal["time_limit", "cancelled"] | None:
-    """What the ``log`` of a run says that Slurm ended its job ``job_id`` for; None when it does not say so.
-
-    The last message about the job counts, also when it was cut off after the job's number: the log of a run of SCGSim
-    4.5 or earlier does not say where a job was started again.  When its reason cannot be told, that of an earlier one
-    is not given in its place.
-    """
-    text = log_of_the_run(log)
-    messages = _messages_about_job(text, job_id)
-    reason = _WHY.match(text, messages[-1].end()) if messages else None
-    if reason is None:
-        return None
-    return "time_limit" if reason["time_limit"] else "cancelled"
+    return _end_of_job(log_of_the_run(log), job_id) is not None
 
 
 def slurm_ended_solve(log: bytes, job_id: object) -> bool:
@@ -964,18 +942,36 @@ def slurm_ended_solve(log: bytes, job_id: object) -> bool:
     A job can also reach its time limit after that, while the end of its run is recorded.
     """
     text = log_of_the_run(log)
-    end = _slurm_end_of_job(text, job_id)
+    end = _end_of_job(text, job_id)
     return end is not None and not _has_last_lines(text[: end.start()])
 
 
-def _slurm_end_of_job(text: str, job_id: object) -> re.Match[str] | None:
-    """The first message in ``text`` that was written far enough to say that Slurm ended the job, None without one."""
-    messages = _messages_about_job(text, job_id)
-    return next((item for item in messages if _ENDED.match(text, item.end())), None)
+def _end_of_job(text: str, job_id: object) -> re.Match[str] | None:
+    """The first message in ``text`` that Slurm ended the job, also when its reason was cut off; None without one."""
+    ends = _JOB_ENDED.finditer(text)
+    return next((found for found in ends if found["job"] == job_id), None)
 
 
-def _messages_about_job(text: str, job_id: object) -> list[re.Match[str]]:
-    return [found for found in _ABOUT_JOB.finditer(text) if found["job"] == job_id]
+def why_slurm_ended_job(
+    log: bytes, job_id: object
+) -> Literal["time_limit", "cancelled"] | None:
+    """What the ``log`` of a run says that Slurm ended its job ``job_id`` for; None when it does not say so.
+
+    The last message about the job counts: the log of a run of SCGSim 4.5 or earlier does not say where a job was
+    started again.  A message that names a job and is not one of Slurm's sentences was cut off or joined with the next,
+    so it can be about any job.  After it no earlier reason is given.
+    """
+    text = log_of_the_run(log)
+    last: re.Match[str] | None = None
+    for message in _NAMES_A_JOB.finditer(text):
+        sentence = _SENTENCE.match(text, message.start())
+        if sentence is None or (sentence["job"] == job_id and not sentence["not_why"]):
+            last = sentence
+    if last is None:
+        return None
+    if last["time_limit"]:
+        return "time_limit"
+    return None if last["cancelled"] is None else "cancelled"
 
 
 def read_json(path: Path) -> dict[str, Any]:

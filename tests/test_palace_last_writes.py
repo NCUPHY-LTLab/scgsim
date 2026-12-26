@@ -256,9 +256,10 @@ def test_a_run_is_complete_only_when_palace_had_ended_before_slurm_ended_the_job
     # The line break right after Slurm's message is its own, so then the empty line at Palace's end is not there.
     last = 5 if (before, end) == ("\n\n", "") else 6
     assert read(run).finished_passes == tuple(range(1, last + 1))
-    assert read(run).stopped_by == "time_limit"
-    summary = summary_of(run, tmp_path)
-    assert summary["convergence"]["stop_reason"] == "time_limit"
+    joined = not f"{message}{end}{text[at:]}".startswith("\n")
+    assert read(run).stopped_by == ("unknown" if joined else "time_limit")
+    stop_reason = summary_of(run, tmp_path)["convergence"]["stop_reason"]
+    assert stop_reason == ("reason_not_recorded" if joined else "time_limit")
 
 
 @pytest.mark.parametrize("line", [TIME_LIMIT[:-9], f"{CANCELLED} "])
