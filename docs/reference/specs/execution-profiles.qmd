@@ -233,6 +233,11 @@ before it is written. The passes that Palace had finished by then are not lost:
 - Palace may have moved a finished pass from the top level into such a folder after
   the receipt was written. SCGSim reads it there when all its files are there, with
   the size and the SHA-256 that the receipt records.
+- With `save_adapt_mesh=True`, Palace moves the mesh it saved for a pass too. The
+  receipt may say that this mesh is not in the pass's folder yet. It may be there
+  now, when it is the mesh that the receipt records at the top level. The mesh at
+  the top level may have changed or be gone, since Palace writes that of the next
+  pass there. No result table depends on it, so you can still read the passes.
 - The receipt may have recorded a pass's `palace.json` while Palace was copying it
   into that folder. The file may then have become longer: it has to begin with
   exactly the bytes that were recorded, and those have to be an incomplete JSON file,
@@ -247,8 +252,8 @@ run.
 Palace may also have ended while it was moving a finished pass into its own folder.
 SCGSim then reads that pass at the top level, where Palace leaves a link to each
 file it has moved. It leaves the link some ten microseconds after it has moved the
-file. If Palace ends right in between, no folder has all the files of that pass, and
-SCGSim gives you the passes before it.
+file. If Palace ends right after it has moved a table, no folder has all the tables
+of that pass, and SCGSim gives you the passes before it.
 
 Do not have Slurm signal the script before the end of the job, as
 `"signal": "B:TERM@60"` in `resources` or `sbatch --signal=B:TERM@60` does.

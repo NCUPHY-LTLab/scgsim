@@ -411,6 +411,13 @@ ending `job_terminated` or `runner_terminated` (`receipt_of_what_stayed`):
   the two has that table only in `iteration<k>/`, the last of these folders. When the
   top level has the same file by now, it counts as recorded there too. A table like one
   of an earlier pass does not: the next solve can write the same numbers again.
+- With `SaveAdaptMesh`, Palace also saves the adapted mesh at the top level, moves it
+  with the tables, and writes the next one there before the next solve. No table
+  depends on it, so a mesh there that is no longer as recorded is left out alone. The
+  `palace.json` in `iteration<k>/` declares the mesh, so a receipt that has this file
+  before the mesh was moved says that the mesh is missing there. When the mesh is
+  there now and is the one recorded at the top level, it counts as recorded in the
+  folder (`_mesh_moved_since`). Any other mesh there is refused.
 - Palace copies `palace.json` into that folder, and the receipt may have caught the
   copy half written. The record is left out when the file now has more after exactly
   the recorded part, and that part is no complete JSON or lacks only the line break at
