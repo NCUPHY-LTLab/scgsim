@@ -123,12 +123,14 @@ _PALACE_LINE_STARTS = re.compile(
 )
 """Lines that Palace prints from the first column on, one of which is in the log of every run that solved a pass."""
 _JOB_MESSAGE = re.compile(
-    r"(?:(?:srun|slurmstepd)[^\s:]*: (?:error: \*\*\* .*?\*\*\*\n?|.*\n)"
-    r"|(?:PRTE|mpirun|mpiexec|orterun): Forwarding signal \d+ to job\n)"
+    r"(?:(?:srun|slurmstepd)[^\s:]*: "
+    rf"(?:error: \*\*\* .*?\*\*\*\n?|.*?(?:\n|(?={_PALACE_LINE_STARTS.pattern}|Peak Memory |Total )))"
+    r"|(?:PRTE|mpirun|mpiexec|orterun): Forwarding signal \d+ to job\n?)"
 )
 """A line that Slurm writes into a job's log, or Open MPI when it passes Slurm's signal on: at any moment, and so also
-between two of Palace's that belong together.  Another message of Open MPI brings an empty line with it, which must not
-be taken for Palace's last."""
+between two of Palace's that belong together.  It ends with its line break, or where a line begins that Palace prints
+and a reader looks for.  Another message of Open MPI brings an empty line with it, which must not be taken for Palace's
+last."""
 FIELD_MANIFEST = "metadata/palace_field_manifest.json"
 """The recorder's record of the ParaView field files Palace saved (``scgsim.contracts.palace_field_manifest``)."""
 RUNTIME_COMPATIBILITY = "metadata/palace_runtime_compatibility.json"

@@ -51,6 +51,10 @@ pytestmark = pytest.mark.skipif(
 )
 COSTS = ("ElapsedTime", "PeakMemoryMegabytes", "PeakNodeMemoryMegabytes")
 """What Palace writes into ``palace.json`` after the number of a pass, one after the other."""
+STEP_ABORTED = (
+    "srun: Job step aborted: Waiting up to 32 seconds for job step to finish."
+)
+"""What ``srun`` prints when Slurm ends its job."""
 
 
 def _seconds(run: SimpleNamespace) -> float:
@@ -220,9 +224,12 @@ def _record_again(
 
 
 @pytest.mark.parametrize("end", ["\n", ""])
-@pytest.mark.parametrize("before", ["Completed 5", "\nPeak Memory", "\n\n", None])
+@pytest.mark.parametrize("message", ["", f"\n{STEP_ABORTED}"])
+@pytest.mark.parametrize(
+    "before", ["Completed 5", "\nPeak Memory", "Peak Memory", "Total", "\n\n", None]
+)
 def test_a_run_is_complete_only_when_palace_had_ended_before_slurm_ended_the_job(
-    tmp_path, before, end
+    tmp_path, before, message, end
 ):
     """The line that Slurm writes is in the log before Palace's end, or after it while the recorder still works.
 
@@ -235,7 +242,7 @@ def test_a_run_is_complete_only_when_palace_had_ended_before_slurm_ended_the_job
     if before == "\n\n":
         assert text[:at].splitlines()[-1].startswith("Total")
         at += 1
-    log.write_text(f"{text[:at]}{TIME_LIMIT}{end}{text[at:]}")
+    log.write_text(f"{text[:at]}{TIME_LIMIT}{message}{end}{text[at:]}")
     receipt = _record_again(run)
     if before is None:
         assert (receipt["status"], receipt["ending"]) == ("completed", "solver_ended")
@@ -253,10 +260,7 @@ def test_a_run_is_complete_only_when_palace_had_ended_before_slurm_ended_the_job
 @pytest.mark.parametrize(
     ("label", "message"),
     [
-        (
-            "",
-            "srun: Job step aborted: Waiting up to 32 seconds for job step to finish.",
-        ),
+        ("", STEP_ABORTED),
         ("0: ", "srun: error: node1: task 0: Terminated"),
         ("", "PRTE: Forwarding signal 18 to job"),
         ("[1,0]<stdout>:", "mpirun: Forwarding signal 18 to job"),
