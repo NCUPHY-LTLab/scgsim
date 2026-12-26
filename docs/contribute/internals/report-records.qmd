@@ -421,7 +421,8 @@ ending `job_terminated` or `runner_terminated` (`receipt_of_what_stayed`):
   copy half written. The record is left out when the file now has more after exactly
   the recorded part, and that part is no complete JSON or lacks only the line break at
   the end. The copy then counts when it is the file that the receipt records at the top
-  level.
+  level. While that file begins with all that the copy has now, the copy is recorded as
+  it is now: it shows that Palace was moving the pass.
 
 Palace writes nothing else into the folders of the passes, so any other file there
 that has changed is refused.

@@ -133,6 +133,29 @@ def test_the_last_solve_is_given_once_palace_has_written_what_the_run_took(
     assert _seconds(run) == 2.0 * last
 
 
+@pytest.mark.parametrize("now", [100, -1, None])
+@pytest.mark.parametrize("recorded", [0, 50])
+def test_a_half_copied_record_shows_that_palace_was_moving_the_pass(
+    tmp_path, recorded, now
+):
+    """The receipt has the first part of the ``palace.json`` in the folder of pass 3, and the log not yet Palace's line.
+
+    Palace ended when it had copied more of it, all but the line break at its end, or all.
+    """
+    run = run_that_archives_pass_3(tmp_path)
+    process = started_until_pass_3_is_whole(run)
+    results = run.root / OUTPUT_DIR
+    whole = (results / "palace.json").read_bytes() + b"\n"
+    (results / "palace.json").write_bytes(whole)
+    (results / "iteration3").mkdir()
+    (results / "iteration3/palace.json").write_bytes(whole[:recorded])
+    assert slurm_ends(run, process, TIME_LIMIT) != 0
+    (results / "iteration3/palace.json").write_bytes(whole[:now])
+    assert read(run).finished_passes == (1, 2, 3)
+    assert summary_of(run, tmp_path)["last_finished_pass"]["number"] == 3
+    assert _seconds(run) == 6.0
+
+
 def _wait_for_line(run: SimpleNamespace, line: str) -> None:
     deadline = time.monotonic() + 20.0
     log = run.root / log_name(run)

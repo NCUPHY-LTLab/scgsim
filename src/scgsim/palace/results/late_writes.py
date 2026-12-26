@@ -15,6 +15,7 @@ from typing import Any
 
 from scgsim.contracts.palace_run_folder import (
     ADAPTED_MESH_SUFFIXES,
+    NATIVE_METADATA,
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
     TOLD_TO_END,
@@ -35,9 +36,11 @@ def receipt_of_what_stayed(
     * A file that Palace had moved from there, and not yet left a link to, is recorded there when the link has come.
     * The pass that was there is recorded in its ``iteration<k>/`` too, when every file of it is there now, byte for
       byte.
-    * The ``palace.json`` of an ``iteration<k>/`` is left out when the receipt has the first part of it only: Palace
-      copies it there.  The tables of a pass are moved whole, and nothing else is written to these folders, so any
-      other file there that changed is refused where the receipt is checked.
+    * The ``palace.json`` of an ``iteration<k>/`` can have become longer when the receipt has the first part of it only:
+      Palace copies it there.  While the file at the top level begins with all that it has now, it is recorded as it is
+      now, since it shows that Palace was moving the pass; otherwise it is left out.  The tables of a pass are moved
+      whole, and nothing else is written to these folders, so any other file there that changed is refused where the
+      receipt is checked.
     """
     outputs = None if receipt is None else receipt.get("output_files")
     if (
@@ -51,12 +54,20 @@ def receipt_of_what_stayed(
     replaced = {entry["path"] for entry in linked}
     outputs = [*(entry for entry in outputs if entry["path"] not in replaced), *linked]
     top_level = [entry for entry in outputs if _folder(entry) == OUTPUT_DIR]
-    left_out = [entry for entry in outputs if _was_half_copied(root, entry)]
+    half_copied = [entry for entry in outputs if _was_half_copied(root, entry)]
+    left_out = list(half_copied)
     changed = [entry for entry in top_level if not _is_as_recorded(root, entry)]
     left_out.extend(
         changed if all(_is_adapted_mesh(entry) for entry in changed) else top_level
     )
     kept = [entry for entry in outputs if entry not in left_out]
+    if any(entry["path"] == NATIVE_METADATA for entry in kept):
+        whole = confined_path(root, NATIVE_METADATA).read_bytes()
+        kept.extend(
+            _as_it_is_now(root, entry)
+            for entry in half_copied
+            if whole.startswith(confined_path(root, entry["path"]).read_bytes())
+        )
     moved = _moved_since(root, top_level, {entry["path"] for entry in kept})
     if not linked and not left_out and not moved:
         return receipt
@@ -154,6 +165,12 @@ def _was_half_copied(root: Path, entry: dict[str, Any]) -> bool:
         and FileHash(len(first), hashlib.sha256(first).hexdigest()) == recorded
         and (rest == b"\n" or not _is_json(first))
     )
+
+
+def _as_it_is_now(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
+    """The record ``entry`` with the size and the SHA-256 that the file has now."""
+    now = compute_hash_entry(confined_path(root, entry["path"]))
+    return {**entry, "bytes": now.bytes, "sha256": now.sha256}
 
 
 def _is_json(content: bytes) -> bool:
