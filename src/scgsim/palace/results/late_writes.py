@@ -2,7 +2,8 @@
 
 The run script writes the receipt as soon as its launcher has ended, because Slurm waits only for a moment.  Palace can
 need a moment more, on this node or another.  It then writes the solve at the top level of ``results/palace``, and moves
-a pass that it has finished from there into a folder of its own.  Everything else has to be as the receipt records it.
+a pass that it has finished from there into a folder of its own.  Everything else has to be as the receipt records it;
+the log can go on after any run (``artifacts.compute_log_hash_entry``).
 """
 
 from __future__ import annotations
@@ -28,8 +29,9 @@ def receipt_of_what_stayed(
 ) -> dict[str, Any] | None:
     """The receipt of the files that are still what it records, also where Palace has moved them since.
 
-    * The top level is left out when one of its files is another one now: the next solve writes there.  The adapted mesh
-      that Palace saves there is left out alone: Palace writes the next one before that solve.
+    * The top level is left out when one of its files is another one now: Palace writes there what a pass took, after its
+      number, and then the next solve.  The adapted mesh that Palace saves there is left out alone: Palace writes the
+      next one before that solve.
     * A file that Palace had moved from there, and not yet left a link to, is recorded there when the link has come.
     * The pass that was there is recorded in its ``iteration<k>/`` too, when every file of it is there now, byte for
       byte.

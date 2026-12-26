@@ -159,12 +159,17 @@ def test_a_sweep_that_did_not_converge_gives_no_s_parameters_and_says_which_port
     assert summary["benchmark"]["solve_time_second"] > 0
 
 
-def test_a_log_that_changed_after_the_run_was_read_is_refused(tmp_path):
-    """Only the log says how an adaptive sweep converged, so a later log is not read in place of the returned one."""
+def test_only_the_part_of_the_log_that_the_receipt_records_is_read(tmp_path):
+    """Only the log says how an adaptive sweep converged.  It can go on after the receipt, and is refused when it changed."""
     root = copied_run(ADAPTIVE_RUN, tmp_path)
     result = recorded(fixture_result(root))
-    with (root / LOG).open("a", encoding="utf-8") as log:
-        log.write("\n")
+    before, log = result.driven_result(), root / LOG
+    returned = log.read_bytes()
+    log.write_bytes(returned + returned.replace(b"error = ", b"error = 9"))
+    after = result.driven_result()
+    assert after.adaptive_sampling == before.adaptive_sampling
+    assert after.provenance == before.provenance
+    log.write_bytes(b"\n" + returned)
     with pytest.raises(ValueError, match="changed after"):
         result_summary(result)
 
@@ -178,7 +183,7 @@ def test_a_log_is_read_from_the_bytes_that_were_compared(tmp_path, monkeypatch):
     def read_then_spoil(
         folder: Path, relative: str, entry: FileHash, *, may_have_grown: bool
     ) -> bytes:
-        assert not may_have_grown
+        assert may_have_grown
         content = recorded_bytes(folder, relative, entry)
         (folder / relative).write_text("", encoding="utf-8")
         return content

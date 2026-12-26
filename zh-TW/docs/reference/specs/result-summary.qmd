@@ -244,11 +244,13 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 : {tbl-colwidths="[39,61]"}
 
-計算也可能在 Palace 完成之後才失敗，例如記錄檔無法寫入。這時 `stop_reason` 仍是 Palace 停止的原因，例如 `pass_limit_reached`，[`failure`](#failure) 則說明哪裡失敗。最後一次求解的檔案不完整時，才會是 `run_failed`。
+計算也可能在 Palace 完成之後才失敗，例如記錄檔無法寫入。這時 `stop_reason` 仍是 Palace 停止的原因，例如 `pass_limit_reached`，[`failure`](#failure) 則說明哪裡失敗。最後一次求解的檔案不完整，或記錄檔看不出它們完整時，才會是 `run_failed`。
 
 `not_recorded` 的計算，`stop_reason` 是 `null`，`passes` 是空的：沒有結束的紀錄，就無法證明資料夾裡的回合屬於這次計算。這時如果宣告過收斂條件，`verdict` 是 `null`；沒有宣告過，則是 `not_declared`。
 
 輸入可能在計算期間改變。這時各回合算的可能是另一個模型，而不是你準備的那一個，所以檔案不提供它們的數值：`passes` 的每一項只有 `number`；宣告過收斂條件時，`verdict` 與 `converged_at_pass` 是 `null`。[`failure`](#failure) 會列出改變的輸入。用 SCGSim 4.5 或更早的版本準備而失敗的計算也一樣，因為它的收據沒有說明輸入是否改變過。
+
+要取得這個檔案，執行資料夾裡的輸入必須和你準備時相同。如果改變過的輸入還在那裡，SCGSim 會拒絕這個資料夾並指出是哪一個檔案；請先放回準備時的檔案，例如從你送出的資料夾複製回去。
 
 ### `criteria` {#criteria}
 
@@ -280,7 +282,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 ## `last_finished_pass` {#last-finished-pass}
 
-沒有完成的計算沒有結果，所以它的 `physics` 是 `null`。在那之前算完的回合仍然是有效的解，只是網格通常比原本要達到的粗；在最後一次求解之後才失敗的計算，連最後一個回合也有。這個欄位放的是算完的最後一個：
+沒有完成的計算沒有結果，所以它的 `physics` 是 `null`。在那之前算完的回合仍然是有效的解，只是網格通常比原本要達到的粗；Palace 已經寫完所有檔案、計算卻沒有完成時，連最後一個回合也有。這個欄位放的是算完的最後一個：
 
 | 欄位 | 意義 |
 |---|---|
@@ -291,7 +293,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 顯示這些數值時，請說明計算沒有完成，以及為什麼停止。傳回的檔案看不出有算完的回合、沒有收據、輸入在計算期間改變了，或計算是用 SCGSim 4.5 或更早的版本準備的，這個欄位就是 `null`；`null_reasons` 會說明是哪一種。
 
-Palace 寫完一個回合的所有檔案，這個回合才算完成。`passes` 可能比這裡多一個回合：它的檔案不完整，或者計算是用 `save_adapt_iterations=False` 準備的，無法和前一個回合的檔案分辨。使用這項設定時，Palace 的每個回合都會蓋過前一個，所以執行即使算完了幾個回合，也可能一個都讀不到。
+Palace 寫完一個回合的所有檔案，包括這個回合用掉的時間與記憶體，這個回合才算完成。在那之前就中斷的回合，也不會出現在 `passes` 裡。某個回合缺少表格時，`passes` 的回合可能比這裡多。計算是用 `save_adapt_iterations=False` 準備的時候，Palace 的每個回合都會蓋過前一個，所以執行即使算完了幾個回合，也可能一個都讀不到。
 
 ## Electrostatic 計算的 `physics` {#electrostatic}
 

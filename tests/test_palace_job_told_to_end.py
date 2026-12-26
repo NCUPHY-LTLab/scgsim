@@ -152,8 +152,10 @@ def test_what_palace_writes_after_the_receipt_does_not_cost_the_passes_before(
     assert report.selection.integrity == "receipt_bound"
 
 
-_PASS_3_IS_WHOLE = "cp {pass_3}/palace.json results/palace/"
-"""Palace writes the number of pass 3 after its tables."""
+_PASS_3_IS_WHOLE = (
+    "cp {pass_3}/palace.json results/palace/ && mkdir results/palace/iteration3"
+)
+"""Palace writes the number of pass 3 and what it took after its tables, and begins to move it."""
 _RECORDER = "--execution-stage solver"
 _RUNNER = "run_palace_until_converged.py"
 

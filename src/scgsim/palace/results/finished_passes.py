@@ -3,10 +3,8 @@
 A run that Slurm ended at its time limit, or that failed in its fifth pass, leaves the passes before in
 ``results/palace/iteration<k>/``: Palace moves the tables of a pass there once it has solved it and refines again.
 ``read_finished_passes`` reads those the receipt records and whose tables are complete.  The top level holds the solve
-that was going on, or a pass that was just written: Palace writes a pass's number into ``palace.json`` last, so the files
-tell the two apart while the earlier passes have folders of their own (``files_tell_solves_apart``).  Where they have
-none, the top level can be a mix of two solves, and is a finished pass only when Palace had solved every pass and the run
-failed afterwards.
+that was going on.  It is a finished pass only when Palace was moving it, or had solved every pass before the run failed
+(``recorded_passes``).
 """
 
 from __future__ import annotations
@@ -18,10 +16,7 @@ from typing import Any
 
 from scgsim.contracts.palace_convergence import ConvergenceCheck, PassFolder
 from scgsim.contracts.palace_run_folder import OUTPUT_DIR, RETURNED_RECEIPT
-from scgsim.palace.results.convergence import (
-    ReturnedConvergence,
-    files_tell_solves_apart,
-)
+from scgsim.palace.results.convergence import ReturnedConvergence
 from scgsim.palace.results.recorded_passes import (
     RecordedPasses,
     inputs_problem,
@@ -70,7 +65,12 @@ def read_finished_passes(run: UnfinishedRunData) -> tuple[FinishedPass, ...]:
         )
     prepared = run.prepared
     returned = read_recorded_passes(
-        run.run_dir, prepared.problem, prepared.config, receipt, run.convergence_plan
+        run.run_dir,
+        prepared.problem,
+        prepared.config,
+        receipt,
+        run.convergence_plan,
+        palace_finished=run.palace_finished,
     )
     return tuple(_finished_from_the_last(run, receipt, returned))[::-1]
 
@@ -117,10 +117,6 @@ def _finished_pass(
     relative = _relative(run.run_dir, folder.path)
     at_top_level = relative == OUTPUT_DIR
     if folder.identity_problem is not None:
-        return None
-    if at_top_level and not (
-        run.palace_finished or files_tell_solves_apart(run.prepared.config)
-    ):
         return None
     convergence = ReturnedConvergence(
         check=check,

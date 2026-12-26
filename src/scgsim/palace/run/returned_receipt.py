@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import argparse
 import errno
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -33,6 +35,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
 
@@ -91,6 +94,7 @@ from scgsim.contracts.palace_run_folder import (
     refused,
     sha256,
     slurm_ended_job,
+    slurm_ended_solve,
     table_name,
     utc_timestamp,
     write_json_atomic,
@@ -263,26 +267,46 @@ class _ReturnRequest:
         """Whether the solver ran: the preflight passed and the script reached the solve."""
         return self.execution_stage == "solver"
 
+    @cached_property
+    def log(self) -> bytes | None:
+        """The solver log, None when there is none.
+
+        It is read once, and before the outputs are.  Slurm, or a Palace whose launcher has ended, can still write into
+        it, so what the receipt says of the log is of the same bytes everywhere, and no output is older than them.
+        """
+        log = confined_path(self.root, self.log_path)
+        return log.read_bytes() if log.is_file() else None
+
     @property
     def job_told_to_end(self) -> bool:
         """Whether the job was told to end during the solve.
 
         The solver can get its SIGTERM, and end, before the script has got the one that tells it so.  Slurm wrote its
-        line to the job's log before that.
+        line to the job's log before that.  When Palace had ended well by itself before that line, the job was told to
+        end after the solve.
         """
-        return self.script_told_to_end or (
-            slurm_ended_job(self._log(), self.job["job_id"]) is not None
+        log, job_id = self.log or b"", self.job["job_id"]
+        ended_during_solve = (
+            slurm_ended_solve(log, job_id)
+            if self.solver_exit_code == 0
+            else slurm_ended_job(log, job_id) is not None
         )
+        return self.script_told_to_end or ended_during_solve
 
     @property
     def palace_finished(self) -> bool:
         """Whether the log says that Palace solved every pass it was going to solve."""
-        return palace_finished(self._log())
+        return palace_finished(self.log or b"")
 
-    def _log(self) -> bytes:
-        """The solver log as it is now, empty when there is none."""
-        log = confined_path(self.root, self.log_path)
-        return log.read_bytes() if log.is_file() else b""
+    def log_record(self) -> FileRecord:
+        """The receipt's record of the log, as it was read."""
+        found = self.log
+        return {
+            "path": self.log_path,
+            "bytes": None if found is None else len(found),
+            "sha256": None if found is None else hashlib.sha256(found).hexdigest(),
+            "present": found is not None,
+        }
 
 
 @dataclass(frozen=True)
@@ -442,7 +466,6 @@ def _diagnostic_handoff_id(
 def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     """Observe the run's outputs and inputs, judge its status, and assemble its receipt."""
     root = request.root
-    solver_identity = _solver_identity(request)
     compatibility_schema = _compatibility_schema(handoff.metadata)
     runtime_compatibility = _runtime_compatibility(root, compatibility_schema)
     config = read_json(root / CONFIG)
@@ -450,11 +473,13 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     if _records_fields(request, config, ended):
         _write_field_manifest(request, handoff)
     changed_inputs = _changed_inputs(root, handoff.input_hashes)
+    log = request.log_record()
     output_files = _output_records(
         root,
         lambda: _output_paths(request, handoff, config, compatibility_schema, ended),
+        log,
     )
-    log = record_for_path(root, request.log_path)
+    solver_identity = _solver_identity(root, output_files)
     status = _status(
         request,
         ended,
@@ -504,8 +529,10 @@ _READINGS = 20
 """How often the recorder reads a file that changes: Palace writes one once in a solve, so this many are of many solves."""
 
 
-def _output_records(root: Path, listed: Callable[[], list[str]]) -> list[FileRecord]:
-    """The records of the ``listed`` outputs, all as they were at one moment.
+def _output_records(
+    root: Path, listed: Callable[[], list[str]], log: FileRecord
+) -> list[FileRecord]:
+    """The records of the ``listed`` outputs, all as they were at one moment; that of the ``log`` is there already.
 
     A Palace whose launcher has ended may still write while the files are read, and records of two moments do not say
     which solve a file is of.  So the recorder looks at the files again when it has read them, and reads those that
@@ -515,12 +542,12 @@ def _output_records(root: Path, listed: Callable[[], list[str]]) -> list[FileRec
     receipt.  Only a file at the top level can be one, when solves follow each other faster than they are recorded.  A
     reader leaves the top level out then, and the folders ``iteration<k>/`` have the passes: Palace writes each once.
     """
-    records: dict[str, FileRecord] = {}
+    records: dict[str, FileRecord] = {log["path"]: log}
     readings: Counter[str] = Counter()
     seen: dict[str, _FileState | None] = {}
     while True:
         found = {path: _file_state(root, path) for path in listed()}
-        came = [path for path in found if path not in seen]
+        came = [path for path in found if path not in seen and path != log["path"]]
         changed = [
             path
             for path, state in seen.items()
@@ -682,8 +709,7 @@ def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
     """The solver's ending: the runner's decision for a declared run, and whether the whole job was told to end.
 
     Slurm tells the solver to end as it tells the script and the runner, so the solver may have ended before the
-    runner could end it.  A solver can also have solved everything just then: it exits 0, and its log says so.
-    Slurm can end the runner before it has completed its decision too: the job was told to end all the same.
+    runner could end it.  Slurm can end the runner before it has completed its decision too: the job was told to end all the same.
     """
     sealed = next(
         (
@@ -695,9 +721,7 @@ def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
     )
     if not request.solver_invoked:
         return _Ended("not_started", declared=sealed is not None)
-    ended_by_itself = not request.job_told_to_end or (
-        request.solver_exit_code == 0 and request.palace_finished
-    )
+    ended_by_itself = not request.job_told_to_end
     without_a_stop: RunEnding = "solver_ended" if ended_by_itself else "job_terminated"
     without_a_record: RunEnding = "not_recorded" if ended_by_itself else without_a_stop
     if sealed is None:
@@ -745,16 +769,23 @@ def _decision_problem(
     return None
 
 
-def _solver_identity(request: _ReturnRequest) -> dict[str, Any] | None:
-    """The release and peak memory Palace recorded in ``palace.json``; empty when Palace wrote none.
+def _solver_identity(
+    root: Path, output_files: list[FileRecord]
+) -> dict[str, Any] | None:
+    """The release and peak memory in the ``palace.json`` that ``output_files`` records; empty when Palace wrote none.
 
-    None when the file is not whole: such a run is not complete.
+    None when that file is not whole, or is another one by now: such a run is not complete.
     """
-    palace_json_path = request.root / NATIVE_METADATA
-    if not palace_json_path.is_file():
+    recorded = next(item for item in output_files if item["path"] == NATIVE_METADATA)
+    if not recorded["present"]:
         return {}
-    payload = _read_native_metadata(palace_json_path)
-    if payload is None:
+    path = root / NATIVE_METADATA
+    content = path.read_bytes() if path.is_file() else b""
+    if hashlib.sha256(content).hexdigest() != recorded["sha256"]:
+        return None
+    try:
+        payload = json.loads(content)
+    except ValueError:
         return None
     return {
         k: payload[k]

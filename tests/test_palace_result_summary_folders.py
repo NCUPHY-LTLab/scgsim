@@ -85,7 +85,7 @@ def test_a_changed_file_is_refused_as_the_result_refuses_it(
     """The refusal of ``resolve_palace_result``, word for word, and no file is written."""
     path = completed.root / changed
     original = path.read_bytes()
-    path.write_bytes(original + b"\n")
+    path.write_bytes(b"\n" + original)
     try:
         with pytest.raises(ValueError) as expected:
             resolve_palace_result(
@@ -235,16 +235,16 @@ def test_a_file_replaced_by_a_link_never_hides_a_pass(
 
 
 def test_a_link_that_hides_the_last_pass_of_a_failed_run_is_refused(tmp_path):
-    """Passes 4 and 5 have the same matrix.  Palace leaves such links during a solve; the runner recorded pass 5."""
-    run = prepared_run(tmp_path, fail_after=5)
+    """Passes 5 and 6 have the same matrix.  Palace leaves such links during a solve; the runner recorded pass 6."""
+    run = prepared_run(tmp_path, fail_after=6)
     assert run_script(run) == 2
     assert len(summary_of(run, tmp_path)["convergence"]["passes"]) == 5
     table = run.root / output_table("terminal-C")
-    same = table.parent / "iteration4" / table.name
+    same = table.parent / "iteration5" / table.name
     assert table.read_bytes() == same.read_bytes()
     table.unlink()
     table.symlink_to(same.relative_to(table.parent))
-    with pytest.raises(ValueError, match="recorded .*pass 5, read .*pass 4"):
+    with pytest.raises(ValueError, match="recorded .*pass 6, read .*pass 5"):
         write_result_summary(
             run.root, tmp_path / "after.json", expected_handoff_id=run.handoff_id
         )

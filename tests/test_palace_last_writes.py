@@ -1,0 +1,211 @@
+"""What Palace writes last: what a pass took, after its number, and what the whole run took, after its closing line."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from palace_moved_pass_support import (
+    run_that_archives_pass_3,
+    started_until_pass_3_is_whole,
+)
+from palace_result_summary_support import summary_of
+from palace_stop_support import (
+    LONG_S,
+    log_name,
+    prepared_run,
+    rewrite_json,
+    run_of,
+    run_script,
+    start_script,
+)
+from test_palace_unfinished_run import TIME_LIMIT, read, slurm_ends, slurm_run
+
+from scgsim.contracts.palace_run_folder import OUTPUT_DIR, RETURNED_RECEIPT, read_json
+from scgsim.palace import inspect_run_trustworthiness, resolve_palace_result
+from scgsim.palace.run import returned_receipt
+
+pytestmark = pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="the stand-in solver reads /proc"
+)
+COSTS = ("ElapsedTime", "PeakMemoryMegabytes", "PeakNodeMemoryMegabytes")
+"""What Palace writes into ``palace.json`` after the number of a pass, one after the other."""
+
+
+def _seconds(run: SimpleNamespace) -> float:
+    """The time the trust report gives for the pass it selects."""
+    report = inspect_run_trustworthiness(run.root).show_simulation_benchmark()
+    return report.data["selected_snapshot"]["durations"]["Total"]
+
+
+@pytest.mark.parametrize("declare", [False, True])
+@pytest.mark.parametrize(
+    ("written", "moving"), [(0, False), (1, False), (2, False), (3, False), (3, True)]
+)
+def test_a_pass_is_given_only_with_what_it_took_itself(
+    tmp_path, declare, written, moving
+):
+    """The run ends when ``palace.json`` has the number of pass 3 and still some costs of pass 2, or all of its own.
+
+    Palace makes the folder of the pass after the last of them, so only then are they known to be its own.
+    """
+    run = run_that_archives_pass_3(tmp_path, declare=declare)
+    process = started_until_pass_3_is_whole(run)
+    results = run.root / OUTPUT_DIR
+    before = read_json(results / "iteration2/palace.json")
+    rewrite_json(
+        results / "palace.json",
+        lambda metadata: metadata.update(
+            {name: before[name] for name in COSTS[written:]}
+        ),
+    )
+    if moving:
+        (results / "iteration3").mkdir()
+    assert slurm_ends(run, process, TIME_LIMIT) != 0
+    last = 3 if moving else 2
+    assert read(run).finished_passes == (1, 2, 3)[:last]
+    summary = summary_of(run, tmp_path)
+    assert summary["last_finished_pass"]["number"] == last
+    assert len(summary["convergence"]["passes"]) == last
+    assert _seconds(run) == 2.0 * last
+
+
+def test_the_folder_that_an_earlier_run_left_for_a_pass_does_not_tell_that_it_was_finished(
+    tmp_path,
+):
+    """The run came back over the folder of an earlier one, whose tables of pass 3 are the same and whose time is not."""
+    run = run_that_archives_pass_3(tmp_path)
+    process = started_until_pass_3_is_whole(run)
+    results = run.root / OUTPUT_DIR
+    rewrite_json(
+        results / "palace.json",
+        lambda metadata: metadata["ElapsedTime"]["Durations"].update(Total=4.0),
+    )
+    assert slurm_ends(run, process, TIME_LIMIT) != 0
+    shutil.copytree(tmp_path / "solve/pass3", results / "iteration3")
+    assert read(run).finished_passes == (1, 2)
+    assert _seconds(run) == 4.0
+
+
+@pytest.mark.parametrize("wrote_everything", [False, True])
+def test_the_last_solve_is_given_once_palace_has_written_what_the_run_took(
+    tmp_path, wrote_everything
+):
+    """The job ends after Palace's closing line: before the last writes, or after them while the launcher still runs."""
+    run = slurm_run(tmp_path, refine_s=None, finish_s=LONG_S)
+
+    def change(schedule: dict) -> None:
+        schedule["passes"][-1]["last_writes_s"] = 0 if wrote_everything else LONG_S
+
+    rewrite_json(tmp_path / "bin" / "palace.json", change)
+    process = start_script(run)
+    _wait_for_line(run, "Peak Memory" if wrote_everything else "Completed 5 iterations")
+    assert slurm_ends(run, process, TIME_LIMIT) != 0
+    unfinished = read(run)
+    last = 6 if wrote_everything else 5
+    assert unfinished.finished_passes == tuple(range(1, last + 1))
+    assert unfinished.stopped_by == "time_limit"
+    assert summary_of(run, tmp_path)["last_finished_pass"]["number"] == last
+    assert _seconds(run) == 2.0 * last
+
+
+def _wait_for_line(run: SimpleNamespace, line: str) -> None:
+    deadline = time.monotonic() + 20.0
+    log = run.root / log_name(run)
+    while not log.is_file() or line not in log.read_text():
+        assert time.monotonic() < deadline, f"Palace did not print {line!r}"
+        time.sleep(0.05)
+
+
+# ---- What the recorder reads ---------------------------------------------------------------------------------
+
+
+def _finished_run(tmp_path: Path) -> SimpleNamespace:
+    """A run of a Slurm job whose Palace solved every pass, and its log."""
+    run = prepared_run(
+        tmp_path, declare=False, profile="slurm-single-node", node_check=False
+    )
+    assert run_script(run) == 0, run.log
+    return run
+
+
+def _record_again(run: SimpleNamespace) -> dict:
+    """The receipt that the recorder writes for a launcher that exited 0, called in this process."""
+    call = f"{run.root} 0 --log-path {log_name(run)} --tee-exit-code 0 --job-id 4242 --job-name stop --execution-stage solver "
+    call += "--preflight-exit-code 0 --solver-exit-code 0 --job-told-to-end no"
+    returned_receipt._record_return(returned_receipt._return_request(call.split()))  # noqa: SLF001 -- the recorder's own call, in this process
+    return read_json(run.root / RETURNED_RECEIPT)
+
+
+@pytest.mark.parametrize("before", ["Completed 5", "\nPeak Memory", None])
+def test_a_run_is_complete_only_when_palace_had_ended_before_slurm_ended_the_job(
+    tmp_path, before
+):
+    """The line that Slurm writes is in the log before Palace's end, or after it while the recorder still works."""
+    run = _finished_run(tmp_path)
+    log = run.root / log_name(run)
+    text = log.read_text()
+    at = len(text) if before is None else text.index(before)
+    log.write_text(f"{text[:at]}{TIME_LIMIT}\n{text[at:]}")
+    receipt = _record_again(run)
+    if before is None:
+        assert (receipt["status"], receipt["ending"]) == ("completed", "solver_ended")
+        resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+        return
+    assert (receipt["status"], receipt["ending"]) == ("failed", "job_terminated")
+    assert read(run).finished_passes == (1, 2, 3, 4, 5, 6)
+    assert read(run).stopped_by == "time_limit"
+
+
+def test_everything_the_receipt_says_of_a_file_is_of_the_same_bytes(
+    tmp_path, monkeypatch
+):
+    """Slurm or a launcher writes into the log at every reading, and Palace its last ``palace.json`` at the first."""
+    run = _finished_run(tmp_path)
+    log, metadata = run.root / log_name(run), run.root / OUTPUT_DIR / "palace.json"
+    record, whole = returned_receipt.record_for_path, metadata.read_text()
+
+    def others_write(root: Path, path: str):
+        with log.open("a") as handle:
+            handle.write("srun: a message of the launcher\n")
+        if metadata.read_text() == whole:
+            last = json.loads(whole)
+            last["PeakMemoryMegabytes"]["Max"] = 11
+            metadata.write_text(json.dumps(last))
+        return record(root, path)
+
+    monkeypatch.setattr(returned_receipt, "record_for_path", others_write)
+    receipt = _record_again(run)
+    assert receipt["status"] == "completed"
+    assert receipt["log"] in receipt["output_files"]
+    assert receipt["log"]["bytes"] < log.stat().st_size
+    assert receipt["solver_identity"]["PeakMemoryMegabytes"]["Max"] == 11
+    resolved = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    assert resolved.cost.peak_memory_megabytes["Max"] == 11
+
+
+# ---- The output of a Slurm job -------------------------------------------------------------------------------
+
+
+def test_a_setup_command_does_not_send_the_output_of_palace_elsewhere(tmp_path):
+    """``exec >file`` in a setup command, or in a file that it reads, holds for the rest of the script."""
+    run = prepared_run(tmp_path, declare=False)
+    elsewhere, settings = tmp_path / "setup.log", tmp_path / "settings.sh"
+    settings.write_text(f'exec >"{elsewhere}" 2>&1\necho "of the setup"\n')
+    plan = run.sim.prepare_handoff(
+        profile="slurm-single-node",
+        executable=str(tmp_path / "bin" / "palace"),
+        resources={"nodes": 1, "ntasks": 1, "cpus_per_task": 1},
+        setup_commands=[f". {settings}"],
+        node_check=False,
+    )
+    run = run_of(run, plan)
+    assert run_script(run) == 0, run.log
+    assert elsewhere.read_text() == "of the setup\n"
+    assert "Completed 5 iterations" in run.log
+    resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)

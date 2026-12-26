@@ -37,22 +37,23 @@ def read_unfinished_run(
     ``run.finished_passes`` are their numbers, 1 the solve on the prepared mesh, and
     ``run.electrostatic_result(palace_iteration=4)`` the values of pass 4.  ``run.stopped_by`` says why the run
     ended.  A pass that was being solved then is not among them.  A finished pass has all its tables; the S-parameters
-    of an adaptive Driven sweep that did not converge are refused all the same (``driven_result``).  Without refinement there is one solve, so a run
-    that was ended during it has no finished pass.
+    of an adaptive Driven sweep that did not converge are refused all the same (``driven_result``).  Without
+    refinement there is one solve, so a run that was ended during it has no finished pass.
 
-    Every file is compared with its SHA-256 in the returned receipt.  Palace can still write for a moment after the
-    receipt of a run that was told to end.  Of such a run the solve at the top level of ``results/palace`` is left out
-    when one of its files changed since; a pass that was there is read in ``iteration<k>/`` when Palace has moved all
-    its files there unchanged; the ``palace.json`` of an ``iteration<k>/`` may have been completed, when the receipt
-    has the beginning of it only; and the log is compared up to the length it had
+    Every file is compared with its SHA-256 in the returned receipt, and the log up to the length it had then.  Palace
+    can still write for a moment after the receipt of a run that was told to end.  Of such a run the solve at the top
+    level of ``results/palace`` is left out when one of its files changed since; a pass that was there is read in
+    ``iteration<k>/`` when Palace has moved all its files there unchanged; and the ``palace.json`` of an
+    ``iteration<k>/`` may have been completed, when the receipt has the beginning of it only
     (``docs/reference/specs/execution-profiles.qmd``).  The values of a pass are read from the folder when they are
-    asked for, so it has to stay where it is.  A run that was killed before its script could
-    write the receipt has nothing to compare with: ``inspect_run_trustworthiness`` shows what its folder holds.
+    asked for, so it has to stay where it is.  A run that was killed before its script could write the receipt has
+    nothing to compare with: ``inspect_run_trustworthiness`` shows what its folder holds.
 
     Raises:
         FileNotFoundError: a file the handoff or the receipt records is missing, or there is no receipt.
         ValueError: the run completed, which ``resolve_palace_result`` reads; the folder is of another handoff; a
-            file changed since the run ended, but for those, or while it was read; or an input changed while the run ran.
+            file changed since the run ended, but for those, or while it was read; or an input changed while the run
+            ran.
     """
     root = Path(run_dir).expanduser().resolve()
     with folder_at_rest(root):

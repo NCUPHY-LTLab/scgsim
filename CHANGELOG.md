@@ -64,7 +64,9 @@ summary file has to change.
 - Palace: a Slurm job that reaches its time limit, or is cancelled with
   `scancel`, writes its receipt before Slurm kills it, so its finished passes can
   be read. The receipt has `status="failed"` and the new `ending`
-  `job_terminated`, and leaves out the saved fields. A `direct-local` script that
+  `job_terminated`, and leaves out the saved fields. A job that is told to end
+  while Palace runs is never `completed`, even when Palace finishes just then; its
+  last pass is read like the others. A `direct-local` script that
   is told to end writes no receipt, as before.
   [When a job reaches its time limit](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#ended-early)
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
@@ -88,9 +90,6 @@ summary file has to change.
 
 ### Fixed
 
-- Palace: a run with a declared convergence that finished its last solve just as
-  it was told to end is a completed run. It was recorded as failed.
-  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - Palace: a run whose launcher exits with 0 although Palace was ended before it had
   finished is a failed run. Its receipt said `completed`; with
   `save_adapt_iterations=False`, `resolve_palace_result` could then give numbers
@@ -110,8 +109,13 @@ summary file has to change.
 - Palace: a Slurm job whose output does not go into the log in the run folder, as
   with `sbatch --output` or with `chdir` to another folder, stops with exit code 2
   before the solve. It solved everything and was then `failed`, because its log was
-  missing.
+  missing. A setup command that sends the output elsewhere with `exec` no longer
+  takes Palace's output with it.
   [Execution profiles](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#palace-command-shapes)
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a completed run can be read when Slurm or a launcher wrote into its log
+  after the receipt. The folder was refused, because the log was no longer the one
+  the receipt records. SCGSim now compares and reads the part it records.
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - Palace: `show_run_trustworthiness()` and the other views of a result refuse a run
   folder in which the handoff was run once more. They showed the passes of the new

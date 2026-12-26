@@ -22,7 +22,6 @@ from scgsim.palace.results.artifacts import read_optional_json
 from scgsim.palace.results.convergence import (
     SolverEnd,
     check_recorded_ending,
-    files_tell_solves_apart,
     inspected_end,
     passes_allowed,
     read_plan,
@@ -38,7 +37,7 @@ from scgsim.palace.results.handoff_records import (
 )
 from scgsim.palace.results.inspection import (
     failure_diagnosis,
-    log_says_finished,
+    palace_had_finished,
     validate_inspection_receipt,
     verify_receipt_file_record,
 )
@@ -63,7 +62,7 @@ class UnfinishedRunData:
     ``failure`` says why a failed run failed; it is None, as ``returned_receipt`` is, for a folder without a
     receipt: its run was not started, has not ended, or was ended before its script could record how.
     ``returned_receipt`` takes into account what Palace still wrote after it (``receipt_of_what_stayed``).
-    ``palace_finished`` says that Palace had solved every pass it was going to solve: the run failed afterwards.
+    ``palace_finished`` says that Palace had solved every pass and written its last file: the run failed afterwards.
     ``convergence_plan`` is the convergence the run declared, None for one that declared none.
     """
 
@@ -152,40 +151,9 @@ def _checked_unfinished_run(
         prepared=prepared,
         returned_receipt=receipt,
         failure=failure_diagnosis(root, receipt, receipt_paths),
-        palace_finished=palace_had_finished(
-            root, prepared.config, receipt, receipt_paths
-        ),
+        palace_finished=palace_had_finished(root, receipt, receipt_paths),
         convergence_plan=plan,
         solver_end=inspected_end(root, receipt, passes_allowed(prepared.config)),
-    )
-
-
-def palace_had_finished(
-    root: Path,
-    config: dict[str, Any],
-    receipt: dict[str, Any] | None,
-    receipt_paths: frozenset[str],
-) -> bool:
-    """Whether Palace had solved every pass it was going to solve, as the log the ``receipt`` binds says."""
-    return log_says_finished(
-        root, receipt, receipt_paths
-    ) is True or _finished_without_its_log(config, receipt)
-
-
-def _finished_without_its_log(
-    config: dict[str, Any], receipt: dict[str, Any] | None
-) -> bool:
-    """Whether Palace had solved every pass although its log, which could not be written whole, may not say so.
-
-    Exit code 0 is taken for it.  A launcher that was told to end can exit with 0 too, so the files must show a solve
-    that this cut off.
-    """
-    return (
-        receipt is not None
-        and receipt.get("ending") == "solver_ended"
-        and receipt.get("solver_exit_code") == 0
-        and receipt.get("tee_exit_code") != 0
-        and files_tell_solves_apart(config)
     )
 
 
@@ -242,6 +210,5 @@ def _check_recorded_state(
 __all__ = [
     "UnfinishedRunData",
     "final_solve_is_whole",
-    "palace_had_finished",
     "read_returned_run",
 ]

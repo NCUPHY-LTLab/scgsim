@@ -25,9 +25,12 @@ from scgsim.contracts.palace_convergence import (
 )
 from scgsim.contracts.palace_run_folder import (
     ITERATION_PREFIX,
+    NATIVE_METADATA,
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
     confined_path,
+    iteration_number,
+    read_json,
 )
 from scgsim.palace.results.artifacts import extract_hash_map, recorded_bytes
 from scgsim.palace.results.convergence import check_passes, check_recorded_passes
@@ -51,14 +54,18 @@ class RecordedPasses:
     check: ConvergenceCheck
 
 
-def read_recorded_passes(
+def read_recorded_passes(  # noqa: PLR0913 -- the run's records, and what its log says
     root: Path,
     problem: str,
     config: dict[str, Any],
     receipt: Mapping[str, Any],
     plan: ConvergencePlan | None,
+    *,
+    palace_finished: bool,
 ) -> RecordedPasses:
     """Read the passes of the run folder ``root`` that its ``receipt`` records.
+
+    ``palace_finished`` is whether Palace had written its last file (``inspection.palace_had_finished``).
 
     Raises:
         FileNotFoundError: a table or a ``palace.json`` the receipt records is not there.
@@ -75,10 +82,8 @@ def read_recorded_passes(
         if not failed or inputs_problem(receipt) is None:
             check_recorded_passes(root, receipt, check, copy)
         folder = copy
-        if failed and _put_back_a_pass_being_moved(copy):
-            check = check_passes(plan, copy)
-        if failed and _holds_the_next_solve(copy):
-            folder = _earlier_passes(copy, copy / _VIEW)
+        if failed:
+            folder = _without_a_cut_off_solve(root, copy, palace_finished)
             check = check_passes(plan, folder)
         returned = returned_passes(folder / OUTPUT_DIR)
         collected = collect_amr_passes(
@@ -122,14 +127,13 @@ def inputs_problem(receipt: Mapping[str, Any]) -> str | None:
 
 @contextmanager
 def folder_of_the_passes(
-    root: Path, receipt: Mapping[str, Any] | None, *, tells_solves_apart: bool
+    root: Path, receipt: Mapping[str, Any] | None, *, palace_finished: bool
 ) -> Iterator[Path]:
     """The folder a report of the run folder ``root`` finds the passes in: ``root`` itself, while nothing says how the
     run ended, and otherwise a copy of what the ``receipt`` records.
 
-    So a pass of an earlier run that is still there, or one that Palace wrote after the receipt, is not among them.  A run
-    that failed can have ended in the middle of a solve.  Its top level is left out when the solve there cannot be told
-    from the one before: the folder does not say so (``tells_solves_apart``), or shows that the two are mixed.
+    So a pass of an earlier run that is still there, or one that Palace wrote after the receipt, is not among them.  Nor
+    is a solve that the end of a failed run cut off; ``palace_finished`` is as for ``read_recorded_passes``.
     """
     if receipt is None or receipt.get("status") not in ("completed", "failed"):
         yield root
@@ -138,9 +142,7 @@ def folder_of_the_passes(
         folder = copy = Path(temporary)
         _copy_recorded_tables(root, copy, receipt["output_files"])
         if receipt["status"] == "failed":
-            _put_back_a_pass_being_moved(copy)
-            if not tells_solves_apart or _holds_the_next_solve(copy):
-                folder = _earlier_passes(copy, copy / _VIEW)
+            folder = _without_a_cut_off_solve(root, copy, palace_finished)
         yield folder
 
 
@@ -156,6 +158,41 @@ def check_in(root: Path, check: ConvergenceCheck, copy: Path) -> ConvergenceChec
             replace(item, folder=root / item.folder.relative_to(copy))
             for item in check.set_aside
         ),
+    )
+
+
+def _without_a_cut_off_solve(root: Path, copy: Path, palace_finished: bool) -> Path:
+    """The folder with the finished passes of a failed run: ``copy``, or one without its top level.
+
+    Palace writes the tables of a pass there, then its number into ``palace.json``, and then what it took.  Only after
+    that does it begin to move the pass into a folder of its own, or end.  So the solve at the top level is a finished
+    pass when Palace was moving it or had finished.
+    """
+    if (
+        palace_finished
+        or _put_back_a_pass_being_moved(copy)
+        or _begins_to_move(root, copy)
+    ):
+        return copy
+    return _earlier_passes(copy, copy / _VIEW)
+
+
+def _begins_to_move(root: Path, copy: Path) -> bool:
+    """Whether the run folder ``root`` has a folder for the pass at the top level of ``copy``, which has none of its files.
+
+    Palace makes that folder first, so it is empty or has files that the receipt records at the top level only.  With
+    any other table there it is of an earlier run.
+    """
+    try:
+        number = read_json(copy / NATIVE_METADATA)["Problem"]["Iteration"]
+    except (FileNotFoundError, KeyError, TypeError, ValueError):
+        return False
+    whole = _contents(copy / OUTPUT_DIR)
+    return any(
+        iteration_number(folder.name) == number
+        and not (copy / OUTPUT_DIR / folder.name).exists()
+        and _is_a_part(_contents(folder), whole)
+        for folder in (root / OUTPUT_DIR).glob(f"{ITERATION_PREFIX}*")
     )
 
 
@@ -179,8 +216,12 @@ def _put_back_a_pass_being_moved(copy: Path) -> bool:
 
 
 def _contents(folder: Path) -> dict[str, bytes]:
-    """What each file in ``folder`` holds, by its name, also through a link."""
-    return {path.name: path.read_bytes() for path in folder.glob("*") if path.is_file()}
+    """What ``palace.json`` and each table in ``folder`` hold, by their names, also through a link."""
+    return {
+        path.name: path.read_bytes()
+        for path in folder.glob("*")
+        if _is_read(path.name) and path.is_file()
+    }
 
 
 def _is_a_part(moved: dict[str, bytes], whole: dict[str, bytes]) -> bool:
@@ -195,16 +236,6 @@ def _is_a_part(moved: dict[str, bytes], whole: dict[str, bytes]) -> bool:
             for name, content in moved.items()
         )
     )
-
-
-def _holds_the_next_solve(folder: Path) -> bool:
-    """Whether the top level of ``folder`` has tables of the next solve and seems to be the pass before.
-
-    That is so when the run ended after Palace had written them and before it wrote their ``palace.json``.  The pass
-    before is in a folder of its own.
-    """
-    found = returned_passes(folder / OUTPUT_DIR).passes
-    return any(item.identity_problem is not None for item in found)
 
 
 _VIEW = "earlier_passes"
@@ -225,11 +256,12 @@ def _earlier_passes(folder: Path, view: Path) -> Path:
 
 def _no_table(_folder: str, names: list[str]) -> list[str]:
     """The ``names`` in a pass's folder that no pass is read from, such as its saved fields."""
-    return [
-        name
-        for name in names
-        if name != NATIVE_METADATA_NAME and not name.endswith(".csv")
-    ]
+    return [name for name in names if not _is_read(name)]
+
+
+def _is_read(name: str) -> bool:
+    """Whether a pass is read from its file ``name``: ``palace.json`` or a table."""
+    return name == NATIVE_METADATA_NAME or name.endswith(".csv")
 
 
 def _copy_recorded_tables(
@@ -246,9 +278,7 @@ def _copy_recorded_tables(
     )
     for relative, entry in recorded.items():
         name = PurePosixPath(relative).name
-        if not relative.startswith(f"{OUTPUT_DIR}/") or not (
-            name == NATIVE_METADATA_NAME or name.endswith(".csv")
-        ):
+        if not relative.startswith(f"{OUTPUT_DIR}/") or not _is_read(name):
             continue
         content = recorded_bytes(root, relative, entry)
         source, target = root / relative, copy / relative

@@ -202,7 +202,7 @@ sim.set_convergence(
 |---|---|---|
 | `solver_ended` | Palace 自行結束 | 每個結束代碼都是 0，而且 Palace [已經算完](execution-profiles.qmd#palace-finished)時為完成 |
 | `stopped_at_convergence` | SCGSim 在收斂的回合之後停止它 | 完成 |
-| `job_terminated`、`runner_terminated` | Palace 求解時計算被要求結束，例如 [Slurm 作業到達時限](execution-profiles.qmd#ended-early) | 失敗 |
+| `job_terminated`、`runner_terminated` | Palace 結束之前，計算就被要求結束，例如 [Slurm 作業到達時限](execution-profiles.qmd#ended-early) | 失敗 |
 | `stop_escalated`、`not_recorded` | 停止沒有順利完成 | 失敗 |
 
 結果讀取會比對回傳的檔案、執行器的決定記錄與收據，三者不一致的資料夾會被拒絕。`ResolvedPalaceResult.convergence` 與[可信度報告](report-model.qmd#declared-convergence)說明計算在第幾個回合收斂、Palace 在哪裡停止；`ResolvedPalaceResult.solver_end` 保存收據的 `ending`。執行器如何監看並停止 Palace，見[內部實作](../../contribute/internals/report-records.qmd#convergence-runner)。

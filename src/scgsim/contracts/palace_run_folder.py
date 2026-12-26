@@ -110,8 +110,10 @@ file stays after the run; the lock does not."""
 RUN_START_LINE = "SCGSim: a run of this folder starts here"
 """The line a Slurm profile's script writes to the job's log before it starts anything.  Slurm goes on in the same log
 when it starts a job again, so the log of the run the receipt is of begins after the last such line."""
-_PALACE_CLOSING_LINE = re.compile(
-    r"Completed \d+ iterations? of adaptive mesh refinement \(AMR\):"
+_CLOSING_LINE = r"Completed \d+ iterations? of adaptive mesh refinement \(AMR\):"
+_PALACE_CLOSING_LINE = re.compile(_CLOSING_LINE)
+_PALACE_LAST_LINES = re.compile(
+    rf"{_CLOSING_LINE}(?s:.*?)\nPeak Memory .*\n(?:.+\n)*?Total .*\n\n"
 )
 FIELD_MANIFEST = "metadata/palace_field_manifest.json"
 """The recorder's record of the ParaView field files Palace saved (``scgsim.contracts.palace_field_manifest``)."""
@@ -841,6 +843,16 @@ def palace_finished(log: bytes) -> bool:
     return _PALACE_CLOSING_LINE.search(log_of_the_run(log)) is not None
 
 
+def palace_wrote_everything(log: bytes) -> bool:
+    """Whether the ``log`` of a run says that its Palace has written its last file.
+
+    After its closing line (``palace_finished``) Palace 0.18.1 prints what the run took, writes that into the last
+    solve's ``palace.json``, and then prints the empty line that follows the table of the peak memory
+    (``palace/driver.cpp``).  A run that was told to end can end between the two.
+    """
+    return _PALACE_LAST_LINES.search(log_of_the_run(log)) is not None
+
+
 _ENDED = r"ON [^\s*]+ CANCELLED AT \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"
 _JOB_ENDED_BY_SLURM = re.compile(
     rf"\*\*\* JOB (?P<job>\d+) {_ENDED}(?P<why>| DUE TO (?:TIME LIMIT|[A-SU-Z][A-Z ,]*)) \*\*\*"
@@ -862,14 +874,26 @@ def slurm_ended_job(
     What it says of another job, which a launcher can bring into the log, does not count, nor of a step.  The last
     counts: the log of a run of SCGSim 4.5 or earlier does not say where a job was started again.
     """
-    ended = [
-        found["why"]
-        for found in _JOB_ENDED_BY_SLURM.finditer(log_of_the_run(log))
-        if found["job"] == job_id
-    ]
+    ended = _slurm_ends_of_job(log_of_the_run(log), job_id)
     if not ended:
         return None
-    return "time_limit" if ended[-1] == " DUE TO TIME LIMIT" else "cancelled"
+    return "time_limit" if ended[-1]["why"] == " DUE TO TIME LIMIT" else "cancelled"
+
+
+def slurm_ended_solve(log: bytes, job_id: object) -> bool:
+    """Whether the ``log`` of a run says that Slurm ended its job before Palace had written its last file.
+
+    A job can also reach its time limit after that, while the end of its run is recorded.
+    """
+    text = log_of_the_run(log)
+    ended = _slurm_ends_of_job(text, job_id)
+    return bool(ended) and _PALACE_LAST_LINES.search(text, 0, ended[0].start()) is None
+
+
+def _slurm_ends_of_job(text: str, job_id: object) -> list[re.Match[str]]:
+    return [
+        found for found in _JOB_ENDED_BY_SLURM.finditer(text) if found["job"] == job_id
+    ]
 
 
 def read_json(path: Path) -> dict[str, Any]:

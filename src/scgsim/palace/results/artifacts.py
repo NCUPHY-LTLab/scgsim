@@ -92,8 +92,8 @@ def recorded_bytes(
 ) -> bytes:
     """The bytes of a returned file, read once and shown to be the ones the receipt records.
 
-    With ``may_have_grown``, what the file held then: a program of a job that was told to end can write its last line
-    into the log after the receipt.
+    With ``may_have_grown``, what the file held then: a program of the job, or Slurm, can still write into the log after
+    the receipt.
 
     Raises:
         FileNotFoundError: the file is not there.
@@ -116,6 +116,13 @@ def compute_hash_entry(path: Path) -> FileHash:
     if not path.is_file():
         return FileHash(None, None)
     return FileHash(path.stat().st_size, sha256(path))
+
+
+def compute_log_hash_entry(path: Path, recorded: FileHash) -> FileHash:
+    """The size and SHA-256 of the part of the log at ``path`` that the receipt records: it may have grown since."""
+    with path.open("rb") as handle:
+        content = handle.read(recorded.bytes)
+    return FileHash(len(content), hashlib.sha256(content).hexdigest())
 
 
 def compute_input_hash_entry(root: Path, rel: str) -> FileHash:

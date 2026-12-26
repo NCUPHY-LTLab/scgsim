@@ -224,6 +224,7 @@ def passes_of(run: ResolvedRunData | UnfinishedRunData) -> RecordedPasses | None
         records.config,
         receipt,
         _declared_plan(run),
+        palace_finished=isinstance(run, ResolvedRunData) or run.palace_finished,
     )
 
 

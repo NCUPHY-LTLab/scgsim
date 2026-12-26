@@ -449,10 +449,10 @@ def test_a_solver_ended_alone_with_exit_code_0_is_not_complete(tmp_path, left):
 
 
 @pytest.mark.parametrize("declare", [False, True])
-def test_a_palace_that_finishes_although_the_job_was_told_to_end_is_complete(
+def test_a_palace_that_finishes_although_the_job_was_told_to_end_has_all_its_passes(
     tmp_path, declare
 ):
-    """Its last solve was done in that moment: the run is complete, and nothing says that it was cut short."""
+    """The job was told to end while Palace ran, so the run is no completed one, and every pass can be read."""
     run = slurm_run(
         tmp_path,
         declare=declare,
@@ -466,11 +466,11 @@ def test_a_palace_that_finishes_although_the_job_was_told_to_end_is_complete(
     process.terminate()
     if declare:
         os.kill(pids["runner"], signal.SIGTERM)
-    assert finish_script(run, process) == 0
-    resolved = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
-    assert resolved.solver_end.ending == "solver_ended"
-    with pytest.raises(ValueError, match="read its result with resolve_palace_result"):
-        read(run)
+    assert finish_script(run, process) != 0
+    assert read_json(run.root / RETURNED_RECEIPT)["ending"] == "job_terminated"
+    with pytest.raises(ValueError, match="read_unfinished_run"):
+        resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    assert read(run).finished_passes == (1, 2, 3, 4, 5, 6)
 
 
 def test_a_second_sigterm_does_not_end_the_recorder(tmp_path):
@@ -581,8 +581,8 @@ def test_a_killed_job_leaves_what_it_left_before(tmp_path):
 @pytest.mark.parametrize(
     ("keeps_passes", "read_back"), [(None, (1, 2, 3)), (False, ())]
 )
-def test_a_pass_palace_had_just_written_is_finished(tmp_path, keeps_passes, read_back):
-    """Palace exits 2 when pass 3 is whole at the top level, with its number, and is not yet in its own folder."""
+def test_the_passes_of_a_palace_that_fails_are_read(tmp_path, keeps_passes, read_back):
+    """Palace exits 2 after pass 3, which is in a folder of its own when Palace keeps the passes."""
     run = slurm_run(
         tmp_path, fail_after=3, refine_s=None, save_adapt_iterations=keeps_passes
     )
@@ -597,21 +597,29 @@ def test_a_pass_palace_had_just_written_is_finished(tmp_path, keeps_passes, read
 
 
 @pytest.mark.parametrize("lost", [None, "Completed"])
-def test_a_run_that_failed_after_its_last_solve_has_all_its_passes(tmp_path, lost):
-    """Palace ended well and its log could not be written, or not up to its closing line: the last pass is there."""
+def test_the_last_pass_of_a_run_whose_log_failed_is_there_when_the_log_says_so(
+    tmp_path, lost
+):
+    """Palace ended well.  Only its log tells that from a solve that was cut off, and it can lack the closing line."""
     run = slurm_run(tmp_path, profile="direct-local", node_check=None, refine_s=None)
     write_failing_tee(tmp_path / "bin", call=2, code=1, loses=lost)
     assert run_script(run) != 0
     assert ("Completed 5 iterations" in run.log) is (lost is None)
     unfinished = read(run)
     assert unfinished.stopped_by == "output_capture_error"
-    assert unfinished.finished_passes == (1, 2, 3, 4, 5, 6)
-    es = unfinished.electrostatic_result(palace_iteration=6)
-    assert es.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[5][0] * 1e-15)
-    assert es.provenance["result_folder"] == OUTPUT_DIR
+    last = 6 if lost is None else 5
+    assert unfinished.finished_passes == tuple(range(1, last + 1))
+    es = unfinished.electrostatic_result(palace_iteration=last)
+    assert es.capacitance["pad", "pad"] == pytest.approx(
+        SETTLES_AT_4[last - 1][0] * 1e-15
+    )
+    folder = OUTPUT_DIR if lost is None else f"{OUTPUT_DIR}/iteration5"
+    assert es.provenance["result_folder"] == folder
     summary = summary_of(run, tmp_path)
-    assert summary["last_finished_pass"]["number"] == 6
-    assert summary["convergence"]["stop_reason"] == "pass_limit_reached"
+    assert summary["last_finished_pass"]["number"] == last
+    assert summary["convergence"]["stop_reason"] == (
+        "pass_limit_reached" if lost is None else "run_failed"
+    )
 
 
 def ended_in_solve_3(

@@ -63,6 +63,7 @@ def test_a_run_without_a_whole_pass_did_not_converge(tmp_path):
     """Every pass lost a table that no criterion reads."""
     run = run_that_converges_at_pass_3(tmp_path)
     process = started_until_pass_3_is_whole(run)
+    (run.root / OUTPUT_DIR / "iteration3").mkdir()
     assert slurm_ends(run, process, TIME_LIMIT) != 0
     whole = inspect_run_trustworthiness(run.root).convergence.verdict
     assert (whole.state, whole.pass_number) == ("converged", 3)

@@ -71,7 +71,7 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 `resources` 的其他鍵都成為一行 `#SBATCH`，就像這裡的 `time`，並依名稱排序，所以你給它們的順序不會改變腳本或交接 ID。值是文字或數字，會照你給的樣子寫進去；含有空白時，`sbatch` 需要引號，例如 `"comment": "'my run'"`。`launcher`、`command_style`、`threads` 與 `processes` 由腳本自己使用，`output`、`error` 與 `open_mode` 則固定綁定到計算的記錄檔。含有 `B:` 的 `signal` 會被拒絕（[原因](#ended-early)）。
 
-請把作業的記錄檔留在執行資料夾裡，因為只有它能證明 Palace 已經算完，也只有它記錄了 Slurm 結束作業的原因。腳本在你提交它的資料夾裡工作，所以 `chdir` 指向別的資料夾時，只會把記錄檔移走；另外給 `sbatch` 的 `--output` 或 `--error`，則會把其中一部分寫到別處。遇到這些情況，腳本會在求解前停止。
+請把作業的記錄檔留在執行資料夾裡，因為只有它能證明 Palace 已經算完，也只有它記錄了 Slurm 結束作業的原因。腳本在你提交它的資料夾裡工作，所以 `chdir` 指向別的資料夾時，只會把記錄檔移走；另外給 `sbatch` 的 `--output` 或 `--error`，則會把其中一部分寫到別處。遇到這些情況，腳本會在求解前停止。設定命令可以把自己的輸出寫到別處，用 `exec` 也可以：設定命令執行完之後，腳本會重新寫進記錄檔。
 
 請以 `sbatch` 提交腳本。`srun` 是啟動器，所以 Slurm 設定檔使用 Palace 執行檔與 `command_style="binary"`；包裝腳本在這裡會被拒絕。要換啟動器時用 `launcher`：只有程式名稱時寫成字串，帶選項時寫成清單，例如 `"launcher": ["srun", "--mpi=pmix"]`。
 
@@ -112,21 +112,21 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 結束代碼不是 0 的收據都是 `status="failed"`，在求解前寫出的收據則是 `solver_invoked=false`。求解器自己也可能以其中某個數字結束。收據的 `execution_stage` 說明執行停在哪一步。
 
-[]{#palace-finished}記錄檔裡有 `Completed <n> iterations of adaptive mesh refinement (AMR):`，才表示 Palace 已經算完。Palace 會在最後一次求解之後寫下這一句，沒有細化網格時也一樣。只看結束代碼 0 並不夠，因為啟動 Palace 的程式被要求結束時，也可能以 0 結束。所以，如果你用自己的腳本包住 Palace（透過 `executable` 或設定命令），請讓 Palace 的輸出照常印出來。
+[]{#palace-finished}記錄檔裡有 `Completed <n> iterations of adaptive mesh refinement (AMR):`，才表示 Palace 已經算完。Palace 會在最後一次求解之後寫下這一句，沒有細化網格時也一樣。只看結束代碼 0 並不夠，因為啟動 Palace 的程式被要求結束時，也可能以 0 結束。所以，如果你用自己的腳本包住 Palace（透過 `executable` 或設定命令），請讓 Palace 的輸出照常印出來。作業被要求結束時，只要 Palace 或啟動它的程式還在執行，這次執行就不算完成，即使 Palace 剛好在那時算完；它的回合[仍然可以讀取](../../guides/convergence-and-reports.qmd#failed-or-partial-run)。
 
 ## 作業到達時限或被取消時 {#ended-early}
 
-作業到達時限，或被你取消時，Slurm 會要求作業的每個程式結束，等一段時間後強制終止還沒結束的；叢集沒有另外設定 `KillWait` 時，這段時間是 30 秒。腳本利用這段時間：等 `srun` 或你自己的 `launcher` 結束後，它寫出收據，內容是 `status="failed"`，`ending` 是 `job_terminated`（由[收斂執行器](#convergence-runner)結束 Palace 時則是 `runner_terminated`）。因此 Palace 算完的回合[仍然可以讀取](../../guides/convergence-and-reports.qmd#failed-or-partial-run)。
+作業到達時限，或被你取消時，Slurm 會要求作業的每個程式結束，等一段時間後強制終止還沒結束的；叢集沒有另外設定 `KillWait` 時，這段時間是 30 秒。腳本利用這段時間：等 `srun` 或你自己的 `launcher` 結束後，它寫出收據，內容是 `status="failed"`，`ending` 是 `job_terminated`（由[收斂執行器](#convergence-runner)結束 Palace 時則是 `runner_terminated`）。因此 Palace 算完的回合[仍然可以讀取](../../guides/convergence-and-reports.qmd#failed-or-partial-run)。如果 Palace 在那之前已經自己結束，只剩收據還沒寫完，這次執行就是完成的。
 
 這份收據不包含存下的場，因為場檔很多時，計算雜湊的時間會超過 Slurm 等待的時間。場檔留在資料夾裡，但 SCGSim 不讀取它們。
 
 如果你的 `launcher` 比 Palace 早結束，或 Palace 在別的節點上，Palace 在這之後可能還會寫一下檔案。收據記錄的是寫出收據前一刻的檔案，到那一刻為止算完的回合不會因此遺失：
 
-- SCGSim 讀取有自己資料夾的回合，也就是 `results/palace/iteration<k>/`；`results/palace/` 最上層有檔案變動時，就略過那裡的求解。
+- SCGSim 讀取有自己資料夾的回合，也就是 `results/palace/iteration<k>/`。Palace 會先把一個回合寫在 `results/palace/` 最上層：先寫表格，再寫回合編號，最後寫這個回合用掉的時間與記憶體。Palace 已經為它建立資料夾，或記錄檔顯示 Palace 已經寫完所有檔案時，最上層的回合才算完成；在那之前 SCGSim 會略過它，因為它的 `palace.json` 裡可能還是前一個回合的時間。那裡有檔案變動時，也會略過。
 - 收據寫好之後，Palace 可能把算完的回合從最上層移進這種資料夾。這個回合的檔案全部都在那裡，而且大小和 SHA-256 與收據的記錄相同時，SCGSim 會從新的位置讀取。
 - 使用 `save_adapt_mesh=True` 時，Palace 也會搬移它為每個回合存下的網格，再於最上層寫出下一個回合的網格，所以最上層的網格可能已經改變或不見。結果表格都不依賴這個網格，因此仍然可以讀取這些回合。
 - 收據記錄某個回合的 `palace.json` 時，Palace 可能還在把它複製到那個資料夾。這時檔案可以比記錄的長，但開頭必須和記錄到的內容完全相同，而且記錄到的內容必須是不完整的 JSON，或只少了結尾的換行。完整的檔案和收據記錄的最上層檔案相同時，SCGSim 才會讀取這個回合。
-- 記錄檔可以變長。
+- 記錄檔可以變長，完成的執行也一樣：Slurm 或你的 `launcher` 之後仍可能寫進去。SCGSim 只讀取收據記錄的那一段。
 
 其他檔案都必須與收據的記錄相同，否則 SCGSim 會拒絕讀取這次執行。
 

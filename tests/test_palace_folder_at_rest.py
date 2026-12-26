@@ -9,7 +9,13 @@ import time
 from pathlib import Path
 
 import pytest
-from palace_stop_support import SETTLES_AT_4, STOPPED_AFTER_4, prepared_run, run_script
+from palace_stop_support import (
+    SETTLES_AT_4,
+    STOPPED_AFTER_4,
+    prepared_run,
+    run_script,
+    write_failing_tee,
+)
 
 from scgsim.contracts.palace_run_folder import (
     OUTPUT_DIR,
@@ -290,7 +296,7 @@ def test_a_run_started_again_does_not_stop_the_trust_report_of_a_killed_one(
 
     The report reads it for the pass, for its cost and for the solve that the run began last.
     """
-    run = prepared_run(tmp_path, declare=False, fail_after=4)
+    run = prepared_run(tmp_path, declare=False, fail_after=6)
     assert run_script(run) == 2
     (run.root / RETURNED_RECEIPT).unlink()
     results = run.root / OUTPUT_DIR
@@ -361,7 +367,9 @@ def test_a_pass_that_an_earlier_run_left_there_does_not_change_the_trust_report(
     tmp_path, completes
 ):
     """The files were copied over those of a run that went on: its ``iteration<k>/`` is for the pass of the top level."""
-    run = prepared_run(tmp_path, declare=False, fail_after=None if completes else 4)
+    run = prepared_run(tmp_path, declare=False)
+    if not completes:
+        write_failing_tee(tmp_path / "bin", call=2, code=1)
     assert (run_script(run) == 0) is completes, run.log
     before = inspect_run_trustworthiness(run.root)
     last = before.passes[-1].pass_number

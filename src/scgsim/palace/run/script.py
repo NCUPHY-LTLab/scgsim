@@ -86,6 +86,8 @@ def render_script(
     lines.append(f"export OMP_NUM_THREADS={execution.threads()}")
     lines.extend(_petsc_lines(execution.petsc_options))
     lines.extend(_setup_lines(execution.setup_commands))
+    if execution.setup_commands and execution.profile != "direct-local":
+        lines.append(_JOB_OUTPUT_PUT_BACK)
     lines.extend(_run_lines(execution, mesh=mesh))
     if from_input_package:
         lines.extend(_NO_PETSC_OPTIONS)
@@ -277,9 +279,12 @@ _JOB_OUTPUT_CHECK = (
 """Stop a Slurm job whose output goes elsewhere, by an option of the user's own, before its solve costs anything.
 
 Only its log says that a run has completed, which Palace writes to the output, and why Slurm ended it, which Slurm
-writes to the errors.  A file of that name is not enough: it can be of an earlier job.  The check comes before the setup
-commands, which may send their own output elsewhere.
+writes to the errors.  A file of that name is not enough: it can be of an earlier job.
 """
+
+_JOB_OUTPUT_PUT_BACK = f'exec >>"{_JOB_LOG}" 2>&1 || exit 2'
+"""Send the output and the errors of a Slurm job into its log again, after setup commands that may have sent them
+elsewhere for good, as ``exec >setup.log`` does."""
 
 
 _OPEN_RUN_LOCK = (

@@ -409,8 +409,8 @@ values.
 The pass Palace was solving when the run ended is not among the finished ones.
 `finished_passes` is empty when the run ended before the first one was done. With
 `save_adapt_iterations=False` Palace keeps no earlier pass, so only a run that
-failed after Palace's last solve has a finished one. The run folder has to be
-prepared with SCGSim 5.0 or later.
+ended after Palace had written its last solve has a finished one. The run folder has to
+be prepared with SCGSim 5.0 or later.
 
 A finished pass of a Driven run with an adaptive sweep can still have no
 S-parameters. `driven_result` refuses the pass, and says why, when the sweep reached
@@ -432,13 +432,15 @@ display(report)
 
 It shows the convergence table for the passes the folder holds, the
 recorded status and, for a failed run, why it failed. The latest readable pass
-is shown as partial evidence; it does not make the run complete. When the run
-failed while Palace was replacing the files of one pass with those of the next,
-and nothing in the folder tells the two apart, that pass is not shown. When an input
+is shown as partial evidence; it does not make the run complete. A pass that was cut
+off is not shown: its files can be a mix with those of the pass before, or have the
+time of that one. When an input
 changed while the run ran, the report names it. The passes and the verdict on their
 convergence may then be of another model than the one you prepared, although the
 selected pass is `receipt_bound`: that word says only that its files are the ones the
-run returned. The same holds for a failed run prepared with SCGSim 4.5 or earlier,
+run returned. `read_unfinished_run` refuses such a run, and `write_result_summary`
+writes its file without the numbers of the passes once you have put the prepared input
+back. The same holds for a failed run prepared with SCGSim 4.5 or earlier,
 whose receipt does not say whether an input changed. A process
 killed by the system has exit code 137, which often means it ran out of
 memory, but the code alone does not prove it; the report says what was

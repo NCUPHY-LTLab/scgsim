@@ -302,7 +302,8 @@ count, even when the criteria hold there.
 A run can also fail after Palace has finished, for example because its log
 could not be written. Its `stop_reason` is then still why Palace stopped, such
 as `pass_limit_reached`, and [`failure`](#failure) says what failed. When the
-files of the last solve are incomplete, it is `run_failed`.
+files of the last solve are incomplete, or the log does not show that they are
+complete, it is `run_failed`.
 
 For a run that is `not_recorded`, `stop_reason` is `null` and `passes` is empty:
 without a record of the end, nothing shows that the passes in the folder are the
@@ -315,6 +316,10 @@ the one you prepared, so the file gives none of their numbers. Each entry of
 `converged_at_pass` are `null`.
 [`failure`](#failure) names the inputs. It is the same for a failed run prepared
 with SCGSim 4.5 or earlier, whose receipt does not say whether an input changed.
+
+To get this file, the run folder must hold the inputs as you prepared them. If the
+changed one is still there, SCGSim refuses the folder and names it: put the prepared
+file back first, for example from the folder you sent.
 
 ### `criteria` {#criteria}
 
@@ -355,8 +360,8 @@ sweep, and `measured` the largest change at any frequency.
 
 A run that did not complete has no result, so its `physics` is `null`. The
 passes it had finished by then are still good solutions, usually on a coarser mesh
-than the run was going to reach. A run that failed after its last solve has that one
-too. This field holds the last of them:
+than the run was going to reach. A run that did not complete although Palace had
+written everything has the last solve too. This field holds the last of them:
 
 | Field | Meaning |
 |---|---|
@@ -370,11 +375,11 @@ stopped. The field is `null` when the returned files show no finished pass, when
 run has no receipt, when an input changed while the run ran, and for a run that was
 prepared with SCGSim 4.5 or earlier; `null_reasons` says which.
 
-A pass is finished once Palace has written all of its files. `passes` can hold one
-more pass than this, whose files are not complete, or cannot be told from those of the
-pass before because the run was prepared with `save_adapt_iterations=False`. Then
-Palace writes each pass over the one before, so a run that had finished passes can
-have none left to show.
+A pass is finished once Palace has written all of its files, with the time and the
+memory it took. A pass that was cut off before that is not in `passes` either. `passes`
+can hold more passes than this when a table of one is missing. When the run was prepared
+with `save_adapt_iterations=False`, Palace writes each pass over the one before, so a run
+that had finished passes can have none left to show.
 
 ## `physics` of an Electrostatic run {#electrostatic}
 

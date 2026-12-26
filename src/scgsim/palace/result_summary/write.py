@@ -38,6 +38,9 @@ def write_result_summary(
     records beside a missing receipt say that a run has ended, the receipt may have been left behind, and the folder
     is refused.
 
+    An input that changed while the run ran is named in the summary, which then has no numbers of the passes.  The
+    folder must have the prepared inputs all the same, as for every reader: put a changed one back first.
+
     ``max_bytes``, a whole number above 0, is the most the file may have; there is no limit by default.  The file is
     complete when the call returns; on a file system without hard links, a program that watches the folder can see it
     before that.
@@ -45,8 +48,8 @@ def write_result_summary(
     Raises:
         FileExistsError: ``path`` is there already.
         FileNotFoundError: a file of the run folder is missing, or the folder ``path`` goes in is not there.
-        ValueError: the folder is of another handoff, a file in it changed since the run ended or while it was
-            read, or the summary is larger than ``max_bytes``; nothing is written.
+        ValueError: the folder is of another handoff, a file in it is not the prepared one, or not the one the run
+            returned, or changed while it was read, or the summary is larger than ``max_bytes``; nothing is written.
     """
     target = _checked_target(path, max_bytes)
     root = Path(run_dir).expanduser().resolve()

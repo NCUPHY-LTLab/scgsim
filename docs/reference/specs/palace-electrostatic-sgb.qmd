@@ -328,7 +328,7 @@ The receipt records how Palace ended (`ending`):
 |---|---|---|
 | `solver_ended` | Palace ended by itself | completed when every exit code is 0 and Palace [had finished](execution-profiles.qmd#palace-finished) |
 | `stopped_at_convergence` | SCGSim stopped it after a converged pass | completed |
-| `job_terminated`, `runner_terminated` | The run was told to end while Palace was solving, as at the [time limit of its Slurm job](execution-profiles.qmd#ended-early) | failed |
+| `job_terminated`, `runner_terminated` | The run was told to end before Palace had ended, as at the [time limit of its Slurm job](execution-profiles.qmd#ended-early) | failed |
 | `stop_escalated`, `not_recorded` | The stop did not finish cleanly | failed |
 
 Result reading checks the returned files against the runner's decision record

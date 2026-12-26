@@ -12,7 +12,11 @@ from palace_result_summary_support import summary_of
 from palace_stop_support import SETTLES_AT_4, log_name, read_json
 from test_palace_unfinished_run import ended_in_solve_3, read, slurm_run
 
-from scgsim.contracts.palace_run_folder import OUTPUT_DIR, RETURNED_RECEIPT
+from scgsim.contracts.palace_run_folder import (
+    OUTPUT_DIR,
+    RETURNED_RECEIPT,
+    RUNTIME_COMPATIBILITY,
+)
 from scgsim.palace import inspect_run_trustworthiness
 from scgsim.palace.run import returned_receipt
 
@@ -95,8 +99,7 @@ def test_a_pass_that_palace_finishes_and_moves_while_the_receipt_is_written_is_n
     tmp_path, monkeypatch, at_once
 ):
     """The recorder finds the ``palace.json`` of pass 2 half written at the top level, then its copy in ``iteration2/``
-    half made.  Palace moves the rest of the pass when the recorder has read that copy, or when it has read every output
-    and has the log left.
+    half made.  Palace moves the rest of the pass when the recorder has read that copy, or when it has read every output.
     """
     run = slurm_run(tmp_path, refine_s=None)
     ended_in_solve_3(run, tmp_path, alone=False)
@@ -110,7 +113,6 @@ def test_a_pass_that_palace_finishes_and_moves_while_the_receipt_is_written_is_n
         returned_receipt.record_for_path,
     )
     (results / "palace.json").write_bytes(whole[:100])
-    logs_read = []
 
     def palace_goes_on(root: Path, path: str):
         recorded = record(root, path)
@@ -121,12 +123,9 @@ def test_a_pass_that_palace_finishes_and_moves_while_the_receipt_is_written_is_n
             (results / "palace.json").write_bytes(whole)
             (results / "iteration2").mkdir()
             (results / "iteration2/palace.json").write_bytes(whole[:100])
-        logs_read.extend([path] if path == log_name(run) else [])
-        # The log is an output too, and is recorded once more after them.
-        last = (
-            path.endswith("iteration2/palace.json") if at_once else len(logs_read) == 2
-        )
-        if last and moved.exists():
+        last = "iteration2/palace.json" if at_once else RUNTIME_COMPATIBILITY
+        folder_is_there = (results / "iteration2").exists()
+        if path.endswith(last) and folder_is_there and moved.exists():
             shutil.rmtree(results)
             moved.rename(results)
         return recorded

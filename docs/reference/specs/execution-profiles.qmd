@@ -106,7 +106,8 @@ Leave the log of the job in the run folder: only the log shows that Palace had
 finished, or why Slurm ended the job. The script works in the folder you submit it from,
 so a `chdir` to another folder moves nothing but the log, and an `--output` or
 `--error` that you give to `sbatch` sends a part of it elsewhere. The script then stops
-before the solve.
+before the solve. A setup command may send its own output elsewhere, also with `exec`:
+after the setup commands the script writes to the log again.
 
 Submit the script with `sbatch`. `srun` is the launcher, so the Slurm profiles
 take the Palace binary and `command_style="binary"`; the wrapper is refused
@@ -207,7 +208,9 @@ run ended.
 after its last solve, also when it refined nothing. Exit code 0 is not enough,
 because a program that starts Palace can also exit with 0 when it is told to end.
 So if `executable` or a setup command puts a script of your own around Palace, let
-Palace's output through.
+Palace's output through. A run whose job was told to end while Palace, or what
+started it, was still running is not completed either, even when Palace finished
+just then. Its passes [can be read](../../guides/convergence-and-reports.qmd#failed-or-partial-run).
 
 ## When a job reaches its time limit or is cancelled {#ended-early}
 
@@ -219,6 +222,8 @@ own `launcher`, has ended, it writes the receipt, with `status="failed"` and
 [convergence runner](#convergence-runner) ended Palace). So the passes that
 Palace finished
 [can be read](../../guides/convergence-and-reports.qmd#failed-or-partial-run).
+When Palace had ended by itself before, and only the receipt was left to write, the
+run is completed.
 
 That receipt leaves out the saved fields, since many fields take longer to hash
 than Slurm waits. They stay in the folder, and SCGSim does not read them.
@@ -227,9 +232,12 @@ Palace may still write for a moment after that, when your launcher ended before 
 or on another node. The receipt records the files as they were at one moment, right
 before it is written. The passes that Palace had finished by then are not lost:
 
-- SCGSim reads the passes in folders of their own, `results/palace/iteration<k>/`,
-  and leaves out the solve at the top level of `results/palace/` when a file there
-  has changed.
+- SCGSim reads the passes in folders of their own, `results/palace/iteration<k>/`.
+  Palace writes a pass at the top level of `results/palace/` first: its tables, then
+  its number, and then the time and the memory it took. The pass there is finished
+  once Palace has made its folder, or when the log shows that Palace had written
+  everything. Before that SCGSim leaves it out, because its `palace.json` can still
+  have the time of the pass before. It is left out too when a file there has changed.
 - Palace may have moved a finished pass from the top level into such a folder after
   the receipt was written. SCGSim reads it there when all its files are there, with
   the size and the SHA-256 that the receipt records.
@@ -242,7 +250,8 @@ before it is written. The passes that Palace had finished by then are not lost:
   or lack only the line break at its end.
   SCGSim reads the pass only when the whole file is the one the receipt records at
   the top level.
-- The log may have become longer.
+- The log may have become longer, also after a run that completed: Slurm or your
+  launcher can still write into it. SCGSim reads the part that the receipt records.
 
 Any other file has to be as the receipt records it, or SCGSim refuses to read the
 run.

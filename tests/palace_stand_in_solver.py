@@ -13,7 +13,8 @@ It does what Palace 0.18.1 was recorded doing in the stop experiments of issue 2
   sampling, which Palace prints during the solve;
 * with ``SaveAdaptIterations`` false in the run's ``config.json`` it makes no such folder, and each solve writes over
   the tables of the one before;
-* the last solve stays at the top level, and it prints ``Completed N iterations of adaptive mesh refinement``;
+* the last solve stays at the top level, and it prints ``Completed N iterations of adaptive mesh refinement`` and, after
+  ``last_writes_s``, the tables of time and memory with the empty line that ends them;
 * a pass whose tables folder has a ``paraview`` folder writes it with the tables, and it moves into
   ``iteration<k>/`` with them, as Palace's ``SaveAdaptIterations`` moves the saved fields.
 
@@ -61,6 +62,20 @@ SCHEDULE = json.loads(Path(__file__).with_suffix(".json").read_text())
 RANK = "import os, signal, time\n" + (
     "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" if SCHEDULE["ignore_sigterm"] else ""
 ) + "launcher = os.getppid()\nwhile os.getppid() == launcher:\n    time.sleep(0.05)\ntime.sleep(0.3)\n"
+
+
+LAST_LINES = ''' Indicator norm = 2.000e-02, global unknowns = 1000
+
+Estimated peak per-rank memory usage is: Min. 1.0G, Max. 1.0G, Avg. 1.0G, Total 1.0G
+
+Elapsed Time Report (s)           Min.        Max.        Avg.
+==============================================================
+Total                            1.000       1.000       1.000
+
+Peak Memory                   Per-Node       Total   Total HWM
+==============================================================
+Total                             1.0G        1.0G        1.0G
+'''
 
 
 def pause(seconds):
@@ -135,13 +150,11 @@ def main(arguments):
             shutil.rmtree(results / "paraview", ignore_errors=True)
             shutil.copytree(source / "paraview", results / "paraview")
         print(f" Indicator norm = {entry['norm']:.3e}", flush=True)
-        if SCHEDULE["fail_after"] == number:
-            print("Error: the stand-in solver failed", file=sys.stderr, flush=True)
-            rank.terminate()
-            rank.wait()
-            return 2
-        if number == len(passes):
+        fails = SCHEDULE["fail_after"] == number
+        if number == len(passes) and not fails:
             print(f"Completed {number - 1} iterations of adaptive mesh refinement (AMR):", flush=True)
+            pause(entry.get("last_writes_s", 0))
+            print(SCHEDULE.get("last_lines", LAST_LINES), flush=True)
             if SCHEDULE["ends_itself_on_decision"]:
                 while not Path("metadata/palace_convergence_decision.json").exists():
                     time.sleep(0.01)
@@ -149,6 +162,8 @@ def main(arguments):
             break
         pause(entry.get("archive_s", 0))
         print(f"Adaptive mesh refinement (AMR) iteration {number}:", flush=True)
+        if fails and (not keeps_passes or number == len(passes)):
+            break
         if not keeps_passes:
             continue
         # A test waits for iteration<k>/palace.json and then ends the solver: that finds the whole pass archived.
@@ -167,10 +182,14 @@ def main(arguments):
         metadata["Problem"]["DegreesOfFreedom"] *= 4
         (results / "palace.json").write_text(json.dumps(metadata))
         signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+        if fails:
+            break
         pause(entry["refine_s"])
+    if fails:
+        print("Error: the stand-in solver failed", file=sys.stderr, flush=True)
     rank.terminate()
     rank.wait()
-    return 0
+    return 2 if fails else 0
 
 
 raise SystemExit(main(sys.argv[1:]))
