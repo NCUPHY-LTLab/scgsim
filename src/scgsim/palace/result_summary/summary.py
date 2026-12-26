@@ -13,7 +13,7 @@ from typing import Any, assert_never, cast
 
 from scgsim.contracts.palace_run_folder import TOLD_TO_END, SourceInput
 from scgsim.palace.results.convergence import SolverEnd
-from scgsim.palace.results.finished_passes import last_finished_pass
+from scgsim.palace.results.finished_passes import FinishedPass, last_finished_pass
 from scgsim.palace.results.inspection_records import PalaceFailureDiagnosis
 from scgsim.palace.results.recorded_passes import RecordedPasses, inputs_problem
 from scgsim.palace.results.resolved_records import ResolvedRunData
@@ -64,13 +64,14 @@ def result_summary(run: ResolvedRunData | UnfinishedRunData) -> ResultSummary:
     no_result = _no_result(run)
     returned = passes_of(run)
     other_model = None if completed else _other_model(run)
+    last = None if completed else _last_finished(run, returned, other_model)
     summary: ResultSummary = {
         "schema": RESULT_SUMMARY_SCHEMA,
         "scgsim_version": version("scgsim"),
         "source": _source(run),
         "palace": _palace(_receipt(run)),
         "run": _run(run),
-        "convergence": summary_convergence(run, returned, other_model),
+        "convergence": summary_convergence(run, returned, other_model, last),
         "physics": run_physics(run, why)
         if completed
         else why.null("physics", no_result),
@@ -78,7 +79,7 @@ def result_summary(run: ResolvedRunData | UnfinishedRunData) -> ResultSummary:
             "last_finished_pass", "the run completed; its results are in physics"
         )
         if completed
-        else _last_finished_pass(run, returned, other_model, why),
+        else _finished_pass(run, last, other_model, why),
         "benchmark": _benchmark(run) if completed else why.null("benchmark", no_result),
     }
     return why.attached(summary)
@@ -97,22 +98,28 @@ def _other_model(run: UnfinishedRunData) -> str | None:
     return None if problem is None else f"the run's receipt {problem}"
 
 
-def _last_finished_pass(
+def _last_finished(
+    run: UnfinishedRunData, returned: RecordedPasses | None, other_model: str | None
+) -> FinishedPass | None:
+    """The last pass the run finished, of the ``returned`` ones, None without one or when they may be of another model."""
+    receipt = run.returned_receipt
+    if receipt is None or returned is None or other_model is not None:
+        return None
+    return last_finished_pass(run, receipt, returned)
+
+
+def _finished_pass(
     run: UnfinishedRunData,
-    returned: RecordedPasses | None,
+    last: FinishedPass | None,
     other_model: str | None,
     why: NullReasons,
 ) -> FinishedPassPhysics | None:
-    """The numbers of the last pass the run finished, of the ``returned`` ones."""
-    receipt = run.returned_receipt
-    if receipt is None or returned is None:
-        return why.null("last_finished_pass", _NO_RECEIPT)
-    if other_model is not None:
-        return why.null("last_finished_pass", other_model)
-    last = last_finished_pass(run, receipt, returned)
+    """The numbers of the ``last`` pass the run finished."""
     if last is None:
+        no_pass = "the files the run returned show no finished pass"
         return why.null(
-            "last_finished_pass", "the files the run returned show no finished pass"
+            "last_finished_pass",
+            _NO_RECEIPT if run.returned_receipt is None else other_model or no_pass,
         )
     of_pass = NullReasons()
     return of_pass.attached(

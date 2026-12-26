@@ -315,17 +315,43 @@ def test_a_pass_that_the_receipt_has_in_two_folders_is_read(tmp_path, moved, dec
     assert es.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[2][0] * 1e-15)
 
 
-def test_a_pass_with_a_table_in_neither_place_is_left_out(tmp_path):
-    """Palace ended between moving a table and leaving its link: no folder has all of pass 3, and none is taken for it."""
-    run = _run_that_archives_pass_3(tmp_path)
+@pytest.mark.parametrize("declare", [False, True])
+@pytest.mark.parametrize("linked", [False, True])
+def test_a_pass_is_left_out_only_while_a_table_is_in_neither_place(
+    tmp_path, linked, declare
+):
+    """The receipt is of the moment between moving a table and leaving its link, which Palace can do after the receipt.
+    While the link is not there, no folder has all of pass 3.  Its own already has the tables that the criteria read, and
+    they hold there for enough passes for the first time.
+    """
+    run = _run_that_archives_pass_3(tmp_path, declare=declare)
+    schedule = read_json(tmp_path / "bin" / "palace.json")["passes"]
+    for later in (1, 2):  # the matrix of pass 1 and no change from there on
+        shutil.copy(
+            Path(schedule[0]["tables"]) / "terminal-C.csv", schedule[later]["tables"]
+        )
     process = _started_until_pass_3_is_whole(run)
-    _begin_to_move_pass_3(run, "terminal-C.csv")
-    (run.root / OUTPUT_DIR / "terminal-C.csv").unlink()
+    _begin_to_move_pass_3(run, "error-indicators.csv")
+    results = run.root / OUTPUT_DIR
+    for table in ("domain-E.csv", "surface-Q.csv", "terminal-C.csv"):
+        shutil.move(results / table, results / "iteration3")
+        (results / table).symlink_to(f"iteration3/{table}")
+    shutil.move(results / "terminal-V.csv", results / "iteration3")
     assert slurm_ends(run, process, TIME_LIMIT) != 0
-    assert read(run).finished_passes == (1, 2)
-    assert summary_of(run, tmp_path)["last_finished_pass"]["number"] == 2
-    selection = inspect_run_trustworthiness(run.root).selection
-    assert selection.selected_source == "iteration2"
+    if linked:
+        (results / "terminal-V.csv").symlink_to("iteration3/terminal-V.csv")
+    last = 3 if linked else 2
+    assert read(run).finished_passes == (1, 2, 3)[:last]
+    summary = summary_of(run, tmp_path)
+    assert summary["last_finished_pass"]["number"] == last
+    report = inspect_run_trustworthiness(run.root)
+    assert report.selection.selected_pass_index == last - 1
+    if not declare:
+        return
+    # A pass that is not given does not decide the convergence, for the summary as for the report.
+    assert summary["convergence"]["verdict"] == report.convergence.verdict.state
+    assert summary["convergence"]["converged_at_pass"] == (3 if linked else None)
+    assert len(summary["convergence"]["passes"]) == 3
 
 
 @pytest.mark.parametrize("copied", [None, 0, 100, -1])

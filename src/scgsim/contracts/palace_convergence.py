@@ -30,7 +30,7 @@ import json
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 from functools import cached_property
 from pathlib import Path
@@ -797,6 +797,13 @@ class ConvergenceCheck:
         """The check of a run whose folder has no convergence plan."""
         return cls(None, (), ConvergenceVerdict("not_declared", passes_read=0))
 
+    def up_to(self, last: int) -> "ConvergenceCheck":
+        """The check, and its verdict, without the passes after pass ``last``."""
+        if self.plan is None:
+            return self
+        passes = tuple(item for item in self.passes if item.number <= last)
+        return replace(self, passes=passes, verdict=_verdict(self.plan, passes))
+
 
 def check_convergence(
     plan: ConvergencePlan,
@@ -1143,7 +1150,7 @@ def _measure_change(
     return 100.0 * change / abs(current)
 
 
-def _verdict(plan: ConvergencePlan, checks: list[PassCheck]) -> ConvergenceVerdict:
+def _verdict(plan: ConvergencePlan, checks: Sequence[PassCheck]) -> ConvergenceVerdict:
     """Converged at the first pass whose streak reaches ``minimum_converged_passes``; otherwise what fails last."""
     converged_at = next(
         (
@@ -1182,7 +1189,7 @@ def _verdict(plan: ConvergencePlan, checks: list[PassCheck]) -> ConvergenceVerdi
     )
 
 
-def _holding_since(checks: list[PassCheck], position: int, criterion: int) -> int:
+def _holding_since(checks: Sequence[PassCheck], position: int, criterion: int) -> int:
     """The first pass of the unbroken run of passes, ending at ``position``, at which ``criterion`` holds."""
     start = position
     while (

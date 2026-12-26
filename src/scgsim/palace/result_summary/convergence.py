@@ -19,6 +19,7 @@ from scgsim.contracts.palace_convergence import (
     ValueAtPass,
 )
 from scgsim.palace.results.convergence import SolverEnd, ended_at_pass_limit
+from scgsim.palace.results.finished_passes import FinishedPass
 from scgsim.palace.results.inspection_records import AmrPassSnapshot
 from scgsim.palace.results.recorded_passes import (
     RecordedPasses,
@@ -67,9 +68,12 @@ def summary_convergence(
     run: ResolvedRunData | UnfinishedRunData,
     returned: RecordedPasses | None,
     other_model: str | None,
+    last: FinishedPass | None,
 ) -> SummaryConvergence:
     """The declared convergence of ``run`` with its ``returned`` passes; without a declaration, their sizes only.
 
+    The verdict on a run that did not complete is on the passes up to the ``last`` one it finished, as in the trust
+    report; a pass that was cut off after it is only listed.
     ``other_model`` says why the passes may be of another model than the prepared one, None when they are not.  Such
     passes are counted, and nothing that was read in them is given.
     """
@@ -77,7 +81,7 @@ def summary_convergence(
     # Without a declared convergence there is nothing to check, whatever became of the run.
     check = ConvergenceCheck.not_declared() if plan is None else None
     if returned is not None and plan is not None and other_model is None:
-        check = returned.check
+        check = returned.check if last is None else last.run.convergence
     unchecked = other_model or _NO_RECEIPT
     why = NullReasons()
     convergence: SummaryConvergence = {

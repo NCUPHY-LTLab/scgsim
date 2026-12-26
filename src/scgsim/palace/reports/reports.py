@@ -454,6 +454,7 @@ class _FoundPasses:
             whole = _up_to_the_last_whole_one(root, run, passes)
             shown = whole or passes
             last = whole[-1].pass_number if whole and _failed(run) else None
+            check = check_passes(read_plan(root, run.handoff, run.problem), folder)
             return cls(
                 replace(
                     collected,
@@ -471,11 +472,7 @@ class _FoundPasses:
                 resolved.convergence
                 if resolved is not None
                 else check_in(
-                    root,
-                    check_passes(
-                        read_plan(root, run.handoff, run.problem), folder, last=last
-                    ),
-                    folder,
+                    root, check if last is None else check.up_to(last), folder
                 ),
                 receipt_bound=folder != root,
             )

@@ -28,6 +28,7 @@ def receipt_of_what_stayed(
     """The receipt of the files that are still what it records, also where Palace has moved them since.
 
     * The top level is left out when one of its files is another one now: the next solve writes there.
+    * A table that Palace had moved from there, and not yet left a link to, is recorded there when the link has come.
     * The pass that was there is recorded in its ``iteration<k>/`` too, when every file of it is there now, byte for
       byte.
     * The ``palace.json`` of an ``iteration<k>/`` is left out when the receipt has the first part of it only: Palace
@@ -42,15 +43,39 @@ def receipt_of_what_stayed(
         or not all(_names_a_file(entry) for entry in outputs)
     ):
         return receipt
+    linked = _linked_since(root, outputs)
+    replaced = {entry["path"] for entry in linked}
+    outputs = [*(entry for entry in outputs if entry["path"] not in replaced), *linked]
     top_level = [entry for entry in outputs if _folder(entry) == OUTPUT_DIR]
     left_out = [entry for entry in outputs if _was_half_copied(root, entry)]
     if not all(_is_as_recorded(root, entry) for entry in top_level):
         left_out.extend(top_level)
     kept = [entry for entry in outputs if entry not in left_out]
     moved = _moved_since(root, top_level, {entry["path"] for entry in kept})
-    if not left_out and not moved:
+    if not linked and not left_out and not moved:
         return receipt
     return {**receipt, "output_files": [*kept, *moved]}
+
+
+def _linked_since(root: Path, outputs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The records of the tables that were in an ``iteration<k>/`` only, as those of the links to them that are there now.
+
+    Palace moves a table and leaves a link in its place, and the receipt can be of the moment between the two.
+    """
+    present = {entry["path"] for entry in outputs if entry.get("present") is True}
+    linked: dict[str, dict[str, Any]] = {}
+    for entry in outputs:
+        path = PurePosixPath(entry["path"])
+        there = {**entry, "path": f"{OUTPUT_DIR}/{path.name}"}
+        if (
+            entry["path"] in present
+            and there["path"] not in present
+            and path.parent.parent == PurePosixPath(OUTPUT_DIR)
+            and iteration_number(path.parent.name) is not None
+            and _is_as_recorded(root, there)
+        ):
+            linked[there["path"]] = there
+    return list(linked.values())
 
 
 def _moved_since(

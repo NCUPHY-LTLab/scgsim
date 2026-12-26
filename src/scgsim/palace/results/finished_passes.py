@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from scgsim.contracts.palace_convergence import PassFolder
+from scgsim.contracts.palace_convergence import ConvergenceCheck, PassFolder
 from scgsim.contracts.palace_run_folder import OUTPUT_DIR, RETURNED_RECEIPT
 from scgsim.palace.results.convergence import (
     ReturnedConvergence,
@@ -40,7 +40,10 @@ from scgsim.refusal import Declared
 
 @dataclass(frozen=True)
 class FinishedPass:
-    """One finished pass: its number, whether its tables are at the top level, and the run read at that pass."""
+    """One finished pass: its number, whether its tables are at the top level, and the run read at that pass.
+
+    The ``convergence`` of ``run`` is checked on the passes up to the last one it finished.
+    """
 
     number: int
     at_top_level: bool
@@ -69,7 +72,7 @@ def read_finished_passes(run: UnfinishedRunData) -> tuple[FinishedPass, ...]:
     returned = read_recorded_passes(
         run.run_dir, prepared.problem, prepared.config, receipt, run.convergence_plan
     )
-    return tuple(_finished(run, receipt, returned, returned.folders))
+    return tuple(_finished_from_the_last(run, receipt, returned))[::-1]
 
 
 def last_finished_pass(
@@ -79,31 +82,35 @@ def last_finished_pass(
 
     That the ``receipt`` says that every input stayed as it was prepared is the caller's to check (``inputs_problem``).
     """
-    return next(_finished(run, receipt, returned, returned.folders[::-1]), None)
+    return next(_finished_from_the_last(run, receipt, returned), None)
 
 
-def _finished(
-    run: UnfinishedRunData,
-    receipt: dict[str, Any],
-    returned: RecordedPasses,
-    folders: tuple[PassFolder, ...],
+def _finished_from_the_last(
+    run: UnfinishedRunData, receipt: dict[str, Any], returned: RecordedPasses
 ) -> Iterator[FinishedPass]:
-    """Those of ``folders`` that hold a finished pass, each read when it is asked for."""
-    if not folders:
+    """The finished passes among the ``returned`` ones, the last one first, each read when it is asked for.
+
+    The convergence of each is checked on the passes up to the last finished one: a pass that was cut off after it can
+    have the table a criterion reads.
+    """
+    if not returned.folders:
         return
     prepared = run.prepared
     records = with_receipt(prepared, receipt)
     check_index_and_config(records, route=prepared.route, problem=prepared.problem)
-    for folder in folders:
-        finished = _finished_pass(run, records, returned, folder)
+    last: int | None = None
+    for folder in reversed(returned.folders):
+        check = returned.check.up_to(folder.number if last is None else last)
+        finished = _finished_pass(run, records, check, folder)
         if finished is not None:
+            last = finished.number if last is None else last
             yield finished
 
 
 def _finished_pass(
     run: UnfinishedRunData,
     records: PalaceProvenance,
-    returned: RecordedPasses,
+    check: ConvergenceCheck,
     folder: PassFolder,
 ) -> FinishedPass | None:
     """The pass in ``folder``, None when it was not finished: a table is missing, or not all of its rows are there."""
@@ -116,7 +123,7 @@ def _finished_pass(
     ):
         return None
     convergence = ReturnedConvergence(
-        check=returned.check,
+        check=check,
         decision=None,
         end=run.solver_end,
         result_folder=relative,

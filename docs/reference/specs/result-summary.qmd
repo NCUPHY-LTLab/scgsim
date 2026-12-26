@@ -278,6 +278,10 @@ changing by more than your criteria allow, or they had not held for enough
 passes; in a `not_declared` run nobody checked whether it was still changing
 ([what to keep with a number](../../guides/convergence-and-reports.qmd#interpret-for-scq-use)).
 
+The verdict on a failed run counts the passes up to the last one it
+[finished](#last-finished-pass). `passes` can have one more, which Palace was still
+writing or moving; it does not count, even when the criteria hold there.
+
 ### Why a run stopped {#stop-reasons}
 
 | `stop_reason` | What happened |

@@ -407,6 +407,9 @@ ending `job_terminated` or `runner_terminated` (`receipt_of_what_stayed`):
   included, with the same size and SHA-256, they count as recorded there. One table
   alone is no evidence, since it can be of the next solve; and until the last file has
   moved, the top level still has all of them through the links Palace leaves.
+- Palace moves a table and then leaves a link in its place. A receipt written between
+  the two has that table in `iteration<k>/` only. When the top level has the same file
+  by now, it counts as recorded there too.
 - Palace copies `palace.json` into that folder, and the receipt may have caught the
   copy half written. The record is left out when the file now has more after exactly
   the recorded part, and that part is no complete JSON or lacks only the line break at
@@ -433,7 +436,7 @@ other, since Palace writes to the top level again only after the last has moved.
 the copy that the readers make of the recorded files, such a pass stays at the top
 level, which has all of it through the links (`_put_back_a_pass_being_moved`). Between
 moving a table and leaving its link, two calls some ten microseconds apart, no folder
-has the whole pass. A run that ends right there gives the passes before it.
+has the whole pass. While the link is not there, the run gives the passes before it.
 
 The trust report finds the passes of a run with a receipt in a copy of what the
 receipt records (`folder_of_the_passes`), not in the folder, as the other readers
