@@ -628,6 +628,7 @@ def test_the_line_of_another_job_does_not_say_why_this_one_ended(tmp_path, betwe
     "after",
     [
         "\tJOB 7",
+        " JOB is ending",
         "done",
     ],
 )
@@ -647,12 +648,17 @@ def test_lines_that_were_cut_off_or_joined_give_no_wrong_reason(earlier, later):
     Then its own reason is told, or none: not the other's, and not that of an earlier line.
     """
     reasons = {TIME_LIMIT: "time_limit", CANCELLED: "cancelled"}
-    names_the_job = later.index("4242 ") + len("4242 ")
+    names_the_job = later.index("4242") + len("4242")
     looks_whole = f"{later[: later.index('T0') + len('T00:00:00')]} ***"
     of_another = _ANOTHER_JOB.partition("error: ")[2]
     for cut in range(len(later) + 1):
         of_job = later if cut >= names_the_job else earlier
-        for following in (_ANOTHER_JOB, of_another, "*** REASON: launcher ***"):
+        for following in (
+            _ANOTHER_JOB,
+            of_another,
+            "*** REASON: launcher ***",
+            "FAILED to flush ***",
+        ):
             for end in range(len(following) + 1):
                 line = f"{later[:cut]}{following[:end]}"
                 if cut < len(later) and line == looks_whole:
@@ -665,17 +671,35 @@ def test_lines_that_were_cut_off_or_joined_give_no_wrong_reason(earlier, later):
 
 
 @pytest.mark.parametrize(
-    "after",
+    ("words", "reason"),
     [
-        "STEPD TERMINATED ON node1 AT 2026-12-24T06:08:32 DUE TO JOB NOT ENDING WITH SIGNALS",
-        "ON node1 FAILED (non-zero exit code or other failure mode)",
-        "ON node1 UNCORRECTABLE MEMORY ERROR AT 2026-12-24T06:08:32",
+        ("CANCELLED AT {time}", "cancelled"),
+        ("CANCELLED AT {time} DUE to SIGNAL Terminated", "cancelled"),
+        ("CANCELLED AT {time} DUE to SIGNAL Killed", "cancelled"),
+        ("CANCELLED AT {time} DUE TO PREEMPTION", "cancelled"),
+        ("CANCELLED AT {time} DUE TO JOB REQUEUE", "cancelled"),
+        (
+            "CANCELLED AT {time} DUE TO NODE FAILURE, SEE SLURMCTLD LOG FOR DETAILS",
+            "cancelled",
+        ),
+        ("CANCELLED AT {time} DUE TO TIME LIMIT", "time_limit"),
+        ("CANCELLED AT {time} DUE TO TASK FAILURE", None),
+        ("FAILED (non-zero exit code or other failure mode)", None),
+        ("UNCORRECTABLE MEMORY ERROR AT {time}", None),
     ],
 )
-def test_what_slurm_says_of_the_job_after_it_ended_it_does_not_hide_why(after):
-    """slurmstepd writes one when the processes of the job did not end in time."""
-    log = f"{TIME_LIMIT}\nslurmstepd: error: *** JOB 4242 {after} ***\n".encode()
-    assert why_slurm_ended_job(log, "4242") == "time_limit"
+@pytest.mark.parametrize("did_not", ["ENDING WITH SIGNALS", "RUNNING"])
+def test_each_message_of_slurm_about_the_job(words, reason, did_not):
+    """As Slurm 18.08 to 25.05 word them; that its processes did not end in time can follow each."""
+    time, begin = "2026-12-24T06:08:32", "slurmstepd: error: *** JOB 4242"
+    message = f"{begin} ON node1 {words.format(time=time)} ***"
+    did_not_end = (
+        f"{begin} STEPD TERMINATED ON node1 AT {time} DUE TO JOB NOT {did_not} ***"
+    )
+    earlier = CANCELLED if reason == "time_limit" else TIME_LIMIT
+    for lines in ([earlier, message], [earlier, message, did_not_end]):
+        log = "\n".join([*lines, ""]).encode()
+        assert why_slurm_ended_job(log, "4242") == reason
 
 
 @pytest.mark.parametrize(
@@ -742,7 +766,8 @@ def test_a_rank_out_of_memory_is_found_beside_that_of_another_job(tmp_path):
         (f"{TIME_LIMIT.partition('DUE')[0]}{_ANOTHER_JOB}",),
         (f"{TIME_LIMIT.partition(' DUE')[0]}{_ANOTHER_JOB}",),
         (f"{TIME_LIMIT.partition(' DUE')[0]}{_ANOTHER_JOB.partition('error: ')[2]}",),
-        (f"{TIME_LIMIT} JOB is ending",),
+        (CANCELLED, f"{TIME_LIMIT.partition('CANCELLED')[0]}FAILED to flush"),
+        (f"{TIME_LIMIT.partition('TIME')[0]}FAILED ***",),
         (CANCELLED, TIME_LIMIT[: TIME_LIMIT.index("T0") + len("T00:")]),
     ],
 )

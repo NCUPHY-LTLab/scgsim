@@ -907,24 +907,29 @@ def last_written_pass(log: bytes) -> int | None:
     return int(written[-1]) if written else None
 
 
+# What slurmstepd writes to a job's log about the job, as Slurm 18.08 to 25.05 word it (``slurmstepd/req.c`` and
+# ``step_terminate_monitor.c``).  Of one start of a job it says once why it ends it, before it signals it; after that it
+# can only say that the processes of the job did not end in time.
+_SLURM_TIME = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"
 _ABOUT_JOB = re.compile(
-    r"\*\*\* JOB (?P<job>\d+) (?!STEPD |ON [^\s*]+ (?:FAILED|UNCORRECTABLE) )"
+    r"\*\*\* JOB (?P<job>\d+)(?!\d)"
+    rf"(?! STEPD TERMINATED ON \S+ AT {_SLURM_TIME} DUE TO JOB NOT (?:ENDING WITH SIGNALS|RUNNING) \*\*\*$)",
+    re.MULTILINE,
 )
-"""How the message begins that slurmstepd writes to a job's log when it ends the job, as far as it was written.
-
-The others about a job do not say why Slurm ended it, and one can follow: that its processes did not end in time.
-"""
-_ENDED = r"ON [^\s*]+ CANCELLED AT "
-"""What it says before it signals the job, at its time limit and for any other end."""
+"""How a message about a job begins, except the one that its processes did not end in time."""
+_ENDED = re.compile(r" ON [^\s*]+ CANCELLED AT ")
+"""What follows the number of a job that Slurm ends, for any reason."""
 _WHY = re.compile(
-    rf"{_ENDED}\d{{4}}-\d\d-\d\dT\d\d:\d\d:\d\d"
-    r"(?P<why>| DUE TO (?:TIME LIMIT|[A-SU-Z][A-Z ,]*)) \*\*\*(?!\*| (?:[A-Z\n]|\Z))"
+    rf"{_ENDED.pattern}{_SLURM_TIME}"
+    r"(?:(?P<time_limit> DUE TO TIME LIMIT)"
+    r"| DUE TO (?:PREEMPTION|JOB REQUEUE|NODE FAILURE, SEE SLURMCTLD LOG FOR DETAILS)"
+    r"| DUE to SIGNAL (?:Terminated|Killed)|(?= \*\*\*$)) \*\*\*",
+    re.MULTILINE,
 )
-"""That message to its end: with its reason, if it has one, and its closing stars.
+"""The whole message, with its reason; Slurm before 25.05 gives none for a job that is cancelled.
 
-One that was cut off can have lost its reason, so it gives none: not without the closing stars, nor with half of the
-time limit.  Stars open the next message when a space and a capital letter follow them, or the space and the cut, and
-more than three in a row are not the closing ones alone.
+In a log where lines were cut off or joined, other words can follow the time, and stars can be those of the next
+message.  So only the reasons that Slurm knows count, and stars without one have to end the line.
 """
 
 
@@ -941,16 +946,16 @@ def why_slurm_ended_job(
 ) -> Literal["time_limit", "cancelled"] | None:
     """What the ``log`` of a run says that Slurm ended its job ``job_id`` for; None when it does not say so.
 
-    The last message that Slurm ended the job counts, also when it was cut off after the job's number: the log of a run
-    of SCGSim 4.5 or earlier does not say where a job was started again.  When its reason cannot be told, that of an
-    earlier one is not given in its place.
+    The last message about the job counts, also when it was cut off after the job's number: the log of a run of SCGSim
+    4.5 or earlier does not say where a job was started again.  When its reason cannot be told, that of an earlier one
+    is not given in its place.
     """
     text = log_of_the_run(log)
     messages = _messages_about_job(text, job_id)
     reason = _WHY.match(text, messages[-1].end()) if messages else None
     if reason is None:
         return None
-    return "time_limit" if reason["why"] == " DUE TO TIME LIMIT" else "cancelled"
+    return "time_limit" if reason["time_limit"] else "cancelled"
 
 
 def slurm_ended_solve(log: bytes, job_id: object) -> bool:
@@ -965,9 +970,8 @@ def slurm_ended_solve(log: bytes, job_id: object) -> bool:
 
 def _slurm_end_of_job(text: str, job_id: object) -> re.Match[str] | None:
     """The first message in ``text`` that was written far enough to say that Slurm ended the job, None without one."""
-    ended = re.compile(_ENDED)
     messages = _messages_about_job(text, job_id)
-    return next((item for item in messages if ended.match(text, item.end())), None)
+    return next((item for item in messages if _ENDED.match(text, item.end())), None)
 
 
 def _messages_about_job(text: str, job_id: object) -> list[re.Match[str]]:

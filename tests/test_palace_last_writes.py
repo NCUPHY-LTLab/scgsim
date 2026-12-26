@@ -29,6 +29,7 @@ from palace_stop_support import (
     start_script,
 )
 from test_palace_unfinished_run import (
+    CANCELLED,
     TIME_LIMIT,
     ended_in_solve_3,
     read,
@@ -260,7 +261,7 @@ def test_a_run_is_complete_only_when_palace_had_ended_before_slurm_ended_the_job
     assert summary["convergence"]["stop_reason"] == "time_limit"
 
 
-@pytest.mark.parametrize("line", [TIME_LIMIT[:-9], f"{TIME_LIMIT} "])
+@pytest.mark.parametrize("line", [TIME_LIMIT[:-9], f"{CANCELLED} "])
 @pytest.mark.parametrize("exit_code", [0, 143])
 def test_a_line_without_its_reason_still_says_that_slurm_ended_the_job(
     tmp_path, line, exit_code
