@@ -481,8 +481,8 @@ def test_the_node_check_and_the_solve_start_the_same_launcher(
         {"partition": "debug\0"},
         {"open_mode": "append\0"},
         {"mem": None},
-        {"comment": Path("/scratch/run")},
-        {"comment": "/scratch/\udcff"},
+        {"chdir": Path("/scratch/run")},
+        {"chdir": "/scratch/\udcff"},
         {"launcher": "./bin/\ud800\udc00/srun"},
         {"launcher": Path("/opt/mpi/mpirun")},
         {"time": timedelta(hours=1)},
@@ -496,7 +496,6 @@ def test_the_node_check_and_the_solve_start_the_same_launcher(
         {"threads": 0},
         {"processes": "two"},
         {"launcher": "srun --mpi=pmix"},
-        {"chdir": "/scratch/run"},
     ],
 )
 def test_a_refused_resource_leaves_an_earlier_run_as_it_is(tmp_path, refused):
@@ -514,18 +513,6 @@ def test_a_refused_resource_leaves_an_earlier_run_as_it_is(tmp_path, refused):
         sim.prepare_handoff(**settings, resources={**SLURM, **refused})
     after = {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
     assert after == before
-
-
-def test_a_folder_for_the_job_is_refused_with_the_reason(tmp_path):
-    """It would move the log alone, and a run without its log is not a completed one."""
-    sim = electrostatic(tmp_path)
-    sim.write_config()
-    with pytest.raises(ValueError, match="resources.chdir: would move the log"):
-        sim.prepare_handoff(
-            profile="slurm-single-node",
-            executable="palace",
-            resources={**SLURM, "chdir": "/scratch/run"},
-        )
 
 
 def test_the_script_and_the_record_write_a_value_alike(tmp_path):

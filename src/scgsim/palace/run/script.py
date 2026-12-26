@@ -80,6 +80,8 @@ def render_script(
         ],
         mesh=mesh,
     )
+    if execution.profile != "direct-local":
+        lines.append(_JOB_OUTPUT_CHECK)
     # Before the setup commands, which may set another number.
     lines.append(f"export OMP_NUM_THREADS={execution.threads()}")
     lines.extend(_petsc_lines(execution.petsc_options))
@@ -263,6 +265,22 @@ def _compatibility_probe(config_schema: str, execution: ExecutionSettings) -> st
     )
 
 
+_JOB_LOG = solver_log("${SLURM_JOB_ID:-manual}")
+"""The solver log as the script names it."""
+
+
+_JOB_OUTPUT_CHECK = (
+    f'[[ /dev/stdout -ef "{_JOB_LOG}" ]] || {{ echo "the output of this job does not go into {_JOB_LOG} in '
+    "$SCGSIM_RUN_DIR, so Palace was not started: submit the script in that folder with sbatch, without --output, and "
+    'without --chdir to another folder" >&2; exit 2; }'
+)
+"""Stop a Slurm job whose output goes elsewhere, by an option of the user's own, before its solve costs anything.
+
+Only its log says that a run has completed.  A file of that name is not enough: it can be of an earlier job.  The check
+comes before the setup commands, which may send their own output elsewhere.
+"""
+
+
 _OPEN_RUN_LOCK = (
     "RUN_LOCK_DESCRIPTOR=-",
     "if ( exec {RUN_LOCK_DESCRIPTOR}</dev/null ) 2>/dev/null; then",
@@ -331,11 +349,7 @@ def _script_start_lines(
 
 
 def _run_lines(execution: ExecutionSettings, *, mesh: str) -> list[str]:
-    """Set the variables of the run, after the setup commands: a file they read may set one of the same name.
-
-    ``sbatch`` options of the user's own can send the output of a Slurm job elsewhere.  Without its log a run cannot be
-    told to have completed, so the script stops before the solve.
-    """
+    """Set the variables of the run, after the setup commands: a file they read may set one of the same name."""
     return [
         f'PALACE_CONFIG="{CONFIG}"',
         f'PALACE_MESH="{mesh}"',
@@ -343,19 +357,10 @@ def _run_lines(execution: ExecutionSettings, *, mesh: str) -> list[str]:
         f"PALACE_PROCESSES={execution.processes()}",
         f"PALACE_THREADS={execution.threads()}",
         f"PALACE_COMMAND_STYLE={shlex.quote(execution.command_style)}",
-        f'PALACE_LOG="{solver_log("${SLURM_JOB_ID:-manual}")}"',
+        f'PALACE_LOG="{_JOB_LOG}"',
         f'PALACE_RUNTIME_COMPATIBILITY="{RUNTIME_COMPATIBILITY}"',
         '[[ -f "$PALACE_CONFIG" ]] || { echo "missing $PALACE_CONFIG" >&2; exit 2; }',
         '[[ -f "$PALACE_MESH" ]] || { echo "missing $PALACE_MESH" >&2; exit 2; }',
-        *(
-            []
-            if execution.profile == "direct-local"
-            else [
-                '[[ -f "$PALACE_LOG" ]] || { echo "the output of this job does not go to $PALACE_LOG in '
-                "$SCGSIM_RUN_DIR, so Palace was not started: submit the script in that folder with sbatch, without "
-                '--chdir and --output" >&2; exit 2; }'
-            ]
-        ),
     ]
 
 

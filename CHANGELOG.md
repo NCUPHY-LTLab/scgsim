@@ -19,7 +19,7 @@ heading decides which number of the version rises:
 ## 5.0.0
 
 Your code, and the models, run folders and results of 4.x, keep working, except
-for two Slurm settings. A program that reads the result summary file has to change.
+for one Slurm setting. A program that reads the result summary file has to change.
 [Upgrade SCGSim](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/guides/upgrade.html#to-5-0-0)
 
 ### Breaking
@@ -41,13 +41,6 @@ for two Slurm settings. A program that reads the result summary file has to chan
   ended in 4.x, and the job with it, without a receipt. Leave it out: the script
   now writes the receipt when Slurm ends the job.
   [When a job reaches its time limit](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#ended-early)
-  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
-
-- Palace: `prepare_handoff` refuses `chdir` in `resources`, and a run script stops
-  before the solve when the output of its Slurm job does not go into the log in
-  the run folder, as with `sbatch --chdir=<another folder>`. In 4.x such a run
-  solved everything and was then `failed` for its missing log. Leave the option out.
-  [Execution profiles](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#palace-command-shapes)
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 
 ### Added
@@ -106,6 +99,12 @@ for two Slurm settings. A program that reads the result summary file has to chan
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - Palace: a folder that is run again no longer keeps the record of the fields an
   earlier run saved. A failed run could name it as its own.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a Slurm job whose output does not go into the log in the run folder, as
+  with `sbatch --output` or with `chdir` to another folder, stops with exit code 2
+  before the solve. It solved everything and was then `failed`, because its log was
+  missing.
+  [Execution profiles](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#palace-command-shapes)
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - Palace: a run stopped at convergence stays `complete` in its trust report when
   the folder of its last pass has a table that the receipt does not record. The

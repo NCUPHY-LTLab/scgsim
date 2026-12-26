@@ -199,14 +199,6 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
                     ).refusal(found_text(sorted(result)))
                 )
         _check_early_signal(result.get("signal"))
-        if "chdir" in result:
-            raise ValueError(
-                Declared("resources.chdir", WHERE_HANDOFF_CALL).refusal(
-                    "would move the log of the run out of its folder, where the script looks for it. Leave it out: "
-                    "the script works in the folder that you submit it from; "
-                    + found_text(result["chdir"])
-                )
-            )
     style = result.get("command_style", "binary")
     if style not in {"binary", "wrapper"}:
         raise ValueError(

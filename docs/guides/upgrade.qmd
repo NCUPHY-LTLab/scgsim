@@ -31,16 +31,11 @@ of every version.
 
 ## 5.0.0 {#to-5-0-0}
 
-Code written for 4.x runs unchanged, with two exceptions, and 5.0.0 reads the
-models, run folders and results you prepared or saved with 4.x. The exceptions are
-two settings in `resources` that are now refused. Leave them out:
-
-- a `signal` that has `B:`, such as `"B:TERM@60"`, because the run script now writes
-  its receipt when Slurm ends the job
-  ([why](../reference/specs/execution-profiles.qmd#ended-early));
-- `chdir`, because the script works in the folder that you submit it from. With
-  another folder there, the log was missing and the run never counted as completed
-  ([more](../reference/specs/execution-profiles.qmd#palace-command-shapes)).
+Code written for 4.x runs unchanged, with one exception, and 5.0.0 reads the
+models, run folders and results you prepared or saved with 4.x. The exception is
+`resources` with a `signal` that has `B:`, such as `"B:TERM@60"`, which is refused:
+leave it out, because the run script now writes its receipt when Slurm ends the job
+([why](../reference/specs/execution-profiles.qmd#ended-early)).
 
 If a script of your own starts Palace, let Palace's output through: a run is now
 completed only when its log holds the line that Palace writes

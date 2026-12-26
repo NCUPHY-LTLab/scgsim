@@ -316,6 +316,19 @@ def test_a_pass_that_the_receipt_has_in_two_folders_is_read(tmp_path, moved, dec
     assert es.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[2][0] * 1e-15)
 
 
+def test_a_pass_with_a_table_in_neither_place_is_left_out(tmp_path):
+    """Palace ended between moving a table and leaving its link: no folder has all of pass 3, and none is taken for it."""
+    run = _run_that_archives_pass_3(tmp_path)
+    process = _started_until_pass_3_is_whole(run)
+    _begin_to_move_pass_3(run, "terminal-C.csv")
+    (run.root / OUTPUT_DIR / "terminal-C.csv").unlink()
+    assert slurm_ends(run, process, TIME_LIMIT) != 0
+    assert read(run).finished_passes == (1, 2)
+    assert summary_of(run, tmp_path)["last_finished_pass"]["number"] == 2
+    selection = inspect_run_trustworthiness(run.root).selection
+    assert selection.selected_source == "iteration2"
+
+
 @pytest.mark.parametrize("copied", [None, 0, 100])
 @pytest.mark.parametrize("declare", [False, True])
 def test_a_pass_that_palace_moved_after_the_receipt_is_read_where_it_is_now(

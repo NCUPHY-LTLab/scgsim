@@ -100,10 +100,13 @@ the handoff ID. A value is text or a number and is written as you give it:
 `"comment": "'my run'"`. `launcher`, `command_style`, `threads` and
 `processes` are the script's own, and `output`, `error` and `open_mode` stay
 bound to the run's log. A `signal` with `B:` is refused
-([why](#ended-early)), and so is `chdir`: the script works in the folder you submit
-it from, so it would move only the log away. Do not give `sbatch` a `--chdir` or an
-`--output` of its own either. The script stops before the solve when the log is not
-in the run folder, because without it nothing shows that Palace had finished.
+([why](#ended-early)).
+
+Leave the log of the job in the run folder: only the log shows that Palace had
+finished. The script works in the folder you submit it from, so a `chdir` to another
+folder moves nothing but the log, as an `--output` that you give to `sbatch` does. The
+script then stops before the solve. With an `--error` of your own the run goes on, but
+Slurm writes there why it ended a job, so SCGSim cannot tell you.
 
 Submit the script with `sbatch`. `srun` is the launcher, so the Slurm profiles
 take the Palace binary and `command_style="binary"`; the wrapper is refused

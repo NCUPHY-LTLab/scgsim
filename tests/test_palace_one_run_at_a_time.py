@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import errno
 import os
-import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import tarfile
 import time
+from pathlib import Path
 
 import pytest
 from palace_stand_in_solver import alive, end_left_over, read_pids
@@ -58,22 +58,28 @@ def content_of(run) -> dict[str, tuple[int, bytes | None]]:
     }
 
 
-def run_once_more(run, before_it: str = ":") -> subprocess.CompletedProcess:
-    """Run the script as another Slurm job of the folder, after the shell command ``before_it``."""
-    (run.root / solver_log("4243")).touch()
-    return subprocess.run(
-        ["bash", "-c", f'{before_it}; exec bash "$0"', str(run.plan.script_path)],
-        env={
-            **os.environ,
-            "PATH": f"{run.python}{os.pathsep}{os.environ['PATH']}",
-            "SLURM_SUBMIT_DIR": str(run.root),
-            "SLURM_JOB_ID": "4243",
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
+def run_once_more(
+    run, before_it: str = ":", output: Path | None = None
+) -> subprocess.CompletedProcess:
+    """Run the script as another Slurm job of the folder, after the shell command ``before_it``.
+
+    What it writes goes into the log of the run folder, or into the file ``output``, and its errors to the caller.
+    """
+    with (output or run.root / solver_log("4243")).open("ab") as written:
+        return subprocess.run(
+            ["bash", "-c", f'{before_it}; exec bash "$0"', str(run.plan.script_path)],
+            env={
+                **os.environ,
+                "PATH": f"{run.python}{os.pathsep}{os.environ['PATH']}",
+                "SLURM_SUBMIT_DIR": str(run.root),
+                "SLURM_JOB_ID": "4243",
+            },
+            stdout=written,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+            timeout=60,
+        )
 
 
 def wait_for_the_second_solve(run, timeout_s: float = 20.0) -> None:
@@ -128,19 +134,39 @@ def test_a_second_run_of_the_folder_is_refused_until_the_first_is_gone(
         kill(run, again)
 
 
-def test_a_job_whose_output_goes_elsewhere_starts_no_palace(tmp_path):
-    """``sbatch --chdir`` puts the log elsewhere, and without it nobody could tell that Palace solved everything."""
+@pytest.mark.parametrize("stale_log", [False, True])
+def test_a_job_whose_output_goes_elsewhere_starts_no_palace(tmp_path, stale_log):
+    """``sbatch --chdir`` puts the log elsewhere, and one of an earlier job would be read in its place."""
     run = prepared_run(tmp_path, profile="slurm-single-node", node_check=False)
-    results = run.root / OUTPUT_DIR
-    results.mkdir(parents=True, exist_ok=True)
-    (results / "terminal-C.csv").write_text("of the run before")
+    table = run.root / OUTPUT_DIR / "terminal-C.csv"
+    table.parent.mkdir(parents=True, exist_ok=True)
+    table.write_text("of the run before")
+    log = run.root / solver_log("4243")
+    if stale_log:
+        log.write_text("of the run before")
     before = content_of(run)
-    done = run_once_more(run, f"rm {shlex.quote(str(run.root / solver_log('4243')))}")
+    done = run_once_more(run, output=tmp_path / "elsewhere.log")
     assert done.returncode == 2
-    assert "does not go to logs/palace-4243.log" in done.stderr
-    assert "without --chdir and --output" in done.stderr
+    assert "does not go into logs/palace-4243.log" in done.stderr
     assert content_of(run) == before
+    assert log.exists() is stale_log
     assert not run.pids_path.exists()
+
+
+def test_the_folder_of_the_run_may_be_given_to_slurm(tmp_path):
+    """The log is then where the script looks for it, as without the option."""
+    run = prepared_run(tmp_path)
+    plan = run.sim.prepare_handoff(
+        profile="slurm-single-node",
+        executable="palace",
+        resources={
+            "nodes": 1,
+            "ntasks": 1,
+            "cpus_per_task": 1,
+            "chdir": str(run.root),
+        },
+    )
+    assert f"#SBATCH --chdir={run.root}\n" in plan.script_path.read_text("utf-8")
 
 
 def test_a_run_is_refused_while_the_solver_of_a_killed_one_is_still_ending(tmp_path):

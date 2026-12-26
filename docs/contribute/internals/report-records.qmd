@@ -421,7 +421,9 @@ A run can also end while Palace moves a pass. The receipt then has in
 `iteration<k>/` a part of the files that it has at the top level, the same ones and no
 other, since Palace writes to the top level again only after the last has moved. In
 the copy that the readers make of the recorded files, such a pass stays at the top
-level, which has all of it through the links (`_put_back_a_pass_being_moved`).
+level, which has all of it through the links (`_put_back_a_pass_being_moved`). Between
+moving a table and leaving its link, two calls some ten microseconds apart, no folder
+has the whole pass. A run that ends right there gives the passes before it.
 
 The trust report finds the passes of a run with a receipt in a copy of what the
 receipt records (`folder_of_the_passes`), not in the folder, as the other readers
