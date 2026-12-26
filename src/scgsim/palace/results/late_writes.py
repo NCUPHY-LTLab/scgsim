@@ -31,8 +31,6 @@ def receipt_of_what_stayed(
     * The top level is left out when one of its files is another one now: the next solve writes there.  The adapted mesh
       that Palace saves there is left out alone: Palace writes the next one before that solve.
     * A file that Palace had moved from there, and not yet left a link to, is recorded there when the link has come.
-    * An adapted mesh that was still there, and not yet in the ``iteration<k>/`` of its pass, is recorded in that folder
-      when it has come.
     * The pass that was there is recorded in its ``iteration<k>/`` too, when every file of it is there now, byte for
       byte.
     * The ``palace.json`` of an ``iteration<k>/`` is left out when the receipt has the first part of it only: Palace
@@ -47,9 +45,9 @@ def receipt_of_what_stayed(
         or not all(_names_a_file(entry) for entry in outputs)
     ):
         return receipt
-    came = [*_linked_since(root, outputs), *_mesh_moved_since(root, outputs)]
-    replaced = {entry["path"] for entry in came}
-    outputs = [*(entry for entry in outputs if entry["path"] not in replaced), *came]
+    linked = _linked_since(root, outputs)
+    replaced = {entry["path"] for entry in linked}
+    outputs = [*(entry for entry in outputs if entry["path"] not in replaced), *linked]
     top_level = [entry for entry in outputs if _folder(entry) == OUTPUT_DIR]
     left_out = [entry for entry in outputs if _was_half_copied(root, entry)]
     changed = [entry for entry in top_level if not _is_as_recorded(root, entry)]
@@ -58,7 +56,7 @@ def receipt_of_what_stayed(
     )
     kept = [entry for entry in outputs if entry not in left_out]
     moved = _moved_since(root, top_level, {entry["path"] for entry in kept})
-    if not came and not left_out and not moved:
+    if not linked and not left_out and not moved:
         return receipt
     return {**receipt, "output_files": [*kept, *moved]}
 
@@ -83,32 +81,6 @@ def _linked_since(root: Path, outputs: list[dict[str, Any]]) -> list[dict[str, A
         ):
             linked.append(there)
     return linked
-
-
-def _mesh_moved_since(
-    root: Path, outputs: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """The record of the adapted mesh at the top level as that of the ``iteration<k>/`` that Palace has moved it into.
-
-    The ``palace.json`` of a pass says that Palace saved its mesh.  So the receipt that found it in that folder before
-    the mesh was there says that the mesh is missing.
-    """
-    meshes = [entry for entry in outputs if _is_adapted_mesh(entry)]
-    moved: list[dict[str, Any]] = []
-    for mesh in meshes:
-        if _folder(mesh) != OUTPUT_DIR or mesh.get("present") is not True:
-            continue
-        for missing in meshes:
-            there = {**mesh, "path": missing["path"]}
-            if (
-                missing.get("present") is False
-                and _pass_of(missing["path"]) is not None
-                and PurePosixPath(missing["path"]).name
-                == PurePosixPath(mesh["path"]).name
-                and _is_as_recorded(root, there)
-            ):
-                moved.append(there)
-    return moved
 
 
 def _is_adapted_mesh(entry: dict[str, Any]) -> bool:

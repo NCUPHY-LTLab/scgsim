@@ -414,10 +414,9 @@ ending `job_terminated` or `runner_terminated` (`receipt_of_what_stayed`):
 - With `SaveAdaptMesh`, Palace also saves the adapted mesh at the top level, moves it
   with the tables, and writes the next one there before the next solve. No table
   depends on it, so a mesh there that is no longer as recorded is left out alone. The
-  `palace.json` in `iteration<k>/` declares the mesh, so a receipt that has this file
-  before the mesh was moved says that the mesh is missing there. When the mesh is
-  there now and is the one recorded at the top level, it counts as recorded in the
-  folder (`_mesh_moved_since`). Any other mesh there is refused.
+  `palace.json` in `iteration<k>/` declares the mesh, also before it has been moved
+  there. The receipt of a run that was told to end does not record that it is
+  missing, since Palace can still move it.
 - Palace copies `palace.json` into that folder, and the receipt may have caught the
   copy half written. The record is left out when the file now has more after exactly
   the recorded part, and that part is no complete JSON or lacks only the line break at

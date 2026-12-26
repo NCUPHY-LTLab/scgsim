@@ -46,11 +46,12 @@ def _ended_while_the_mesh_waits(tmp_path: Path, *, declare: bool) -> SimpleNames
     run = run_that_archives_pass_3(tmp_path, declare=declare, save_adapt_mesh=True)
     process = started_until_pass_3_is_whole(run)
     results = run.root / OUTPUT_DIR
-    (results / MESH).write_bytes(b"the mesh of pass 3")
-    rewrite_json(
-        results / "palace.json",
-        lambda metadata: metadata.update(SavedAdaptedMesh={"Dimension": 3}),
-    )
+    for folder, number in ((results / "iteration2", 2), (results, 3)):
+        (folder / MESH).write_bytes(f"the mesh of pass {number}".encode())
+        rewrite_json(
+            folder / "palace.json",
+            lambda metadata: metadata.update(SavedAdaptedMesh={"Dimension": 3}),
+        )
     (results / "iteration3").mkdir()
     (results / "iteration3/palace.json").write_bytes(
         (results / "palace.json").read_bytes()
@@ -59,9 +60,13 @@ def _ended_while_the_mesh_waits(tmp_path: Path, *, declare: bool) -> SimpleNames
     recorded = {
         entry["path"]: entry["present"]
         for entry in read_json(run.root / RETURNED_RECEIPT)["output_files"]
+        if entry["path"].endswith(MESH)
     }
-    assert recorded[f"{OUTPUT_DIR}/{MESH}"] is True
-    assert recorded[f"{OUTPUT_DIR}/iteration3/{MESH}"] is False
+    # That the other folder has no mesh yet is not recorded: Palace can still move it there.
+    assert recorded == {
+        f"{OUTPUT_DIR}/iteration2/{MESH}": True,
+        f"{OUTPUT_DIR}/{MESH}": True,
+    }
     return run
 
 
@@ -91,7 +96,7 @@ AFTER_THE_RECEIPT = {
 def test_a_mesh_that_palace_moves_after_the_receipt_costs_no_pass(
     tmp_path, moved, declare
 ):
-    """The receipt says that the folder of pass 3 has no mesh yet, and every table of the pass is in one place."""
+    """The mesh was not in the folder of pass 3 yet, and every table of the pass is in one place."""
     run = _ended_while_the_mesh_waits(tmp_path, declare=declare)
     AFTER_THE_RECEIPT[moved](run.root / OUTPUT_DIR)
     assert read(run).finished_passes == (1, 2, 3)
@@ -100,16 +105,15 @@ def test_a_mesh_that_palace_moves_after_the_receipt_costs_no_pass(
     assert (selection.selected_pass_index, selection.integrity) == (2, "receipt_bound")
 
 
-def test_a_mesh_that_is_not_the_recorded_one_is_refused(tmp_path):
-    """The mesh that came into the folder of pass 3 is not the one that the receipt has at the top level."""
+def test_a_recorded_mesh_that_changed_is_refused(tmp_path):
+    """The mesh of pass 2 was in its folder when the receipt was written, and is another one now."""
     run = _ended_while_the_mesh_waits(tmp_path, declare=False)
-    results = run.root / OUTPUT_DIR
-    (results / "iteration3" / MESH).write_bytes(b"the mesh of another run")
-    refusal = f"missing output now exists: {OUTPUT_DIR}/iteration3/{MESH}"
+    changed = f"{OUTPUT_DIR}/iteration2/{MESH}"
+    (run.root / changed).write_bytes(b"the mesh of another run")
     for reader in (
         read,
         lambda run: summary_of(run, tmp_path),
         lambda run: inspect_run_trustworthiness(run.root),
     ):
-        with pytest.raises(ValueError, match=refusal):
+        with pytest.raises(ValueError, match=changed):
             reader(run)

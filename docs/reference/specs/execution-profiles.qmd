@@ -233,11 +233,9 @@ before it is written. The passes that Palace had finished by then are not lost:
 - Palace may have moved a finished pass from the top level into such a folder after
   the receipt was written. SCGSim reads it there when all its files are there, with
   the size and the SHA-256 that the receipt records.
-- With `save_adapt_mesh=True`, Palace moves the mesh it saved for a pass too. The
-  receipt may say that this mesh is not in the pass's folder yet. It may be there
-  now, when it is the mesh that the receipt records at the top level. The mesh at
-  the top level may have changed or be gone, since Palace writes that of the next
-  pass there. No result table depends on it, so you can still read the passes.
+- With `save_adapt_mesh=True`, Palace moves the mesh it saved for a pass too, and
+  writes that of the next pass at the top level. So the mesh there may have changed
+  or be gone. No result table depends on it, and you can still read the passes.
 - The receipt may have recorded a pass's `palace.json` while Palace was copying it
   into that folder. The file may then have become longer: it has to begin with
   exactly the bytes that were recorded, and those have to be an incomplete JSON file,

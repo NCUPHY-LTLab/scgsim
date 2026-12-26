@@ -834,7 +834,8 @@ def _output_paths(
     left no solve of its own at the top level (links into its last pass, or a solve under way): those tables
     are recorded when present, and for a stop at convergence the tables of the last pass recorded are
     required instead.  The problem's optional tables, which only some Palace builds write, are recorded where
-    they are present and never required.  A config that saves fields requires the field manifest, which stands
+    they are present and never required.  So are the adapted meshes when Palace was told to end: it can still move
+    one into the folder of its pass, where a record that it is missing would then be wrong.  A config that saves fields requires the field manifest, which stands
     for the field files: they are recorded there, not here, and not at all for a run cut short (``_records_fields``).
     """
     families = _written_families(handoff.problem, config)
@@ -867,7 +868,11 @@ def _output_paths(
         *node_check_outputs(handoff.metadata),
     ]
     if collects_adapted_meshes(handoff.metadata.get("palace_identity")):
-        paths.extend(adapted_mesh_output_paths(request.root, config))
+        paths.extend(
+            path
+            for path in adapted_mesh_output_paths(request.root, config)
+            if not ended.told_to_end or confined_path(request.root, path).is_file()
+        )
     return list(dict.fromkeys(paths))
 
 
