@@ -8,11 +8,12 @@ It does what Palace 0.18.1 was recorded doing in the stop experiments of issue 2
 * after solve k, when another pass follows, it prints ``Adaptive mesh refinement (AMR) iteration k:``,
   makes ``iteration<k>/``, moves the tables into it, writes ``iteration<k>/palace.json``, leaves a link to
   each table at the top level and rewrites the top-level ``palace.json`` for the next mesh;
-* then it pauses for "refinement" and prints ``Proceeding with solve/estimate iteration k+1...``;
+* then it pauses for "refinement", prints the table of the next mesh, as it does before the first solve, and
+  ``Proceeding with solve/estimate iteration k+1...``;
 * as a solve starts it prints the pass's ``log`` text, if its schedule gives one: a Driven sweep's adaptive
   sampling, which Palace prints during the solve;
 * with ``SaveAdaptIterations`` false in the run's ``config.json`` it makes no such folder, and each solve writes over
-  the tables of the one before;
+  the tables of the one before, after it has written the counts of its own mesh into ``palace.json``;
 * the last solve stays at the top level, and it prints ``Completed N iterations of adaptive mesh refinement`` and, after
   ``last_writes_s``, the tables of time and memory with the empty line that ends them;
 * a pass whose tables folder has a ``paraview`` folder writes it with the tables, and it moves into
@@ -64,6 +65,14 @@ RANK = "import os, signal, time\n" + (
 ) + "launcher = os.getppid()\nwhile os.getppid() == launcher:\n    time.sleep(0.05)\ntime.sleep(0.3)\n"
 
 
+MESH = '''
+Parallel Mesh Stats:
+
+                minimum     average     maximum       total
+ vertices  {0:>12}{0:>12}{0:>12}{0:>12}
+ elements  {0:>12}{0:>12}{0:>12}{0:>12}
+ neighbors {1:>12}{1:>12}{1:>12}
+'''
 LAST_LINES = ''' Indicator norm = 2.000e-02, global unknowns = 1000
 
 Estimated peak per-rank memory usage is: Min. 1.0G, Max. 1.0G, Avg. 1.0G, Total 1.0G
@@ -129,13 +138,23 @@ def main(arguments):
     refinement = json.loads(Path("config.json").read_text())["Model"].get("Refinement", {})
     keeps_passes = refinement.get("SaveAdaptIterations", True)
     for number, entry in enumerate(passes, start=1):
+        mesh = json.loads(Path(entry["tables"], "palace.json").read_text())["Problem"]
+        print(MESH.format(mesh.get("MeshElements", 0), 0), flush=True)
         if number > 1:
+            # A test waits for this line and then ends the solver: that finds the counts of the new mesh written.
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
             print(f"Proceeding with solve/estimate iteration {number}...", flush=True)
             if SCHEDULE["problem"] == "Eigenmode":
                 for name in ("eig.csv", "port-EPR.csv"):
                     header = (results / name).read_text().splitlines()[0]
                     (results / name).unlink()
                     (results / name).write_text(header + "\n")
+            if not keeps_passes:
+                record = json.loads((results / "palace.json").read_text())
+                counts = ("MeshElements", "DegreesOfFreedom")
+                record["Problem"].update({name: mesh[name] for name in counts})
+                (results / "palace.json").write_text(json.dumps(record))
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
         # What Palace prints during the solve, a Driven sweep's adaptive sampling say, before the solve ends.
         print(entry.get("log", ""), end="", flush=True)
         pause(entry["solve_s"])
@@ -165,6 +184,7 @@ def main(arguments):
         if fails and (not keeps_passes or number == len(passes)):
             break
         if not keeps_passes:
+            pause(entry["refine_s"])
             continue
         # A test waits for iteration<k>/palace.json and then ends the solver: that finds the whole pass archived.
         signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})

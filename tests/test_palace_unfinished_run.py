@@ -579,10 +579,10 @@ def test_a_killed_job_leaves_what_it_left_before(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("keeps_passes", "read_back"), [(None, (1, 2, 3)), (False, ())]
+    ("keeps_passes", "read_back"), [(None, (1, 2, 3)), (False, (3,))]
 )
 def test_the_passes_of_a_palace_that_fails_are_read(tmp_path, keeps_passes, read_back):
-    """Palace exits 2 after pass 3, which is in a folder of its own when Palace keeps the passes."""
+    """Palace exits 2 after pass 3, which is in a folder of its own when Palace keeps the passes, and else the only one."""
     run = slurm_run(
         tmp_path, fail_after=3, refine_s=None, save_adapt_iterations=keeps_passes
     )
@@ -590,10 +590,9 @@ def test_the_passes_of_a_palace_that_fails_are_read(tmp_path, keeps_passes, read
     unfinished = read(run)
     assert unfinished.finished_passes == read_back
     assert unfinished.stopped_by == "solver_error"
-    if read_back:
-        es = unfinished.electrostatic_result(palace_iteration=3)
-        assert es.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[2][0] * 1e-15)
-        assert_last_finished(summary_of(run, tmp_path), 3, "solver_error")
+    es = unfinished.electrostatic_result(palace_iteration=3)
+    assert es.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[2][0] * 1e-15)
+    assert_last_finished(summary_of(run, tmp_path), 3, "solver_error")
 
 
 @pytest.mark.parametrize("lost", [None, "Completed"])
@@ -664,7 +663,7 @@ def test_a_launcher_that_exits_0_is_not_believed_when_the_log_is_lost_too(
 
 
 def test_without_the_earlier_passes_there_is_nothing_to_read(tmp_path):
-    """With ``save_adapt_iterations=False`` Palace writes each solve over the one before, so none is known whole."""
+    """With ``save_adapt_iterations=False`` Palace writes each solve over the one before, and it had begun the next."""
     run = slurm_run(tmp_path, refine_s=None, save_adapt_iterations=False)
     ended_in_solve_3(run, tmp_path, alone=False)
     assert read(run).finished_passes == ()

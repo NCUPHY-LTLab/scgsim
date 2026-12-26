@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import gc
 import json
+import os
 import shutil
+import signal
 import sys
 import time
 import weakref
@@ -21,6 +23,7 @@ from palace_result_summary_support import summary_of
 from palace_stop_support import (
     LONG_S,
     SETTLES_AT_4,
+    finish_script,
     log_name,
     prepared_run,
     rewrite_json,
@@ -59,6 +62,8 @@ STEP_ABORTED = (
     "srun: Job step aborted: Waiting up to 32 seconds for job step to finish."
 )
 """What ``srun`` prints when Slurm ends its job."""
+_STEP_ENDED = TIME_LIMIT.partition("error: ")[2].replace("JOB 4242", "STEP 4242.0")
+"""What slurmstepd says of the step on each node, through the launcher and so with the label of a rank of that node."""
 
 
 def _seconds(run: SimpleNamespace) -> float:
@@ -135,8 +140,8 @@ def test_the_folder_that_an_earlier_run_left_for_a_pass_does_not_tell_that_it_wa
 
 
 def test_a_run_that_keeps_no_earlier_pass_has_none_moved_after_the_receipt(tmp_path):
-    """The tables of pass 3 are beside the ``palace.json`` of pass 2, which the log says was written, and so they are in
-    an ``iteration2/`` that the run did not make.
+    """Solve 3 has begun, and ``palace.json`` still has the number of pass 2, which the log says was written.  The same
+    files are in an ``iteration2/`` that the run did not make.
     """
     run = slurm_run(tmp_path, refine_s=None, save_adapt_iterations=False)
     ended_in_solve_3(run, tmp_path, alone=False)
@@ -149,6 +154,59 @@ def test_a_run_that_keeps_no_earlier_pass_has_none_moved_after_the_receipt(tmp_p
     assert read(run).finished_passes == ()
     assert summary_of(run, tmp_path)["last_finished_pass"] is None
     assert inspect_run_trustworthiness(run.root).selection.selected_pass_index is None
+
+
+@pytest.mark.parametrize(
+    ("solve_3_wrote", "receipt_first"),
+    [((), False), (("mesh",), False), (("mesh", "tables"), False), (("mesh",), True)],
+)
+def test_a_pass_is_there_until_the_next_solve_writes_over_it(
+    tmp_path, solve_3_wrote, receipt_first
+):
+    """The run keeps no earlier pass, and is ended after pass 2 while Palace refines the mesh.
+
+    The first that the next solve writes are the counts of its mesh, in ``palace.json``, which still has the number of
+    pass 2.  It can do so before the receipt, when the log has not got further yet, or after it.
+    """
+    run = slurm_run(tmp_path, save_adapt_iterations=False)
+    process = start_script(run)
+    _wait_for_line(run, "(AMR) iteration 2:")
+    results, solve_3 = run.root / OUTPUT_DIR, tmp_path / "solve/pass3"
+
+    def write() -> None:
+        if "mesh" in solve_3_wrote:
+            counts = read_json(solve_3 / "palace.json")["Problem"]
+            counts.pop("Iteration", None)
+            rewrite_json(
+                results / "palace.json", lambda now: now["Problem"].update(counts)
+            )
+        if "tables" in solve_3_wrote:
+            for table in solve_3.glob("*.csv"):
+                shutil.copy(table, results)
+
+    if not receipt_first:
+        write()
+    with (run.root / log_name(run)).open("a", encoding="utf-8") as log:
+        log.write(f"{TIME_LIMIT}\n")
+    os.killpg(process.pid, signal.SIGTERM)
+    assert finish_script(run, process) != 0
+    if receipt_first:
+        write()
+    unfinished = read(run)
+    assert read_json(results / "palace.json")["Problem"]["Iteration"] == 2
+    assert unfinished.stopped_by == "time_limit"
+    summary = summary_of(run, tmp_path)
+    selected = inspect_run_trustworthiness(run.root).selection.selected_pass_index
+    if solve_3_wrote:
+        assert unfinished.finished_passes == ()
+        assert summary["last_finished_pass"] is None
+        assert selected is None
+        return
+    assert unfinished.finished_passes == (2,)
+    matrix = unfinished.electrostatic_result(palace_iteration=2).capacitance
+    assert matrix["pad", "pad"] == pytest.approx(SETTLES_AT_4[1][0] * 1e-15)
+    assert summary["last_finished_pass"]["number"] == 2
+    assert (selected, _seconds(run)) == (1, 4.0)
 
 
 @pytest.mark.parametrize("wrote_everything", [False, True])
@@ -312,6 +370,9 @@ def test_a_message_before_the_only_closing_line_is_no_label(tmp_path, label, end
         ("0: ", "srun: error: node1: task 0: Terminated"),
         ("", "PRTE: Forwarding signal 18 to job"),
         ("[1,0]<stdout>:", "mpirun: Forwarding signal 18 to job"),
+        ("0: ", f"1: slurmstepd-node2: error: {_STEP_ENDED}"),
+        (" 0: ", f"12: slurmstepd: error: {_STEP_ENDED}"),
+        ("[1,0]<stdout>:", f"[1,8]<stderr>:slurmstepd: error: {_STEP_ENDED}"),
     ],
 )
 @pytest.mark.parametrize("written", [False, True])
@@ -321,8 +382,8 @@ def test_slurm_can_write_between_the_last_table_and_the_end_of_palace(
 ):
     """Slurm ends the job after the row ``Total`` of the last table, and Palace had ``written`` its last file or not.
 
-    The launcher then has a ``message`` of its own, and puts ``label`` before each line of a rank.  That line can be
-    ``joined`` with the message.
+    The launcher then has a ``message`` of its own, or passes one on that Slurm wrote on another node, and puts ``label``
+    before each line of the rank that Palace prints from.  That line can be ``joined`` with the message.
     """
     run = _finished_run(tmp_path)
     log = run.root / log_name(run)

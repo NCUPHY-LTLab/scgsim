@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -9,11 +10,13 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
 
 from scgsim.contracts.palace_run_folder import (
+    NATIVE_METADATA,
     NO_SLURM_JOB,
     NODE_CHECK_RECORD,
     RUNTIME_COMPATIBILITY,
     TOLD_TO_END,
     ExecutionStage,
+    WrittenPass,
     confined_path,
     last_written_pass,
     log_of_the_run,
@@ -406,8 +409,8 @@ class PalaceProgress:
     """How far Palace had come, as the log that the receipt binds says.
 
     ``finished`` says that it had solved every pass and written its last file.  ``written_pass`` is the last pass it had
-    written whole before it refined the mesh again.  It is None when the run kept no earlier pass, since the next
-    solve then writes over that one.
+    written whole before it refined the mesh again.  In a run that keeps no earlier pass the next solve writes over that
+    one, so it is None there once that solve has written anything.
     """
 
     finished: bool = False
@@ -422,7 +425,7 @@ def palace_progress(
 ) -> PalaceProgress:
     """How far the Palace of the run in ``root`` had come; without a log in the ``receipt`` nothing says it.
 
-    Palace's closing line is enough for ``finished`` when Palace ended by itself with exit code 0.  Whether the run kept
+    Palace's closing line is enough for ``finished`` when Palace ended by itself with exit code 0.  Whether the run keeps
     its earlier passes, the ``config`` says.
     """
     log = None if receipt is None else _receipt_bound_log(root, receipt, receipt_paths)
@@ -434,10 +437,31 @@ def palace_progress(
     keeps_passes = config is not None and config.get("Model", {}).get(
         "Refinement", {}
     ).get("SaveAdaptIterations", True)
+    written = last_written_pass(log)
+    if written and not keeps_passes and not _has_the_mesh_of(root, receipt, written):
+        written = None
     return PalaceProgress(
         finished=palace_wrote_everything(log) or (ended_well and palace_finished(log)),
-        written_pass=last_written_pass(log) if keeps_passes else None,
+        written_pass=written.number if written else None,
     )
+
+
+def _has_the_mesh_of(root: Path, receipt: dict[str, Any], written: WrittenPass) -> bool:
+    """Whether the ``palace.json`` that the ``receipt`` records at the top level is still that of the pass ``written``.
+
+    A solve of Palace 0.18.1 writes how many elements its mesh has into that file before it writes a table, and refining
+    a mesh always adds elements.  The recorder reads the files after the log, all as they were at one moment.  So with
+    the elements that the log gives the pass there, no table is of the next solve.
+    """
+    try:
+        recorded = extract_hash_map(
+            receipt["output_files"], require_optional_values=True
+        )
+        content = recorded_bytes(root, NATIVE_METADATA, recorded[NATIVE_METADATA])
+        metadata = json.loads(content)
+        return metadata["Problem"]["MeshElements"] == written.mesh_elements
+    except (FileNotFoundError, KeyError, TypeError, ValueError):
+        return False
 
 
 def log_says_finished(
@@ -605,14 +629,14 @@ def _slurm_oom_evidence(
     receipt: dict[str, Any],
     receipt_paths: frozenset[str],
 ) -> dict[str, Any] | None:
-    """Find Slurm's out-of-memory message only in receipt-bound log files, and none that names another job."""
+    """Slurm's out-of-memory message in the log that the receipt binds, if it names the job that the receipt names."""
     job = receipt.get("job_identity")
-    job_id = str(job.get("job_id")) if isinstance(job, dict) else ""
+    job_id = job.get("job_id") if isinstance(job, dict) else None
     log = _receipt_bound_log(root, receipt, receipt_paths)
     if log is None:
         return None
     for event in _OUT_OF_MEMORY.finditer(log_of_the_run(log)):
-        if event["job"] == job_id or not job_id.isdigit():
+        if event["job"] == job_id:
             return _log_evidence(receipt, "slurm_out_of_memory")
     return None
 

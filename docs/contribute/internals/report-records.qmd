@@ -455,8 +455,11 @@ this pass and the time of the pass before. After the last of them Palace makes
 
 The recorder reads the log before the files, so when that line is there for the number
 at the top level, the recorded pass is complete (`last_written_pass`). It does not count
-when the run kept no earlier pass, or when the receipt has files in the folder of that
-pass: the next solve can then have written over the tables. A folder that the receipt
+when the receipt has files in the folder of that pass: the next solve can then have
+written over the tables. In a run that keeps no earlier pass there is no such folder. There
+the mesh tells: a solve writes the number of its elements into `palace.json` before it
+writes a table, and Palace prints it before each solve. So the pass counts while
+`palace.json` still has the elements that the log gives it (`palace_progress`). A folder that the receipt
 does not record says nothing, whatever is in it: it can be of an earlier run of the same
 handoff that the files were copied back over (`_is_written_and_not_moved`). So a pass is
 left out when the receipt caught the moment between its last write and that line, a few
@@ -525,7 +528,10 @@ before Slurm's line, is told from the log as it is, with nothing taken out.
 A launcher can put something before each line, as `srun --label` puts the rank. Palace
 starts the two lines of the table, those that begin a pass, and the titles of its time and
 memory tables in the first column. So what stands before them is that label, unless it is
-one of the messages above, and `palace_output` takes it off every line.
+one of the messages above, and `palace_output` takes it off every line. A message of
+Slurm can come through another rank, one on each node of the job. It is taken out with
+the label of that rank, which differs in its number and, with Open MPI, in the name of
+the stream.
 
 The convergence runner does not read the log, which its own output goes
 to. It looks at the files, and there they tell the solves apart: a run with a
@@ -548,7 +554,7 @@ ending says only that the job was told to end, so the reason is `unknown`, and
 A job that Slurm starts again goes on in the same log. So the script writes a
 line there before it starts anything (`RUN_START_LINE`), and a reader takes only
 what follows the last one: why the run ended, whether Slurm reported a rank out
-of memory (only slurmstepd's own message counts, and it names the job), and how a Driven sweep's adaptive sampling converged. The log of a run
+of memory (only slurmstepd's own message counts, and it has to name the job of the receipt), and how a Driven sweep's adaptive sampling converged. The log of a run
 prepared with SCGSim 4.5 or earlier has no such line and is read whole.
 
 Palace can be ended while it writes `palace.json`. When the solver did not exit

@@ -408,9 +408,9 @@ values.
 
 The pass Palace was solving when the run ended is not among the finished ones.
 `finished_passes` is empty when the run ended before the first one was done. With
-`save_adapt_iterations=False` Palace keeps no earlier pass, so only a run that
-ended after Palace had written its last solve has a finished one. The run folder has to
-be prepared with SCGSim 5.0 or later.
+`save_adapt_iterations=False` Palace writes each pass over the one before. So at most
+the last finished one is there, and only until the next solve starts to write. The run
+folder has to be prepared with SCGSim 5.0 or later.
 
 A finished pass of a Driven run with an adaptive sweep can still have no
 S-parameters. `driven_result` refuses the pass, and says why, when the sweep reached

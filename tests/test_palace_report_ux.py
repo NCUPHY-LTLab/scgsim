@@ -152,13 +152,14 @@ def _file_record(root: Path, relative: str) -> dict[str, object]:
     }
 
 
-def _failed_eigenmode_run(
+def _failed_eigenmode_run(  # noqa: PLR0913 -- one run folder, each switch independent
     root: Path,
     *,
     solver_exit_code: int = 137,
     log_text: str = "solver killed\n",
     include_iteration: bool = True,
     conflicting_final_problem_size: bool = False,
+    job_id: str | None = None,
 ) -> tuple[str, dict[str, object]]:
     metadata = root / "metadata"
     results = root / "results" / "palace"
@@ -259,6 +260,8 @@ def _failed_eigenmode_run(
         "log": _file_record(root, "logs/palace-1.log"),
         "convergence_decision": None,
     }
+    if job_id is not None:
+        receipt["job_identity"] = {"job_id": job_id, "job_name": "palace"}
     (metadata / "palace_returned_run_receipt.json").write_text(
         json.dumps(receipt) + "\n",
         encoding="utf-8",
@@ -463,12 +466,28 @@ class PalaceReportUxTests(unittest.TestCase):
                 log_text=(
                     "slurmstepd: error: Detected 1 oom_kill event in StepId=1.0\n"
                 ),
+                job_id="1",
             )
             trust = inspect_run_trustworthiness(root)
 
         self.assertIsNotNone(trust.failure)
         self.assertEqual(trust.failure.category, "out_of_memory")
         self.assertEqual(trust.failure.evidence[-1]["marker"], "slurm_out_of_memory")
+
+    def test_another_job_s_oom_is_not_the_cause(self) -> None:
+        """A run outside Slurm, or one whose receipt names no job, is not out of memory when some job is."""
+        for job_id in ("manual", "10", None):
+            with self.subTest(job_id=job_id), tempfile.TemporaryDirectory() as raw:
+                root = Path(raw)
+                _failed_eigenmode_run(
+                    root,
+                    log_text=(
+                        "slurmstepd: error: Detected 1 oom_kill event in StepId=1.0\n"
+                    ),
+                    job_id=job_id,
+                )
+                trust = inspect_run_trustworthiness(root)
+                self.assertEqual(trust.failure.category, "signal_killed")
 
     def test_non_oom_solver_failure_uses_the_same_fallback(self) -> None:
         """Non oom solver failure uses the same fallback."""

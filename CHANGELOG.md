@@ -139,8 +139,8 @@ summary file has to change.
   for run folders prepared with this version or a later one.
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - Palace: a failed run is `out_of_memory` only when the log has Slurm's own message
-  about it, which names the job. Any line with `slurm` and `out_of_memory` in it was
-  enough, also one of your launcher's.
+  about it, with the number of the run's own job. Any line with `slurm` and
+  `out_of_memory` in it was enough, also one of your launcher's.
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - Palace: the archive manifest of a run folder that is prepared again after a
   run lists `metadata/palace_run.lock` under `archive_members_excluded`. The

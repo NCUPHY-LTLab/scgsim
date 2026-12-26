@@ -51,7 +51,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NamedTuple, TypedDict
 
 # ---- Paths, relative to the run folder ----------------------------------------------------------------
 
@@ -113,6 +113,9 @@ when it starts a job again, so the log of the run the receipt is of begins after
 _WRITTEN_PASS = re.compile(
     r"^Adaptive mesh refinement \(AMR\) iteration (\d+):", re.MULTILINE
 )
+_MESH_ELEMENTS = re.compile(r"^ elements +\d+ +\d+ +\d+ +(\d+)$", re.MULTILINE)
+"""How many elements the mesh of a solve has, the last number being of all ranks together: Palace prints it before each
+solve, in the table ``Parallel Mesh Stats``."""
 _CLOSING_LINE = r"Completed \d+ iterations? of adaptive mesh refinement \(AMR\):"
 _PALACE_CLOSING_LINE = re.compile(_CLOSING_LINE)
 _PALACE_LAST_LINES = re.compile(
@@ -858,9 +861,10 @@ def palace_output(text: str) -> str:
         text[text.rfind("\n", 0, line.start()) + 1 : line.start()]
         for line in _PALACE_LINE_STARTS.finditer(text)
     }
-    labels = {start for start in before if not _JOB_MESSAGE.search(start)}
-    label = "|".join(re.escape(item) for item in sorted(labels, key=len, reverse=True))
-    rank = f"(?:{label})"
+    before = {start for start in before if not _JOB_MESSAGE.search(start)}
+    labels = sorted(before, key=len, reverse=True)
+    rank = f"(?:{'|'.join(map(re.escape, labels))})"
+    any_rank = f"(?:{'|'.join(map(_of_any_rank, labels))})"
     # Slurm writes a message and its line break in one piece.  Should the break be missing, the message ends where a
     # line of Palace's begins.
     palace_line = rf"{rank}?(?:{_PALACE_LINE_STARTS.pattern}|Total |\n)"
@@ -868,8 +872,18 @@ def palace_output(text: str) -> str:
         rf"(?:{_SLURM_MESSAGE}(?:error: \*\*\* .*?\*\*\*\n?|.*?(?:\n|(?={palace_line})))"
         rf"|{_FORWARDED_SIGNAL}\n?)"
     )
-    printed = re.sub(f"(?:^{rank})?{message}", "", text, flags=re.MULTILINE)
+    printed = re.sub(f"(?:^{any_rank})?{message}", "", text, flags=re.MULTILINE)
     return re.sub(f"^{rank}", "", printed, flags=re.MULTILINE)
+
+
+def _of_any_rank(label: str) -> str:
+    """The pattern of what the launcher that puts ``label`` before the lines of one rank puts before those of any rank.
+
+    Palace prints from one rank, and slurmstepd can write through another, on each node of the job.  The number differs
+    then, which ``srun`` pads with spaces, and so does the stream, which Open MPI names.
+    """
+    pattern = re.sub(r"(?:\\ )*\d+", r" *\\d+", re.escape(label))
+    return pattern.replace("stdout", "std(?:out|err)")
 
 
 def palace_finished(log: bytes) -> bool:
@@ -896,15 +910,27 @@ def _has_last_lines(text: str) -> bool:
     return _PALACE_LAST_LINES.search(palace_output(text)) is not None
 
 
-def last_written_pass(log: bytes) -> int | None:
-    """The number of the last pass that the ``log`` of a run says Palace had written before it refined the mesh again.
+class WrittenPass(NamedTuple):
+    """A pass that Palace had written whole: its number, and how many elements its mesh has, None when it is not said."""
+
+    number: int
+    mesh_elements: int | None
+
+
+def last_written_pass(log: bytes) -> WrittenPass | None:
+    """The last pass that the ``log`` of a run says Palace had written before it refined the mesh again.
 
     Palace 0.18.1 writes the tables of a pass, its number into ``palace.json``, and then what it took.  Then it prints
     this line, and only after that it begins to move the pass into ``iteration<k>/`` (``SolveEstimateMarkRefine`` in
     ``palace/drivers/basesolver.cpp``).  So the line is there for a pass only when ``palace.json`` has its own costs.
     """
-    written = _WRITTEN_PASS.findall(palace_output(log_of_the_run(log)))
-    return int(written[-1]) if written else None
+    printed = palace_output(log_of_the_run(log))
+    written = [*_WRITTEN_PASS.finditer(printed)]
+    if not written:
+        return None
+    # The mesh of the next pass is printed after this line, so that of this pass is the last one before it.
+    elements = _MESH_ELEMENTS.findall(printed, 0, written[-1].start())
+    return WrittenPass(int(written[-1][1]), int(elements[-1]) if elements else None)
 
 
 # What slurmstepd writes to a job's log about the job, as Slurm 18.08 to 25.05 word it (``slurmstepd/req.c`` and

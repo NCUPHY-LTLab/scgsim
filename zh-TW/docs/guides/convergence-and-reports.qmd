@@ -295,7 +295,7 @@ C[pad][pad] of pass 3: 95.43 fF
 
 : {tbl-colwidths="[26,74]"}
 
-執行結束時 Palace 正在求解的那個回合，不算在完成的回合之內。執行在第一個回合算完之前就結束時，`finished_passes` 是空的。使用 `save_adapt_iterations=False` 時，Palace 不保留先前的回合，所以只有在 Palace 寫完最後一次求解之後才結束的執行，才有一個算完的回合。執行資料夾必須是用 SCGSim 5.0 或更新版本準備的。
+執行結束時 Palace 正在求解的那個回合，不算在完成的回合之內。執行在第一個回合算完之前就結束時，`finished_passes` 是空的。使用 `save_adapt_iterations=False` 時，Palace 的每個回合都會蓋過前一個，所以最多只有最後一個算完的回合，而且只留到下一次求解開始寫檔為止。執行資料夾必須是用 SCGSim 5.0 或更新版本準備的。
 
 使用自適應掃頻的 Driven 執行，算完的回合仍然可能沒有 S 參數：掃頻在收斂之前就達到取樣數上限，或記錄檔沒有說明掃頻如何結束時，`driven_result` 會拒絕這個回合，並說明原因。
 
