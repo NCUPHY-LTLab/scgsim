@@ -531,7 +531,8 @@ memory tables in the first column. So what stands before them is that label, unl
 one of the messages above, and `palace_output` takes it off every line. A message of
 Slurm can come through another rank, one on each node of the job. It is taken out with
 the label of that rank, which differs in its number and, with Open MPI, in the name of
-the stream.
+the stream. When one launcher starts another and both put a label, it can have that of
+the outer one alone.
 
 The convergence runner does not read the log, which its own output goes
 to. It looks at the files, and there they tell the solves apart: a run with a

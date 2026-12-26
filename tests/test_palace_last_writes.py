@@ -373,6 +373,9 @@ def test_a_message_before_the_only_closing_line_is_no_label(tmp_path, label, end
         ("0: ", f"1: slurmstepd-node2: error: {_STEP_ENDED}"),
         (" 0: ", f"12: slurmstepd: error: {_STEP_ENDED}"),
         ("[1,0]<stdout>:", f"[1,8]<stderr>:slurmstepd: error: {_STEP_ENDED}"),
+        ("0: [1,0]<stdout>:", f"0: slurmstepd: error: {_STEP_ENDED}"),
+        (" 0: [1,0]<stdout>:", "12: mpirun: Forwarding signal 18 to job"),
+        ("[1,0]<stdout>:0: ", "[1,2]<stderr>:srun: error: node2: task 1: Killed"),
     ],
 )
 @pytest.mark.parametrize("written", [False, True])
@@ -383,7 +386,8 @@ def test_slurm_can_write_between_the_last_table_and_the_end_of_palace(
     """Slurm ends the job after the row ``Total`` of the last table, and Palace had ``written`` its last file or not.
 
     The launcher then has a ``message`` of its own, or passes one on that Slurm wrote on another node, and puts ``label``
-    before each line of the rank that Palace prints from.  That line can be ``joined`` with the message.
+    before each line of the rank that Palace prints from.  Of two launchers, the message can have the label of the outer
+    one only.  That line can be ``joined`` with the message.
     """
     run = _finished_run(tmp_path)
     log = run.root / log_name(run)

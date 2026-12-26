@@ -861,29 +861,41 @@ def palace_output(text: str) -> str:
         text[text.rfind("\n", 0, line.start()) + 1 : line.start()]
         for line in _PALACE_LINE_STARTS.finditer(text)
     }
-    before = {start for start in before if not _JOB_MESSAGE.search(start)}
-    labels = sorted(before, key=len, reverse=True)
-    rank = f"(?:{'|'.join(map(re.escape, labels))})"
-    any_rank = f"(?:{'|'.join(map(_of_any_rank, labels))})"
+    labels = {start for start in before if not _JOB_MESSAGE.search(start)}
+    label = "|".join(re.escape(item) for item in sorted(labels, key=len, reverse=True))
     # Slurm writes a message and its line break in one piece.  Should the break be missing, the message ends where a
     # line of Palace's begins.
-    palace_line = rf"{rank}?(?:{_PALACE_LINE_STARTS.pattern}|Total |\n)"
+    palace_line = rf"(?:{label})?(?:{_PALACE_LINE_STARTS.pattern}|Total |\n)"
     message = (
-        rf"(?:{_SLURM_MESSAGE}(?:error: \*\*\* .*?\*\*\*\n?|.*?(?:\n|(?={palace_line})))"
-        rf"|{_FORWARDED_SIGNAL}\n?)"
+        rf"{_SLURM_MESSAGE}(?:error: \*\*\* .*?\*\*\*\n?|.*?(?:\n|(?={palace_line})))"
+        rf"|{_FORWARDED_SIGNAL}\n?"
     )
-    printed = re.sub(f"(?:^{any_rank})?{message}", "", text, flags=re.MULTILINE)
-    return re.sub(f"^{rank}", "", printed, flags=re.MULTILINE)
+    printed: list[str] = []
+    end = 0
+    for found in re.finditer(message, text):
+        kept = text[end : found.start()]
+        start = kept[kept.rfind("\n") + 1 :]
+        printed.append(
+            kept.removesuffix(start) if _begins_a_label(start, labels) else kept
+        )
+        end = found.end()
+    printed.append(text[end:])
+    return re.sub(f"^(?:{label})", "", "".join(printed), flags=re.MULTILINE)
+
+
+def _begins_a_label(start: str, labels: set[str]) -> bool:
+    """Whether what stands before a message on its line is there because a launcher puts ``labels`` before Palace's lines.
+
+    Palace prints from one rank, and slurmstepd can write through another, on each node of the job: the number differs
+    then, which ``srun`` pads with spaces, and so does the stream, which Open MPI names.  When one launcher starts
+    another and both put something before a line, a message of the inner one, or of Slurm about it, has only the first
+    part: Palace is the innermost.
+    """
+    return any(_of_any_rank(label).startswith(_of_any_rank(start)) for label in labels)
 
 
 def _of_any_rank(label: str) -> str:
-    """The pattern of what the launcher that puts ``label`` before the lines of one rank puts before those of any rank.
-
-    Palace prints from one rank, and slurmstepd can write through another, on each node of the job.  The number differs
-    then, which ``srun`` pads with spaces, and so does the stream, which Open MPI names.
-    """
-    pattern = re.sub(r"(?:\\ )*\d+", r" *\\d+", re.escape(label))
-    return pattern.replace("stdout", "std(?:out|err)")
+    return re.sub(r" *\d+", "0", label).replace("stderr", "stdout")
 
 
 def palace_finished(log: bytes) -> bool:
