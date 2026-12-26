@@ -58,24 +58,35 @@ def receipt_of_what_stayed(
 
 
 def _linked_since(root: Path, outputs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The records of the tables that were in an ``iteration<k>/`` only, as those of the links to them that are there now.
+    """The records of the tables of the last ``iteration<k>/`` only, as those of the links to them that are there now.
 
-    Palace moves a table and leaves a link in its place, and the receipt can be of the moment between the two.
+    Palace moves a table and leaves a link in its place, and the receipt can be of the moment between the two.  The
+    last folder is the one that Palace moves a pass into.  A table of the next solve can be the same as that of an
+    earlier pass, and is no such link.
     """
     present = {entry["path"] for entry in outputs if entry.get("present") is True}
-    linked: dict[str, dict[str, Any]] = {}
+    passes = [number for path in present if (number := _pass_of(path)) is not None]
+    linked: list[dict[str, Any]] = []
     for entry in outputs:
-        path = PurePosixPath(entry["path"])
-        there = {**entry, "path": f"{OUTPUT_DIR}/{path.name}"}
+        there = {**entry, "path": f"{OUTPUT_DIR}/{PurePosixPath(entry['path']).name}"}
         if (
             entry["path"] in present
+            and _pass_of(entry["path"]) == max(passes, default=0)
             and there["path"] not in present
-            and path.parent.parent == PurePosixPath(OUTPUT_DIR)
-            and iteration_number(path.parent.name) is not None
             and _is_as_recorded(root, there)
         ):
-            linked[there["path"]] = there
-    return list(linked.values())
+            linked.append(there)
+    return linked
+
+
+def _pass_of(path: str) -> int | None:
+    """The number of the pass in whose ``iteration<k>/`` the output file ``path`` is, None for any other file."""
+    folder = PurePosixPath(path).parent
+    return (
+        iteration_number(folder.name)
+        if folder.parent == PurePosixPath(OUTPUT_DIR)
+        else None
+    )
 
 
 def _moved_since(

@@ -5,18 +5,25 @@ The reading of such a run is in ``test_palace_unfinished_run``, whose jobs these
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
 import signal
 import subprocess
 import sys
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from palace_moved_pass_support import (
+    PASS_3_IS_BEING_MOVED,
+    PASS_3_IS_MOVED,
+    begin_to_move_pass_3,
+    record_in_receipt,
+    run_that_archives_pass_3,
+    started_until_pass_3_is_whole,
+    wait_for_pass_3,
+)
 from palace_result_summary_support import summary_of
 from palace_stand_in_solver import alive, end_left_over, read_pids, wait_until_gone
 from palace_stop_support import (
@@ -59,14 +66,6 @@ _ELSEWHERE = 'setsid "$@" &\nwait $!'
 """One whose Palace neither the run script nor the convergence runner sees, as when it runs on another node."""
 
 
-def _wait_for_pass_3(log: Path) -> None:
-    """Wait until the third pass is solved, which its line in the ``log`` says."""
-    deadline = time.monotonic() + 20.0
-    while log.read_text().count("Indicator norm") < 3:
-        assert time.monotonic() < deadline, "pass 3 was not solved"
-        time.sleep(0.05)
-
-
 def _palace_ends_after_its_receipt(
     tmp_path: Path,
     launcher: str,
@@ -100,7 +99,7 @@ def _palace_ends_after_its_receipt(
     try:
         wait_for(run.root / OUTPUT_DIR / "iteration2/palace.json")
         if in_pass_3:
-            _wait_for_pass_3(log)
+            wait_for_pass_3(log)
         with log.open("a", encoding="utf-8") as lines:
             lines.write(f"{TIME_LIMIT}\n")
         if script_told:
@@ -155,14 +154,6 @@ def test_what_palace_writes_after_the_receipt_does_not_cost_the_passes_before(
 
 _PASS_3_IS_WHOLE = "cp {pass_3}/palace.json results/palace/"
 """Palace writes the number of pass 3 after its tables."""
-_PASS_3_IS_MOVED = """cd results/palace && mkdir -p iteration3 && cp palace.json iteration3/
-for table in *.csv; do [ -L "$table" ] || { mv "$table" iteration3/ && ln -s "iteration3/$table" .; }; done"""
-"""Palace moves pass 3 into a folder of its own and refines again."""
-_PASS_3_IS_BEING_MOVED = """cd results/palace && mkdir iteration3 && cp palace.json iteration3/
-mv {table} iteration3/ && ln -s iteration3/{table} ."""
-"""Palace has moved the first ``table`` of pass 3, in the order in which the folder gives them."""
-
-
 _RECORDER = "--execution-stage solver"
 _RUNNER = "run_palace_until_converged.py"
 
@@ -199,11 +190,11 @@ def test_a_pass_that_palace_moved_after_the_runner_had_seen_it_is_read(
     tmp_path, being_moved
 ):
     """The runner saw pass 3 at the top level, or on its way to the folder of its own that the receipt has it in."""
-    run = _run_that_archives_pass_3(tmp_path)
-    _just_before(run, _RECORDER, _PASS_3_IS_MOVED)
-    process = _started_until_pass_3_is_whole(run)
+    run = run_that_archives_pass_3(tmp_path)
+    _just_before(run, _RECORDER, PASS_3_IS_MOVED)
+    process = started_until_pass_3_is_whole(run)
     if being_moved:
-        _begin_to_move_pass_3(run, "error-indicators.csv")
+        begin_to_move_pass_3(run, "error-indicators.csv")
     assert slurm_ends(run, process, TIME_LIMIT) != 0
     seen = read_json(run.root / CONVERGENCE_DECISION)["passes"]
     assert Path(seen[-1]["folder"]).name == ("iteration3" if being_moved else "palace")
@@ -219,9 +210,9 @@ def test_the_report_does_not_choose_a_pass_that_was_being_moved(
     tmp_path, first, last, declare
 ):
     """The receipt was written while Palace moved pass 3; its ``last`` table followed, and then that of pass 4."""
-    run = _run_that_archives_pass_3(tmp_path, declare=declare)
-    process = _started_until_pass_3_is_whole(run)
-    _begin_to_move_pass_3(run, first)
+    run = run_that_archives_pass_3(tmp_path, declare=declare)
+    process = started_until_pass_3_is_whole(run)
+    begin_to_move_pass_3(run, first)
     assert slurm_ends(run, process, TIME_LIMIT) != 0
     schedule = read_json(tmp_path / "bin" / "palace.json")
     pass_4 = Path(schedule["passes"][3]["tables"])
@@ -257,24 +248,9 @@ def test_the_report_checks_no_pass_that_it_could_not_collect(tmp_path):
     assert [item.number for item in unchecked.convergence.passes] == [1, 2]
 
 
-def _record(run: SimpleNamespace, name: str, content: bytes | None) -> None:
-    """Let the receipt have ``content`` for the output file ``name``, or no record of it."""
-
-    def change(receipt: dict) -> None:
-        path = f"{OUTPUT_DIR}/{name}"
-        entry = next(item for item in receipt["output_files"] if item["path"] == path)
-        if content is None:
-            receipt["output_files"].remove(entry)
-        else:
-            digest = hashlib.sha256(content).hexdigest()
-            entry.update(bytes=len(content), sha256=digest)
-
-    rewrite_json(run.root / RETURNED_RECEIPT, change)
-
-
 def _palace_moves_pass_3(run: SimpleNamespace, tmp_path: Path) -> None:
     """Palace moves pass 3 into its own folder, and the next solve has written its first table."""
-    subprocess.run(["bash", "-c", _PASS_3_IS_MOVED], cwd=run.root, check=True)
+    subprocess.run(["bash", "-c", PASS_3_IS_MOVED], cwd=run.root, check=True)
     schedule = read_json(tmp_path / "bin" / "palace.json")
     results = run.root / OUTPUT_DIR
     (results / "terminal-C.csv").unlink()
@@ -287,71 +263,32 @@ def _palace_moves_pass_3(run: SimpleNamespace, tmp_path: Path) -> None:
 
 def test_a_pass_that_palace_was_still_moving_is_read_at_the_top_level(tmp_path):
     """The receipt has pass 3 there, and Palace ended when it had moved one table and left a link to it."""
-    run = _run_that_archives_pass_3(tmp_path)
-    process = _started_until_pass_3_is_whole(run)
+    run = run_that_archives_pass_3(tmp_path)
+    process = started_until_pass_3_is_whole(run)
     assert slurm_ends(run, process, TIME_LIMIT) != 0
-    _begin_to_move_pass_3(run, "terminal-C.csv")
+    begin_to_move_pass_3(run, "terminal-C.csv")
     _assert_finished(run, tmp_path, 3)
 
 
 @pytest.mark.parametrize(
     "moved",
     [
-        _PASS_3_IS_BEING_MOVED.format(table="terminal-C.csv"),
+        PASS_3_IS_BEING_MOVED.format(table="terminal-C.csv"),
         "cd results/palace && mkdir iteration3 && head -c 100 palace.json >iteration3/palace.json",
-        f"{_PASS_3_IS_MOVED}; rm iteration3/palace.json",
+        f"{PASS_3_IS_MOVED}; rm iteration3/palace.json",
     ],
     ids=["one table", "half of palace.json", "all but palace.json"],
 )
 @pytest.mark.parametrize("declare", [False, True])
 def test_a_pass_that_the_receipt_has_in_two_folders_is_read(tmp_path, moved, declare):
     """Palace ended while it moved pass 3: the top level still has all of it, in part through links."""
-    run = _run_that_archives_pass_3(tmp_path, declare=declare)
-    process = _started_until_pass_3_is_whole(run)
+    run = run_that_archives_pass_3(tmp_path, declare=declare)
+    process = started_until_pass_3_is_whole(run)
     subprocess.run(["bash", "-c", moved], cwd=run.root, check=True)
     assert slurm_ends(run, process, TIME_LIMIT) != 0
     _assert_finished(run, tmp_path, 3)
     es = read(run).electrostatic_result(palace_iteration=3)
     assert es.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[2][0] * 1e-15)
-
-
-@pytest.mark.parametrize("declare", [False, True])
-@pytest.mark.parametrize("linked", [False, True])
-def test_a_pass_is_left_out_only_while_a_table_is_in_neither_place(
-    tmp_path, linked, declare
-):
-    """The receipt is of the moment between moving a table and leaving its link, which Palace can do after the receipt.
-    While the link is not there, no folder has all of pass 3.  Its own already has the tables that the criteria read, and
-    they hold there for enough passes for the first time.
-    """
-    run = _run_that_archives_pass_3(tmp_path, declare=declare)
-    schedule = read_json(tmp_path / "bin" / "palace.json")["passes"]
-    for later in (1, 2):  # the matrix of pass 1 and no change from there on
-        shutil.copy(
-            Path(schedule[0]["tables"]) / "terminal-C.csv", schedule[later]["tables"]
-        )
-    process = _started_until_pass_3_is_whole(run)
-    _begin_to_move_pass_3(run, "error-indicators.csv")
-    results = run.root / OUTPUT_DIR
-    for table in ("domain-E.csv", "surface-Q.csv", "terminal-C.csv"):
-        shutil.move(results / table, results / "iteration3")
-        (results / table).symlink_to(f"iteration3/{table}")
-    shutil.move(results / "terminal-V.csv", results / "iteration3")
-    assert slurm_ends(run, process, TIME_LIMIT) != 0
-    if linked:
-        (results / "terminal-V.csv").symlink_to("iteration3/terminal-V.csv")
-    last = 3 if linked else 2
-    assert read(run).finished_passes == (1, 2, 3)[:last]
-    summary = summary_of(run, tmp_path)
-    assert summary["last_finished_pass"]["number"] == last
-    report = inspect_run_trustworthiness(run.root)
-    assert report.selection.selected_pass_index == last - 1
-    if not declare:
-        return
-    # A pass that is not given does not decide the convergence, for the summary as for the report.
-    assert summary["convergence"]["verdict"] == report.convergence.verdict.state
-    assert summary["convergence"]["converged_at_pass"] == (3 if linked else None)
-    assert len(summary["convergence"]["passes"]) == 3
 
 
 @pytest.mark.parametrize("copied", [None, 0, 100, -1])
@@ -362,8 +299,8 @@ def test_a_pass_that_palace_moved_after_the_receipt_is_read_where_it_is_now(
     """The receipt has pass 3 at the top level, and of the ``palace.json`` of its own folder nothing, its first
     ``copied`` bytes, or all but the line break at its end, with which it is JSON already.
     """
-    run = _run_that_archives_pass_3(tmp_path, declare=declare)
-    process = _started_until_pass_3_is_whole(run)
+    run = run_that_archives_pass_3(tmp_path, declare=declare)
+    process = started_until_pass_3_is_whole(run)
     results = run.root / OUTPUT_DIR
     if copied is not None:
         (results / "iteration3").mkdir()
@@ -408,7 +345,7 @@ def test_a_half_copied_metadata_file_before_the_last_pass_costs_that_pass_only(
     run = slurm_run(tmp_path, refine_s=None)
     ended_in_solve_3(run, tmp_path, alone=False)
     begun = (run.root / OUTPUT_DIR / "iteration1/palace.json").read_bytes()[:100]
-    _record(run, "iteration1/palace.json", begun)
+    record_in_receipt(run, "iteration1/palace.json", begun)
     assert read(run).finished_passes == (2,)
     assert summary_of(run, tmp_path)["last_finished_pass"]["number"] == 2
     assert inspect_run_trustworthiness(run.root).selection.selected_pass_index == 1
@@ -420,7 +357,7 @@ def test_a_table_of_the_next_solve_is_not_taken_for_one_that_was_moved(tmp_path)
     tables = tmp_path / "solve" / "pass3"
     ended_in_solve_3(run, tmp_path, alone=False, next_tables=str(tables))
     lost = "iteration2/terminal-C.csv"
-    _record(run, lost, None)
+    record_in_receipt(run, lost, None)
     shutil.copy(tables / "terminal-C.csv", run.root / OUTPUT_DIR / lost)
     assert read(run).finished_passes == (1,)
     assert summary_of(run, tmp_path)["last_finished_pass"]["number"] == 1
@@ -429,9 +366,9 @@ def test_a_table_of_the_next_solve_is_not_taken_for_one_that_was_moved(tmp_path)
 
 def test_a_killed_job_shows_the_pass_that_was_being_moved_as_before(tmp_path):
     """Without a receipt the report shows the folder as it is, unchecked, with the pass Palace was moving."""
-    run = _run_that_archives_pass_3(tmp_path)
-    process = _started_until_pass_3_is_whole(run)
-    _begin_to_move_pass_3(run, "error-indicators.csv")
+    run = run_that_archives_pass_3(tmp_path)
+    process = started_until_pass_3_is_whole(run)
+    begin_to_move_pass_3(run, "error-indicators.csv")
     os.killpg(process.pid, signal.SIGKILL)
     process.wait()
     end_left_over(read_pids(run.pids_path))
@@ -461,9 +398,9 @@ def test_the_report_does_not_choose_a_pass_with_a_table_that_was_not_recorded(
     report = inspect_run_trustworthiness(run.root)
     chosen = report.show_simulation_benchmark().data["selected_snapshot"]
     if lost == "terminal-V.csv":
-        # No pass is whole.  Those that can be read are shown, and none is selected.
+        # No pass is whole.  Those that can be read are shown, and none is selected or checked.
         assert [item.pass_number for item in report.passes] == [1, 2]
-        assert report.convergence.verdict.passes_read == (2 if declare else 0)
+        assert report.convergence.verdict.passes_read == 0
         assert chosen == {"source": None, "cost": {}, "durations": {}}
         assert read(run).finished_passes == ()
         return
@@ -534,33 +471,6 @@ def test_the_benchmark_is_shown_when_palace_ended_while_it_wrote_its_metadata(
     assert data["selected_snapshot"]["source"] == "iteration2"
     cost = data["selected_snapshot"]["cost"]
     assert cost["mesh_elements"] == pass_2["Problem"]["MeshElements"]
-
-
-def _begin_to_move_pass_3(run: SimpleNamespace, table: str) -> None:
-    """Move the first ``table`` of pass 3 into its own folder, as Palace does."""
-    commands = _PASS_3_IS_BEING_MOVED.format(table=table)
-    subprocess.run(["bash", "-c", commands], cwd=run.root, check=True)
-
-
-def _run_that_archives_pass_3(
-    tmp_path: Path, *, declare: bool = True
-) -> SimpleNamespace:
-    """A run whose Palace waits between the solve of pass 3 and moving it into a folder of its own."""
-    run = slurm_run(tmp_path, declare=declare, refine_s=None)
-    rewrite_json(
-        tmp_path / "bin" / "palace.json",
-        lambda schedule: schedule["passes"][2].update(archive_s=LONG_S),
-    )
-    return run
-
-
-def _started_until_pass_3_is_whole(run: SimpleNamespace) -> subprocess.Popen[bytes]:
-    """The process of the started run script, whose Palace has written pass 3."""
-    process = start_script(run)
-    read_pids(run.pids_path)
-    wait_for(run.root / OUTPUT_DIR / "iteration2/palace.json")
-    _wait_for_pass_3(run.root / log_name(run))
-    return process
 
 
 def _assert_finished(run: SimpleNamespace, tmp_path: Path, last: int) -> None:

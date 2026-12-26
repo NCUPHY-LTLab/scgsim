@@ -279,8 +279,9 @@ passes; in a `not_declared` run nobody checked whether it was still changing
 ([what to keep with a number](../../guides/convergence-and-reports.qmd#interpret-for-scq-use)).
 
 The verdict on a failed run counts the passes up to the last one it
-[finished](#last-finished-pass). `passes` can have one more, which Palace was still
-writing or moving; it does not count, even when the criteria hold there.
+[finished](#last-finished-pass), and is `not_converged` when it finished none.
+`passes` can have one more, which Palace was still writing or moving; it does not
+count, even when the criteria hold there.
 
 ### Why a run stopped {#stop-reasons}
 

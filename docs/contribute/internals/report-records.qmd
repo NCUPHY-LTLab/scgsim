@@ -408,8 +408,9 @@ ending `job_terminated` or `runner_terminated` (`receipt_of_what_stayed`):
   alone is no evidence, since it can be of the next solve; and until the last file has
   moved, the top level still has all of them through the links Palace leaves.
 - Palace moves a table and then leaves a link in its place. A receipt written between
-  the two has that table in `iteration<k>/` only. When the top level has the same file
-  by now, it counts as recorded there too.
+  the two has that table only in `iteration<k>/`, the last of these folders. When the
+  top level has the same file by now, it counts as recorded there too. A table like one
+  of an earlier pass does not: the next solve can write the same numbers again.
 - Palace copies `palace.json` into that folder, and the receipt may have caught the
   copy half written. The record is left out when the file now has more after exactly
   the recorded part, and that part is no complete JSON or lacks only the line break at
@@ -447,7 +448,7 @@ or cannot be told from it. Of a failed run it selects the last pass that
 have been moving the tables of a later one, or a full disk can have cut one short.
 The report leaves out the passes after it, so every value it shows as the latest is
 of the selected pass, and the convergence it shows is checked up to that pass. When
-no pass is whole, it shows those that can be read and selects none. A finished report reads nothing more from the folder: what its views
+no pass is whole, it shows those that can be read, selects none, and counts none for the convergence. A finished report reads nothing more from the folder: what its views
 need, such as the terminal names and the metadata of the last solve, is taken when
 the report is made (`PalaceTrustReport.index_map`, `attempted_solve`).
 A folder without a receipt is shown as it is.

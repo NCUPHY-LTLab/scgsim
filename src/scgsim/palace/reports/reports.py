@@ -412,8 +412,8 @@ class _FoundPasses:
 
     ``whole`` are those up to the last one that can be the run's result, which is the one selected
     (``_up_to_the_last_whole_one``).  The report shows and checks the same, so every value it shows as the latest is of
-    the selected pass; when none is whole it shows all that were read, and none is selected.  ``receipt_bound`` says
-    that they were read from the files the receipt records alone.
+    the selected pass; when none is whole it shows all that were read, selects none, and checks none.  ``receipt_bound``
+    says that they were read from the files the receipt records alone.
     """
 
     collected: CollectedSnapshots
@@ -455,6 +455,8 @@ class _FoundPasses:
             shown = whole or passes
             last = whole[-1].pass_number if whole and _failed(run) else None
             check = check_passes(read_plan(root, run.handoff, run.problem), folder)
+            if _failed(run):
+                check = check.up_to(last or 0)
             return cls(
                 replace(
                     collected,
@@ -471,9 +473,7 @@ class _FoundPasses:
                 # A resolved run was checked on the same passes; a partial one is checked on the passes it holds.
                 resolved.convergence
                 if resolved is not None
-                else check_in(
-                    root, check if last is None else check.up_to(last), folder
-                ),
+                else check_in(root, check, folder),
                 receipt_bound=folder != root,
             )
 
