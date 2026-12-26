@@ -240,7 +240,7 @@ def test_another_run_s_log_cannot_give_the_cause(tmp_path, monkeypatch):
         swapped_during(
             unfinished_run.failure_diagnosis,
             log,
-            "slurmstepd: error: Detected 1 oom_kill event\n",
+            "slurmstepd: error: Detected 1 oom_kill event in StepId=1.0.\n",
         ),
     )
     with pytest.raises(ValueError, match=CHANGED):

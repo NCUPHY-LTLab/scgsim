@@ -270,7 +270,10 @@ the signal for the end of the job, and Slurm writes the same line into the log f
 both, so a later error of Palace would read as `cancelled`, and so would the time
 limit. If Palace and the receipt need more time than the wait, end Palace earlier
 instead, with `"signal": "TERM@120"`: Slurm then ends the step that `srun` started,
-the script writes the receipt, and `stopped_by` is Palace's error.
+the script writes the receipt, and `stopped_by` is Palace's error. The 120 seconds
+have to last for that. This receipt also records the field files that Palace saved,
+so the script reads all of them first, which can take minutes for a large model:
+give more time, or save no fields.
 
 No receipt is written when:
 
@@ -278,6 +281,8 @@ No receipt is written when:
 - the job was killed at once, for example by `scancel --signal=KILL` or by a
   node that failed, or Palace and the receipt together took longer than the
   wait;
+- `config.json` was removed or damaged while Palace ran: the script then ends with
+  exit code 1. Leave the prepared files alone until the run has ended;
 - the profile is `direct-local`. Told to end, that script ends at once, and
   Palace may run on for a while: check that it has ended before you use the
   folder again.

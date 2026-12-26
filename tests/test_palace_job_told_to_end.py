@@ -54,6 +54,7 @@ from scgsim.contracts.palace_run_folder import (
     OUTPUT_DIR,
     RETURNED_RECEIPT,
     read_json,
+    why_slurm_ended_job,
 )
 from scgsim.palace import inspect_run_trustworthiness
 
@@ -626,11 +627,6 @@ def test_the_line_of_another_job_does_not_say_why_this_one_ended(tmp_path, betwe
 @pytest.mark.parametrize(
     "after",
     [
-        " SIGTERM received",
-        " JOB is ending",
-        " STEP 3 of 4",
-        " STEP 4242.0 ON node1 exited",
-        " STEP 4242.0 ON node1 CANCELLED AT launcher shutdown",
         "\tJOB 7",
         "done",
     ],
@@ -640,6 +636,57 @@ def test_a_program_that_goes_on_after_slurms_line_does_not_hide_it(tmp_path, aft
     run = ended_by_slurm(slurm_run(tmp_path), f"{TIME_LIMIT}{after}")
     assert read(run).stopped_by == "time_limit"
     assert summary_of(run, tmp_path)["convergence"]["stop_reason"] == "time_limit"
+
+
+@pytest.mark.parametrize(
+    ("earlier", "why"), [(TIME_LIMIT, "time_limit"), (CANCELLED, "cancelled")]
+)
+def test_a_line_that_was_cut_off_does_not_change_why_the_job_ended(earlier, why):
+    """The next message can follow the cut, and be cut off too: its opening stars do not close the one before."""
+    later = CANCELLED if earlier == TIME_LIMIT else TIME_LIMIT
+    whole = later.index("***", later.index("JOB")) + len("***")
+    of_another = _ANOTHER_JOB.partition("error: ")[2]
+    for cut in range(whole - len("***") + 1):
+        for following in (_ANOTHER_JOB, of_another, "*** REASON: launcher ***"):
+            for end in range(len(following) + 1):
+                line = f"{later[:cut]}{following[:end]}"
+                if line == later:
+                    continue
+                log = f"{earlier}\n{line}\n".encode()
+                assert why_slurm_ended_job(log, "4242") == why, line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "launcher: archiving slurm_out_of_memory.log",
+        "slurm: the state of job 4242 is not OUT_OF_MEMORY",
+        "launcher: slurmstepd reports each oom_kill event",
+        *(OUT_OF_MEMORY.replace("4242", "42421")[:-cut] for cut in (1, 2, 3)),
+    ],
+)
+def test_only_slurms_own_message_says_that_a_rank_was_out_of_memory(tmp_path, line):
+    """A launcher can write about memory too, and Slurm's message of another job can be cut off."""
+    run = ended_by_slurm(slurm_run(tmp_path), line, TIME_LIMIT)
+    assert read(run).stopped_by == "time_limit"
+    assert summary_of(run, tmp_path)["convergence"]["stop_reason"] == "time_limit"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Detected 1 oom-kill event(s) in step 4242.0 cgroup. Some of your processes may have been killed",
+        "Detected 1 oom-kill event(s) in StepId=4242.batch. Some of your processes may have been killed",
+        "Detected 3 oom_kill events in StepId=4242.0. Some of the step tasks have been OOM Killed.",
+        "Detected 1 oom_kill event in StepId=4242+0.0. Some of the step tasks have been OOM Killed.",
+    ],
+)
+@pytest.mark.parametrize("label", ["", "0: "])
+def test_the_message_about_memory_is_known_in_each_slurm(tmp_path, message, label):
+    """As Slurm 18.08, 21.08 and 23.02 and later write it, the last also for a job of several components."""
+    run = slurm_run(tmp_path)
+    ended_by_slurm(run, f"{label}slurmstepd: error: {message}", TIME_LIMIT)
+    assert read(run).stopped_by == "out_of_memory"
 
 
 @pytest.mark.parametrize("events", ["1 oom_kill event", "2 oom_kill events"])
@@ -673,6 +720,7 @@ def test_a_rank_out_of_memory_is_found_beside_that_of_another_job(tmp_path):
         (f"{TIME_LIMIT.partition('DUE')[0]}{_ANOTHER_JOB}",),
         (f"{TIME_LIMIT.partition(' DUE')[0]}{_ANOTHER_JOB}",),
         (f"{TIME_LIMIT.partition(' DUE')[0]}{_ANOTHER_JOB.partition('error: ')[2]}",),
+        (f"{TIME_LIMIT} JOB is ending",),
     ],
 )
 @pytest.mark.parametrize("exit_code", [0, 1])

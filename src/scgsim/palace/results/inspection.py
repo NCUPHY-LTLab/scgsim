@@ -19,7 +19,7 @@ from scgsim.contracts.palace_run_folder import (
     log_of_the_run,
     palace_finished,
     palace_wrote_everything,
-    slurm_ended_job,
+    why_slurm_ended_job,
 )
 from scgsim.palace.results.artifacts import (
     FileHash,
@@ -595,9 +595,9 @@ def _node_check_evidence(
 
 
 _OUT_OF_MEMORY = re.compile(
-    r"(?:oom[_-]kill event|out_of_memory)(?:s|\(s\))?(?: in (?:stepid=|step )(?P<job>\d+)\b)?"
+    r"slurmstepd[^\s:]*: error: Detected \d+ oom[-_]kill event(?:s|\(s\))? in (?:StepId=|step )(?P<job>\d+)[.+]"
 )
-"""What Slurm writes, in lower case, when a rank is out of memory, with the job of the step when it names one."""
+"""What slurmstepd writes when a rank is out of memory, in Slurm 18.08 to 25.05, with the job of the step."""
 
 
 def _slurm_oom_evidence(
@@ -605,15 +605,14 @@ def _slurm_oom_evidence(
     receipt: dict[str, Any],
     receipt_paths: frozenset[str],
 ) -> dict[str, Any] | None:
-    """Find scheduler out-of-memory markers only in receipt-bound log files, and none that names another job."""
+    """Find Slurm's out-of-memory message only in receipt-bound log files, and none that names another job."""
     job = receipt.get("job_identity")
     job_id = str(job.get("job_id")) if isinstance(job, dict) else ""
-    for line in _lines_of_the_run(root, receipt, receipt_paths):
-        lowered = line.lower()
-        if "slurm" in lowered and any(
-            event["job"] in (None, job_id) or not job_id.isdigit()
-            for event in _OUT_OF_MEMORY.finditer(lowered)
-        ):
+    log = _receipt_bound_log(root, receipt, receipt_paths)
+    if log is None:
+        return None
+    for event in _OUT_OF_MEMORY.finditer(log_of_the_run(log)):
+        if event["job"] == job_id or not job_id.isdigit():
             return _log_evidence(receipt, "slurm_out_of_memory")
     return None
 
@@ -630,21 +629,13 @@ def _told_to_end_by(
     if job_id == NO_SLURM_JOB:
         return _CANCELLED
     log = _receipt_bound_log(root, receipt, receipt_paths)
-    match None if log is None else slurm_ended_job(log, job_id):
+    match None if log is None else why_slurm_ended_job(log, job_id):
         case "time_limit":
             return _TIME_LIMIT
         case "cancelled":
             return _CANCELLED
         case None:
             return _TOLD_TO_END
-
-
-def _lines_of_the_run(
-    root: Path, receipt: dict[str, Any], receipt_paths: frozenset[str]
-) -> list[str]:
-    """The lines this run wrote to the solver log, none when the receipt does not bind it."""
-    log = _receipt_bound_log(root, receipt, receipt_paths)
-    return [] if log is None else log_of_the_run(log).splitlines()
 
 
 def _receipt_bound_log(

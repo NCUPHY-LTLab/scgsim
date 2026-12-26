@@ -289,7 +289,7 @@ class _ReturnRequest:
         ended_during_solve = (
             slurm_ended_solve(log, job_id)
             if self.solver_exit_code == 0
-            else slurm_ended_job(log, job_id) is not None
+            else slurm_ended_job(log, job_id)
         )
         return self.script_told_to_end or ended_during_solve
 

@@ -132,12 +132,13 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 Palace 也可能在把算完的回合移進它自己的資料夾時就結束了。這時 SCGSim 從最上層讀取這個回合，因為 Palace 每移走一個檔案，都會在那裡留下連結。移走檔案和留下連結相隔約十微秒；如果 Palace 剛移走一張表格就結束，就沒有任何資料夾有這個回合的全部表格，SCGSim 只給出它之前的回合。
 
-請不要讓 Slurm 在作業結束前先通知腳本，例如 `resources` 裡的 `"signal": "B:TERM@60"`，或 `sbatch --signal=B:TERM@60`。`prepare_handoff` 會拒絕前者，但看不到後者。腳本會把這個訊號當成作業要結束了，而 Slurm 在這兩種情況下寫進記錄檔的句子相同，所以之後 Palace 自己出錯，或作業到達時限，都會被讀成 `cancelled`。如果 Palace 結束加上寫收據需要更多時間，請改用 `"signal": "TERM@120"` 提早結束 Palace：Slurm 會結束 `srun` 啟動的步驟，腳本寫出收據，`stopped_by` 則是 Palace 的錯誤。
+請不要讓 Slurm 在作業結束前先通知腳本，例如 `resources` 裡的 `"signal": "B:TERM@60"`，或 `sbatch --signal=B:TERM@60`。`prepare_handoff` 會拒絕前者，但看不到後者。腳本會把這個訊號當成作業要結束了，而 Slurm 在這兩種情況下寫進記錄檔的句子相同，所以之後 Palace 自己出錯，或作業到達時限，都會被讀成 `cancelled`。如果 Palace 結束加上寫收據需要更多時間，請改用 `"signal": "TERM@120"` 提早結束 Palace：Slurm 會結束 `srun` 啟動的步驟，腳本寫出收據，`stopped_by` 則是 Palace 的錯誤。這 120 秒必須夠用：這種收據也會記錄 Palace 儲存的場檔，所以腳本會先把它們全部讀過，模型大時可能要好幾分鐘。請留更多時間，或不要儲存場。
 
 下列情況不會寫出收據：
 
 - 作業在求解開始之前就被要求結束：什麼都還沒求解；
 - 作業立刻被強制終止，例如 `scancel --signal=KILL` 或節點故障；或是 Palace 結束加上寫收據的時間，超過 Slurm 等待的時間；
+- Palace 執行時，`config.json` 被移走或損壞：腳本會以 1 結束。執行結束之前，請不要更動準備好的檔案。
 - 設定檔是 `direct-local`。這個腳本被要求結束時會立刻結束，Palace 則可能再跑一陣子：再次使用這個資料夾之前，請先確認它已經結束。
 
 這項行為已在 Slurm 23.11、一個節點上，以替代 Palace 的程式檢查過，包含到達時限與 `scancel` 兩種情況。尚未在多於一個節點上檢查過。

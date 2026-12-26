@@ -907,31 +907,41 @@ def last_written_pass(log: bytes) -> int | None:
     return int(written[-1]) if written else None
 
 
-_ENDED = r"ON [^\s*]+ CANCELLED AT \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"
 _JOB_ENDED_BY_SLURM = re.compile(
-    rf"\*\*\* JOB (?P<job>\d+) {_ENDED}(?P<why>| DUE TO (?:TIME LIMIT|[A-SU-Z][A-Z ,]*)) \*\*\*"
-    rf"(?! (?:JOB|STEP) \S+ (?:{_ENDED}|STEPD TERMINATED ON ))"
+    r"\*\*\* JOB (?P<job>\d+) ON [^\s*]+ CANCELLED AT \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"
 )
-"""What slurmstepd writes to a job's log before it signals the job, at its time limit and for any other end.
+"""What slurmstepd writes to a job's log before it signals the job, at its time limit and for any other end."""
+_WHY = re.compile(
+    r"(?P<why>| DUE TO (?:TIME LIMIT|[A-SU-Z][A-Z ,]*)) \*\*\*(?! (?:[A-Z\n]|\Z))"
+)
+"""How that message ends: with its reason, if it has one, and its closing stars.
 
-One that was cut off can have lost its reason, which stands at its end, so it does not count: not without its closing
-stars, which are not those that the next one starts with, nor with half of the time limit.  Another program can go on
-after the closing stars.
+One that was cut off can have lost its reason, so it gives none: not without the closing stars, nor with half of the
+time limit.  Stars open the next message when a space and a capital letter follow them, or the space and the cut.
 """
 
 
-def slurm_ended_job(
+def slurm_ended_job(log: bytes, job_id: object) -> bool:
+    """Whether the ``log`` of a run says that Slurm ended its job ``job_id``.
+
+    What it says of another job, which a launcher can bring into the log, does not count, nor of a step.
+    """
+    return bool(_slurm_ends_of_job(log_of_the_run(log), job_id))
+
+
+def why_slurm_ended_job(
     log: bytes, job_id: object
 ) -> Literal["time_limit", "cancelled"] | None:
     """What the ``log`` of a run says that Slurm ended its job ``job_id`` for; None when it does not say so.
 
-    What it says of another job, which a launcher can bring into the log, does not count, nor of a step.  The last
-    counts: the log of a run of SCGSim 4.5 or earlier does not say where a job was started again.
+    The last reason counts: the log of a run of SCGSim 4.5 or earlier does not say where a job was started again.
     """
-    ended = _slurm_ends_of_job(log_of_the_run(log), job_id)
-    if not ended:
+    text = log_of_the_run(log)
+    ends = [_WHY.match(text, end.end()) for end in _slurm_ends_of_job(text, job_id)]
+    reasons = [end["why"] for end in ends if end is not None]
+    if not reasons:
         return None
-    return "time_limit" if ended[-1]["why"] == " DUE TO TIME LIMIT" else "cancelled"
+    return "time_limit" if reasons[-1] == " DUE TO TIME LIMIT" else "cancelled"
 
 
 def slurm_ended_solve(log: bytes, job_id: object) -> bool:

@@ -138,6 +138,10 @@ summary file has to change.
   sampling of a Driven sweep, is no longer taken for the last run's. This holds
   for run folders prepared with this version or a later one.
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a failed run is `out_of_memory` only when the log has Slurm's own message
+  about it, which names the job. Any line with `slurm` and `out_of_memory` in it was
+  enough, also one of your launcher's.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - Palace: the archive manifest of a run folder that is prepared again after a
   run lists `metadata/palace_run.lock` under `archive_members_excluded`. The
   file was already left out of the archive; now anything in a folder of that name
