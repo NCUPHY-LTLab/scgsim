@@ -103,10 +103,10 @@ bound to the run's log. A `signal` with `B:` is refused
 ([why](#ended-early)).
 
 Leave the log of the job in the run folder: only the log shows that Palace had
-finished. The script works in the folder you submit it from, so a `chdir` to another
-folder moves nothing but the log, as an `--output` that you give to `sbatch` does. The
-script then stops before the solve. With an `--error` of your own the run goes on, but
-Slurm writes there why it ended a job, so SCGSim cannot tell you.
+finished, or why Slurm ended the job. The script works in the folder you submit it from,
+so a `chdir` to another folder moves nothing but the log, and an `--output` or
+`--error` that you give to `sbatch` sends a part of it elsewhere. The script then stops
+before the solve.
 
 Submit the script with `sbatch`. `srun` is the launcher, so the Slurm profiles
 take the Palace binary and `command_style="binary"`; the wrapper is refused
@@ -240,7 +240,9 @@ run.
 
 Palace may also have ended while it was moving a finished pass into its own folder.
 SCGSim then reads that pass at the top level, where Palace leaves a link to each
-file it has moved.
+file it has moved. It leaves the link some ten microseconds after it has moved the
+file. If Palace ends right in between, no folder has all the files of that pass, and
+SCGSim gives you the passes before it.
 
 Do not have Slurm signal the script before the end of the job, as
 `"signal": "B:TERM@60"` in `resources` or `sbatch --signal=B:TERM@60` does.

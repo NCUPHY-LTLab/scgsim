@@ -19,7 +19,8 @@ heading decides which number of the version rises:
 ## 5.0.0
 
 Your code, and the models, run folders and results of 4.x, keep working, except
-for one Slurm setting. A program that reads the result summary file has to change.
+for one Slurm setting and one option of `sbatch`. A program that reads the result
+summary file has to change.
 [Upgrade SCGSim](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/guides/upgrade.html#to-5-0-0)
 
 ### Breaking
@@ -41,6 +42,12 @@ for one Slurm setting. A program that reads the result summary file has to chang
   ended in 4.x, and the job with it, without a receipt. Leave it out: the script
   now writes the receipt when Slurm ends the job.
   [When a job reaches its time limit](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#ended-early)
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+
+- Palace: a Slurm job submitted with `sbatch --error` stops with exit code 2 before
+  the solve. Slurm writes why it ended a job to the errors, so they have to go into
+  the log in the run folder. Submit the script without that option.
+  [Execution profiles](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#palace-command-shapes)
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 
 ### Added

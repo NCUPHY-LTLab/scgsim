@@ -270,14 +270,15 @@ _JOB_LOG = solver_log("${SLURM_JOB_ID:-manual}")
 
 
 _JOB_OUTPUT_CHECK = (
-    f'[[ /dev/stdout -ef "{_JOB_LOG}" ]] || {{ echo "the output of this job does not go into {_JOB_LOG} in '
-    "$SCGSIM_RUN_DIR, so Palace was not started: submit the script in that folder with sbatch, without --output, and "
-    'without --chdir to another folder" >&2; exit 2; }'
+    f'[[ /dev/stdout -ef "{_JOB_LOG}" && /dev/stderr -ef "{_JOB_LOG}" ]] || {{ echo "the output and the errors of '
+    f"this job do not both go into {_JOB_LOG} in $SCGSIM_RUN_DIR, so Palace was not started: submit the script in that "
+    'folder with sbatch, without --output or --error, and without --chdir to another folder" >&2; exit 2; }'
 )
 """Stop a Slurm job whose output goes elsewhere, by an option of the user's own, before its solve costs anything.
 
-Only its log says that a run has completed.  A file of that name is not enough: it can be of an earlier job.  The check
-comes before the setup commands, which may send their own output elsewhere.
+Only its log says that a run has completed, which Palace writes to the output, and why Slurm ended it, which Slurm
+writes to the errors.  A file of that name is not enough: it can be of an earlier job.  The check comes before the setup
+commands, which may send their own output elsewhere.
 """
 
 

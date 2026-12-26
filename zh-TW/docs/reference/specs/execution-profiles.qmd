@@ -71,7 +71,7 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 `resources` 的其他鍵都成為一行 `#SBATCH`，就像這裡的 `time`，並依名稱排序，所以你給它們的順序不會改變腳本或交接 ID。值是文字或數字，會照你給的樣子寫進去；含有空白時，`sbatch` 需要引號，例如 `"comment": "'my run'"`。`launcher`、`command_style`、`threads` 與 `processes` 由腳本自己使用，`output`、`error` 與 `open_mode` 則固定綁定到計算的記錄檔。含有 `B:` 的 `signal` 會被拒絕（[原因](#ended-early)）。
 
-請把作業的記錄檔留在執行資料夾裡，因為只有它能證明 Palace 已經算完。腳本在你提交它的資料夾裡工作，所以 `chdir` 指向別的資料夾時，只會把記錄檔移走；另外給 `sbatch` 的 `--output` 也一樣。這時腳本會在求解前停止。如果另外給了 `--error`，執行會照常進行，但 Slurm 會把結束作業的原因寫到那裡，所以 SCGSim 無法告訴你原因。
+請把作業的記錄檔留在執行資料夾裡，因為只有它能證明 Palace 已經算完，也只有它記錄了 Slurm 結束作業的原因。腳本在你提交它的資料夾裡工作，所以 `chdir` 指向別的資料夾時，只會把記錄檔移走；另外給 `sbatch` 的 `--output` 或 `--error`，則會把其中一部分寫到別處。遇到這些情況，腳本會在求解前停止。
 
 請以 `sbatch` 提交腳本。`srun` 是啟動器，所以 Slurm 設定檔使用 Palace 執行檔與 `command_style="binary"`；包裝腳本在這裡會被拒絕。要換啟動器時用 `launcher`：只有程式名稱時寫成字串，帶選項時寫成清單，例如 `"launcher": ["srun", "--mpi=pmix"]`。
 
@@ -127,7 +127,7 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 其他檔案都必須與收據的記錄相同，否則 SCGSim 會拒絕讀取這次執行。
 
-Palace 也可能在把算完的回合移進它自己的資料夾時就結束了。這時 SCGSim 從最上層讀取這個回合，因為 Palace 每移走一個檔案，都會在那裡留下連結。
+Palace 也可能在把算完的回合移進它自己的資料夾時就結束了。這時 SCGSim 從最上層讀取這個回合，因為 Palace 每移走一個檔案，都會在那裡留下連結。移走檔案和留下連結相隔約十微秒；如果 Palace 剛好在這中間結束，就沒有任何資料夾有這個回合的全部檔案，SCGSim 只給出它之前的回合。
 
 請不要讓 Slurm 在作業結束前先通知腳本，例如 `resources` 裡的 `"signal": "B:TERM@60"`，或 `sbatch --signal=B:TERM@60`。`prepare_handoff` 會拒絕前者，但看不到後者。腳本會把這個訊號當成作業要結束了，而 Slurm 在這兩種情況下寫進記錄檔的句子相同，所以之後 Palace 自己出錯，或作業到達時限，都會被讀成 `cancelled`。如果 Palace 結束加上寫收據需要更多時間，請改用 `"signal": "TERM@120"` 提早結束 Palace：Slurm 會結束 `srun` 啟動的步驟，腳本寫出收據，`stopped_by` 則是 Palace 的錯誤。
 

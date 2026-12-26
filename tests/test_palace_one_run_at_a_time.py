@@ -59,14 +59,19 @@ def content_of(run) -> dict[str, tuple[int, bytes | None]]:
 
 
 def run_once_more(
-    run, before_it: str = ":", output: Path | None = None
+    run, before_it: str = ":", *, output: Path | None = None, errors: Path | None = None
 ) -> subprocess.CompletedProcess:
-    """Run the script as another Slurm job of the folder, after the shell command ``before_it``.
+    """Run the script as another job of the folder, after the shell command ``before_it``.
 
-    What it writes goes into the log of the run folder, or into the file ``output``, and its errors to the caller.
+    Slurm sends what it writes into the log of the run folder, or into the files ``output`` and ``errors``; a
+    ``direct-local`` script writes to the terminal.  The ``stderr`` of the returned process is what the file or terminal
+    that its errors go to got from it.
     """
-    with (output or run.root / solver_log("4243")).open("ab") as written:
-        return subprocess.run(
+    terminal = run.root.parent / "terminal.txt"
+    log = run.root / solver_log("4243") if "slurm" in run.profile else terminal
+    with (output or log).open("ab") as written, (errors or log).open("ab") as said:
+        before = said.tell()
+        done = subprocess.run(
             ["bash", "-c", f'{before_it}; exec bash "$0"', str(run.plan.script_path)],
             env={
                 **os.environ,
@@ -75,11 +80,12 @@ def run_once_more(
                 "SLURM_JOB_ID": "4243",
             },
             stdout=written,
-            stderr=subprocess.PIPE,
-            text=True,
+            stderr=said,
             check=False,
             timeout=60,
         )
+        done.stderr = Path(said.name).read_bytes()[before:].decode()
+        return done
 
 
 def wait_for_the_second_solve(run, timeout_s: float = 20.0) -> None:
@@ -135,8 +141,16 @@ def test_a_second_run_of_the_folder_is_refused_until_the_first_is_gone(
 
 
 @pytest.mark.parametrize("stale_log", [False, True])
-def test_a_job_whose_output_goes_elsewhere_starts_no_palace(tmp_path, stale_log):
-    """``sbatch --chdir`` puts the log elsewhere, and one of an earlier job would be read in its place."""
+@pytest.mark.parametrize(
+    "elsewhere", [("output",), ("errors",), ("output", "errors")], ids="+".join
+)
+def test_a_job_whose_output_goes_elsewhere_starts_no_palace(
+    tmp_path, elsewhere, stale_log
+):
+    """``sbatch`` with ``--output``, ``--error`` or ``--chdir``: the log lacks what Palace or Slurm says at the end.
+
+    One of an earlier job could be read in its place.
+    """
     run = prepared_run(tmp_path, profile="slurm-single-node", node_check=False)
     table = run.root / OUTPUT_DIR / "terminal-C.csv"
     table.parent.mkdir(parents=True, exist_ok=True)
@@ -145,11 +159,12 @@ def test_a_job_whose_output_goes_elsewhere_starts_no_palace(tmp_path, stale_log)
     if stale_log:
         log.write_text("of the run before")
     before = content_of(run)
-    done = run_once_more(run, output=tmp_path / "elsewhere.log")
+    done = run_once_more(run, **dict.fromkeys(elsewhere, tmp_path / "elsewhere.log"))
     assert done.returncode == 2
-    assert "does not go into logs/palace-4243.log" in done.stderr
+    assert "do not both go into logs/palace-4243.log" in done.stderr
     assert content_of(run) == before
-    assert log.exists() is stale_log
+    if len(elsewhere) == 2:
+        assert log.exists() is stale_log
     assert not run.pids_path.exists()
 
 
