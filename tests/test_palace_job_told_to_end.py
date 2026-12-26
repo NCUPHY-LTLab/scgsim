@@ -644,9 +644,8 @@ def test_a_program_that_goes_on_after_slurms_line_does_not_hide_it(tmp_path, aft
 def test_a_line_that_was_cut_off_does_not_change_why_the_job_ended(earlier, why):
     """The next message can follow the cut, and be cut off too: its opening stars do not close the one before."""
     later = CANCELLED if earlier == TIME_LIMIT else TIME_LIMIT
-    whole = later.index("***", later.index("JOB")) + len("***")
     of_another = _ANOTHER_JOB.partition("error: ")[2]
-    for cut in range(whole - len("***") + 1):
+    for cut in range(len(later)):
         for following in (_ANOTHER_JOB, of_another, "*** REASON: launcher ***"):
             for end in range(len(following) + 1):
                 line = f"{later[:cut]}{following[:end]}"

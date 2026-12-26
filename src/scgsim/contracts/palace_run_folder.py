@@ -912,12 +912,13 @@ _JOB_ENDED_BY_SLURM = re.compile(
 )
 """What slurmstepd writes to a job's log before it signals the job, at its time limit and for any other end."""
 _WHY = re.compile(
-    r"(?P<why>| DUE TO (?:TIME LIMIT|[A-SU-Z][A-Z ,]*)) \*\*\*(?! (?:[A-Z\n]|\Z))"
+    r"(?P<why>| DUE TO (?:TIME LIMIT|[A-SU-Z][A-Z ,]*)) \*\*\*(?!\*| (?:[A-Z\n]|\Z))"
 )
 """How that message ends: with its reason, if it has one, and its closing stars.
 
 One that was cut off can have lost its reason, so it gives none: not without the closing stars, nor with half of the
-time limit.  Stars open the next message when a space and a capital letter follow them, or the space and the cut.
+time limit.  Stars open the next message when a space and a capital letter follow them, or the space and the cut, and
+more than three in a row are not the closing ones alone.
 """
 
 
