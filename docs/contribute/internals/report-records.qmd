@@ -518,12 +518,14 @@ A log that lacks both, as when the disk was full, leaves that solve out.
 Slurm writes its messages into the same log, at any moment, so also between the row
 `Total` and the empty line. Before a reader looks for Palace's lines, it takes out those
 that begin with `srun:` or `slurmstepd:`, and the one Open MPI prints when it passes
-Slurm's signal on (`palace_output`). What ended the job, and whether Palace's end stands
+Slurm's signal on (`palace_output`). Slurm writes a message and its line break in one
+piece, so Palace's next line begins after it. What ended the job, and whether Palace's end stands
 before Slurm's line, is told from the log as it is, with nothing taken out.
 
 A launcher can put something before each line, as `srun --label` puts the rank. Palace
-starts the two lines of the table, and those that begin a pass, in the first column. So
-what stands before them is that label, and `palace_output` takes it off every line.
+starts the two lines of the table, those that begin a pass, and the titles of its time and
+memory tables in the first column. So what stands before them is that label, unless it is
+one of the messages above, and `palace_output` takes it off every line.
 
 The convergence runner does not read the log, which its own output goes
 to. It looks at the files, and there they tell the solves apart: a run with a

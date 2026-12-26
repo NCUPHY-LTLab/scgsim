@@ -120,17 +120,15 @@ _PALACE_LAST_LINES = re.compile(
 )
 _PALACE_LINE_STARTS = re.compile(
     rf"Adaptive mesh refinement \(AMR\) iteration \d+:|Proceeding with solve/estimate iteration \d+|{_CLOSING_LINE}"
+    r"|Elapsed Time Report \(s\)|Peak Memory "
 )
-"""Lines that Palace prints from the first column on, one of which is in the log of every run that solved a pass."""
-_JOB_MESSAGE = re.compile(
-    r"(?:(?:srun|slurmstepd)[^\s:]*: "
-    rf"(?:error: \*\*\* .*?\*\*\*\n?|.*?(?:\n|(?={_PALACE_LINE_STARTS.pattern}|Peak Memory |Total )))"
-    r"|(?:PRTE|mpirun|mpiexec|orterun): Forwarding signal \d+ to job\n?)"
-)
-"""A line that Slurm writes into a job's log, or Open MPI when it passes Slurm's signal on: at any moment, and so also
-between two of Palace's that belong together.  It ends with its line break, or where a line begins that Palace prints
-and a reader looks for.  Another message of Open MPI brings an empty line with it, which must not be taken for Palace's
-last."""
+"""Lines that Palace prints from the first column on, some of which are in the log of every run that solved a pass."""
+_SLURM_MESSAGE = r"(?:srun|slurmstepd)[^\s:]*: "
+_FORWARDED_SIGNAL = r"(?:PRTE|mpirun|mpiexec|orterun): Forwarding signal \d+ to job"
+_JOB_MESSAGE = re.compile(f"{_SLURM_MESSAGE}|{_FORWARDED_SIGNAL}")
+"""How a line begins that Slurm writes into a job's log, or Open MPI when it passes Slurm's signal on: at any moment, and
+so also between two of Palace's that belong together.  Another message of Open MPI brings an empty line with it, which
+must not be taken for Palace's last."""
 FIELD_MANIFEST = "metadata/palace_field_manifest.json"
 """The recorder's record of the ParaView field files Palace saved (``scgsim.contracts.palace_field_manifest``)."""
 RUNTIME_COMPATIBILITY = "metadata/palace_runtime_compatibility.json"
@@ -856,15 +854,22 @@ def palace_output(text: str) -> str:
     ``srun --label`` does: whatever stands before the lines that Palace starts in the first column.  What ended the job
     is looked for in the log itself, never here.
     """
-    labels = {
-        _JOB_MESSAGE.sub("", text[text.rfind("\n", 0, line.start()) + 1 : line.start()])
+    before = {
+        text[text.rfind("\n", 0, line.start()) + 1 : line.start()]
         for line in _PALACE_LINE_STARTS.finditer(text)
     }
+    labels = {start for start in before if not _JOB_MESSAGE.search(start)}
     label = "|".join(re.escape(item) for item in sorted(labels, key=len, reverse=True))
-    rank = f"^(?:{label})"
-    messages = f"(?:{rank})?{_JOB_MESSAGE.pattern}"
-    printed = re.sub(messages, "", text, flags=re.MULTILINE)
-    return re.sub(rank, "", printed, flags=re.MULTILINE)
+    rank = f"(?:{label})"
+    # Slurm writes a message and its line break in one piece.  Should the break be missing, the message ends where a
+    # line of Palace's begins.
+    palace_line = rf"{rank}?(?:{_PALACE_LINE_STARTS.pattern}|Total |\n)"
+    message = (
+        rf"(?:{_SLURM_MESSAGE}(?:error: \*\*\* .*?\*\*\*\n?|.*?(?:\n|(?={palace_line})))"
+        rf"|{_FORWARDED_SIGNAL}\n?)"
+    )
+    printed = re.sub(f"(?:^{rank})?{message}", "", text, flags=re.MULTILINE)
+    return re.sub(f"^{rank}", "", printed, flags=re.MULTILINE)
 
 
 def palace_finished(log: bytes) -> bool:

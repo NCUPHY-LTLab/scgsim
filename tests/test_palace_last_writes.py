@@ -20,6 +20,7 @@ from palace_moved_pass_support import (
 from palace_result_summary_support import summary_of
 from palace_stop_support import (
     LONG_S,
+    SETTLES_AT_4,
     log_name,
     prepared_run,
     rewrite_json,
@@ -257,6 +258,33 @@ def test_a_run_is_complete_only_when_palace_had_ended_before_slurm_ended_the_job
     assert summary["convergence"]["stop_reason"] == "time_limit"
 
 
+@pytest.mark.parametrize("label", ["", "0: ", "[1,0]<stdout>:"])
+@pytest.mark.parametrize("end", ["\n", ""])
+def test_a_message_before_the_only_closing_line_is_no_label(tmp_path, label, end):
+    """A run of one pass prints no line about a refinement, so its closing line alone would tell a rank's label."""
+    run = prepared_run(
+        tmp_path,
+        declare=False,
+        profile="slurm-single-node",
+        node_check=False,
+        values=SETTLES_AT_4[:1],
+    )
+    assert run_script(run) == 0, run.log
+    log = run.root / log_name(run)
+    before, start, text = log.read_text().partition(f"{RUN_START_LINE}\n")
+    labelled = "".join(f"{label}{line}" for line in text.splitlines(keepends=True))
+    head, closing, rest = labelled.partition(f"{label}Completed 0 iterations")
+    assert closing
+    log.write_text(
+        f"{before}{start}{head}{TIME_LIMIT}\n{STEP_ABORTED}{end}{closing}{rest}"
+    )
+    receipt = _record_again(run, solver_exit_code=143, told_to_end=True)
+    assert (receipt["status"], receipt["ending"]) == ("failed", "job_terminated")
+    assert read(run).finished_passes == (1,)
+    assert read(run).stopped_by == "time_limit"
+    assert summary_of(run, tmp_path)["last_finished_pass"]["number"] == 1
+
+
 @pytest.mark.parametrize(
     ("label", "message"),
     [
@@ -267,12 +295,14 @@ def test_a_run_is_complete_only_when_palace_had_ended_before_slurm_ended_the_job
     ],
 )
 @pytest.mark.parametrize("written", [False, True])
+@pytest.mark.parametrize("joined", [False, True])
 def test_slurm_can_write_between_the_last_table_and_the_end_of_palace(
-    tmp_path, label, message, written
+    tmp_path, label, message, written, joined
 ):
     """Slurm ends the job after the row ``Total`` of the last table, and Palace had ``written`` its last file or not.
 
-    The launcher then has a ``message`` of its own, and puts ``label`` before each line of a rank.
+    The launcher then has a ``message`` of its own, and puts ``label`` before each line of a rank.  That line can be
+    ``joined`` with the message.
     """
     run = _finished_run(tmp_path)
     log = run.root / log_name(run)
@@ -284,14 +314,15 @@ def test_slurm_can_write_between_the_last_table_and_the_end_of_palace(
     log.write_text(
         f"{before}{start}"
         + "".join(f"{label}{line}\n" for line in lines)
-        + f"{TIME_LIMIT}\n{message}\n"
-        + f"{label}{step}\n"
+        + f"{TIME_LIMIT}\n{label}{step}\n{message}"
+        + ("" if joined else "\n")
         + (f"{label}\n" if written else "")
     )
     assert end, "the stand-in prints an empty line after its last table"
     receipt = _record_again(run, solver_exit_code=143, told_to_end=True)
     assert (receipt["status"], receipt["ending"]) == ("failed", "job_terminated")
-    last = 6 if written else 5
+    # Without a label, the line break right after the message is its own.
+    last = 6 if written and (label or not joined) else 5
     assert read(run).finished_passes == tuple(range(1, last + 1))
     summary = summary_of(run, tmp_path)
     assert summary["last_finished_pass"]["number"] == last
