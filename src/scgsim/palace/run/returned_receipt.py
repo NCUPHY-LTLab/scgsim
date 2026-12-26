@@ -505,10 +505,19 @@ def _output_records(root: Path, listed: Callable[[], list[str]]) -> list[FileRec
     A Palace whose launcher has ended may still write.  It moves a pass into ``iteration<k>/`` before it writes a table
     of the next one, so a top level with such a table is recorded together with that folder.  The folder tells a reader
     that the top level is no longer pass k (``returned_passes``); without it nothing would.
+
+    It copies ``palace.json`` there and moves the rest, so the first look can have found a part of that copy: it is
+    recorded once more at the end.
     """
     records: dict[str, FileRecord] = {}
     while new := [path for path in listed() if path not in records]:
         records.update((path, record_for_path(root, path)) for path in new)
+    copied = [
+        path
+        for path in records
+        if path != NATIVE_METADATA and Path(path).name == NATIVE_METADATA_NAME
+    ]
+    records.update((path, record_for_path(root, path)) for path in copied)
     return list(records.values())
 
 

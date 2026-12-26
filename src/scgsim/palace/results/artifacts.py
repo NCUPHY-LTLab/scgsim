@@ -266,10 +266,14 @@ def read_run_record(path: Path) -> dict[str, Any]:
 
 
 def read_optional_json(path: Path) -> dict[str, Any] | None:
-    """Read a run-folder file that an incomplete run may lack as JSON; None only when it is absent."""
-    if not path.is_file():
+    """Read a run-folder file that an incomplete run may lack as JSON; None only when it is absent.
+
+    A folder without a receipt is read while its Palace runs, so a file can go after it was seen.
+    """
+    try:
+        return read_run_record(path) if path.is_file() else None
+    except FileNotFoundError:
         return None
-    return read_run_record(path)
 
 
 def mapping_max(payload: Any) -> float | None:

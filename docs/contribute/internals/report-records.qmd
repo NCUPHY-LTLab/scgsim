@@ -381,7 +381,9 @@ The passes are bound to the prepared model by the receipt's `changed_inputs`:
 the sealed inputs whose bytes differed when the run ended. A receipt with an
 entry there is refused, and so is one without the field, which the recorder of
 SCGSim 4.5 or earlier wrote: a failed receipt otherwise does not say that an
-input had changed.
+input had changed. The bytes are compared before the solve and after it, so for a
+completed run too, an input that somebody changed and put back in between goes
+unnoticed. Nothing in SCGSim writes to an input after `prepare_handoff`.
 
 The run script of a Slurm profile notes a SIGTERM that comes while the solver
 runs (`trap`), waits for the solver, ignores further ones and gives the recorder

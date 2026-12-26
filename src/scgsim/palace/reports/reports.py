@@ -81,7 +81,7 @@ from scgsim.palace.results.recorded_passes import (
     check_in,
     folder_of_the_passes,
 )
-from scgsim.palace.results.resolve import read_whole_solve
+from scgsim.palace.results.resolve import read_whole_solve, require_same_run
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.snapshots import collect_amr_passes
 from scgsim.palace.results.surface_contract import validate_surface_epr_config
@@ -129,9 +129,18 @@ def show_run_trustworthiness(
     theme: ReportTheme = "light",
     show_details: bool = False,
 ) -> PalaceTrustReport | DrivenTrustReport:
-    """Build the resolved-run identity, convergence and failure view with the requested theme."""
+    """Build the resolved-run identity, convergence and failure view with the requested theme.
+
+    The passes are read from the run folder again, which must still hold the same run.
+
+    Raises:
+        FileNotFoundError: the run is no longer in its folder.
+        ValueError: the handoff was run once more in the folder, or a file there changed while it was read.
+    """
     _require_resolved(result, "show_run_trustworthiness")
-    report = _build_trust_report(result.run_dir, resolved=result, theme=theme)
+    with folder_at_rest(result.run_dir):
+        require_same_run(result, _WHERE_REPORT_VIEW)
+        report = _build_trust_report(result.run_dir, resolved=result, theme=theme)
     return report.show_run_trustworthiness(theme=theme, show_details=show_details)
 
 

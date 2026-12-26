@@ -22,6 +22,7 @@ from scgsim.palace.results.artifacts import (
     as_float_map,
     expect_int,
     expect_scalar,
+    read_optional_json,
     read_run_record,
     to_float,
 )
@@ -106,6 +107,32 @@ def _checked_run(root: Path, expected_handoff_id: str) -> ResolvedRunData:
         passes_allowed(records.config),
     )
     return read_result_folder(root, records, convergence)
+
+
+def require_same_run(result: ResolvedRunData, where: str) -> None:
+    """Refuse a folder that holds another run than the one ``result`` was read from.
+
+    A handoff that was run once more in the same folder has another receipt.  ``where`` is the call that reads the
+    folder again, and that the folder stays as it is meanwhile is the caller's to hold (``folder_at_rest``).
+
+    Raises:
+        FileNotFoundError: there is no receipt any more.
+        ValueError: the receipt is that of another run.
+    """
+    recorded = read_optional_json(result.run_dir / RETURNED_RECEIPT)
+    if recorded is None:
+        raise FileNotFoundError(
+            Declared(f"run folder {result.run_dir}", where).refusal(
+                f"has no {RETURNED_RECEIPT}: the run this result was read from is no longer there, or the handoff is "
+                "being run once more"
+            )
+        )
+    if recorded != result.provenance.returned_receipt:
+        raise ValueError(
+            Declared(f"run folder {result.run_dir}", where).refusal(
+                "holds another run than the one this result was read from: read it with resolve_palace_result again"
+            )
+        )
 
 
 def read_result_folder(
@@ -485,5 +512,6 @@ __all__ = [
     "read_result_folder",
     "read_result_tables",
     "read_whole_solve",
+    "require_same_run",
     "with_receipt",
 ]

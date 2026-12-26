@@ -7,11 +7,9 @@ import tempfile
 from pathlib import Path
 
 from scgsim.palace.results.folder_at_rest import folder_at_rest
+from scgsim.palace.results.resolve import require_same_run
 from scgsim.palace.results.resolved_records import ResolvedRunData
-from scgsim.palace.results.unfinished_run import (
-    UnfinishedRunData,
-    read_returned_run,
-)
+from scgsim.palace.results.unfinished_run import read_returned_run
 from scgsim.publish import final_path, is_taken, publish
 from scgsim.refusal import Declared
 
@@ -77,16 +75,7 @@ def write_resolved_summary(
             expected_handoff_id=records.handoff_metadata["handoff_id"],
             where=_WHERE_RESULT,
         )
-        if (
-            isinstance(run, UnfinishedRunData)
-            or run.provenance.returned_receipt != records.returned_receipt
-        ):
-            raise ValueError(
-                Declared(f"run folder {root}", _WHERE_RESULT).refusal(
-                    "holds another run than the one this result was read from: read it with "
-                    "resolve_palace_result again"
-                )
-            )
+        require_same_run(resolved, _WHERE_RESULT)
         content = summary_bytes(result_summary(run))
     return _write_new(content, target, max_bytes)
 

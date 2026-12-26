@@ -26,12 +26,13 @@ from scgsim.palace import (
 from scgsim.palace.reports import reports
 from scgsim.palace.result_summary import write
 from scgsim.palace.results import (
+    artifacts,
     recorded_passes,
     resolve,
     result_folder,
     unfinished_run,
 )
-from scgsim.palace.results.artifacts import recorded_bytes
+from scgsim.palace.results.artifacts import read_run_record, recorded_bytes
 from scgsim.palace.results.folder_at_rest import folder_at_rest
 
 TABLE = output_table("terminal-C")
@@ -278,6 +279,52 @@ def test_the_trust_report_of_a_run_without_a_receipt_may_change(tmp_path, monkey
     )
     report = inspect_run_trustworthiness(run.root)
     assert report.selection.integrity == "observed_unsealed"
+
+
+@runs_the_script
+@pytest.mark.parametrize("reading", [1, 2, 3])
+def test_a_run_started_again_does_not_stop_the_trust_report_of_a_killed_one(
+    tmp_path, monkeypatch, reading
+):
+    """The script removes what the killed run wrote, right after the report has seen that ``palace.json`` is there.
+
+    The report reads it for the pass, for its cost and for the solve that the run began last.
+    """
+    run = prepared_run(tmp_path, declare=False, fail_after=4)
+    assert run_script(run) == 2
+    (run.root / RETURNED_RECEIPT).unlink()
+    results = run.root / OUTPUT_DIR
+    readings = []
+
+    def read_after_it_was_removed(path):
+        readings.extend([path] if path == results / "palace.json" else [])
+        if len(readings) == reading and results.exists():
+            shutil.rmtree(results)
+        return read_run_record(path)
+
+    monkeypatch.setattr(artifacts, "read_run_record", read_after_it_was_removed)
+    report = inspect_run_trustworthiness(run.root)
+    assert not results.exists()
+    assert report.selection.integrity != "receipt_bound"
+
+
+@runs_the_script
+def test_no_view_mixes_a_result_with_another_run_in_its_folder(tmp_path):
+    """The handoff was run once more: the convergence of the first run and the passes of the second are two things."""
+    run = prepared_run(tmp_path)
+    assert run_script(run) == 0, run.log
+    first = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    assert run_script(run) == 0, run.log
+    for view in (
+        first.show_run_trustworthiness,
+        first.show_physics_quantities,
+        first.show_simulation_benchmark,
+        first.show_all_results,
+    ):
+        with pytest.raises(ValueError, match="another run than the one"):
+            view()
+    second = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    second.show_run_trustworthiness()
 
 
 @runs_the_script

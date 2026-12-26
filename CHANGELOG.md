@@ -113,6 +113,14 @@ summary file has to change.
   missing.
   [Execution profiles](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#palace-command-shapes)
   ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: `show_run_trustworthiness()` and the other views of a result refuse a run
+  folder in which the handoff was run once more. They showed the passes of the new
+  run beside the convergence and the cost of the old one. Read the folder again with
+  `resolve_palace_result`.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: `inspect_run_trustworthiness` no longer stops when a run started again
+  removes the files of a killed one while it reads them.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
 - Palace: a run stopped at convergence stays `complete` in its trust report when
   the folder of its last pass has a table that the receipt does not record. The
   report called it `partial`.
