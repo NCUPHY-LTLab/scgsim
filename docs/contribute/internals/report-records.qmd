@@ -409,8 +409,9 @@ ending `job_terminated` or `runner_terminated` (`receipt_of_what_stayed`):
   moved, the top level still has all of them through the links Palace leaves.
 - Palace copies `palace.json` into that folder, and the receipt may have caught the
   copy half written. The record is left out when the file now has more after exactly
-  the recorded part, and that part is no complete JSON. The copy then counts when it
-  is the file that the receipt records at the top level.
+  the recorded part, and that part is no complete JSON or lacks only the line break at
+  the end. The copy then counts when it is the file that the receipt records at the top
+  level.
 - Of the log, `recorded_bytes` compares only as much as the receipt records.
 
 Palace writes nothing else into the folders of the passes, so any other file there
@@ -420,10 +421,11 @@ Palace can also write while the recorder reads the files, and records of two mom
 would not say which solve a file is of. So the receipt records the files as they were
 at one moment (`_output_records`). When the recorder has read them, it looks at the
 folder again, reads the files whose inode, size or time differ and the new ones once
-more, and stops when a look finds what the one before it found. If Palace keeps
-writing for two seconds after the first reading, the recorder from then on adds only
-new files. It needs those: Palace moves the last pass into its `iteration<k>/` before
-it writes the next one, so that folder shows that the top level is no longer that pass.
+more, and stops when a look finds what the one before it found. It reads no file more
+than 20 times, so that there always is a receipt. Palace writes a file once in a
+solve, so only a file at the top level can change that often, when many solves pass
+meanwhile. The reader then leaves the top level out, and the passes are in their
+folders `iteration<k>/`, which Palace writes once.
 
 A run can also end while Palace moves a pass. The receipt then has in
 `iteration<k>/` a part of the files that it has at the top level, the same ones and no

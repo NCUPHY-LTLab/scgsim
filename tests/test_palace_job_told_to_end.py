@@ -328,12 +328,14 @@ def test_a_pass_with_a_table_in_neither_place_is_left_out(tmp_path):
     assert selection.selected_source == "iteration2"
 
 
-@pytest.mark.parametrize("copied", [None, 0, 100])
+@pytest.mark.parametrize("copied", [None, 0, 100, -1])
 @pytest.mark.parametrize("declare", [False, True])
 def test_a_pass_that_palace_moved_after_the_receipt_is_read_where_it_is_now(
     tmp_path, declare, copied
 ):
-    """The receipt has pass 3 at the top level, and ``copied`` bytes of the ``palace.json`` of its own folder."""
+    """The receipt has pass 3 at the top level, and of the ``palace.json`` of its own folder nothing, its first
+    ``copied`` bytes, or all but the line break at its end, with which it is JSON already.
+    """
     run = _run_that_archives_pass_3(tmp_path, declare=declare)
     process = _started_until_pass_3_is_whole(run)
     results = run.root / OUTPUT_DIR
@@ -365,7 +367,7 @@ def test_only_metadata_that_was_half_copied_may_be_longer_than_the_receipt_says(
     for number in (1, 2):
         metadata = run.root / OUTPUT_DIR / f"iteration{number}/palace.json"
         whole = metadata.read_bytes()
-        for changed in (whole + b"\n", whole.replace(b"1", b"2", 1) + b"\n"):
+        for changed in (whole + b" ", whole.replace(b"1", b"2", 1) + b"\n"):
             metadata.write_bytes(changed)
             with pytest.raises(ValueError, match="output hash: mismatch"):
                 read(run)

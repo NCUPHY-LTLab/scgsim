@@ -84,7 +84,8 @@ def _in_folder(entry: dict[str, Any], name: str) -> dict[str, Any]:
 def _was_half_copied(root: Path, entry: dict[str, Any]) -> bool:
     """Whether a record is of the first part of a pass's ``palace.json``, which has the rest of it by now.
 
-    A part of a JSON object is no JSON, so a file that was whole when it was recorded is never taken for one.
+    A part of a JSON object is no JSON, unless only the line break at its end is missing.  So a file that was whole when
+    it was recorded, and has more in it now, is never taken for one.
     """
     path, size = confined_path(root, entry["path"]), entry.get("bytes")
     if (
@@ -95,12 +96,12 @@ def _was_half_copied(root: Path, entry: dict[str, Any]) -> bool:
     ):
         return False
     with path.open("rb") as handle:
-        first, more = handle.read(size), handle.read(1)
+        first, rest = handle.read(size), handle.read()
     recorded = FileHash(size, entry.get("sha256"))
     return (
-        bool(more)
+        bool(rest)
         and FileHash(len(first), hashlib.sha256(first).hexdigest()) == recorded
-        and not _is_json(first)
+        and (rest == b"\n" or not _is_json(first))
     )
 
 

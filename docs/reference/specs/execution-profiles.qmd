@@ -235,7 +235,8 @@ before it is written. The passes that Palace had finished by then are not lost:
   the size and the SHA-256 that the receipt records.
 - The receipt may have recorded a pass's `palace.json` while Palace was copying it
   into that folder. The file may then have become longer: it has to begin with
-  exactly the bytes that were recorded, and those have to be an incomplete JSON file.
+  exactly the bytes that were recorded, and those have to be an incomplete JSON file,
+  or lack only the line break at its end.
   SCGSim reads the pass only when the whole file is the one the receipt records at
   the top level.
 - The log may have become longer.

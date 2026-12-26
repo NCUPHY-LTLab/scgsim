@@ -25,13 +25,12 @@ from __future__ import annotations
 
 import argparse
 import errno
-import math
 import os
 import re
 import shutil
 import subprocess
 import sys
-import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -501,8 +500,8 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     return receipt
 
 
-_ONE_MOMENT_WITHIN_S = 2.0
-"""How long the recorder reads files again that Palace changes meanwhile, of the half minute Slurm waits."""
+_READINGS = 20
+"""How often the recorder reads a file that changes: Palace writes one once in a solve, so this many are of many solves."""
 
 
 def _output_records(root: Path, listed: Callable[[], list[str]]) -> list[FileRecord]:
@@ -512,23 +511,30 @@ def _output_records(root: Path, listed: Callable[[], list[str]]) -> list[FileRec
     which solve a file is of.  So the recorder looks at the files again when it has read them, and reads those that
     changed or came once more, until a look finds what the one before it found.
 
-    A Palace that keeps writing would keep it here, so ``_ONE_MOMENT_WITHIN_S`` after the first reading it reads only
-    files that came.  It needs those: Palace moves a pass into ``iteration<k>/`` before it writes a table of the next
-    one, and that folder tells a reader that the top level is no longer pass k (``returned_passes``).
+    A file that never rests is left as it was read last, after ``_READINGS`` readings, so that there always is a
+    receipt.  Only a file at the top level can be one, when solves follow each other faster than they are recorded.  A
+    reader leaves the top level out then, and the folders ``iteration<k>/`` have the passes: Palace writes each once.
     """
     records: dict[str, FileRecord] = {}
+    readings: Counter[str] = Counter()
     seen: dict[str, _FileState | None] = {}
-    until = math.inf
     while True:
         found = {path: _file_state(root, path) for path in listed()}
-        new = [path for path in found if path not in records]
-        if time.monotonic() < until:
-            new.extend(path for path in seen if found.get(path) != seen[path])
-        if not new:
+        came = [path for path in found if path not in seen]
+        changed = [
+            path
+            for path, state in seen.items()
+            if _palace_writes(path)
+            and (
+                found.get(path) != state or records[path]["present"] is (state is None)
+            )
+        ]
+        to_read = [path for path in [*came, *changed] if readings[path] < _READINGS]
+        if not to_read:
             return [records[path] for path in found]
-        records.update((path, record_for_path(root, path)) for path in new)
-        seen = {path: state for path, state in found.items() if _palace_writes(path)}
-        until = min(until, time.monotonic() + _ONE_MOMENT_WITHIN_S)
+        records.update((path, record_for_path(root, path)) for path in to_read)
+        readings.update(to_read)
+        seen = found
 
 
 class _FileState(NamedTuple):
@@ -540,7 +546,10 @@ class _FileState(NamedTuple):
 
 
 def _file_state(root: Path, path: str) -> _FileState | None:
-    """The state of a file, None when it is not there.  One that Palace moved and left a link to keeps its state."""
+    """The state of a file, None when it is not there.
+
+    One that Palace moved and left a link to keeps its state, also when it was read in between and was not there.
+    """
     try:
         found = confined_path(root, path).stat()
     except FileNotFoundError:
