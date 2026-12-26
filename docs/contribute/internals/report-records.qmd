@@ -443,7 +443,7 @@ meanwhile. The reader then leaves the top level out, and the passes are in their
 folders `iteration<k>/`, which Palace writes once.
 
 Of a failed run, the solve at the top level is a finished pass only when Palace had
-written everything or had begun to move it (`_without_a_cut_off_solve`). Palace 0.18.1
+written all of it (`_without_a_cut_off_solve`). Palace 0.18.1
 writes the number of a pass into `palace.json` after its tables, and then, in three more
 writes, the time and the memory it took. In between, `palace.json` has the number of
 this pass and the time of the pass before. After the last of them Palace makes
