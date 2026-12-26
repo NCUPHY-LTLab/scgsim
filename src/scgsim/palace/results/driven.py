@@ -26,6 +26,7 @@ from scgsim.contracts.palace_run_folder import (
     PORT_S_MAGNITUDE_COLUMN,
     PORT_S_PHASE_COLUMN,
     log_of_the_run,
+    palace_output,
 )
 from scgsim.palace.config.driven_sweep import DrivenSweep
 from scgsim.palace.results.artifacts import (
@@ -307,7 +308,8 @@ def _adaptive_sampling(
         else b""
     )
     result_pass = _result_pass(run)
-    logged = _logged_sampling(log_of_the_run(content), excitations, result_pass)
+    printed = palace_output(log_of_the_run(content))
+    logged = _logged_sampling(printed, excitations, result_pass)
     sampling = []
     for number, port in zip(excitations, ports, strict=True):
         status = logged.get(number)

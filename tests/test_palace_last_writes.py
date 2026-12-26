@@ -29,6 +29,7 @@ from palace_stop_support import (
 )
 from test_palace_unfinished_run import (
     TIME_LIMIT,
+    ended_in_solve_3,
     read,
     sampling_log,
     slurm_ends,
@@ -62,14 +63,15 @@ def _seconds(run: SimpleNamespace) -> float:
 @pytest.mark.parametrize(
     ("written", "said"), [(0, False), (1, False), (2, False), (3, False), (3, True)]
 )
-@pytest.mark.parametrize("left_over", [False, True])
+@pytest.mark.parametrize("left_over", [None, "nothing", "palace.json", "everything"])
 def test_a_pass_is_given_only_with_what_it_took_itself(  # noqa: PLR0913 -- each switch independent
     tmp_path, declare, written, said, left_over
 ):
     """The run ends when ``palace.json`` has the number of pass 3 and still some costs of pass 2, or all of its own.
 
     Palace says in its log that it refines again after the last of them, so only then are they known to be its own.  The
-    empty folder of the pass does not say it: it can be ``left_over`` from an earlier run of the folder.
+    folder of the pass does not say it: it can be ``left_over`` from an earlier run of the handoff, with nothing in it,
+    with the same ``palace.json`` beside other tables, or with the same of everything.
     """
     run = run_that_archives_pass_3(tmp_path, declare=declare)
     process = started_until_pass_3_is_whole(run)
@@ -84,14 +86,27 @@ def test_a_pass_is_given_only_with_what_it_took_itself(  # noqa: PLR0913 -- each
     if said:
         say_that_pass_3_is_written(run)
     assert slurm_ends(run, process, TIME_LIMIT) != 0
-    if left_over:
-        (results / "iteration3").mkdir()
+    if left_over is not None:
+        _leave_iteration_3(results, left_over)
     last = 3 if said else 2
     assert read(run).finished_passes == (1, 2, 3)[:last]
     summary = summary_of(run, tmp_path)
     assert summary["last_finished_pass"]["number"] == last
     assert len(summary["convergence"]["passes"]) == last
     assert _seconds(run) == 2.0 * last
+
+
+def _leave_iteration_3(results: Path, what: str) -> None:
+    """Leave the folder of pass 3 as an earlier run of the same handoff can have; ``what`` in it is as in this run."""
+    folder = results / "iteration3"
+    folder.mkdir()
+    if what == "nothing":
+        return
+    shutil.copy(results / "palace.json", folder)
+    for table in results.glob("*.csv"):
+        content = table.read_bytes()
+        same = what == "everything"
+        (folder / table.name).write_bytes(content if same else content + content)
 
 
 def test_the_folder_that_an_earlier_run_left_for_a_pass_does_not_tell_that_it_was_finished(
@@ -109,6 +124,23 @@ def test_the_folder_that_an_earlier_run_left_for_a_pass_does_not_tell_that_it_wa
     shutil.copytree(tmp_path / "solve/pass3", results / "iteration3")
     assert read(run).finished_passes == (1, 2)
     assert _seconds(run) == 4.0
+
+
+def test_a_run_that_keeps_no_earlier_pass_has_none_moved_after_the_receipt(tmp_path):
+    """The tables of pass 3 are beside the ``palace.json`` of pass 2, which the log says was written, and so they are in
+    an ``iteration2/`` that the run did not make.
+    """
+    run = slurm_run(tmp_path, refine_s=None, save_adapt_iterations=False)
+    ended_in_solve_3(run, tmp_path, alone=False)
+    results = run.root / OUTPUT_DIR
+    assert read_json(results / "palace.json")["Problem"]["Iteration"] == 2
+    assert "(AMR) iteration 2:" in (run.root / log_name(run)).read_text()
+    (results / "iteration2").mkdir()
+    for path in [*results.glob("*.csv"), results / "palace.json"]:
+        shutil.copy(path, results / "iteration2")
+    assert read(run).finished_passes == ()
+    assert summary_of(run, tmp_path)["last_finished_pass"] is None
+    assert inspect_run_trustworthiness(run.root).selection.selected_pass_index is None
 
 
 @pytest.mark.parametrize("wrote_everything", [False, True])
@@ -187,7 +219,7 @@ def _record_again(
     return read_json(run.root / RETURNED_RECEIPT)
 
 
-@pytest.mark.parametrize("before", ["Completed 5", "\nPeak Memory", None])
+@pytest.mark.parametrize("before", ["Completed 5", "\nPeak Memory", "\n\n", None])
 def test_a_run_is_complete_only_when_palace_had_ended_before_slurm_ended_the_job(
     tmp_path, before
 ):
@@ -195,7 +227,10 @@ def test_a_run_is_complete_only_when_palace_had_ended_before_slurm_ended_the_job
     run = _finished_run(tmp_path)
     log = run.root / log_name(run)
     text = log.read_text()
-    at = len(text) if before is None else text.index(before)
+    at = len(text) if before is None else text.rindex(before)
+    if before == "\n\n":
+        assert text[:at].splitlines()[-1].startswith("Total")
+        at += 1
     log.write_text(f"{text[:at]}{TIME_LIMIT}\n{text[at:]}")
     receipt = _record_again(run)
     if before is None:
@@ -205,6 +240,50 @@ def test_a_run_is_complete_only_when_palace_had_ended_before_slurm_ended_the_job
     assert (receipt["status"], receipt["ending"]) == ("failed", "job_terminated")
     assert read(run).finished_passes == (1, 2, 3, 4, 5, 6)
     assert read(run).stopped_by == "time_limit"
+
+
+@pytest.mark.parametrize(
+    ("label", "message"),
+    [
+        (
+            "",
+            "srun: Job step aborted: Waiting up to 32 seconds for job step to finish.",
+        ),
+        ("0: ", "srun: error: node1: task 0: Terminated"),
+        ("", "PRTE: Forwarding signal 18 to job"),
+        ("[1,0]<stdout>:", "mpirun: Forwarding signal 18 to job"),
+    ],
+)
+@pytest.mark.parametrize("written", [False, True])
+def test_slurm_can_write_between_the_last_table_and_the_end_of_palace(
+    tmp_path, label, message, written
+):
+    """Slurm ends the job after the row ``Total`` of the last table, and Palace had ``written`` its last file or not.
+
+    The launcher then has a ``message`` of its own, and puts ``label`` before each line of a rank.
+    """
+    run = _finished_run(tmp_path)
+    log = run.root / log_name(run)
+    before, start, text = log.read_text().partition(f"{RUN_START_LINE}\n")
+    head, peak, table = text.partition("\nPeak Memory")
+    rows, end, _after = table.partition("\n\n")
+    lines = f"{head}{peak}{rows}\n".splitlines()
+    step = TIME_LIMIT.replace("JOB 4242", "STEP 4242.0")
+    log.write_text(
+        f"{before}{start}"
+        + "".join(f"{label}{line}\n" for line in lines)
+        + f"{TIME_LIMIT}\n{message}\n"
+        + f"{label}{step}\n"
+        + (f"{label}\n" if written else "")
+    )
+    assert end, "the stand-in prints an empty line after its last table"
+    receipt = _record_again(run, solver_exit_code=143, told_to_end=True)
+    assert (receipt["status"], receipt["ending"]) == ("failed", "job_terminated")
+    last = 6 if written else 5
+    assert read(run).finished_passes == tuple(range(1, last + 1))
+    summary = summary_of(run, tmp_path)
+    assert summary["last_finished_pass"]["number"] == last
+    assert summary["convergence"]["stop_reason"] == "time_limit"
 
 
 def test_everything_the_receipt_says_of_a_file_is_of_the_same_bytes(

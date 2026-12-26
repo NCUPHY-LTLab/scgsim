@@ -271,6 +271,7 @@ def test_a_pass_that_palace_was_still_moving_is_read_at_the_top_level(tmp_path):
     """The receipt has pass 3 there, and Palace ended when it had moved one table and left a link to it."""
     run = run_that_archives_pass_3(tmp_path)
     process = started_until_pass_3_is_whole(run)
+    say_that_pass_3_is_written(run)
     assert slurm_ends(run, process, TIME_LIMIT) != 0
     begin_to_move_pass_3(run, "terminal-C.csv")
     _assert_finished(run, tmp_path, 3)
@@ -308,8 +309,8 @@ def test_a_pass_that_palace_moved_after_the_receipt_is_read_where_it_is_now(
     run = run_that_archives_pass_3(tmp_path, declare=declare)
     process = started_until_pass_3_is_whole(run)
     results = run.root / OUTPUT_DIR
+    say_that_pass_3_is_written(run)
     if copied is not None:
-        say_that_pass_3_is_written(run)
         (results / "iteration3").mkdir()
         begun = (results / "palace.json").read_bytes()[:copied]
         (results / "iteration3/palace.json").write_bytes(begun)

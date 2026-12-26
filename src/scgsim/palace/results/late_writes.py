@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -23,10 +24,11 @@ from scgsim.contracts.palace_run_folder import (
     iteration_number,
 )
 from scgsim.palace.results.artifacts import FileHash, compute_hash_entry
+from scgsim.palace.results.inspection import palace_progress
 
 
 def receipt_of_what_stayed(
-    root: Path, receipt: dict[str, Any] | None
+    root: Path, receipt: dict[str, Any] | None, config: Mapping[str, Any] | None
 ) -> dict[str, Any] | None:
     """The receipt of the files that are still what it records, also where Palace has moved them since.
 
@@ -35,7 +37,9 @@ def receipt_of_what_stayed(
       next one before that solve.
     * A file that Palace had moved from there, and not yet left a link to, is recorded there when the link has come.
     * The pass that was there is recorded in its ``iteration<k>/`` too, when every file of it is there now, byte for
-      byte.
+      byte, and the receipt shows that Palace had written all of it: it has a file of that folder, or its log says so.
+      The files alone can be of an earlier run of the same handoff.  The run's ``config`` says whether Palace moves its
+      passes at all.
     * The ``palace.json`` of an ``iteration<k>/`` can have become longer when the receipt has the first part of it only:
       Palace copies it there.  While the file at the top level begins with all that it has now, it is recorded as it is
       now, since it shows that Palace was moving the pass; otherwise it is left out.  The tables of a pass are moved
@@ -68,7 +72,10 @@ def receipt_of_what_stayed(
             for entry in half_copied
             if whole.startswith(confined_path(root, entry["path"]).read_bytes())
         )
-    moved = _moved_since(root, top_level, {entry["path"] for entry in kept})
+    there = _moved_since(root, top_level, {entry["path"] for entry in kept})
+    numbers = {_pass_of(entry["path"]) for entry in there}
+    written = {k for k in numbers if _was_written(root, receipt, config, k)}
+    moved = [entry for entry in there if _pass_of(entry["path"]) in written]
     if not linked and not left_out and not moved:
         return receipt
     return {**receipt, "output_files": [*kept, *moved]}
@@ -136,6 +143,24 @@ def _moved_since(
         if all(_is_as_recorded(root, entry) for entry in there):
             moved.extend(entry for entry in there if entry["path"] not in recorded)
     return moved
+
+
+def _was_written(
+    root: Path,
+    receipt: dict[str, Any],
+    config: Mapping[str, Any] | None,
+    number: int | None,
+) -> bool:
+    """Whether the ``receipt`` shows that Palace had written all of pass ``number``: it was moving it, or had said so."""
+    recorded = frozenset(
+        entry["path"]
+        for entry in receipt["output_files"]
+        if entry.get("present") is True
+    )
+    return (
+        any(_pass_of(path) == number for path in recorded)
+        or palace_progress(root, receipt, recorded, config).written_pass == number
+    )
 
 
 def _in_folder(entry: dict[str, Any], name: str) -> dict[str, Any]:

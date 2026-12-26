@@ -122,6 +122,12 @@ _PALACE_LINE_STARTS = re.compile(
     rf"Adaptive mesh refinement \(AMR\) iteration \d+:|Proceeding with solve/estimate iteration \d+|{_CLOSING_LINE}"
 )
 """Lines that Palace prints from the first column on, one of which is in the log of every run that solved a pass."""
+_JOB_MESSAGE = re.compile(
+    r"(?:(?:srun|slurmstepd)[^\s:]*: .*|(?:PRTE|mpirun|mpiexec|orterun): Forwarding signal \d+ to job)\n"
+)
+"""A line that Slurm writes into a job's log, or Open MPI when it passes Slurm's signal on: at any moment, and so also
+between two of Palace's that belong together.  Another message of Open MPI brings an empty line with it, which must not
+be taken for Palace's last."""
 FIELD_MANIFEST = "metadata/palace_field_manifest.json"
 """The recorder's record of the ParaView field files Palace saved (``scgsim.contracts.palace_field_manifest``)."""
 RUNTIME_COMPATIBILITY = "metadata/palace_runtime_compatibility.json"
@@ -853,6 +859,11 @@ def _without_labels(text: str) -> str:
     return re.sub(f"^(?:{label})", "", text, flags=re.MULTILINE)
 
 
+def palace_output(text: str) -> str:
+    """What Palace printed in the ``text`` of a log (``log_of_the_run``): all of it but the messages about the job."""
+    return _JOB_MESSAGE.sub("", text)
+
+
 def palace_finished(log: bytes) -> bool:
     """Whether the ``log`` of a run says that its Palace solved every pass it was going to solve.
 
@@ -860,7 +871,7 @@ def palace_finished(log: bytes) -> bool:
     without refinement.  An exit code of 0 does not say it: a launcher can exit with 0 when it is told to end.  Nor do
     the tables: with ``SaveAdaptIterations`` false each solve writes over those of the one before.
     """
-    return _PALACE_CLOSING_LINE.search(log_of_the_run(log)) is not None
+    return _PALACE_CLOSING_LINE.search(palace_output(log_of_the_run(log))) is not None
 
 
 def palace_wrote_everything(log: bytes) -> bool:
@@ -870,7 +881,11 @@ def palace_wrote_everything(log: bytes) -> bool:
     solve's ``palace.json``, and then prints the empty line that follows the table of the peak memory
     (``palace/driver.cpp``).  A run that was told to end can end between the two.
     """
-    return _PALACE_LAST_LINES.search(log_of_the_run(log)) is not None
+    return _has_last_lines(log_of_the_run(log))
+
+
+def _has_last_lines(text: str) -> bool:
+    return _PALACE_LAST_LINES.search(palace_output(text)) is not None
 
 
 def last_written_pass(log: bytes) -> int | None:
@@ -880,7 +895,7 @@ def last_written_pass(log: bytes) -> int | None:
     this line, and only after that it begins to move the pass into ``iteration<k>/`` (``SolveEstimateMarkRefine`` in
     ``palace/drivers/basesolver.cpp``).  So the line is there for a pass only when ``palace.json`` has its own costs.
     """
-    written = _WRITTEN_PASS.findall(log_of_the_run(log))
+    written = _WRITTEN_PASS.findall(palace_output(log_of_the_run(log)))
     return int(written[-1]) if written else None
 
 
@@ -918,7 +933,7 @@ def slurm_ended_solve(log: bytes, job_id: object) -> bool:
     """
     text = log_of_the_run(log)
     ended = _slurm_ends_of_job(text, job_id)
-    return bool(ended) and _PALACE_LAST_LINES.search(text, 0, ended[0].start()) is None
+    return bool(ended) and not _has_last_lines(text[: ended[0].start()])
 
 
 def _slurm_ends_of_job(text: str, job_id: object) -> list[re.Match[str]]:

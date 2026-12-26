@@ -84,7 +84,7 @@ def read_recorded_passes(  # noqa: PLR0913 -- the run's records, and how far its
             check_recorded_passes(root, receipt, check, copy)
         folder = copy
         if failed:
-            folder = _without_a_cut_off_solve(root, copy, progress)
+            folder = _without_a_cut_off_solve(copy, progress)
             check = check_passes(plan, folder)
         returned = returned_passes(folder / OUTPUT_DIR)
         collected = collect_amr_passes(
@@ -143,7 +143,7 @@ def folder_of_the_passes(
         folder = copy = Path(temporary)
         _copy_recorded_tables(root, copy, receipt["output_files"])
         if receipt["status"] == "failed":
-            folder = _without_a_cut_off_solve(root, copy, progress)
+            folder = _without_a_cut_off_solve(copy, progress)
         yield folder
 
 
@@ -162,7 +162,7 @@ def check_in(root: Path, check: ConvergenceCheck, copy: Path) -> ConvergenceChec
     )
 
 
-def _without_a_cut_off_solve(root: Path, copy: Path, progress: PalaceProgress) -> Path:
+def _without_a_cut_off_solve(copy: Path, progress: PalaceProgress) -> Path:
     """The folder with the finished passes of a failed run: ``copy``, or one without its top level.
 
     Palace writes the tables of a pass there, then its number into ``palace.json``, and then what it took.  Only after
@@ -172,40 +172,27 @@ def _without_a_cut_off_solve(root: Path, copy: Path, progress: PalaceProgress) -
     if (
         progress.finished
         or _put_back_a_pass_being_moved(copy)
-        or _is_written_and_not_moved(root, copy, progress.written_pass)
+        or _is_written_and_not_moved(copy, progress.written_pass)
     ):
         return copy
     return _earlier_passes(copy, copy / _VIEW)
 
 
-def _is_written_and_not_moved(root: Path, copy: Path, written_pass: int | None) -> bool:
+def _is_written_and_not_moved(copy: Path, written_pass: int | None) -> bool:
     """Whether the top level of ``copy`` has a pass that Palace had written whole and had not begun to move.
 
-    The log says so (``written_pass``), or the ``palace.json`` that Palace copied after the receipt into the pass's
-    ``iteration<k>/`` in the run folder ``root``, when it is the recorded one byte for byte.  Nothing else there says
-    it: the folder can be of an earlier run.  When the receipt has files in that folder, the next solve is at the top
-    level.
+    Only the recorded log says so (``written_pass``).  An ``iteration<k>/`` that the receipt does not record can be of an
+    earlier run of the same handoff, whatever is in it.  When the receipt has files in that folder, the next solve is at
+    the top level.
     """
     try:
         number = read_json(copy / NATIVE_METADATA)["Problem"]["Iteration"]
     except (FileNotFoundError, KeyError, TypeError, ValueError):
         return False
-    if _folders_of(copy, number):
-        return False
-    return number == written_pass or any(
-        _contents(folder).get(NATIVE_METADATA_NAME)
-        == (copy / NATIVE_METADATA).read_bytes()
-        for folder in _folders_of(root, number)
+    folders = (copy / OUTPUT_DIR).glob(f"{ITERATION_PREFIX}*")
+    return number == written_pass and all(
+        iteration_number(folder.name) != number for folder in folders
     )
-
-
-def _folders_of(root: Path, number: int) -> list[Path]:
-    """The ``iteration<k>/`` of pass ``number`` under ``root``."""
-    return [
-        folder
-        for folder in (root / OUTPUT_DIR).glob(f"{ITERATION_PREFIX}*")
-        if iteration_number(folder.name) == number
-    ]
 
 
 def _put_back_a_pass_being_moved(copy: Path) -> bool:

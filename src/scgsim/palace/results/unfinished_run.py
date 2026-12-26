@@ -137,7 +137,7 @@ def _checked_unfinished_run(
     """Check the folder against its handoff and its receipt, then read how the run ended."""
     prepared = read_handoff_records(root)
     check_handoff_identity(root, prepared, expected_handoff_id)
-    receipt = receipt_of_what_stayed(root, receipt)
+    receipt = receipt_of_what_stayed(root, receipt, prepared.config)
     _check_recorded_state(root, prepared, receipt)
     receipt_paths = validate_inspection_receipt(
         root, prepared.handoff_metadata, receipt

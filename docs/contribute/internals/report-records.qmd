@@ -404,7 +404,9 @@ ending `job_terminated` or `runner_terminated` (`receipt_of_what_stayed`):
   no longer as recorded.
 - Palace may have moved the pass that was there into its `iteration<k>/`. When that
   folder has every file that the receipt records at the top level, `palace.json`
-  included, with the same size and SHA-256, they count as recorded there. One table
+  included, with the same size and SHA-256, they count as recorded there. The receipt
+  also has to show that Palace had written all of that pass (`_was_written`, as below),
+  since such files can be of an earlier run of the same handoff. One table
   alone is no evidence, since it can be of the next solve; and until the last file has
   moved, the top level still has all of them through the links Palace leaves.
 - Palace moves a table and then leaves a link in its place. A receipt written between
@@ -455,9 +457,10 @@ The recorder reads the log before the files, so when that line is there for the 
 at the top level, the recorded pass is complete (`last_written_pass`). It does not count
 when the run kept no earlier pass, or when the receipt has files in the folder of that
 pass: the next solve can then have written over the tables. A folder that the receipt
-does not record says nothing by itself, since it can be of an earlier run that the files
-were copied back over. Only a `palace.json` in it that is the recorded one byte for byte
-does: Palace copies it there after the last write (`_is_written_and_not_moved`).
+does not record says nothing, whatever is in it: it can be of an earlier run of the same
+handoff that the files were copied back over (`_is_written_and_not_moved`). So a pass is
+left out when the receipt caught the moment between its last write and that line, a few
+milliseconds.
 
 A run can also end while Palace moves a pass. The receipt then has in
 `iteration<k>/` a part of the files that it has at the top level, the same ones and no
@@ -511,6 +514,12 @@ second row before Slurm's line (`slurm_ended_solve`). The time limit then came a
 Palace's end, while the script recorded it. The readers take the last solve of a failed run with the second row, or
 with the first and exit code 0 of a solver that ended by itself (`palace_progress`).
 A log that lacks both, as when the disk was full, leaves that solve out.
+
+Slurm writes its messages into the same log, at any moment, so also between the row
+`Total` and the empty line. Before a reader looks for Palace's lines, it takes out those
+that begin with `srun:` or `slurmstepd:`, and the one Open MPI prints when it passes
+Slurm's signal on (`palace_output`). Whether Palace's end stands before Slurm's line is
+told from the log as it is.
 
 A launcher can put something before each line, as `srun --label` puts the rank. Palace
 starts the two lines of the table, and those that begin a pass, in the first column. So

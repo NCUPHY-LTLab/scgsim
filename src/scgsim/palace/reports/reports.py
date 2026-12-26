@@ -379,7 +379,9 @@ class _InspectedRun:
             )
         config = read_optional_json(root / CONFIG)
         receipt = receipt_of_what_stayed(
-            root, read_optional_json(root / RETURNED_RECEIPT) if ended else None
+            root,
+            read_optional_json(root / RETURNED_RECEIPT) if ended else None,
+            config,
         )
         receipt_paths = validate_inspection_receipt(root, handoff, receipt)
         index_map = (
