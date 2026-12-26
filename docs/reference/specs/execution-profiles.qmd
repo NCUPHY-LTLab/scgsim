@@ -224,7 +224,8 @@ That receipt leaves out the saved fields, since many fields take longer to hash
 than Slurm waits. They stay in the folder, and SCGSim does not read them.
 
 Palace may still write for a moment after that, when your launcher ended before it
-or on another node. The finished passes are not lost:
+or on another node. The receipt records the files as they were at one moment, right
+before it is written. The passes that Palace had finished by then are not lost:
 
 - SCGSim reads the passes in folders of their own, `results/palace/iteration<k>/`,
   and leaves out the solve at the top level of `results/palace/` when a file there

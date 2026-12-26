@@ -120,7 +120,7 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 
 這份收據不包含存下的場，因為場檔很多時，計算雜湊的時間會超過 Slurm 等待的時間。場檔留在資料夾裡，但 SCGSim 不讀取它們。
 
-如果你的 `launcher` 比 Palace 早結束，或 Palace 在別的節點上，Palace 在這之後可能還會寫一下檔案。算完的回合不會因此遺失：
+如果你的 `launcher` 比 Palace 早結束，或 Palace 在別的節點上，Palace 在這之後可能還會寫一下檔案。收據記錄的是寫出收據前一刻的檔案，到那一刻為止算完的回合不會因此遺失：
 
 - SCGSim 讀取有自己資料夾的回合，也就是 `results/palace/iteration<k>/`；`results/palace/` 最上層有檔案變動時，就略過那裡的求解。
 - 收據寫好之後，Palace 可能把算完的回合從最上層移進這種資料夾。這個回合的檔案全部都在那裡，而且大小和 SHA-256 與收據的記錄相同時，SCGSim 會從新的位置讀取。

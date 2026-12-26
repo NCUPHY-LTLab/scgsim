@@ -88,3 +88,70 @@ def test_metadata_that_palace_finishes_copying_while_the_receipt_is_written_is_r
     monkeypatch.setattr(returned_receipt, "record_for_path", palace_goes_on_then)
     _write_the_receipt(run)
     _assert_that_pass_2_is_the_last(run, tmp_path)
+
+
+def test_a_pass_that_palace_finishes_and_moves_while_the_receipt_is_written_is_not_lost(
+    tmp_path, monkeypatch
+):
+    """The recorder finds the ``palace.json`` of pass 2 half written at the top level, then its copy in ``iteration2/``
+    half made.  Palace moves the rest of the pass when the recorder has read every output and has the log left.
+    """
+    run = slurm_run(tmp_path, refine_s=None)
+    ended_in_solve_3(run, tmp_path, alone=False)
+    results, moved = run.root / OUTPUT_DIR, tmp_path / "moved"
+    shutil.copytree(results, moved, symlinks=True)
+    for file in (results / "iteration2").iterdir():
+        file.replace(results / file.name)
+    (results / "iteration2").rmdir()
+    whole, record = (
+        (results / "palace.json").read_bytes(),
+        returned_receipt.record_for_path,
+    )
+    (results / "palace.json").write_bytes(whole[:100])
+    logs_read = []
+
+    def palace_goes_on(root: Path, path: str):
+        recorded = record(root, path)
+        if (
+            path == f"{OUTPUT_DIR}/palace.json"
+            and not (results / "iteration2").exists()
+        ):
+            (results / "palace.json").write_bytes(whole)
+            (results / "iteration2").mkdir()
+            (results / "iteration2/palace.json").write_bytes(whole[:100])
+        if path == log_name(run):
+            logs_read.append(path)
+            if (
+                len(logs_read) == 2
+            ):  # the log is an output too, and is recorded by itself after them
+                shutil.rmtree(results)
+                moved.rename(results)
+        return recorded
+
+    monkeypatch.setattr(returned_receipt, "record_for_path", palace_goes_on)
+    _write_the_receipt(run)
+    assert not moved.exists()
+    _assert_that_pass_2_is_the_last(run, tmp_path)
+
+
+def test_a_palace_that_keeps_writing_does_not_keep_the_receipt_back(
+    tmp_path, monkeypatch
+):
+    """Palace writes a table each time the recorder has read one: the receipt is written after a moment all the same."""
+    run = slurm_run(tmp_path, refine_s=None)
+    ended_in_solve_3(run, tmp_path, alone=False)
+    record, read_again = returned_receipt.record_for_path, []
+
+    def palace_writes_again(root: Path, path: str):
+        recorded = record(root, path)
+        if path == f"{OUTPUT_DIR}/terminal-C.csv":
+            read_again.append(path)
+            table = root / path
+            table.write_bytes(table.read_bytes())
+        return recorded
+
+    monkeypatch.setattr(returned_receipt, "record_for_path", palace_writes_again)
+    monkeypatch.setattr(returned_receipt, "_ONE_MOMENT_WITHIN_S", 0.3)
+    _write_the_receipt(run)
+    assert len(read_again) > 2
+    _assert_that_pass_2_is_the_last(run, tmp_path)

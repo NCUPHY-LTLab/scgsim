@@ -438,7 +438,8 @@ and nothing in the folder tells the two apart, that pass is not shown. When an i
 changed while the run ran, the report names it. The passes and the verdict on their
 convergence may then be of another model than the one you prepared, although the
 selected pass is `receipt_bound`: that word says only that its files are the ones the
-run returned. A process
+run returned. The same holds for a failed run prepared with SCGSim 4.5 or earlier,
+whose receipt does not say whether an input changed. A process
 killed by the system has exit code 137, which often means it ran out of
 memory, but the code alone does not prove it; the report says what was
 recorded. [`write_result_summary`](#result-summary) writes the same facts to a

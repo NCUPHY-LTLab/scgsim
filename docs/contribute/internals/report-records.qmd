@@ -414,10 +414,16 @@ ending `job_terminated` or `runner_terminated` (`receipt_of_what_stayed`):
 - Of the log, `recorded_bytes` compares only as much as the receipt records.
 
 Palace writes nothing else into the folders of the passes, so any other file there
-that has changed is refused. Palace can also start the next solve while the
-recorder reads the files. It moves the last pass into its `iteration<k>/` first, so
-the recorder lists the files again after it has read them and adds the new ones
-(`_output_records`): the folder shows that the top level is no longer that pass.
+that has changed is refused.
+
+Palace can also write while the recorder reads the files, and records of two moments
+would not say which solve a file is of. So the receipt records the files as they were
+at one moment (`_output_records`). When the recorder has read them, it looks at the
+folder again, reads the files whose inode, size or time differ and the new ones once
+more, and stops when a look finds what the one before it found. If Palace keeps
+writing for two seconds after the first reading, the recorder from then on adds only
+new files. It needs those: Palace moves the last pass into its `iteration<k>/` before
+it writes the next one, so that folder shows that the top level is no longer that pass.
 
 A run can also end while Palace moves a pass. The receipt then has in
 `iteration<k>/` a part of the files that it has at the top level, the same ones and no

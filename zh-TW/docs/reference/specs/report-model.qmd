@@ -50,9 +50,9 @@ aliases:
 
 （這是報告原文：在第 4 回合收斂，所有條件在第 3、4 回合連續成立，最後成立的是 C diagonal；SCGSim 在第 4 回合後停止 Palace，上限允許的 6 次中有 2 次沒有執行。）
 
-沒有收斂的計算，會說明在最後讀到的回合中哪個條件不成立、它最差的數字、門檻，以及是門檻的幾倍，並以「Palace ended by itself at its limit of 6 passes.」作結。收斂時停止的計算沒有自己的最終求解：它的結果、效能與成本都是最後那個回合的。沒有完成的停止屬於失敗的計算，失敗類別為 `convergence_stop`。Palace 求解時被要求結束的計算，失敗類別是 `time_limit` 或 `cancelled`。`ResolvedPalaceResult.convergence` 為程式提供同樣的判定。
+沒有收斂的計算，會說明在最後讀到的回合中哪個條件不成立、它最差的數字、門檻，以及是門檻的幾倍，並以「Palace ended by itself at its limit of 6 passes.」作結。收斂時停止的計算沒有自己的最終求解：它的結果、效能與成本都是最後那個回合的。沒有完成的停止屬於失敗的計算，失敗類別為 `convergence_stop`。Palace 求解時被要求結束的計算，失敗類別是 `time_limit` 或 `cancelled`。Slurm 作業的類別取自 Slurm 在記錄檔中為這個作業寫的那一行；收據記錄到的記錄檔沒有完整的這一行時，類別是 `unknown`。`ResolvedPalaceResult.convergence` 為程式提供同樣的判定。
 
-只回傳一部分的計算，`inspect_run_trustworthiness()` 對資料夾中有的回合顯示同一張表，判定會計算讀到的回合，例如「3 passes read (passes 1, 4 and 5)」。收據有記錄時，[`read_unfinished_run()`](../../guides/convergence-and-reports.qmd#failed-or-partial-run) 給出這種計算算完的各個回合的數值。
+只回傳一部分的計算，`inspect_run_trustworthiness()` 對資料夾中有的回合顯示同一張表，判定會計算讀到的回合，例如「3 passes read (passes 1, 4 and 5)」。判定說的是讀到的這些回合。它們在兩種情況下可能屬於另一個模型，而不是你準備的那個：輸入在執行期間改變過（失敗說明會列出是哪些），或是失敗的計算是用 SCGSim 4.5 以前的版本準備的，它的收據沒有說輸入是否改變過。選出的回合標成 `receipt_bound`，只表示檔案就是那次執行回傳的。收據有記錄時，[`read_unfinished_run()`](../../guides/convergence-and-reports.qmd#failed-or-partial-run) 給出這種計算算完的各個回合的數值。
 
 ## 每個回合的成本 {#pass-cost}
 
