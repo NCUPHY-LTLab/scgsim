@@ -75,6 +75,20 @@ def test_a_single_excitation_that_reached_its_maximum_is_refused_naming_it(tmp_p
         fixture_result(root).driven_result()
 
 
+@pytest.mark.parametrize("label", [" 0: ", "[1,0]<stdout>:"])
+def test_the_sampling_is_read_when_the_launcher_puts_the_rank_before_each_line(
+    tmp_path, label
+):
+    """``srun --label`` and ``mpirun --tag-output`` do; Palace starts some of these lines with a space of its own."""
+    root = copied_run(ADAPTIVE_RUN, tmp_path)
+    expected = fixture_result(root).driven_result().adaptive_sampling
+    _rewrite_log(
+        root,
+        lambda text: "".join(f"{label}{line}\n" for line in text.splitlines()),
+    )
+    assert fixture_result(root).driven_result().adaptive_sampling == expected
+
+
 def _rewrite_log(root: Path, change) -> None:
     path = root / LOG
     path.write_text(change(path.read_text(encoding="utf-8")), encoding="utf-8")

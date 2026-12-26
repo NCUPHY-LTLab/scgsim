@@ -283,7 +283,9 @@
             "ResolvedPalaceResult",
             "SolverEnd",
             "StageResult",
+            "UnfinishedPalaceRun",
             "inspect_run_trustworthiness",
+            "read_unfinished_run",
             "resolve_palace_result"
           ]
         },

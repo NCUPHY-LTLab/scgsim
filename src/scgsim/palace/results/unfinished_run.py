@@ -3,7 +3,8 @@
 ``read_returned_run`` is the reader for a caller that takes a run in either state: a completed run comes back as
 the ``ResolvedRunData`` of ``results.resolve``, any other as an ``UnfinishedRunData``.  Both are held to the same
 handoff: its identity, the bytes of every sealed input and of the archive, and every file the receipt records.
-An ``UnfinishedRunData`` holds how the run ended and no result, because nothing in the folder is one.
+An ``UnfinishedRunData`` holds how the run ended and no result, because nothing in the folder is the run's result;
+``results.finished_passes`` reads the passes it finished.
 """
 
 from __future__ import annotations
@@ -35,11 +36,14 @@ from scgsim.palace.results.handoff_records import (
     require_returned_records,
 )
 from scgsim.palace.results.inspection import (
+    PalaceProgress,
     failure_diagnosis,
+    palace_progress,
     validate_inspection_receipt,
     verify_receipt_file_record,
 )
 from scgsim.palace.results.inspection_records import PalaceFailureDiagnosis
+from scgsim.palace.results.late_writes import receipt_of_what_stayed
 from scgsim.palace.results.receipt_contract import (
     recorded_runtime_compatibility,
     validate_returned_state_agreement,
@@ -58,6 +62,8 @@ class UnfinishedRunData:
 
     ``failure`` says why a failed run failed; it is None, as ``returned_receipt`` is, for a folder without a
     receipt: its run was not started, has not ended, or was ended before its script could record how.
+    ``returned_receipt`` takes into account what Palace still wrote after it (``receipt_of_what_stayed``).
+    ``progress`` is how far Palace had come: when it had finished, the run failed afterwards.
     ``convergence_plan`` is the convergence the run declared, None for one that declared none.
     """
 
@@ -65,6 +71,7 @@ class UnfinishedRunData:
     prepared: HandoffRecords
     returned_receipt: dict[str, Any] | None
     failure: PalaceFailureDiagnosis | None
+    progress: PalaceProgress
     convergence_plan: ConvergencePlan | None
     solver_end: SolverEnd
 
@@ -130,6 +137,7 @@ def _checked_unfinished_run(
     """Check the folder against its handoff and its receipt, then read how the run ended."""
     prepared = read_handoff_records(root)
     check_handoff_identity(root, prepared, expected_handoff_id)
+    receipt = receipt_of_what_stayed(root, receipt, prepared.config)
     _check_recorded_state(root, prepared, receipt)
     receipt_paths = validate_inspection_receipt(
         root, prepared.handoff_metadata, receipt
@@ -144,6 +152,7 @@ def _checked_unfinished_run(
         prepared=prepared,
         returned_receipt=receipt,
         failure=failure_diagnosis(root, receipt, receipt_paths),
+        progress=palace_progress(root, receipt, receipt_paths, prepared.config),
         convergence_plan=plan,
         solver_end=inspected_end(root, receipt, passes_allowed(prepared.config)),
     )
@@ -199,4 +208,8 @@ def _check_recorded_state(
     )
 
 
-__all__ = ["UnfinishedRunData", "final_solve_is_whole", "read_returned_run"]
+__all__ = [
+    "UnfinishedRunData",
+    "final_solve_is_whole",
+    "read_returned_run",
+]

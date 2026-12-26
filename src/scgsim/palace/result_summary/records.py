@@ -1,4 +1,4 @@
-"""The definition of the result summary ``scgsim.palace.result-summary.v1``: every record, as a ``TypedDict``.
+"""The definition of the result summary ``scgsim.palace.result-summary.v2``: every record, as a ``TypedDict``.
 
 Owns the shape of the file and the meaning of each field; the JSON Schema is derived from it (:mod:`.schema`) and
 the writer's records are of these types.  Four rules hold in the whole file:
@@ -29,10 +29,10 @@ from scgsim.contracts.record_schema.markers import (
 )
 from scgsim.palace.results.inspection_records import FailureCategory
 
-ResultSummaryVersion = Literal["scgsim.palace.result-summary.v1"]
+ResultSummaryVersion = Literal["scgsim.palace.result-summary.v2"]
 """The type of a summary's ``schema`` field: the one value a file of this definition carries."""
 
-RESULT_SUMMARY_SCHEMA: Final[ResultSummaryVersion] = "scgsim.palace.result-summary.v1"
+RESULT_SUMMARY_SCHEMA: Final[ResultSummaryVersion] = "scgsim.palace.result-summary.v2"
 
 Sha256 = Annotated[str, Pattern("^[0-9a-f]{64}$")]
 PALACE_VERSION_PATTERN: Final = (
@@ -56,9 +56,10 @@ SummaryStopReason = Literal[
     "converged",
     "pass_limit_reached",
     "ended_before_pass_limit",
+    "time_limit",
+    "cancelled",
     "run_failed",
     "stop_escalated",
-    "runner_terminated",
     "reason_not_recorded",
     "not_started",
 ]
@@ -91,6 +92,13 @@ class ResultSummary(_Nullable):
         Doc(
             "The results of the calculation source.problem names; null for a run that did not complete, and for "
             "a Driven run whose adaptive sweep did not converge."
+        ),
+    ]
+    last_finished_pass: Annotated[
+        FinishedPassPhysics | None,
+        Doc(
+            "The last pass that a run finished which did not complete. It is not the run's result: the run may "
+            "have been going to refine the mesh further. Null for a completed run."
         ),
     ]
     benchmark: Annotated[
@@ -437,6 +445,22 @@ class ScatteringPort(_Nullable):
     reference_impedance_ohm: Annotated[
         Positive | None,
         Doc("Null for a port that has no single reference impedance (a wave port)."),
+    ]
+
+
+# ---- A run that did not complete --------------------------------------------------------------------------
+
+
+class FinishedPassPhysics(_Nullable):
+    """What the last finished pass gave."""
+
+    number: Annotated[int, Minimum(1), Doc("The number of the pass in convergence.")]
+    physics: Annotated[
+        ElectrostaticPhysics | EigenmodePhysics | DrivenPhysics | None,
+        Doc(
+            "The numbers of that pass, in the form of the physics of a completed run; null for a Driven pass "
+            "whose adaptive sweep did not converge, or whose log does not say whether it did."
+        ),
     ]
 
 

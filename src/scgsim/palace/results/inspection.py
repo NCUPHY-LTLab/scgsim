@@ -2,24 +2,35 @@
 
 from __future__ import annotations
 
+import json
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
 
 from scgsim.contracts.palace_run_folder import (
-    NATIVE_METADATA_NAME,
+    NATIVE_METADATA,
+    NO_SLURM_JOB,
     NODE_CHECK_RECORD,
     RUNTIME_COMPATIBILITY,
+    TOLD_TO_END,
     ExecutionStage,
+    WrittenPass,
     confined_path,
-    palace_problem,
-    table_name,
+    last_written_pass,
+    log_of_the_run,
+    palace_finished,
+    palace_wrote_everything,
+    why_slurm_ended_job,
 )
 from scgsim.palace.results.artifacts import (
     FileHash,
     compute_hash_entry,
+    compute_log_hash_entry,
     extract_hash_map,
     read_run_record,
+    recorded_bytes,
     require_receipt_file,
 )
 from scgsim.palace.results.convergence import recorded_decision
@@ -99,10 +110,19 @@ def _verified_receipt_files(root: Path, receipt: dict[str, Any]) -> frozenset[st
                 "returned receipt output_files must be a list", RETURNED_RUN_FOLDER
             ).refusal(found_text(output_entries))
         )
+    log = receipt.get("log")
+    if not isinstance(log, dict):
+        raise TypeError(
+            Declared(
+                "returned receipt log must be a mapping", RETURNED_RUN_FOLDER
+            ).refusal(found_text(log))
+        )
     verified: set[str] = set()
     seen: set[str] = set()
     for index, entry in enumerate(output_entries):
-        relative = verify_receipt_file_record(root, entry, f"output_files[{index}]")
+        relative = verify_receipt_file_record(
+            root, entry, f"output_files[{index}]", log=log.get("path")
+        )
         if relative in seen:
             raise ValueError(
                 Declared("returned receipt", RETURNED_RUN_FOLDER).refusal(
@@ -113,21 +133,16 @@ def _verified_receipt_files(root: Path, receipt: dict[str, Any]) -> frozenset[st
         if entry["present"] is True:
             verified.add(relative)
 
-    log = receipt.get("log")
-    if not isinstance(log, dict):
-        raise TypeError(
-            Declared(
-                "returned receipt log must be a mapping", RETURNED_RUN_FOLDER
-            ).refusal(found_text(log))
-        )
-    log_relative = verify_receipt_file_record(root, log, "log")
+    log_relative = verify_receipt_file_record(root, log, "log", log=log.get("path"))
     if log["present"] is True:
         verified.add(log_relative)
     return frozenset(verified)
 
 
-def verify_receipt_file_record(root: Path, entry: Any, label: str) -> str:
-    """Check one recorded artifact, keeping absent and present files distinct."""
+def verify_receipt_file_record(
+    root: Path, entry: Any, label: str, *, log: str | None = None
+) -> str:
+    """Check one recorded artifact, keeping absent and present files distinct; the ``log`` may have grown since."""
     if not isinstance(entry, dict):
         raise TypeError(
             Declared(f"returned receipt {label}", RETURNED_RUN_FOLDER).refusal(
@@ -148,7 +163,7 @@ def verify_receipt_file_record(root: Path, entry: Any, label: str) -> str:
                 "must be bool"
             )
         )
-    observed = compute_hash_entry(confined_path(root, relative))
+    path = confined_path(root, relative)
     if present:
         size = entry.get("bytes")
         sha256 = entry.get("sha256")
@@ -165,7 +180,13 @@ def verify_receipt_file_record(root: Path, entry: Any, label: str) -> str:
                 ).refusal("must have 64 digits")
             )
         require_receipt_file(root, relative)
-        if observed != FileHash(size, sha256):
+        recorded = FileHash(size, sha256)
+        observed = (
+            compute_log_hash_entry(path, recorded)
+            if relative == log
+            else compute_hash_entry(path)
+        )
+        if observed != recorded:
             raise ValueError(
                 Declared("returned receipt output hash", RETURNED_RUN_FOLDER).refusal(
                     f"mismatch for {relative}"
@@ -177,7 +198,7 @@ def verify_receipt_file_record(root: Path, entry: Any, label: str) -> str:
                 f"missing {label} must not carry a hash"
             )
         )
-    elif observed != FileHash(None, None):
+    elif compute_hash_entry(path) != FileHash(None, None):
         raise ValueError(
             Declared("returned receipt", RETURNED_RUN_FOLDER).refusal(
                 f"missing output now exists: {relative}"
@@ -269,16 +290,15 @@ def _receipt_execution_state(receipt: dict[str, Any]) -> _ExecutionState:
 def result_selection(
     *,
     root: Path,
-    problem: str,
     collected: CollectedSnapshots,
-    receipt_paths: frozenset[str],
+    receipt_bound: bool,
     stopped_at_convergence: bool,
 ) -> PalaceResultSelection:
     """Choose final or iteration data from completion state and receipt-bound readable snapshots.
 
     The last readable pass is selected.  It is the final snapshot when it is the top level, the result of
     the run when the convergence runner stopped the solver after it, and otherwise the evidence a failed
-    attempt left.
+    attempt left.  ``receipt_bound`` says that the passes were read from the files the receipt records alone.
     """
     if not collected.passes:
         return PalaceResultSelection(
@@ -301,30 +321,14 @@ def result_selection(
         if stopped_at_convergence
         else "latest_complete_iteration_after_failed_attempt"
     )
-    artifact_paths = _snapshot_artifact_paths(selected.path, problem)
-    relative_paths = {path.relative_to(root).as_posix() for path in artifact_paths}
-    integrity: Literal["receipt_bound", "observed_unsealed"] = (
-        "receipt_bound"
-        if relative_paths and relative_paths.issubset(receipt_paths)
-        else "observed_unsealed"
-    )
     return PalaceResultSelection(
         final_snapshot_status=collected.final_snapshot_status,
         selected_source=selected.source,
         selected_path=selected.path.relative_to(root),
         selected_pass_index=selected.pass_index,
         reason=reason,
-        integrity=integrity,
+        integrity="receipt_bound" if receipt_bound else "observed_unsealed",
     )
-
-
-def _snapshot_artifact_paths(path: Path, problem: str) -> tuple[Path, ...]:
-    """Enumerate the problem-specific files that establish one complete result snapshot."""
-    names = (
-        *(table_name(family) for family in palace_problem(problem).snapshot_tables),
-        NATIVE_METADATA_NAME,
-    )
-    return tuple(candidate for name in names if (candidate := path / name).is_file())
 
 
 def failure_diagnosis(
@@ -362,8 +366,21 @@ def failure_diagnosis(
     )
     if cause.category == "out_of_memory" and oom_evidence is not None:
         evidence.append(oom_evidence)
+    if cause == _TOLD_TO_END:
+        cause = _told_to_end_by(root, receipt, receipt_paths)
+    if cause == _TIME_LIMIT:
+        evidence.append(_log_evidence(receipt, "slurm_time_limit"))
     if cause.category == "node_check":
         evidence.extend(_node_check_evidence(root, receipt, receipt_paths))
+    if (
+        cause.category == "unknown"
+        and cause != _TOLD_TO_END
+        and state.solver_exit_code == 0
+        and log_says_finished(root, receipt, receipt_paths) is False
+    ):
+        cause = _ENDED_EARLY_WITH_0
+        evidence.append(_log_evidence(receipt, "no_palace_closing_line"))
+    changed = receipt.get("changed_inputs")
     return PalaceFailureDiagnosis(
         category=cause.category,
         exit_code=state.exit_code,
@@ -372,9 +389,89 @@ def failure_diagnosis(
         preflight_exit_code=state.preflight_exit_code,
         solver_exit_code=state.solver_exit_code,
         tee_exit_code=state.tee_exit_code,
-        summary=cause.summary,
+        summary=cause.summary + _of_changed_inputs(changed),
         evidence=tuple(evidence),
     )
+
+
+def _of_changed_inputs(changed: object) -> str:
+    """What to know of the passes of a run whose receipt says that inputs changed; empty when it names none."""
+    if not isinstance(changed, list) or not changed:
+        return ""
+    return (
+        " These inputs changed while the run ran, so its passes may be of another model: "
+        f"{', '.join(map(str, changed))}."
+    )
+
+
+@dataclass(frozen=True)
+class PalaceProgress:
+    """How far Palace had come, as the log that the receipt binds says.
+
+    ``finished`` says that it had solved every pass and written its last file.  ``written_pass`` is the last pass it had
+    written whole before it refined the mesh again.  In a run that keeps no earlier pass the next solve writes over that
+    one, so it is None there once that solve has written anything.
+    """
+
+    finished: bool = False
+    written_pass: int | None = None
+
+
+def palace_progress(
+    root: Path,
+    receipt: dict[str, Any] | None,
+    receipt_paths: frozenset[str],
+    config: Mapping[str, Any] | None,
+) -> PalaceProgress:
+    """How far the Palace of the run in ``root`` had come; without a log in the ``receipt`` nothing says it.
+
+    Palace's closing line is enough for ``finished`` when Palace ended by itself with exit code 0.  Whether the run keeps
+    its earlier passes, the ``config`` says.
+    """
+    log = None if receipt is None else _receipt_bound_log(root, receipt, receipt_paths)
+    if receipt is None or log is None:
+        return PalaceProgress()
+    ended_well = (
+        receipt.get("ending") == "solver_ended" and receipt.get("solver_exit_code") == 0
+    )
+    keeps_passes = config is not None and config.get("Model", {}).get(
+        "Refinement", {}
+    ).get("SaveAdaptIterations", True)
+    written = last_written_pass(log)
+    if written and not keeps_passes and not _has_the_mesh_of(root, receipt, written):
+        written = None
+    return PalaceProgress(
+        finished=palace_wrote_everything(log) or (ended_well and palace_finished(log)),
+        written_pass=written.number if written else None,
+    )
+
+
+def _has_the_mesh_of(root: Path, receipt: dict[str, Any], written: WrittenPass) -> bool:
+    """Whether the ``palace.json`` that the ``receipt`` records at the top level is still that of the pass ``written``.
+
+    A solve of Palace 0.18.1 writes how many elements its mesh has into that file before it writes a table, and refining
+    a mesh always adds elements.  The recorder reads the files after the log, all as they were at one moment.  So with
+    the elements that the log gives the pass there, no table is of the next solve.
+    """
+    try:
+        recorded = extract_hash_map(
+            receipt["output_files"], require_optional_values=True
+        )
+        content = recorded_bytes(root, NATIVE_METADATA, recorded[NATIVE_METADATA])
+        metadata = json.loads(content)
+        return metadata["Problem"]["MeshElements"] == written.mesh_elements
+    except (FileNotFoundError, KeyError, TypeError, ValueError):
+        return False
+
+
+def log_says_finished(
+    root: Path, receipt: dict[str, Any] | None, receipt_paths: frozenset[str]
+) -> bool | None:
+    """Whether the log says that Palace solved every pass it was going to solve; None when the receipt binds no log."""
+    if receipt is None:
+        return None
+    log = _receipt_bound_log(root, receipt, receipt_paths)
+    return None if log is None else palace_finished(log)
 
 
 class _FailureCause(NamedTuple):
@@ -384,11 +481,24 @@ class _FailureCause(NamedTuple):
     summary: str
 
 
+_TOLD_TO_END = _FailureCause(
+    "unknown",
+    "The Slurm job was told to end while Palace was solving. Its log does not say whether it had reached its time "
+    "limit or was cancelled.",
+)
+_TIME_LIMIT = _FailureCause("time_limit", "The Slurm job reached its time limit.")
+_CANCELLED = _FailureCause(
+    "cancelled",
+    "The run was told to end while Palace was solving, as scancel tells a Slurm job.",
+)
+_ENDED_EARLY_WITH_0 = _FailureCause(
+    "solver_error",
+    "The Palace solver exited with status 0 before it had solved its last pass: the log does not hold the line "
+    "that Palace writes then. A launcher can exit so when it is told to end.",
+)
 _STOP_FAILURES = {
     "stop_escalated": "The convergence runner stopped Palace at convergence, but Palace did not end on "
     "SIGTERM within the runner's wait and was killed with SIGKILL; such a stop is not a completed run.",
-    "runner_terminated": "The convergence runner was told to end (by the run script, the scheduler or a "
-    "person) and ended Palace first.",
     "not_recorded": "The convergence runner left no complete decision record, so how Palace ended is not "
     "known.",
 }
@@ -401,7 +511,10 @@ def _failure_cause(
     ending: Any,
     script_saw: int | None,
 ) -> _FailureCause:
-    """Classify a failure: the checks before the solve, scheduler memory, a stop, a kill, the solver, the runner, the capture.
+    """Classify a failure: the checks before the solve, memory, a run told to end, a stop, a kill, the solver, the runner, the capture.
+
+    Memory comes first of the endings Slurm causes: ranks left by one that was killed for memory can wait for it
+    until the time limit.
 
     ``script_saw`` is the exit code of the solver step in the run script, which is Palace's own unless the
     convergence runner failed after it had recorded how Palace ended.
@@ -442,6 +555,8 @@ def _failure_cause(
         )
     if scheduler_oom:
         return _FailureCause("out_of_memory", "Slurm reported an out-of-memory event.")
+    if ending in TOLD_TO_END:
+        return _TOLD_TO_END
     if ending in _STOP_FAILURES:
         return _FailureCause("convergence_stop", _STOP_FAILURES[ending])
     # The code of a Palace stopped at convergence is the stop's, not an error of Palace.
@@ -503,36 +618,69 @@ def _node_check_evidence(
     ]
 
 
+_OUT_OF_MEMORY = re.compile(
+    r"slurmstepd[^\s:]*: error: Detected \d+ oom[-_]kill event(?:s|\(s\))? in (?:StepId=|step )(?P<job>\d+)[.+]"
+)
+"""What slurmstepd writes when a rank is out of memory, in Slurm 18.08 to 25.05, with the job of the step."""
+
+
 def _slurm_oom_evidence(
     root: Path,
     receipt: dict[str, Any],
     receipt_paths: frozenset[str],
 ) -> dict[str, Any] | None:
-    """Find scheduler out-of-memory markers only in receipt-bound log files."""
-    log = receipt.get("log")
-    if not isinstance(log, dict):
+    """Slurm's out-of-memory message in the log that the receipt binds, if it names the job that the receipt names."""
+    job = receipt.get("job_identity")
+    job_id = job.get("job_id") if isinstance(job, dict) else None
+    log = _receipt_bound_log(root, receipt, receipt_paths)
+    if log is None:
         return None
-    relative = log.get("path")
-    if not isinstance(relative, str) or relative not in receipt_paths:
-        return None
-    path = confined_path(root, relative)
-    with path.open(encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            lowered = line.lower()
-            if "slurm" not in lowered:
-                continue
-            if (
-                "oom_kill event" in lowered
-                or "oom-kill event" in lowered
-                or "out_of_memory" in lowered
-            ):
-                return {
-                    "source": "hash_verified_log",
-                    "path": relative,
-                    "marker": "slurm_out_of_memory",
-                    "sha256": log.get("sha256"),
-                }
+    for event in _OUT_OF_MEMORY.finditer(log_of_the_run(log)):
+        if event["job"] == job_id:
+            return _log_evidence(receipt, "slurm_out_of_memory")
     return None
+
+
+def _told_to_end_by(
+    root: Path, receipt: dict[str, Any], receipt_paths: frozenset[str]
+) -> _FailureCause:
+    """What told the run to end: for a Slurm job its time limit or a cancellation, as Slurm's line in its log says.
+
+    Without that line it is not known which.  A run outside a Slurm job has no time limit, so it was cancelled.
+    """
+    job = receipt.get("job_identity")
+    job_id = job.get("job_id") if isinstance(job, dict) else None
+    if job_id == NO_SLURM_JOB:
+        return _CANCELLED
+    log = _receipt_bound_log(root, receipt, receipt_paths)
+    match None if log is None else why_slurm_ended_job(log, job_id):
+        case "time_limit":
+            return _TIME_LIMIT
+        case "cancelled":
+            return _CANCELLED
+        case None:
+            return _TOLD_TO_END
+
+
+def _receipt_bound_log(
+    root: Path, receipt: dict[str, Any], receipt_paths: frozenset[str]
+) -> bytes | None:
+    """The solver log as the receipt records it, None when it records none."""
+    log = receipt.get("log")
+    if not isinstance(log, dict) or log.get("path") not in receipt_paths:
+        return None
+    recorded = FileHash(log.get("bytes"), log.get("sha256"))
+    return recorded_bytes(root, log["path"], recorded, may_have_grown=True)
+
+
+def _log_evidence(receipt: dict[str, Any], marker: str) -> dict[str, Any]:
+    """What was found in the solver log, with the log's identity in the receipt."""
+    return {
+        "source": "hash_verified_log",
+        "path": receipt["log"]["path"],
+        "marker": marker,
+        "sha256": receipt["log"].get("sha256"),
+    }
 
 
 def selection_payload(selection: PalaceResultSelection) -> dict[str, Any]:

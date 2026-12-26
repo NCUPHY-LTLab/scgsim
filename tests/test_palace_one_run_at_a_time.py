@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tarfile
 import time
+from pathlib import Path
 
 import pytest
 from palace_stand_in_solver import alive, end_left_over, read_pids
@@ -31,8 +32,11 @@ from scgsim.contracts.palace_run_folder import (
     LOGS_DIR,
     NODE_CHECK_PROBES,
     NODE_CHECK_RECORD,
+    OUTPUT_DIR,
+    RESOURCE_RECORD,
     RUN_LOCK,
     read_json,
+    solver_log,
 )
 
 fcntl = pytest.importorskip("fcntl", reason="Windows runs no run script")
@@ -50,25 +54,38 @@ def content_of(run) -> dict[str, tuple[int, bytes | None]]:
             path.read_bytes() if path.is_file() else None,
         )
         for path in run.root.rglob("*")
-        if path.parent != run.root / LOGS_DIR
+        if run.root / LOGS_DIR not in (path, path.parent)
     }
 
 
-def run_once_more(run, before_it: str = ":") -> subprocess.CompletedProcess:
-    """Run the script as another Slurm job of the folder, after the shell command ``before_it``."""
-    return subprocess.run(
-        ["bash", "-c", f'{before_it}; exec bash "$0"', str(run.plan.script_path)],
-        env={
-            **os.environ,
-            "PATH": f"{run.python}{os.pathsep}{os.environ['PATH']}",
-            "SLURM_SUBMIT_DIR": str(run.root),
-            "SLURM_JOB_ID": "4243",
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
+def run_once_more(
+    run, before_it: str = ":", *, output: Path | None = None, errors: Path | None = None
+) -> subprocess.CompletedProcess:
+    """Run the script as another job of the folder, after the shell command ``before_it``.
+
+    Slurm sends what it writes into the log of the run folder, or into the files ``output`` and ``errors``; a
+    ``direct-local`` script writes to the terminal.  The ``stderr`` of the returned process is what the file or terminal
+    that its errors go to got from it.
+    """
+    terminal = run.root.parent / "terminal.txt"
+    log = run.root / solver_log("4243") if "slurm" in run.profile else terminal
+    with (output or log).open("ab") as written, (errors or log).open("ab") as said:
+        before = said.tell()
+        done = subprocess.run(
+            ["bash", "-c", f'{before_it}; exec bash "$0"', str(run.plan.script_path)],
+            env={
+                **os.environ,
+                "PATH": f"{run.python}{os.pathsep}{os.environ['PATH']}",
+                "SLURM_SUBMIT_DIR": str(run.root),
+                "SLURM_JOB_ID": "4243",
+            },
+            stdout=written,
+            stderr=said,
+            check=False,
+            timeout=60,
+        )
+        done.stderr = Path(said.name).read_bytes()[before:].decode()
+        return done
 
 
 def wait_for_the_second_solve(run, timeout_s: float = 20.0) -> None:
@@ -86,6 +103,8 @@ def kill(run, process: subprocess.Popen) -> None:
     process.wait()
     end_left_over(read_pids(run.pids_path))
     run.pids_path.unlink()
+    # The guard of a declared run holds the lock until it has seen the solver end.
+    assert not runner_processes_left(run)
 
 
 @pytest.mark.parametrize("profile", ["direct-local", "slurm-single-node"])
@@ -121,6 +140,50 @@ def test_a_second_run_of_the_folder_is_refused_until_the_first_is_gone(
         kill(run, again)
 
 
+@pytest.mark.parametrize("stale_log", [False, True])
+@pytest.mark.parametrize(
+    "elsewhere", [("output",), ("errors",), ("output", "errors")], ids="+".join
+)
+def test_a_job_whose_output_goes_elsewhere_starts_no_palace(
+    tmp_path, elsewhere, stale_log
+):
+    """``sbatch`` with ``--output``, ``--error`` or ``--chdir``: the log lacks what Palace or Slurm says at the end.
+
+    One of an earlier job could be read in its place.
+    """
+    run = prepared_run(tmp_path, profile="slurm-single-node", node_check=False)
+    table = run.root / OUTPUT_DIR / "terminal-C.csv"
+    table.parent.mkdir(parents=True, exist_ok=True)
+    table.write_text("of the run before")
+    log = run.root / solver_log("4243")
+    if stale_log:
+        log.write_text("of the run before")
+    before = content_of(run)
+    done = run_once_more(run, **dict.fromkeys(elsewhere, tmp_path / "elsewhere.log"))
+    assert done.returncode == 2
+    assert "do not both go into logs/palace-4243.log" in done.stderr
+    assert content_of(run) == before
+    if len(elsewhere) == 2:
+        assert log.exists() is stale_log
+    assert not run.pids_path.exists()
+
+
+def test_the_folder_of_the_run_may_be_given_to_slurm(tmp_path):
+    """The log is then where the script looks for it, as without the option."""
+    run = prepared_run(tmp_path)
+    plan = run.sim.prepare_handoff(
+        profile="slurm-single-node",
+        executable="palace",
+        resources={
+            "nodes": 1,
+            "ntasks": 1,
+            "cpus_per_task": 1,
+            "chdir": str(run.root),
+        },
+    )
+    assert f"#SBATCH --chdir={run.root}\n" in plan.script_path.read_text("utf-8")
+
+
 def test_a_run_is_refused_while_the_solver_of_a_killed_one_is_still_ending(tmp_path):
     """The script and its runner are gone at once; the solver, told to end by the runner's guard, takes its time."""
     run = prepared_run(
@@ -137,6 +200,9 @@ def test_a_run_is_refused_while_the_solver_of_a_killed_one_is_still_ending(tmp_p
     assert content_of(run) == before
     wait_for(run.pids_path.with_name("launcher_ended"))
     assert not runner_processes_left(run)
+    # What the wait below looks for must be the new run's.
+    run.pids_path.unlink()
+    (run.root / log_name(run)).unlink()
     again = start_script(run)
     try:
         wait_for_the_second_solve(run)
@@ -273,10 +339,18 @@ def test_measurements_of_an_earlier_job_that_cannot_be_removed_are_not_judged(tm
     assert not (run.root / NODE_CHECK_RECORD).exists()
 
 
-def test_a_folder_prepared_again_after_a_run_does_not_pack_its_lock(tmp_path):
-    """The archive would carry the file, with its owner and mode, to where another run makes its own."""
+@pytest.mark.parametrize("left_there", ["file", "folder"])
+def test_a_folder_prepared_again_after_a_run_does_not_pack_its_lock(
+    tmp_path, left_there
+):
+    """The archive would carry it, with its owner and mode, to where another run makes its own file."""
     run = prepared_run(tmp_path)
-    (run.root / RUN_LOCK).touch(mode=0o600)
+    lock = run.root / RUN_LOCK
+    if left_there == "file":
+        lock.touch(mode=0o600)
+    else:
+        lock.mkdir()
+        (lock / "leftover.txt").touch()
     again = run.sim.prepare_handoff(
         profile="direct-local",
         executable=str(tmp_path / "bin" / "palace"),
@@ -284,6 +358,8 @@ def test_a_folder_prepared_again_after_a_run_does_not_pack_its_lock(tmp_path):
     )
     with tarfile.open(again.archive_path) as archive:
         packed = archive.getnames()
-    listed = [entry["path"] for entry in read_json(again.manifest_path)["members"]]
-    assert not [name for name in (*packed, *listed) if name.endswith(RUN_LOCK)]
-    assert (run.root / RUN_LOCK).is_file()
+    manifest = read_json(again.manifest_path)
+    listed = [entry["path"] for entry in manifest["members"]]
+    assert not [name for name in (*packed, *listed) if RUN_LOCK in name]
+    assert manifest["archive_members_excluded"] == [RESOURCE_RECORD, RUN_LOCK]
+    assert lock.exists()

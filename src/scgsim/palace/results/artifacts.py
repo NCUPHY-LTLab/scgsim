@@ -87,15 +87,21 @@ def require_receipt_file(root: Path, relative: str) -> None:
         )
 
 
-def recorded_bytes(root: Path, relative: str, recorded: FileHash) -> bytes:
+def recorded_bytes(
+    root: Path, relative: str, recorded: FileHash, *, may_have_grown: bool = False
+) -> bytes:
     """The bytes of a returned file, read once and shown to be the ones the receipt records.
+
+    With ``may_have_grown``, what the file held then: a program of the job, or Slurm, can still write into the log after
+    the receipt.
 
     Raises:
         FileNotFoundError: the file is not there.
         ValueError: its size or SHA-256 is another one.
     """
     require_receipt_file(root, relative)
-    content = confined_path(root, relative).read_bytes()
+    with confined_path(root, relative).open("rb") as handle:
+        content = handle.read(recorded.bytes) if may_have_grown else handle.read()
     if FileHash(len(content), hashlib.sha256(content).hexdigest()) != recorded:
         raise ValueError(
             Declared(f"returned file {relative}", RETURNED_RUN_FOLDER).refusal(
@@ -110,6 +116,13 @@ def compute_hash_entry(path: Path) -> FileHash:
     if not path.is_file():
         return FileHash(None, None)
     return FileHash(path.stat().st_size, sha256(path))
+
+
+def compute_log_hash_entry(path: Path, recorded: FileHash) -> FileHash:
+    """The size and SHA-256 of the part of the log at ``path`` that the receipt records: it may have grown since."""
+    with path.open("rb") as handle:
+        content = handle.read(recorded.bytes)
+    return FileHash(len(content), hashlib.sha256(content).hexdigest())
 
 
 def compute_input_hash_entry(root: Path, rel: str) -> FileHash:
@@ -260,10 +273,14 @@ def read_run_record(path: Path) -> dict[str, Any]:
 
 
 def read_optional_json(path: Path) -> dict[str, Any] | None:
-    """Read a run-folder file that an incomplete run may lack as JSON; None only when it is absent."""
-    if not path.is_file():
+    """Read a run-folder file that an incomplete run may lack as JSON; None only when it is absent.
+
+    A folder without a receipt is read while its Palace runs, so a file can go after it was seen.
+    """
+    try:
+        return read_run_record(path) if path.is_file() else None
+    except FileNotFoundError:
         return None
-    return read_run_record(path)
 
 
 def mapping_max(payload: Any) -> float | None:

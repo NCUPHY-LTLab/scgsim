@@ -127,7 +127,7 @@ class ResolvedPalaceResult(ResolvedRunData):
     def write_summary(self, path: str | Path, *, max_bytes: int | None = None) -> Path:
         """Write the run's results as one JSON file that a program without SCGSim can read; return its path.
 
-        The file's format is ``scgsim.palace.result-summary.v1``: where the run came from, whether it converged,
+        The file's format is ``scgsim.palace.result-summary.v2``: where the run came from, whether it converged,
         its results in SI units and what it cost, with the numbers of ``electrostatic_result()``,
         ``epr_result()`` or ``driven_result()`` digit for digit.  The run folder is read again, as
         ``resolve_palace_result`` reads it, and must still hold this run.  A file that is there is not replaced.

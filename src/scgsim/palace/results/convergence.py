@@ -38,6 +38,7 @@ from scgsim.contracts.palace_run_folder import (
     HANDOFF_METADATA,
     OUTPUT_DIR,
     RETURNED_RECEIPT,
+    TOLD_TO_END,
     RunEnding,
     sha256,
 )
@@ -53,11 +54,14 @@ class SolverEnd:
     ``ending`` is the receipt's (``RunEnding``), None for a folder without a receipt.  ``stopped_after`` is the
     pass after which the runner stopped the solver, None when it did not.  ``passes_allowed`` is the number of
     solves the config's pass limit allows: ``amr_max_passes`` (Palace's ``MaxIts``) plus the first solve.
+    ``runner_lost`` says that the convergence runner ended before it could record how Palace did, so the exit code in
+    the receipt is the runner's.
     """
 
     ending: RunEnding | None
     stopped_after: int | None
     passes_allowed: int | None
+    runner_lost: bool = False
 
 
 @dataclass(frozen=True)
@@ -202,15 +206,38 @@ def check_recorded_passes(
     """Refuse passes that are not those the runner recorded once the solver had ended, also of a run that failed.
 
     ``check`` was made on the passes in ``read_in``, which holds the files the receipt records and no other.  So
-    the folders set aside are not compared: a file the receipt does not record may be why.
+    the folders set aside are not compared: a file the receipt does not record may be why.  Of a run that was told to
+    end, only the passes that both found whole in the same folder of their own are compared: Palace could still write at
+    the top level after the runner had looked, and move the pass there into its folder.
     """
     decision = recorded_decision(root, receipt)
     if decision is None or decision.solver is None:
         return
-    read = recorded_check(check, read_in)
-    _check_same(
-        root, {"passes": decision.checked["passes"]}, {"passes": read["passes"]}
-    )
+    read = recorded_check(check, read_in)["passes"]
+    recorded = decision.checked["passes"]
+    if receipt.get("ending") in TOLD_TO_END:
+        settled = _settled_passes(recorded) & _settled_passes(read)
+        recorded = [entry for entry in recorded if entry["number"] in settled]
+        read = [entry for entry in read if entry["number"] in settled]
+    _check_same(root, {"passes": recorded}, {"passes": read})
+
+
+def _settled_passes(passes: list[dict[str, Any]]) -> set[int]:
+    """The numbers of those ``passes`` that were read whole in folders of their own, which Palace writes to no more.
+
+    A look while Palace moves the tables of a pass there finds some of them, and has no value for the others.
+    """
+    return {
+        entry["number"]
+        for entry in passes
+        if entry["folder"] != OUTPUT_DIR
+        and entry["identity_problem"] is None
+        and all(
+            value["value"] is not None
+            for criterion in entry["criteria"]
+            for value in criterion["values"]
+        )
+    }
 
 
 def _check_same(root: Path, recorded: dict[str, Any], read: dict[str, Any]) -> None:
@@ -255,10 +282,12 @@ def inspected_end(
     decision = recorded_decision(root, receipt)
     stop = None if decision is None else decision.stop
     stopped_after = None if stop is None else stop.after_pass
+    declared = receipt is not None and receipt.get("convergence_decision") is not None
     return SolverEnd(
         ending if isinstance(ending, str) else None,  # type: ignore[arg-type]
         stopped_after,
         passes_allowed,
+        runner_lost=declared and (decision is None or decision.solver is None),
     )
 
 
@@ -269,20 +298,30 @@ def check_recorded_ending(
 
     A run that did not reach the solve has not started, and without a convergence plan nothing but the solver
     itself ends a solve.  With one, the ending is the one the runner's decision record states; a record that was
-    not completed, or cannot be read, gives ``not_recorded``.
+    not completed, or cannot be read, gives ``not_recorded``.  In both cases the solver may have ended with its job,
+    which only the run script knows.
     """
+    expected: tuple[str, ...]
     if receipt.get("execution_stage") != "solver":
-        expected = "not_started"
+        expected = ("not_started",)
     elif not declared:
-        expected = "solver_ended"
+        expected = ("solver_ended",)
     else:
         decision = recorded_decision(root, receipt)
-        expected = (decision and decision.ending) or "not_recorded"
-    if receipt.get("ending") != expected:
+        if decision is None or decision.solver is None:
+            expected = ("not_recorded",)
+        else:
+            expected = (decision.ending or "not_recorded",)
+    if expected in (("solver_ended",), ("not_recorded",)):
+        expected = (*expected, "job_terminated")
+    elif expected == ("runner_terminated",):
+        # What the recorder of SCGSim 4.5 or earlier wrote when the solver had to be killed.
+        expected = ("runner_terminated", "stop_escalated")
+    if receipt.get("ending") not in expected:
         raise ValueError(
             Declared(f"ending in {RETURNED_RECEIPT}", RETURNED_RUN_FOLDER).refusal(
                 f"is {receipt.get('ending')!r}, and the stage it states, {CONVERGENCE_PLAN} and "
-                f"{CONVERGENCE_DECISION} give {expected!r}"
+                f"{CONVERGENCE_DECISION} give {' or '.join(map(repr, expected))}"
             )
         )
 

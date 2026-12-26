@@ -11,19 +11,22 @@ from collections.abc import Mapping
 from importlib.metadata import version
 from typing import Any, assert_never, cast
 
-from scgsim.contracts.palace_run_folder import SourceInput
+from scgsim.contracts.palace_run_folder import TOLD_TO_END, SourceInput
 from scgsim.palace.results.convergence import SolverEnd
+from scgsim.palace.results.finished_passes import FinishedPass, last_finished_pass
 from scgsim.palace.results.inspection_records import PalaceFailureDiagnosis
+from scgsim.palace.results.recorded_passes import RecordedPasses, inputs_problem
 from scgsim.palace.results.resolved_records import ResolvedRunData
 from scgsim.palace.results.unfinished_run import UnfinishedRunData
 from scgsim.refusal import internal
 
-from .convergence import summary_convergence
+from .convergence import passes_of, summary_convergence
 from .null_reasons import NullReasons
-from .physics import run_physics
+from .physics import pass_physics, run_physics
 from .records import (
     PALACE_VERSION_PATTERN,
     RESULT_SUMMARY_SCHEMA,
+    FinishedPassPhysics,
     Problem,
     ResultSummary,
     Route,
@@ -51,24 +54,32 @@ _RUNNER_LOST = (
     "the program that watches the convergence ended without recording how Palace ended, so Palace's exit code is "
     "not known"
 )
-_PALACE_ENDED_WELL = "Palace ended with exit code 0, which is no error"
+_EXITED_WITH_0 = "Palace ended with exit code 0, which does not say what failed"
 
 
 def result_summary(run: ResolvedRunData | UnfinishedRunData) -> ResultSummary:
-    """The summary of ``run``; a run that did not complete has no physics and no benchmark in it."""
+    """The summary of ``run``; one that did not complete has the last pass it finished, no physics and no benchmark."""
     why = NullReasons()
     completed = isinstance(run, ResolvedRunData)
     no_result = _no_result(run)
+    returned = passes_of(run)
+    other_model = None if completed else _other_model(run)
+    last = None if completed else _last_finished(run, returned, other_model)
     summary: ResultSummary = {
         "schema": RESULT_SUMMARY_SCHEMA,
         "scgsim_version": version("scgsim"),
         "source": _source(run),
         "palace": _palace(_receipt(run)),
         "run": _run(run),
-        "convergence": summary_convergence(run),
+        "convergence": summary_convergence(run, returned, other_model, last),
         "physics": run_physics(run, why)
         if completed
         else why.null("physics", no_result),
+        "last_finished_pass": why.null(
+            "last_finished_pass", "the run completed; its results are in physics"
+        )
+        if completed
+        else _finished_pass(run, last, other_model, why),
         "benchmark": _benchmark(run) if completed else why.null("benchmark", no_result),
     }
     return why.attached(summary)
@@ -77,6 +88,43 @@ def result_summary(run: ResolvedRunData | UnfinishedRunData) -> ResultSummary:
 def _no_result(run: ResolvedRunData | UnfinishedRunData) -> str:
     """Why a run that did not complete has no result."""
     return _NO_RECEIPT if _receipt(run) is None else "the run failed"
+
+
+def _other_model(run: UnfinishedRunData) -> str | None:
+    """Why the passes of ``run`` may be of another model than the prepared one; None when no input changed."""
+    problem = (
+        None if run.returned_receipt is None else inputs_problem(run.returned_receipt)
+    )
+    return None if problem is None else f"the run's receipt {problem}"
+
+
+def _last_finished(
+    run: UnfinishedRunData, returned: RecordedPasses | None, other_model: str | None
+) -> FinishedPass | None:
+    """The last pass the run finished, of the ``returned`` ones, None without one or when they may be of another model."""
+    receipt = run.returned_receipt
+    if receipt is None or returned is None or other_model is not None:
+        return None
+    return last_finished_pass(run, receipt, returned)
+
+
+def _finished_pass(
+    run: UnfinishedRunData,
+    last: FinishedPass | None,
+    other_model: str | None,
+    why: NullReasons,
+) -> FinishedPassPhysics | None:
+    """The numbers of the ``last`` pass the run finished."""
+    if last is None:
+        no_pass = "the files the run returned show no finished pass"
+        return why.null(
+            "last_finished_pass",
+            _NO_RECEIPT if run.returned_receipt is None else other_model or no_pass,
+        )
+    of_pass = NullReasons()
+    return of_pass.attached(
+        {"number": last.number, "physics": pass_physics(last.read(), of_pass)}
+    )
 
 
 def _receipt(run: ResolvedRunData | UnfinishedRunData) -> Mapping[str, Any] | None:
@@ -198,12 +246,20 @@ def _failed_step_exit_code(
             return failure.preflight_exit_code
         case "output_capture_error":
             return failure.tee_exit_code
-        case "unknown":
+        case "unknown" if end.ending not in TOLD_TO_END:
             return why.null("exit_code", _NO_STEP_FAILED)
-        case "solver_error" | "signal_killed" | "out_of_memory" | "convergence_stop":
-            if end.ending == "not_recorded":
+        case (
+            "unknown"
+            | "solver_error"
+            | "signal_killed"
+            | "out_of_memory"
+            | "time_limit"
+            | "cancelled"
+            | "convergence_stop"
+        ):
+            if end.runner_lost:
                 return why.null("exit_code", _RUNNER_LOST)
-            return failure.solver_exit_code or why.null("exit_code", _PALACE_ENDED_WELL)
+            return failure.solver_exit_code or why.null("exit_code", _EXITED_WITH_0)
         case _:
             assert_never(failure.category)
 

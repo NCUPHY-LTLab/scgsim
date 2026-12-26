@@ -135,7 +135,9 @@ def ending_sentence(check: ConvergenceCheck, end: SolverEnd | None) -> str:
     if end.ending == "solver_ended":
         if allowed is not None and ended_at_pass_limit(end, last):
             return f" Palace ended by itself at its limit of {_passes(allowed)}."
-        return f" Palace ended by itself after pass {last}."
+        return (
+            f" Palace ended by itself{'' if last is None else f' after pass {last}'}."
+        )
     return f" The solver's ending: {end.ending}."
 
 

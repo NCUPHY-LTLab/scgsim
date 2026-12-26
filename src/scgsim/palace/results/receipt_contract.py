@@ -26,6 +26,7 @@ from scgsim.palace.results.artifacts import (
     FileHash,
     compute_hash_entry,
     compute_input_hash_entry,
+    compute_log_hash_entry,
     expect_int,
     expect_list,
     expect_mapping,
@@ -309,7 +310,7 @@ def _validate_log_and_solver_identity(receipt_payload: Any, root: Path) -> None:
         expect_scalar(log, "bytes", int), expect_scalar(log, "sha256", str)
     )
     require_receipt_file(root, log_path)
-    log_observed = compute_hash_entry(confined_path(root, log_path))
+    log_observed = compute_log_hash_entry(confined_path(root, log_path), log_expected)
     if log_expected != log_observed:
         raise ValueError(
             Declared(
@@ -550,8 +551,14 @@ def _validate_returned_outputs(
                 ).refusal(found_text(data.get("path")))
             )
 
+    log = expect_mapping(receipt_payload.get("log"), "return_receipt.log").get("path")
     for rel, expected in output_map.items():
-        observed = compute_hash_entry(confined_path(root, rel))
+        path = confined_path(root, rel)
+        observed = (
+            compute_log_hash_entry(path, expected)
+            if rel == log
+            else compute_hash_entry(path)
+        )
         if observed != expected:
             raise ValueError(
                 Declared(

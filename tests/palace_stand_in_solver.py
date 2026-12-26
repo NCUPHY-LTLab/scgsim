@@ -8,10 +8,14 @@ It does what Palace 0.18.1 was recorded doing in the stop experiments of issue 2
 * after solve k, when another pass follows, it prints ``Adaptive mesh refinement (AMR) iteration k:``,
   makes ``iteration<k>/``, moves the tables into it, writes ``iteration<k>/palace.json``, leaves a link to
   each table at the top level and rewrites the top-level ``palace.json`` for the next mesh;
-* then it pauses for "refinement" and prints ``Proceeding with solve/estimate iteration k+1...``;
+* then it pauses for "refinement", prints the table of the next mesh, as it does before the first solve, and
+  ``Proceeding with solve/estimate iteration k+1...``;
 * as a solve starts it prints the pass's ``log`` text, if its schedule gives one: a Driven sweep's adaptive
   sampling, which Palace prints during the solve;
-* the last solve stays at the top level, and it prints ``Completed N iterations of adaptive mesh refinement``;
+* with ``SaveAdaptIterations`` false in the run's ``config.json`` it makes no such folder, and each solve writes over
+  the tables of the one before, after it has written the counts of its own mesh into ``palace.json``;
+* the last solve stays at the top level, and it prints ``Completed N iterations of adaptive mesh refinement`` and, after
+  ``last_writes_s``, the tables of time and memory with the empty line that ends them;
 * a pass whose tables folder has a ``paraview`` folder writes it with the tables, and it moves into
   ``iteration<k>/`` with them, as Palace's ``SaveAdaptIterations`` moves the saved fields.
 
@@ -26,8 +30,11 @@ tells when it ends.  Like an MPI rank, the rank ends by itself shortly after its
 no signal on, as Palace's own ``palace`` wrapper does with ``prterun`` (issue 248, the stop check with real
 Palace): a signal to the solver's first process then reaches the wrapper only.  A schedule (JSON beside the
 script) sets the pass tables, the pauses, a failure after a pass, and whether it ignores SIGTERM.  A test can add
-``version``, what it prints as its version, and ``keep_iterations`` false, to keep the last pass only, as Palace does
-with ``SaveAdaptIterations`` false.  It writes
+``version``, what it prints as its version, ``finishes_anyway``, to go on after SIGTERM until its solves are done, ``cut_short``, the files of the results folder that SIGTERM leaves half written,
+``next_tables``, the folder of the solve whose tables SIGTERM finds written at the top level without their
+``palace.json``, ``last_words``, what it prints then, and ``told_to_end_exit``, what it exits with then, as a launcher
+of the user's own may exit with 0.  A pass with ``archive_s`` stays at the top level that long after it was solved.
+It writes
 the ids of itself, the runner, its rank and its wrapper to ``pids`` in the schedule, so a test can check that
 none of them is left.
 """
@@ -58,6 +65,35 @@ RANK = "import os, signal, time\n" + (
 ) + "launcher = os.getppid()\nwhile os.getppid() == launcher:\n    time.sleep(0.05)\ntime.sleep(0.3)\n"
 
 
+MESH = '''
+Parallel Mesh Stats:
+
+                minimum     average     maximum       total
+ vertices  {0:>12}{0:>12}{0:>12}{0:>12}
+ elements  {0:>12}{0:>12}{0:>12}{0:>12}
+ neighbors {1:>12}{1:>12}{1:>12}
+'''
+LAST_LINES = ''' Indicator norm = 2.000e-02, global unknowns = 1000
+
+Estimated peak per-rank memory usage is: Min. 1.0G, Max. 1.0G, Avg. 1.0G, Total 1.0G
+
+Elapsed Time Report (s)           Min.        Max.        Avg.
+==============================================================
+Total                            1.000       1.000       1.000
+
+Peak Memory                   Per-Node       Total   Total HWM
+==============================================================
+Total                             1.0G        1.0G        1.0G
+'''
+
+
+def pause(seconds):
+    # Python notices a signal that comes just before a sleep starts only when the sleep is over, so no sleep is long.
+    end = time.monotonic() + seconds
+    while (left := end - time.monotonic()) > 0:
+        time.sleep(min(left, 0.05))
+
+
 def main(arguments):
     arguments = [a for a in arguments if a != "-serial"]
     if arguments[:1] == ["--version"]:
@@ -74,30 +110,54 @@ def main(arguments):
         runner = int(Path(f"/proc/{wrapper}/stat").read_text().rsplit(") ", 1)[1].split()[1])
         pids.update(wrapper=wrapper, runner=runner)
     Path(SCHEDULE["pids"]).write_text(json.dumps(pids))
-    if SCHEDULE["ignore_sigterm"] or SCHEDULE["ends_itself_on_decision"]:
+    if SCHEDULE["ignore_sigterm"] or SCHEDULE["ends_itself_on_decision"] or SCHEDULE.get("finishes_anyway"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
     else:
         def stop(_signum, _frame):
+            # Slurm sends a second SIGTERM at a job's time limit: it goes to the step, then to the job.
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
             os.closerange(3, 64)
             time.sleep(SCHEDULE["shutdown_s"])
             rank.terminate()
             rank.wait()
+            if SCHEDULE.get("next_tables"):
+                # Every table of the next solve is written, and palace.json is still that of the pass before.
+                for table in sorted(Path(SCHEDULE["next_tables"]).glob("*.csv")):
+                    target = Path("results/palace", table.name)
+                    target.unlink()
+                    shutil.copyfile(table, target)
+            for name in SCHEDULE.get("cut_short", []):
+                record = Path("results/palace", name)
+                record.write_bytes(record.read_bytes()[:40])
+            os.write(1, SCHEDULE.get("last_words", "").encode())
             Path(SCHEDULE["pids"]).with_name("launcher_ended").write_text(repr(time.time()))
-            os._exit(1)
+            os._exit(SCHEDULE.get("told_to_end_exit", 1))
         signal.signal(signal.SIGTERM, stop)
     results = Path("results/palace")
     passes = SCHEDULE["passes"]
+    refinement = json.loads(Path("config.json").read_text())["Model"].get("Refinement", {})
+    keeps_passes = refinement.get("SaveAdaptIterations", True)
     for number, entry in enumerate(passes, start=1):
+        mesh = json.loads(Path(entry["tables"], "palace.json").read_text())["Problem"]
+        print(MESH.format(mesh.get("MeshElements", 0), 0), flush=True)
         if number > 1:
+            # A test waits for this line and then ends the solver: that finds the counts of the new mesh written.
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
             print(f"Proceeding with solve/estimate iteration {number}...", flush=True)
             if SCHEDULE["problem"] == "Eigenmode":
                 for name in ("eig.csv", "port-EPR.csv"):
                     header = (results / name).read_text().splitlines()[0]
                     (results / name).unlink()
                     (results / name).write_text(header + "\n")
+            if not keeps_passes:
+                record = json.loads((results / "palace.json").read_text())
+                counts = ("MeshElements", "DegreesOfFreedom")
+                record["Problem"].update({name: mesh[name] for name in counts})
+                (results / "palace.json").write_text(json.dumps(record))
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
         # What Palace prints during the solve, a Driven sweep's adaptive sampling say, before the solve ends.
         print(entry.get("log", ""), end="", flush=True)
-        time.sleep(entry["solve_s"])
+        pause(entry["solve_s"])
         source = Path(entry["tables"])
         for table in sorted(source.glob("*.csv")):
             target = results / table.name
@@ -109,21 +169,25 @@ def main(arguments):
             shutil.rmtree(results / "paraview", ignore_errors=True)
             shutil.copytree(source / "paraview", results / "paraview")
         print(f" Indicator norm = {entry['norm']:.3e}", flush=True)
-        if SCHEDULE["fail_after"] == number:
-            print("Error: the stand-in solver failed", file=sys.stderr, flush=True)
-            rank.terminate()
-            rank.wait()
-            return 2
-        if number == len(passes):
+        fails = SCHEDULE["fail_after"] == number
+        if number == len(passes) and not fails:
             print(f"Completed {number - 1} iterations of adaptive mesh refinement (AMR):", flush=True)
+            pause(entry.get("last_writes_s", 0))
+            print(SCHEDULE.get("last_lines", LAST_LINES), flush=True)
             if SCHEDULE["ends_itself_on_decision"]:
                 while not Path("metadata/palace_convergence_decision.json").exists():
                     time.sleep(0.01)
-            time.sleep(SCHEDULE["finish_s"])
+            pause(SCHEDULE["finish_s"])
             break
+        pause(entry.get("archive_s", 0))
         print(f"Adaptive mesh refinement (AMR) iteration {number}:", flush=True)
-        if not SCHEDULE.get("keep_iterations", True):
+        if fails and (not keeps_passes or number == len(passes)):
+            break
+        if not keeps_passes:
+            pause(entry["refine_s"])
             continue
+        # A test waits for iteration<k>/palace.json and then ends the solver: that finds the whole pass archived.
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
         folder = results / f"iteration{number}"
         folder.mkdir()
         tables = sorted(results.glob("*.csv"))
@@ -137,10 +201,15 @@ def main(arguments):
         metadata = json.loads((results / "palace.json").read_text())
         metadata["Problem"]["DegreesOfFreedom"] *= 4
         (results / "palace.json").write_text(json.dumps(metadata))
-        time.sleep(entry["refine_s"])
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+        if fails:
+            break
+        pause(entry["refine_s"])
+    if fails:
+        print("Error: the stand-in solver failed", file=sys.stderr, flush=True)
     rank.terminate()
     rank.wait()
-    return 0
+    return 2 if fails else 0
 
 
 raise SystemExit(main(sys.argv[1:]))

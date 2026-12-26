@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA,
@@ -22,10 +22,15 @@ from scgsim.palace.results.artifacts import (
     as_float_map,
     expect_int,
     expect_scalar,
+    read_optional_json,
     read_run_record,
     to_float,
 )
-from scgsim.palace.results.convergence import passes_allowed, returned_convergence
+from scgsim.palace.results.convergence import (
+    ReturnedConvergence,
+    passes_allowed,
+    returned_convergence,
+)
 from scgsim.palace.results.handoff_records import (
     HandoffRecords,
     check_handoff_files,
@@ -89,11 +94,10 @@ def _checked_run(root: Path, expected_handoff_id: str) -> ResolvedRunData:
     """Read the run folder's records, check them in the recorded order and read the result tables."""
     prepared = read_handoff_records(root)
     problem, route = prepared.problem, prepared.route
-    records = _with_returned_records(root, prepared)
+    require_file(root / RETURNED_RECEIPT)
+    records = with_receipt(prepared, read_run_record(root / RETURNED_RECEIPT))
     _check_identity(root, prepared, records, expected_handoff_id)
-    index_counts = count_index_entries(records.index_map)
-    _check_index_and_config(records, index_counts, route=route, problem=problem)
-    returned_receipt = build_returned_receipt(records.returned_receipt)
+    check_index_and_config(records, route=route, problem=problem)
     # The passes are read only for a declared run, so one without a plan costs what it did before.
     convergence = returned_convergence(
         root,
@@ -102,37 +106,116 @@ def _checked_run(root: Path, expected_handoff_id: str) -> ResolvedRunData:
         records.returned_receipt,
         passes_allowed(records.config),
     )
-    records = _with_result_metadata(root, records, convergence.result_folder)
-    tables = read_result_tables(
+    return read_result_folder(root, records, convergence)
+
+
+def require_same_run(result: ResolvedRunData, where: str) -> None:
+    """Refuse a folder that holds another run than the one ``result`` was read from.
+
+    A handoff that was run once more in the same folder has another receipt.  ``where`` is the call that reads the
+    folder again, and that the folder stays as it is meanwhile is the caller's to hold (``folder_at_rest``).
+
+    Raises:
+        FileNotFoundError: there is no receipt any more.
+        ValueError: the receipt is that of another run.
+    """
+    recorded = read_optional_json(result.run_dir / RETURNED_RECEIPT)
+    if recorded is None:
+        raise FileNotFoundError(
+            Declared(f"run folder {result.run_dir}", where).refusal(
+                f"has no {RETURNED_RECEIPT}: the run this result was read from is no longer there, or the handoff is "
+                "being run once more"
+            )
+        )
+    if recorded != result.provenance.returned_receipt:
+        raise ValueError(
+            Declared(f"run folder {result.run_dir}", where).refusal(
+                "holds another run than the one this result was read from: read it with resolve_palace_result again"
+            )
+        )
+
+
+def read_result_folder(
+    root: Path, records: PalaceProvenance, convergence: ReturnedConvergence
+) -> ResolvedRunData:
+    """The run record of the result in ``convergence.result_folder``: its tables, its cost and its timing.
+
+    The folder is the one of a completed run's result, or of a pass that a run finished before it ended
+    (``results.unfinished_run``).  Every check of the run's identity comes before.
+    """
+    problem = records.handoff_metadata["problem"]
+    solve = read_whole_solve(
         root,
         problem,
-        index_counts,
+        count_index_entries(records.index_map),
         records.config,
-        result_folder=convergence.result_folder,
         receipt=records.returned_receipt,
+        result_folder=convergence.result_folder,
     )
-    cost = _build_cost(records.palace_json)
-    performance = _build_performance(records.palace_json)
     return ResolvedRunData(
         run_dir=root,
         problem=problem,
-        route=route,
+        route=records.handoff_metadata["route"],
         has_returned_outputs=True,
         status=expect_scalar(records.run_metadata, "status", str),
-        performance=performance,
-        cost=cost,
-        tables=tables,
-        returned_receipt=returned_receipt,
-        provenance=records,
+        performance=solve.performance,
+        cost=solve.cost,
+        tables=solve.tables,
+        returned_receipt=build_returned_receipt(records.returned_receipt),
+        provenance=replace(records, palace_json=solve.palace_json),
         convergence=convergence.check,
         solver_end=convergence.end,
     )
 
 
-def _with_returned_records(root: Path, prepared: HandoffRecords) -> PalaceProvenance:
-    """The handoff's records with the two every completed run returns: the receipt and Palace's ``palace.json``."""
-    for relative in (RETURNED_RECEIPT, NATIVE_METADATA):
-        require_file(root / relative)
+class WholeSolve(NamedTuple):
+    """One solve of which every file is there and could be read: its tables, and its cost and timing."""
+
+    palace_json: dict[str, Any]
+    tables: dict[str, ParsedTable]
+    cost: PalaceCost
+    performance: PalacePerformance
+
+
+def read_whole_solve(  # noqa: PLR0913 -- the solve, where it is, and what binds it
+    root: Path,
+    problem: str,
+    index_counts: dict[str, int],
+    config: dict[str, Any],
+    *,
+    receipt: dict[str, Any],
+    result_folder: str,
+) -> WholeSolve:
+    """Read the solve in ``result_folder``; whatever reads it without an error is a whole one, for every reader.
+
+    The top-level ``palace.json`` of a stopped run may already describe the mesh of the solve that was cut
+    short, so the cost of a solve is read beside its own tables.
+
+    Raises:
+        FileNotFoundError: a table or ``palace.json`` is not there.
+        TypeError: ``palace.json`` holds a value of another type than Palace writes.
+        ValueError: the receipt does not list a file, or a table or ``palace.json`` is cut short.
+    """
+    metadata = f"{result_folder}/{NATIVE_METADATA_NAME}"
+    _require_receipt_bound(receipt, metadata)
+    palace_json = read_run_record(root / metadata)
+    return WholeSolve(
+        palace_json,
+        read_result_tables(
+            root,
+            problem,
+            index_counts,
+            config,
+            result_folder=result_folder,
+            receipt=receipt,
+        ),
+        _build_cost(palace_json),
+        _build_performance(palace_json),
+    )
+
+
+def with_receipt(prepared: HandoffRecords, receipt: dict[str, Any]) -> PalaceProvenance:
+    """The handoff's records with the receipt; Palace's ``palace.json`` comes with the result that is read."""
     return PalaceProvenance(
         handoff_metadata=prepared.handoff_metadata,
         run_metadata=prepared.run_metadata,
@@ -141,8 +224,8 @@ def _with_returned_records(root: Path, prepared: HandoffRecords) -> PalaceProven
         index_map=prepared.index_map,
         mesh_manifest=prepared.mesh_manifest,
         config=prepared.config,
-        palace_json=read_run_record(root / NATIVE_METADATA),
-        returned_receipt=read_run_record(root / RETURNED_RECEIPT),
+        palace_json={},
+        returned_receipt=receipt,
         reused_mesh=prepared.reused_mesh,
         source_input=prepared.source_input,
     )
@@ -158,6 +241,7 @@ def _check_identity(
     check_handoff_identity(root, prepared, expected_handoff_id)
     require_returned_records(prepared)
     require_completed(records.resource_record)
+    require_file(root / NATIVE_METADATA)
     ReceiptValidation(
         receipt_payload=records.returned_receipt,
         expected_handoff_id=expected_handoff_id,
@@ -175,14 +259,11 @@ def _check_identity(
     check_handoff_files(root, prepared)
 
 
-def _check_index_and_config(
-    records: PalaceProvenance,
-    index_counts: dict[str, int],
-    *,
-    route: str,
-    problem: str,
+def check_index_and_config(
+    records: PalaceProvenance, *, route: str, problem: str
 ) -> None:
     """Check that the route, the mesh manifest, the index map and the config describe one model."""
+    index_counts = count_index_entries(records.index_map)
     RouteConsistency(
         route,
         records.run_metadata,
@@ -198,21 +279,6 @@ def _check_index_and_config(
     validate_config_index_correspondence(
         records.config, records.index_map, index_counts, problem
     )
-
-
-def _with_result_metadata(
-    root: Path, records: PalaceProvenance, result_folder: str
-) -> PalaceProvenance:
-    """The records with the ``palace.json`` of the run's result, which for a stopped run is its last pass's.
-
-    The top-level ``palace.json`` of a stopped run may already describe the mesh of the solve that was cut
-    short, so the cost of the result is read beside the result's own tables.
-    """
-    if result_folder == OUTPUT_DIR:
-        return records
-    relative = f"{result_folder}/{NATIVE_METADATA_NAME}"
-    _require_receipt_bound(records.returned_receipt, relative)
-    return replace(records, palace_json=read_run_record(root / relative))
 
 
 def read_result_tables(  # noqa: PLR0913 -- the tables, where they are, and what binds them
@@ -439,4 +505,13 @@ def _check_cost(cost: PalaceCost) -> None:
         )
 
 
-__all__ = ["read_resolved_run", "read_result_tables"]
+__all__ = [
+    "WholeSolve",
+    "check_index_and_config",
+    "read_resolved_run",
+    "read_result_folder",
+    "read_result_tables",
+    "read_whole_solve",
+    "require_same_run",
+    "with_receipt",
+]

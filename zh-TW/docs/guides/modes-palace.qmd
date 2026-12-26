@@ -196,7 +196,7 @@ for item in epr["surface"]:
 
 若要看模態如何隨電感移動，可以在第一次執行加密過的網格上，用每個新的值再解一次同一個版圖，而不必從頭產生網格、再加密。`reuse_mesh(result, pass_number=...)` 取代 `mesh()`：它把 Palace 在那一輪求解過的網格複製到新的執行資料夾，新的執行就在這個網格上照原樣求解一次。在這個焊墊上（兩個模態、`order=2`、三輪加密、8 個 MPI 行程），在第三輪 192,237 個四面體的網格上求解一次需要 263 秒，而第一次執行的三輪共需 376 秒。電感同為 10 nH 時，頻率與第一次執行第三輪的結果相差不到 2 × 10⁻¹⁰；改為 11 nH 時，頻率移動 −4.63 %，理想 LC 電路則是 −4.65 %。
 
-第一次執行必須留下它的網格。在第 4 節的 `set_numerical` 加上 `save_adapt_mesh=True`；它的收斂宣告已經會留下每一輪。沒有收斂宣告的執行，還需要 `save_adapt_iterations=True`，才會留下最後一輪之前各輪的網格。
+第一次執行必須留下它的網格。在第 4 節的 `set_numerical` 加上 `save_adapt_mesh=True`。Palace 會留下每一輪；只有設定 `save_adapt_iterations=False` 時，才只留下最後一輪的網格。
 
 ```python
 sim.set_numerical(order=2, amr_max_passes=4, amr_update_fraction=0.7, save_adapt_mesh=True)

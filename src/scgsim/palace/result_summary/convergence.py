@@ -19,8 +19,10 @@ from scgsim.contracts.palace_convergence import (
     ValueAtPass,
 )
 from scgsim.palace.results.convergence import SolverEnd, ended_at_pass_limit
-from scgsim.palace.results.inspection_records import AmrPassSnapshot
+from scgsim.palace.results.finished_passes import FinishedPass
+from scgsim.palace.results.inspection import PalaceProgress
 from scgsim.palace.results.recorded_passes import (
+    MeshSize,
     RecordedPasses,
     read_recorded_passes,
 )
@@ -65,21 +67,34 @@ _SI_UNITS = {
 
 def summary_convergence(
     run: ResolvedRunData | UnfinishedRunData,
+    returned: RecordedPasses | None,
+    other_model: str | None,
+    last: FinishedPass | None,
 ) -> SummaryConvergence:
-    """The declared convergence of ``run`` with its passes; a run that declared none has its passes' sizes only."""
+    """The declared convergence of ``run`` with its ``returned`` passes; without a declaration, their sizes only.
+
+    The verdict on a run that did not complete is on the passes up to the ``last`` one it finished, and on none without
+    one, as in the trust report; a pass that was cut off after it is only listed.
+    ``other_model`` says why the passes may be of another model than the prepared one, None when they are not.  Such
+    passes are counted, and nothing that was read in them is given.
+    """
     end, plan = run.solver_end, _declared_plan(run)
-    returned = _returned_passes(run, plan)
     # Without a declared convergence there is nothing to check, whatever became of the run.
     check = ConvergenceCheck.not_declared() if plan is None else None
-    if returned is not None:
+    if returned is not None and plan is not None and other_model is None:
         check = returned.check
+        if isinstance(run, UnfinishedRunData):
+            check = check.up_to(0) if last is None else last.convergence.check
+    unchecked = other_model or _NO_RECEIPT
     why = NullReasons()
     convergence: SummaryConvergence = {
-        "verdict": why.null("verdict", _NO_RECEIPT)
+        "verdict": why.null("verdict", unchecked)
         if check is None
         else check.verdict.state,
         "stop_reason": _stop_reason(run, returned, why),
-        "converged_at_pass": _converged_at(check, why),
+        "converged_at_pass": why.null("converged_at_pass", unchecked)
+        if check is None
+        else _converged_at(check, why),
         "passes_allowed": why.null(
             "passes_allowed", "the configuration states no pass limit"
         )
@@ -91,7 +106,7 @@ def summary_convergence(
         "criteria": []
         if plan is None
         else [_criterion(criterion) for criterion in plan.criteria],
-        "passes": _passes(returned),
+        "passes": _passes(returned, other_model),
     }
     return why.attached(convergence)
 
@@ -103,10 +118,8 @@ def _declared_plan(run: ResolvedRunData | UnfinishedRunData) -> ConvergencePlan 
     return None if run.convergence is None else run.convergence.plan
 
 
-def _converged_at(check: ConvergenceCheck | None, why: NullReasons) -> int | None:
+def _converged_at(check: ConvergenceCheck, why: NullReasons) -> int | None:
     """The pass the run converged at."""
-    if check is None:
-        return why.null("converged_at_pass", _NO_RECEIPT)
     verdict = check.verdict
     if verdict.pass_number is not None:
         return verdict.pass_number
@@ -131,6 +144,8 @@ def _stop_reason(
         return "converged"
     if end.ending == "not_recorded":
         return "reason_not_recorded"
+    if end.ending in ("job_terminated", "runner_terminated"):
+        return _told_to_end(run)
     if end.ending != "solver_ended":
         return end.ending
     if isinstance(run, UnfinishedRunData) and not _palace_finished(run, returned):
@@ -142,10 +157,24 @@ def _stop_reason(
     return "pass_limit_reached" if at_limit else "ended_before_pass_limit"
 
 
+def _told_to_end(run: ResolvedRunData | UnfinishedRunData) -> SummaryStopReason:
+    """What told the run to end, as far as its log says; one out of memory can be told to end too, and had failed before that."""
+    failure = run.failure if isinstance(run, UnfinishedRunData) else None
+    if failure is None:
+        return "run_failed"
+    if failure.category in ("time_limit", "cancelled"):
+        return failure.category
+    return "reason_not_recorded" if failure.category == "unknown" else "run_failed"
+
+
 def _palace_finished(run: UnfinishedRunData, returned: RecordedPasses | None) -> bool:
     """Whether Palace ended well by itself before the run failed, and its last solve is there to say which it was."""
-    ended_well = run.failure is not None and run.failure.solver_exit_code == 0
-    if not ended_well or returned is None or not returned.ends_with_final_solve:
+    exited_with_0 = run.failure is not None and run.failure.solver_exit_code == 0
+    if (
+        not (exited_with_0 and run.progress.finished)
+        or returned is None
+        or not returned.ends_with_final_solve
+    ):
         return False
     return final_solve_is_whole(run)
 
@@ -182,26 +211,27 @@ def _threshold_factor(criterion: PlannedCriterion) -> float:
 # ---- The passes -------------------------------------------------------------------------------------------
 
 
-def _returned_passes(
-    run: ResolvedRunData | UnfinishedRunData, plan: ConvergencePlan | None
-) -> RecordedPasses | None:
-    """The passes the run returned with the check of ``plan``; None for a run without a receipt to vouch for them."""
+def passes_of(run: ResolvedRunData | UnfinishedRunData) -> RecordedPasses | None:
+    """The passes the run returned, with the check of its declared convergence; None without a receipt to vouch for them."""
     if isinstance(run, ResolvedRunData):
-        records, receipt = run.provenance, run.provenance.returned_receipt
+        receipt = run.provenance.returned_receipt
     else:
-        records, receipt = run.prepared, run.returned_receipt
+        receipt = run.returned_receipt
     if receipt is None:
         return None
     return read_recorded_passes(
         run.run_dir,
-        records.handoff_metadata["problem"],
-        records.config,
         receipt,
-        plan,
+        _declared_plan(run),
+        progress=PalaceProgress(finished=True)
+        if isinstance(run, ResolvedRunData)
+        else run.progress,
     )
 
 
-def _passes(returned: RecordedPasses | None) -> list[SummaryPass]:
+def _passes(
+    returned: RecordedPasses | None, other_model: str | None
+) -> list[SummaryPass]:
     """Every pass up to the last returned one: the size of its mesh and what the criteria read there."""
     if returned is None or not returned.folders:
         return []
@@ -209,33 +239,33 @@ def _passes(returned: RecordedPasses | None) -> list[SummaryPass]:
     criteria = {item.number: item.criteria for item in returned.check.passes}
     return [
         _pass(folders[number], returned.sizes.get(number), criteria.get(number, ()))
-        if number in folders
-        else _pass_without_record(number)
+        if number in folders and other_model is None
+        else _pass_without_numbers(number, other_model or _NO_RECORD)
         for number in range(1, max(folders) + 1)
     ]
 
 
-def _pass_without_record(number: int) -> SummaryPass:
-    """A pass Palace solved before a later one, of which the run folder holds nothing that can be read."""
+def _pass_without_numbers(number: int, reason: str) -> SummaryPass:
+    """A pass of which the run folder holds nothing that can be read, or that may be of another model."""
     why = NullReasons()
     summary: SummaryPass = {
         "number": number,
-        "mesh_elements": why.null("mesh_elements", _NO_RECORD),
-        "degrees_of_freedom": why.null("degrees_of_freedom", _NO_RECORD),
-        "tracked": why.null("tracked", _NO_RECORD),
+        "mesh_elements": why.null("mesh_elements", reason),
+        "degrees_of_freedom": why.null("degrees_of_freedom", reason),
+        "tracked": why.null("tracked", reason),
     }
     return why.attached(summary)
 
 
 def _pass(
     folder: PassFolder,
-    size: AmrPassSnapshot | None,
+    size: MeshSize | None,
     criteria: tuple[CriterionAtPass, ...],
 ) -> SummaryPass:
     """One returned pass."""
     why = NullReasons()
     unread = folder.identity_problem or "Palace's record of the pass does not give it"
-    elements = None if size is None else size.mesh_elements
+    elements = None if size is None else size.elements
     unknowns = None if size is None else size.degrees_of_freedom
     summary: SummaryPass = {
         "number": folder.number,

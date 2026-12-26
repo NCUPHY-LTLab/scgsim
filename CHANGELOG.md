@@ -16,6 +16,146 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 5.0.0
+
+Your code, and the models, run folders and results of 4.x, keep working, except
+for one Slurm setting and one option of `sbatch`. A program that reads the result
+summary file has to change.
+[Upgrade SCGSim](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/guides/upgrade.html#to-5-0-0)
+
+### Breaking
+
+- Palace: the result summary has the format `scgsim.palace.result-summary.v2`, so
+  a program that reads the file has to accept the new `schema`. The new field
+  `last_finished_pass` holds the numbers of the last pass finished by a run that
+  did not complete; `physics` stays `null` for such a run. In
+  `convergence.stop_reason`, `time_limit` and `cancelled` replace
+  `runner_terminated`, and `run.failure.cause` can be either of the two. A job
+  whose log does not say which has `reason_not_recorded` and `unknown`. A failed
+  run whose input changed while it ran, or that was prepared with 4.5 or earlier,
+  has no numbers in `convergence.passes` and no `verdict`.
+  [Result summary](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/result-summary.html#last-finished-pass)
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+
+- Palace: `prepare_handoff` refuses a `signal` with `B:` in `resources`, such as
+  `"B:TERM@60"`, also for an input package. It goes to the run script, which it
+  ended in 4.x, and the job with it, without a receipt. Leave it out: the script
+  now writes the receipt when Slurm ends the job.
+  [When a job reaches its time limit](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#ended-early)
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+
+- Palace: a Slurm job submitted with `sbatch --error` stops with exit code 2 before
+  the solve. Slurm writes why it ended a job to the errors, so they have to go into
+  the log in the run folder. Submit the script without that option.
+  [Execution profiles](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#palace-command-shapes)
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+
+### Added
+
+- Palace: a run that ended before it was complete keeps the passes it had
+  finished. `read_unfinished_run(run_dir, expected_handoff_id=...)` reads them:
+  `run.finished_passes`, `run.stopped_by`, and for one pass
+  `run.electrostatic_result(palace_iteration=4)`, `run.epr_result(...)` or
+  `run.driven_result(...)`. It checks the files as `resolve_palace_result` does,
+  which still reads only a completed run. The run folder has to be prepared with
+  this version or a later one.
+  [A failed or partial run](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/guides/convergence-and-reports.html#failed-or-partial-run)
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a Slurm job that reaches its time limit, or is cancelled with
+  `scancel`, writes its receipt before Slurm kills it, so its finished passes can
+  be read. The receipt has `status="failed"` and the new `ending`
+  `job_terminated`, and leaves out the saved fields. A job that is told to end
+  while Palace runs is never `completed`, even when Palace finishes just then; its
+  last pass is read like the others. A `direct-local` script that
+  is told to end writes no receipt, as before.
+  [When a job reaches its time limit](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#ended-early)
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: the trust report names two more reasons a run failed, `time_limit` and
+  `cancelled`. A run that was told to end had the reason `convergence_stop` or
+  `solver_error` before. Of a failed run it no longer shows the files at the top
+  level of `results/palace` as a pass when they can be a mix of two solves, and
+  it ends with the pass that `read_unfinished_run` gives last, whose values,
+  mesh and times it shows. It takes the passes from the files the receipt
+  records, so one that an earlier run left in the folder no longer changes it.
+  Like the other readers it refuses the folder of a run that has ended when a
+  file changes while it is read.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- For a program that reads the run folder itself: the returned receipt has the
+  new field `changed_inputs`, the sealed inputs that had changed when the run
+  ended. The three programs a run folder carries, `metadata/node_check.py`,
+  `metadata/record_palace_return.py` and
+  `metadata/run_palace_until_converged.py`, have new SHA-256 values, because each
+  contains the definition of the receipt.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+
+### Fixed
+
+- Palace: a run whose launcher exits with 0 although Palace was ended before it had
+  finished is a failed run. Its receipt said `completed`; with
+  `save_adapt_iterations=False`, `resolve_palace_result` could then give numbers
+  of two solves as one result. A run is now completed only when its log holds the
+  line that Palace writes after its last solve, so a script of your own around
+  Palace has to let Palace's output through.
+  [When Palace has finished](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#palace-finished)
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a result asked for with `palace_iteration=`, the sealed Surface EPR
+  correction and the mesh of `reuse_mesh` are of the files that were compared with
+  the run's records. When the files were replaced in that moment, as when the folder
+  is copied back once more, they could be of the new files.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a folder that is run again no longer keeps the record of the fields an
+  earlier run saved. A failed run could name it as its own.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a Slurm job whose output does not go into the log in the run folder, as
+  with `sbatch --output` or with `chdir` to another folder, stops with exit code 2
+  before the solve. It solved everything and was then `failed`, because its log was
+  missing. A setup command that sends the output elsewhere with `exec` no longer
+  takes Palace's output with it.
+  [Execution profiles](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#palace-command-shapes)
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a completed run can be read when Slurm or a launcher wrote into its log
+  after the receipt. The folder was refused, because the log was no longer the one
+  the receipt records. SCGSim now compares and reads the part it records.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: `driven_result()` reads an adaptive sweep whose launcher puts something
+  before each line of the log, as `srun --label` puts the rank. It refused the
+  run, saying that the log does not record how the sweep converged.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: `show_run_trustworthiness()` and the other views of a result refuse a run
+  folder in which the handoff was run once more. They showed the passes of the new
+  run beside the convergence and the cost of the old one. Read the folder again with
+  `resolve_palace_result`.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: `inspect_run_trustworthiness` no longer stops when a run started again
+  removes the files of a killed one while it reads them.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a run stopped at convergence stays `complete` in its trust report when
+  the folder of its last pass has a table that the receipt does not record. The
+  report called it `partial`.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: when Slurm starts a job again, it goes on in the same log. What an
+  earlier run of the job wrote there, such as an out-of-memory report or the
+  sampling of a Driven sweep, is no longer taken for the last run's. This holds
+  for run folders prepared with this version or a later one.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: a failed run is `out_of_memory` only when the log has Slurm's own message
+  about it, with the number of the run's own job. Any line with `slurm` and
+  `out_of_memory` in it was enough, also one of your launcher's.
+  ([#399](https://github.com/NCUPHY-LTLab/scgsim/issues/399))
+- Palace: the archive manifest of a run folder that is prepared again after a
+  run lists `metadata/palace_run.lock` under `archive_members_excluded`. The
+  file was already left out of the archive; now anything in a folder of that name
+  is left out too.
+  ([#439](https://github.com/NCUPHY-LTLab/scgsim/issues/439))
+- The notes of 4.5.0 said that a killed run keeps the lock of its run folder
+  until Palace has ended. It does so only when convergence was declared, the run
+  could take the lock in the first place, its `python3` keeps the files it is
+  given open, and the process that guards Palace can see Palace's remaining
+  processes through `/proc`. So after you kill a `direct-local` run, check that
+  its Palace has ended before you start the folder again.
+  [One run at a time](https://ncuphy-ltlab.github.io/scgsim/v5.0.0/docs/reference/specs/execution-profiles.html#one-run-at-a-time)
+  ([#439](https://github.com/NCUPHY-LTLab/scgsim/issues/439))
+
 ## 4.5.0
 
 ### Added

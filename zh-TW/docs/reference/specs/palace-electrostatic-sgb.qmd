@@ -200,9 +200,10 @@ sim.set_convergence(
 
 | `ending` | 何時 | 計算 |
 |---|---|---|
-| `solver_ended` | Palace 自行結束 | 每個結束代碼都是 0 時為完成 |
+| `solver_ended` | Palace 自行結束 | 每個結束代碼都是 0，而且 Palace [已經算完](execution-profiles.qmd#palace-finished)時為完成 |
 | `stopped_at_convergence` | SCGSim 在收斂的回合之後停止它 | 完成 |
-| `stop_escalated`、`runner_terminated`、`not_recorded` | 停止沒有順利完成，或計算被外部終止 | 失敗 |
+| `job_terminated`、`runner_terminated` | Palace 結束之前，計算就被要求結束，例如 [Slurm 作業到達時限](execution-profiles.qmd#ended-early) | 失敗 |
+| `stop_escalated`、`not_recorded` | 停止沒有順利完成 | 失敗 |
 
 結果讀取會比對回傳的檔案、執行器的決定記錄與收據，三者不一致的資料夾會被拒絕。`ResolvedPalaceResult.convergence` 與[可信度報告](report-model.qmd#declared-convergence)說明計算在第幾個回合收斂、Palace 在哪裡停止；`ResolvedPalaceResult.solver_end` 保存收據的 `ending`。執行器如何監看並停止 Palace，見[內部實作](../../contribute/internals/report-records.qmd#convergence-runner)。
 
@@ -252,7 +253,7 @@ PalaceElectrostaticResult.from_payload(payload)   # read back, checked
 
 **Maxwell 慣例。** 端子 j 為 1 V、其他端子與參考點都是 0 V 時，C[i][j] 是端子 i 上每伏特的電荷。對角元素是一個端子對其他一切的電容；非對角元素是兩個端子之間電容的負值，所以是負數或 0。端子電壓 v 的電能是 ½ vᵀ C v。沒有任何東西保持 0 V 時，每一欄的元素加起來是 0。
 
-**讀哪些數值。** 數值是這次計算的結果：最後一次求解；若計算在收斂時被停下，則是它停下前的那個回合。`electrostatic_result(palace_iteration=N)` 則改讀自適應細化的第 N 個回合。`provenance["result_folder"]` 說明讀的是哪個資料夾。
+**讀哪些數值。** 數值是這次計算的結果：最後一次求解；若計算在收斂時被停下，則是它停下前的那個回合。`electrostatic_result(palace_iteration=N)` 則改讀自適應細化的第 N 個回合。沒有完成的計算，用 [`read_unfinished_run`](../../guides/convergence-and-reports.qmd#failed-or-partial-run) 讀取它算完的回合，這時 `provenance["run_status"]` 是 `failed`。`provenance["result_folder"]` 說明讀的是哪個資料夾。
 
 **依名稱，不依位置。** 每一列、每一欄都依端子在這次計算的索引對照表（index map）中的 Palace 編號找出，從不依它在表格中的位置。計算中沒有的名稱會被拒絕；漏掉或重複某個端子的 `order` 也會被拒絕：少了某個端子的列與欄，就是另一個問題的矩陣，也就是那個端子保持 0 V 的問題。
 

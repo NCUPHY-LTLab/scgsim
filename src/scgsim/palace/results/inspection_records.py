@@ -201,7 +201,14 @@ class PassCostRecord:
 class PalaceResultSelection:
     """The readable snapshot selected independently from the run outcome.
 
-    ``selected_path`` is always relative to the run folder.
+    ``selected_path`` is always relative to the run folder.  ``integrity`` is about the files of the snapshot only:
+
+    * ``receipt_bound``: they are the ones the run returned, by the size and SHA-256 that its receipt records.
+    * ``observed_unsealed``: they are what the folder holds now, which no receipt confirms.
+    * ``unavailable``: no snapshot was selected.
+
+    None of them says that the run solved the model that was prepared.  An input can have changed while the run ran; the
+    receipt of a failed run names it, and one of a run prepared with SCGSim 4.5 or earlier does not say.
     """
 
     final_snapshot_status: Literal["readable", "missing", "unreadable"]
@@ -221,13 +228,20 @@ FailureCategory = Literal[
     "node_check",
     "config_compatibility",
     "out_of_memory",
+    "time_limit",
+    "cancelled",
     "signal_killed",
     "convergence_stop",
     "solver_error",
     "output_capture_error",
     "unknown",
 ]
-"""What a failed run's diagnosis attributes the failure to."""
+"""What a failed run's diagnosis attributes the failure to.
+
+``time_limit``: Slurm ended the job at its time limit.  ``cancelled``: the run was told to end before that, for
+example by ``scancel``.  A Slurm job that was told to end, and whose log does not say which of the two it was, is
+``unknown``.
+"""
 
 
 @dataclass(frozen=True)

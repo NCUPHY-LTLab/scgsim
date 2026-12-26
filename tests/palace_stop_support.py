@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -29,6 +30,7 @@ from palace_convergence_support import (
     write_electrostatic_pass,
 )
 from palace_stand_in_solver import (
+    alive,
     end_left_over,
     runner_processes,
     write_stand_in,
@@ -87,6 +89,8 @@ DECLARED = (
 )
 LONG_S = 60.0
 """A pause no test waits out: the runner stops the stand-in during it, or the test ends it."""
+STOPPED_AFTER_4 = [0.05, 0.05, 0.05, LONG_S, 0.05, 0.05]
+"""The passes of a run SCGSim stops at convergence: it has converged at pass 4 and would refine for a minute."""
 
 
 def isolated_python(directory: Path) -> Path:
@@ -123,6 +127,8 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     save_fields: int | str = 0,
     correction=None,
     node_check: bool | None = None,
+    save_adapt_mesh: bool | None = None,
+    save_adapt_iterations: bool | None = None,
 ) -> SimpleNamespace:
     """Write the config and handoff of a six-pass run with its stand-in Palace; nothing runs yet.
 
@@ -132,7 +138,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     is an Electrostatic run's ``set_electrostatic(save_fields=...)`` and an Eigenmode run's
     ``set_eigenmode(save=...)``; an Eigenmode run has as many modes as each pass of ``values`` has frequencies.
     ``correction`` is an Electrostatic plan's sealed Surface-EPR correction record, or None.  ``node_check`` is
-    ``prepare_handoff``'s.
+    ``prepare_handoff``'s, and ``save_adapt_mesh`` and ``save_adapt_iterations`` are ``set_numerical``'s.
     """
     if problem == "Electrostatic":
         sim = sim or electrostatic(tmp_path / "model", correction=correction)
@@ -158,6 +164,8 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     # An undeclared Eigenmode or Driven run states its own AMR tolerance; a declared one takes the declaration's.
     sim.set_numerical(
         amr_max_passes=len(values) - 1,
+        save_adapt_mesh=save_adapt_mesh,
+        save_adapt_iterations=save_adapt_iterations,
         **(
             {}
             if problem == "Electrostatic"
@@ -269,13 +277,22 @@ def finish_script(
     """Wait for the run script; whatever the test saw, leave none of the run's processes behind."""
     try:
         process.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired as error:
+        pids = json.loads(run.pids_path.read_text()) if run.pids_path.is_file() else {}
+        left = [name for name, pid in pids.items() if alive(pid)]
+        log = run.root / log_name(run)
+        text = (
+            log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+        )
+        error.add_note(f"still running: {left}; the end of the log:\n{text[-600:]}")
+        raise
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
             process.wait()
         if run.pids_path.is_file():
             end_left_over(json.loads(run.pids_path.read_text()))
-    run.log = (run.root / log_name(run)).read_text(encoding="utf-8")
+    run.log = (run.root / log_name(run)).read_text(encoding="utf-8", errors="replace")
     return process.returncode
 
 
@@ -285,19 +302,23 @@ def log_name(run: SimpleNamespace) -> str:
 
 
 def shorten_the_stop_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Prepare runs whose runner waits 1 s and not a minute for the solver to end; the rest of it is the real one.
+    """Prepare runs whose runner waits 1 s and not a minute for the solver to end; the rest of it is the real one."""
+    change_the_runner(monkeypatch, "\nSTOP_WAIT_S = 60.0\n", "\nSTOP_WAIT_S = 1.0\n")
 
-    It is shortened while the run is prepared, because the run script refuses a runner changed afterwards.
+
+def change_the_runner(monkeypatch: pytest.MonkeyPatch, old: str, new: str) -> None:
+    """Prepare runs whose runner has ``new`` in the place of ``old``.
+
+    It is changed while the run is prepared, because the run script refuses a runner changed afterwards.
     """
 
-    def with_a_short_wait(module, path):
+    def changed(module, path):
         write_standalone(module, path)
-        wait = "\nSTOP_WAIT_S = 60.0\n"
         text = path.read_text(encoding="utf-8")
-        assert (wait in text) == (module is convergence_runner)
-        path.write_text(text.replace(wait, "\nSTOP_WAIT_S = 1.0\n"), encoding="utf-8")
+        assert text.count(old) == (module is convergence_runner)
+        path.write_text(text.replace(old, new), encoding="utf-8")
 
-    monkeypatch.setattr(handoff, "write_standalone", with_a_short_wait)
+    monkeypatch.setattr(handoff, "write_standalone", changed)
 
 
 def run_script(run: SimpleNamespace) -> int:
@@ -331,3 +352,22 @@ def wait_for(path: Path, timeout_s: float = 20.0) -> None:
     while not path.exists():
         assert time.monotonic() < deadline, f"{path} did not appear"
         time.sleep(0.05)
+
+
+def write_failing_tee(
+    folder: Path, *, call: int, code: int, loses: str | None = None
+) -> None:
+    """A ``tee`` that copies as the real one and ends its ``call``-th use, 1 the dry run and 2 the solve, with ``code``.
+
+    ``loses`` is the start of the lines that use does not write, as on a disk that is full by then.
+    """
+    calls = folder / "tee.calls"
+    tee = folder / "tee"
+    real = shutil.which("tee")
+    copies = f'{real} "$@"' if loses is None else f"grep -v '^{loses}' | {real} \"$@\""
+    tee.write_text(
+        f'#!/bin/sh\necho >> "{calls}"\ncall=$(wc -l < "{calls}")\n'
+        f'if [ "$call" -ne {call} ]; then exec {real} "$@"; fi\n{copies}\nexit {code}\n',
+        encoding="utf-8",
+    )
+    tee.chmod(0o755)

@@ -326,9 +326,10 @@ The receipt records how Palace ended (`ending`):
 
 | `ending` | When | Run |
 |---|---|---|
-| `solver_ended` | Palace ended by itself | completed when every exit code is 0 |
+| `solver_ended` | Palace ended by itself | completed when every exit code is 0 and Palace [had finished](execution-profiles.qmd#palace-finished) |
 | `stopped_at_convergence` | SCGSim stopped it after a converged pass | completed |
-| `stop_escalated`, `runner_terminated`, `not_recorded` | The stop did not finish cleanly, or the run was ended from outside | failed |
+| `job_terminated`, `runner_terminated` | The run was told to end before Palace had ended, as at the [time limit of its Slurm job](execution-profiles.qmd#ended-early) | failed |
+| `stop_escalated`, `not_recorded` | The stop did not finish cleanly | failed |
 
 Result reading checks the returned files against the runner's decision record
 and the receipt, and refuses a folder where they disagree.
@@ -420,7 +421,10 @@ When nothing is held at 0 V, the entries of each column add up to zero.
 
 **Which values.** The values are the run's result: the final solve, or for a
 run stopped at convergence the pass it stopped after.
-`electrostatic_result(palace_iteration=N)` reads adaptive pass N instead.
+`electrostatic_result(palace_iteration=N)` reads adaptive pass N instead. For a
+run that did not complete,
+[`read_unfinished_run`](../../guides/convergence-and-reports.qmd#failed-or-partial-run)
+gives the passes it finished, and `provenance["run_status"]` is then `failed`.
 `provenance["result_folder"]` says which folder was read.
 
 **Names, not places.** A row and a column are found by the terminal's Palace

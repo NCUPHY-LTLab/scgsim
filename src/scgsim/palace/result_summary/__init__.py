@@ -1,8 +1,8 @@
 """One run's outcome as one JSON file that a program without SCGSim can read and show.
 
 In: a completed run (``ResolvedRunData``) or one that did not complete (``UnfinishedRunData``), from ``results``.
-Out: a file of the format ``scgsim.palace.result-summary.v1``: where the run came from, how it ended, whether it
-converged, its results and what it cost.  Next: ``reports`` offers it on the result a user holds; a program
+Out: a file of the format ``scgsim.palace.result-summary.v2``: where the run came from, how it ended, whether it
+converged, its results or the last pass it finished, and what it cost.  Next: ``reports`` offers it on the result a user holds; a program
 outside SCGSim reads it.
 
 ``records``

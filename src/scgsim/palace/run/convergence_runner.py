@@ -32,8 +32,9 @@ SIGINT or SIGHUP: the script, the scheduler or a person ending the job), it ends
 and records why; told so while the solver is already ending after the stop at convergence, the stop stands,
 since that is what ended the solver.  Ended without that chance (SIGKILL, to it or to the script's whole process group), it leaves
 the solver to its guard: a process in a session of its own, started before the solver, that sends SIGTERM to
-the solver's session as soon as the runner is gone, and stays until that session has ended.  It has the lock of the
-run folder open, as the script gave it to the runner, so no other run of the folder starts before that.
+the solver's session as soon as the runner is gone, and stays while it sees a process of that session in ``/proc``.
+When the script could take the lock of the run folder and the runner was given the lock file too, the guard has it open
+as well, so no other run of the folder starts while the guard stays.
 
 The stop comes one to two seconds after a pass is complete (``LOOK_INTERVAL_S``, two looks), so a pass shorter
 than that still runs and is counted with the pass before it; a run that ends before the first look is
@@ -65,7 +66,6 @@ from scgsim.contracts.palace_convergence import (
     check_convergence,
     recorded_check,
     returned_passes,
-    top_level_state,
 )
 from scgsim.contracts.palace_run_folder import (
     CONVERGENCE_DECISION,
@@ -193,7 +193,8 @@ def _start_guard() -> int:
     session and without ``done``, the guard sends
     SIGTERM to the solver's process group, once: the runner is gone at that moment and the solver still
     runs, so the group is the solver's.  It sends nothing later, when the group's id could have passed to
-    another process, and ends when the session holds no process any more: it holds the run folder's lock.
+    another process, and ends when it sees no process of the session in ``/proc`` any more: until then it holds the run
+    folder's lock, when the runner was given the lock file.
 
     The call returns only when the guard has said that it leads a session of its own: until then a signal
     to the script's process group would still end it with the runner, so no solver is started before.
@@ -293,7 +294,12 @@ def _supervise(
         if time.monotonic() >= next_look:
             next_look += LOOK_INTERVAL_S
             check = looker.look()
-            if check is not None and check.verdict.state == "converged":
+            if (
+                check is not None
+                and check.verdict.state == "converged"
+                # Told to end during the look: that came first, and the next round ends the solver for it.
+                and endings.received is None
+            ):
                 stop = looker.stop_now("converged")
                 # The record comes first: whatever happens to the runner after the signal, it says why.
                 _write_decision(looker.root, looker.decision(check, stop, None))
@@ -311,14 +317,14 @@ def _stop_that_ended_the_solver(
 ) -> SolverStop | None:
     """The stop, unless the solver had ended by itself before the signal reached it.
 
-    The stop comes a moment after the verdict, and a solver can complete its last solve and end in that
-    moment.  It then exits with 0 and leaves that solve at the top of the results folder, as every run that
-    ends by itself does: nothing was stopped, and the run is recorded as ended by itself.
+    The stop comes a moment after the verdict, or after the runner was told to end, and a solver can complete its
+    last solve and end in that moment.  It then exits with 0 and leaves that solve at the top of the results folder,
+    as every run that ends by itself does: nothing was stopped, and the run is recorded as ended by itself.  A run
+    with a declared convergence keeps every pass before the last in a folder of its own, which tells that solve apart.
     """
-    ended_by_itself = exit_code == 0 and top_level_state(results)[0] == "pass"
-    if stop is not None and stop.reason == "converged" and ended_by_itself:
-        return None
-    return stop
+    passes = returned_passes(results).passes
+    last_solve_is_there = any(folder.path == results for folder in passes)
+    return None if exit_code == 0 and last_solve_is_there else stop
 
 
 def _stop(solver: _Running, stop: SolverStop) -> SolverStop:

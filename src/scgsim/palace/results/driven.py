@@ -14,7 +14,6 @@ reached its maximum number of samples in the pass of the result is refused, nami
 
 from __future__ import annotations
 
-import io
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -26,6 +25,8 @@ from scgsim.contracts.palace_run_folder import (
     NATIVE_METADATA_NAME,
     PORT_S_MAGNITUDE_COLUMN,
     PORT_S_PHASE_COLUMN,
+    log_of_the_run,
+    palace_output,
 )
 from scgsim.palace.config.driven_sweep import DrivenSweep
 from scgsim.palace.results.artifacts import (
@@ -66,13 +67,17 @@ class SweepNotConvergedError(ValueError):
     """The adaptive sweep of a run ended at its maximum number of samples, so its S-parameters are not a result."""
 
 
+class SamplingNotRecordedError(ValueError):
+    """The log does not say how the adaptive sweep of the pass converged, so its S-parameters are not a result."""
+
+
 def driven_result(run: ResolvedRunData) -> PalaceDrivenResult:
     """The S-parameters, Surface EPR and adaptive sampling of a resolved Driven run, detached from its folder.
 
     Raises:
         TypeError: ``run`` is not a resolved Palace Driven run.
         SweepNotConvergedError: the adaptive sweep reached its maximum number of samples for a port.
-        ValueError: the log does not record the adaptive sampling of every port.
+        SamplingNotRecordedError: the log does not record the adaptive sampling of every port.
     """
     _require_driven(run)
     config = run.provenance.config
@@ -164,19 +169,23 @@ def _provenance(run: ResolvedRunData, sweep: DrivenSweep) -> dict[str, Any]:
         for name, table in run.tables.items()
         if name in {"port-S", "surface-Q"}
     }
+    files = [
+        item for item in run.returned_receipt.output_files if item.get("path") in read
+    ]
     if sweep.adaptive and run.returned_receipt.log is not None:
-        read.add(run.returned_receipt.log["path"])
+        # The record that the sampling was read by: SCGSim 4.x recorded the log a second time among the outputs, maybe
+        # after it had become longer.
+        files.append(run.returned_receipt.log)
     return {
         "solver": "Palace",
         "problem": DRIVEN.name,
         "handoff_id": run.returned_receipt.handoff_id,
         "route": run.route,
+        "run_status": run.status,
         "solver_git_tag": run.cost.git_tag,
         "receipt_timestamp_utc": run.returned_receipt.timestamp_utc,
         "source_files": [
-            {"path": item["path"], "sha256": item["sha256"]}
-            for item in run.returned_receipt.output_files
-            if item.get("path") in read
+            {"path": item["path"], "sha256": item["sha256"]} for item in files
         ],
     }
 
@@ -252,7 +261,11 @@ _STATUS_LINE = re.compile(
     r"^Adaptive sampling (converged with|reached maximum) (\d+) frequency samples:"
 )
 _ERROR_LINE = re.compile(r"^ n = \d+, error = (\S+), tol = ")
-_SAMPLED_LINE = re.compile(r"^ Sampled frequencies \(GHz\): (.+)$")
+# Palace prints two digits of exponent, so a value that was cut short in them is none.
+_VALUE = r"[-+]?\d\.\d+e[-+]\d\d"
+_SAMPLED_LINE = re.compile(
+    rf"^ Sampled frequencies \(GHz\): ({_VALUE}(?:, {_VALUE})*)$"
+)
 # Palace wraps a long list of values: a line that ends in "," goes on in the next line, indented under the
 # first value (five samples or more, issue 307).
 _WRAPPED_LIST = re.compile(r",\n\s+(?=[-+0-9.])")
@@ -283,13 +296,20 @@ def _adaptive_sampling(
     log = run.returned_receipt.log
     if log is None:
         raise ValueError(internal("a resolved run has no returned log record"))
-    content = recorded_bytes(
-        run.run_dir, log["path"], FileHash(log["bytes"], log["sha256"])
+    # A run that did not complete can be without its log.
+    content = (
+        recorded_bytes(
+            run.run_dir,
+            log["path"],
+            FileHash(log["bytes"], log["sha256"]),
+            may_have_grown=True,
+        )
+        if log["present"] is True
+        else b""
     )
     result_pass = _result_pass(run)
-    logged = _logged_sampling(
-        io.TextIOWrapper(io.BytesIO(content), encoding="utf-8").read(), excitations
-    ).get(result_pass, {})
+    printed = palace_output(log_of_the_run(content))
+    logged = _logged_sampling(printed, excitations, result_pass)
     sampling = []
     for number, port in zip(excitations, ports, strict=True):
         status = logged.get(number)
@@ -301,7 +321,7 @@ def _adaptive_sampling(
             or status.sampled_ghz is None
             or len(status.sampled_ghz) != status.samples
         ):
-            raise ValueError(
+            raise SamplingNotRecordedError(
                 Declared(f"the solver log {log['path']}", RETURNED_RUN_FOLDER).refusal(
                     f"does not record how the adaptive sweep converged with port {number} ({port.name}) "
                     f"excited in pass {result_pass}, the pass of the result, which only the log says"
@@ -342,10 +362,13 @@ def _result_pass(run: ResolvedRunData) -> int:
 
 
 def _logged_sampling(
-    text: str, excitations: tuple[int, ...]
-) -> dict[int, dict[int, _LoggedSampling]]:
-    """The adaptive-sampling record of each excitation in a Palace log, by the AMR pass that printed it."""
-    logged: dict[int, dict[int, _LoggedSampling]] = {}
+    text: str, excitations: tuple[int, ...], result_pass: int
+) -> dict[int, _LoggedSampling]:
+    """What AMR pass ``result_pass`` printed in a Palace log about the adaptive sampling of each excitation.
+
+    The lines of another pass are not looked at: the run can have been ended in the middle of one.
+    """
+    logged: dict[int, _LoggedSampling] = {}
     # With one excitation, no line names it, so every record is that excitation's.
     single = excitations[0] if len(excitations) == 1 else None
     pass_number, excitation = 1, single
@@ -353,11 +376,13 @@ def _logged_sampling(
     for line in _WRAPPED_LIST.sub(", ", text).splitlines():
         if match := _PASS_LINE.match(line):
             pass_number, excitation, current = int(match[1]), single, None
+        elif pass_number != result_pass:
+            continue
         elif match := _EXCITATION_LINE.match(line):
             excitation, current = int(match[1]), None
         elif (match := _STATUS_LINE.match(line)) and excitation is not None:
             current = _LoggedSampling(match[1] == "reached maximum", int(match[2]))
-            logged.setdefault(pass_number, {})[excitation] = current
+            logged[excitation] = current
         elif current is not None and (match := _ERROR_LINE.match(line)):
             current.error = float(match[1])
         elif current is not None and (match := _SAMPLED_LINE.match(line)):

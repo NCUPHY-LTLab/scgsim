@@ -10,6 +10,7 @@ from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONVERGENCE_DECISION,
     CONVERGENCE_RUNNER,
+    FIELD_MANIFEST,
     HANDOFF_METADATA,
     INDEX_MAP,
     LOGS_DIR,
@@ -22,6 +23,7 @@ from scgsim.contracts.palace_run_folder import (
     RETURNED_RECEIPT,
     RUN_LOCK,
     RUN_METADATA,
+    RUN_START_LINE,
     RUNTIME_COMPATIBILITY,
     PalacePin,
     solver_log,
@@ -78,10 +80,14 @@ def render_script(
         ],
         mesh=mesh,
     )
+    if execution.profile != "direct-local":
+        lines.append(_JOB_OUTPUT_CHECK)
     # Before the setup commands, which may set another number.
     lines.append(f"export OMP_NUM_THREADS={execution.threads()}")
     lines.extend(_petsc_lines(execution.petsc_options))
     lines.extend(_setup_lines(execution.setup_commands))
+    if execution.setup_commands and execution.profile != "direct-local":
+        lines.append(_JOB_OUTPUT_PUT_BACK)
     lines.extend(_run_lines(execution, mesh=mesh))
     if from_input_package:
         lines.extend(_NO_PETSC_OPTIONS)
@@ -123,6 +129,11 @@ def render_script(
             receipt_command=_receipt_command(
                 "--execution-stage solver --preflight-exit-code 0 "
                 '--solver-exit-code "$PALACE_EXIT_CODE" '
+                + (
+                    ""
+                    if execution.profile == "direct-local"
+                    else '--job-told-to-end "$JOB_TOLD_TO_END" '
+                )
             ),
             exit_with_receipt=convergence_declared,
         )
@@ -256,6 +267,26 @@ def _compatibility_probe(config_schema: str, execution: ExecutionSettings) -> st
     )
 
 
+_JOB_LOG = solver_log("${SLURM_JOB_ID:-manual}")
+"""The solver log as the script names it."""
+
+
+_JOB_OUTPUT_CHECK = (
+    f'[[ /dev/stdout -ef "{_JOB_LOG}" && /dev/stderr -ef "{_JOB_LOG}" ]] || {{ echo "the output and the errors of '
+    f"this job do not both go into {_JOB_LOG} in $SCGSIM_RUN_DIR, so Palace was not started: submit the script in that "
+    'folder with sbatch, without --output or --error, and without --chdir to another folder" >&2; exit 2; }'
+)
+"""Stop a Slurm job whose output goes elsewhere, by an option of the user's own, before its solve costs anything.
+
+Only its log says that a run has completed, which Palace writes to the output, and why Slurm ended it, which Slurm
+writes to the errors.  A file of that name is not enough: it can be of an earlier job.
+"""
+
+_JOB_OUTPUT_PUT_BACK = f'exec >>"{_JOB_LOG}" 2>&1 || exit 2'
+"""Send the output and the errors of a Slurm job into its log again, after setup commands that may have sent them
+elsewhere for good, as ``exec >setup.log`` does."""
+
+
 _OPEN_RUN_LOCK = (
     "RUN_LOCK_DESCRIPTOR=-",
     "if ( exec {RUN_LOCK_DESCRIPTOR}</dev/null ) 2>/dev/null; then",
@@ -332,7 +363,7 @@ def _run_lines(execution: ExecutionSettings, *, mesh: str) -> list[str]:
         f"PALACE_PROCESSES={execution.processes()}",
         f"PALACE_THREADS={execution.threads()}",
         f"PALACE_COMMAND_STYLE={shlex.quote(execution.command_style)}",
-        f'PALACE_LOG="{solver_log("${SLURM_JOB_ID:-manual}")}"',
+        f'PALACE_LOG="{_JOB_LOG}"',
         f'PALACE_RUNTIME_COMPATIBILITY="{RUNTIME_COMPATIBILITY}"',
         '[[ -f "$PALACE_CONFIG" ]] || { echo "missing $PALACE_CONFIG" >&2; exit 2; }',
         '[[ -f "$PALACE_MESH" ]] || { echo "missing $PALACE_MESH" >&2; exit 2; }',
@@ -370,16 +401,18 @@ def _own_programs_lines(programs: Sequence[str]) -> list[str]:
 def _cleanup_lines(
     profile: str, *, convergence_declared: bool, node_check: bool
 ) -> list[str]:
-    """Remove the earlier run's outputs; they come after the check of the run folder, so a refused folder keeps them.
+    """Remove the earlier run's outputs, or in a job's log, which Slurm goes on writing, mark where this run starts.
 
-    One that stays could be read as this run's, such as an earlier job's measurements by the node check, so the script
-    stops when a file cannot be removed.
+    They come after the check of the run folder, so a refused folder keeps its files.
+    An output that stays could be read as this run's, such as an earlier job's measurements by the node check, so the
+    script stops when a file cannot be removed.
     """
     files = [
         RETURNED_RECEIPT,
         *([CONVERGENCE_DECISION] if convergence_declared else []),
         *([NODE_CHECK_RECORD] if node_check else []),
         RUNTIME_COMPATIBILITY,
+        FIELD_MANIFEST,
         *([solver_log("*")] if profile == "direct-local" else []),
     ]
     folders = [*([NODE_CHECK_PROBES] if node_check else []), OUTPUT_DIR]
@@ -388,6 +421,12 @@ def _cleanup_lines(
         f"mkdir -p {LOGS_DIR} {' '.join(folders)}; }} || {{ echo "
         '"the files of an earlier run in $SCGSIM_RUN_DIR could not be removed, so Palace was not started" >&2; '
         "exit 2; }",
+        # On a line of its own, whatever an earlier run of the job was writing when it was killed.
+        *(
+            []
+            if profile == "direct-local"
+            else [f"printf '\\n%s\\n' {shlex.quote(RUN_START_LINE)}"]
+        ),
     ]
 
 
@@ -522,6 +561,11 @@ def _solver_lines(
 
     ``exit_with_receipt``: the script's exit status is the recorder's (0 for a completed receipt), not the
     solver's, because a solver stopped at convergence ends with a non-zero code in a completed run.
+
+    At a job's time limit, and for ``scancel``, Slurm sends SIGTERM to the solver and to the script, and SIGKILL half
+    a minute later (``KillWait``).  The script notes the first and goes on, so that it still writes the receipt when
+    the solver has ended.  The recorder ignores it, as a command does whose shell has.  Without Slurm the script keeps
+    Bash's own way: a person who ends the script alone would otherwise wait for the solver.
     """
     execution_lines = (
         [
@@ -535,8 +579,11 @@ def _solver_lines(
         ]
         if profile == "direct-local"
         else [
+            "JOB_TOLD_TO_END=no",
+            "trap JOB_TOLD_TO_END=yes TERM",
             command,
             "PALACE_EXIT_CODE=$?",
+            "trap '' TERM",
             "TEE_EXIT_CODE=0",
             "PIPELINE_EXIT_CODE=$PALACE_EXIT_CODE",
         ]

@@ -257,7 +257,8 @@ def write_palace_json(folder: Path, number: int) -> None:
                 "LinearSolver": {"TotalSolves": 2},
                 "GitTag": "v0.18.1",
             }
-        ),
+        )
+        + "\n",
         encoding="utf-8",
     )
 

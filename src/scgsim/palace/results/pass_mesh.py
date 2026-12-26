@@ -13,6 +13,7 @@ mesh one pass ahead of the tables; that run is not completed, and its pass does 
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,16 +27,19 @@ from scgsim.contracts.palace_run_folder import (
     mesh_input,
     sha256,
 )
-from scgsim.palace.results.artifacts import read_run_record
 from scgsim.palace.results.resolved_records import ResolvedRunData
-from scgsim.palace.results.result_folder import output_record, receipt_bound_file
+from scgsim.palace.results.result_folder import (
+    output_record,
+    receipt_bound_bytes,
+    receipt_bound_file,
+)
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared, found_text
 
 _WHERE_PASS = "the pass_number given to reuse_mesh"
 _WHERE_RETURNED_RUN = (
-    "the run whose mesh is reused: run it again with set_numerical(save_adapt_mesh=True, "
-    "save_adapt_iterations=True) and amr_nonconformal left True, or reuse a pass it saved"
+    "the run whose mesh is reused: run it again with set_numerical(save_adapt_mesh=True), with "
+    "save_adapt_iterations and amr_nonconformal left as they are, or reuse a pass it saved"
 )
 
 
@@ -78,13 +82,13 @@ def pass_mesh(run: ResolvedRunData, pass_number: int) -> PassMesh:
     _require_nonconforming(run)
     _require_manifest_attributes(run, palace_json, folder)
     relative = _saved_mesh(run, folder, pass_number)
-    path = receipt_bound_file(run, relative)
+    path, recorded = receipt_bound_file(run, relative)
     return PassMesh(
         number=pass_number,
         relative=relative,
         path=path,
-        bytes=path.stat().st_size,
-        sha256=sha256(path),
+        bytes=recorded["bytes"],
+        sha256=recorded["sha256"],
         mesh_elements=palace_json["Problem"]["MeshElements"],
         palace_git_tag=_git_tag(palace_json),
     )
@@ -118,8 +122,8 @@ def _input_mesh(run: ResolvedRunData) -> PassMesh:
         number=1,
         relative=relative,
         path=path,
-        bytes=path.stat().st_size,
-        sha256=sha256(path),
+        bytes=sealed["bytes"],
+        sha256=sealed["sha256"],
         mesh_elements=None if first is None else first["Problem"]["MeshElements"],
         palace_git_tag=_git_tag(
             first if first is not None else run.provenance.palace_json
@@ -166,7 +170,7 @@ def _pass_record(
 ) -> dict[str, Any]:
     """The receipt-bound ``palace.json`` of pass ``pass_number``; it records that pass and the cells it solved on."""
     relative = (folder / NATIVE_METADATA_NAME).relative_to(run.run_dir).as_posix()
-    payload = read_run_record(receipt_bound_file(run, relative))
+    payload = json.loads(receipt_bound_bytes(run, relative))
     problem = payload.get("Problem")
     if (
         not isinstance(problem, Mapping)

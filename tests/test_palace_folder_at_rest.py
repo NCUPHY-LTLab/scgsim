@@ -9,7 +9,13 @@ import time
 from pathlib import Path
 
 import pytest
-from palace_stop_support import prepared_run, run_script
+from palace_stop_support import (
+    SETTLES_AT_4,
+    STOPPED_AFTER_4,
+    prepared_run,
+    run_script,
+    write_failing_tee,
+)
 
 from scgsim.contracts.palace_run_folder import (
     OUTPUT_DIR,
@@ -17,10 +23,22 @@ from scgsim.contracts.palace_run_folder import (
     output_table,
     read_json,
 )
-from scgsim.palace import resolve_palace_result, write_result_summary
+from scgsim.palace import (
+    inspect_run_trustworthiness,
+    read_unfinished_run,
+    resolve_palace_result,
+    write_result_summary,
+)
+from scgsim.palace.reports import reports
 from scgsim.palace.result_summary import write
-from scgsim.palace.results import recorded_passes, resolve, unfinished_run
-from scgsim.palace.results.artifacts import recorded_bytes
+from scgsim.palace.results import (
+    artifacts,
+    recorded_passes,
+    resolve,
+    result_folder,
+    unfinished_run,
+)
+from scgsim.palace.results.artifacts import read_run_record, recorded_bytes
 from scgsim.palace.results.folder_at_rest import folder_at_rest
 
 TABLE = output_table("terminal-C")
@@ -176,6 +194,41 @@ def test_another_run_s_table_cannot_give_the_numbers(tmp_path, monkeypatch, read
 
 
 @runs_the_script
+@pytest.mark.parametrize("completes", [True, False])
+def test_another_pass_s_table_cannot_give_the_numbers_of_a_pass(
+    tmp_path, monkeypatch, completes
+):
+    """A pass is asked for once the folder is run again: its receipt is gone, and a valid table comes in between."""
+    run = prepared_run(tmp_path, declare=False, fail_after=None if completes else 4)
+    assert (run_script(run) == 0) is completes, run.log
+    reader = resolve_palace_result if completes else read_unfinished_run
+    result = reader(run.root, expected_handoff_id=run.handoff_id)
+    passes = [run.root / OUTPUT_DIR / f"iteration{k}" for k in (1, 2)]
+    tables = [folder / Path(TABLE).name for folder in passes]
+    monkeypatch.setattr(
+        result_folder,
+        "read_result_table",
+        swapped_during(
+            result_folder.read_result_table, tables[1], tables[0].read_text()
+        ),
+    )
+    (run.root / RETURNED_RECEIPT).unlink()
+    es = result.electrostatic_result(palace_iteration=2)
+    assert es.capacitance["pad", "pad"] == pytest.approx(SETTLES_AT_4[1][0] * 1e-15)
+    # A link in the place of the table leads to the same content, in the folder of another pass.
+    link_target = tables[0].with_name("elsewhere.csv")
+    tables[1].rename(link_target)
+    tables[1].symlink_to(link_target)
+    linked = result.electrostatic_result(palace_iteration=2)
+    assert linked.provenance == es.provenance
+    assert linked.provenance["result_folder"] == f"{OUTPUT_DIR}/iteration2"
+    tables[1].unlink()
+    tables[1].write_text(tables[0].read_text(), encoding="utf-8")
+    with pytest.raises(ValueError, match="changed (since the receipt|after .*receipt)"):
+        result.electrostatic_result(palace_iteration=2)
+
+
+@runs_the_script
 def test_another_run_s_log_cannot_give_the_cause(tmp_path, monkeypatch):
     """A log with Slurm's out-of-memory line is there only while the cause of the failure is looked for."""
     run = prepared_run(tmp_path, fail_after=2)
@@ -187,7 +240,7 @@ def test_another_run_s_log_cannot_give_the_cause(tmp_path, monkeypatch):
         swapped_during(
             unfinished_run.failure_diagnosis,
             log,
-            "slurmstepd: error: Detected 1 oom_kill event\n",
+            "slurmstepd: error: Detected 1 oom_kill event in StepId=1.0.\n",
         ),
     )
     with pytest.raises(ValueError, match=CHANGED):
@@ -195,6 +248,155 @@ def test_another_run_s_log_cannot_give_the_cause(tmp_path, monkeypatch):
             run.root, tmp_path / "s.json", expected_handoff_id=run.handoff_id
         )
     assert not (tmp_path / "s.json").exists()
+
+
+@runs_the_script
+def test_a_late_write_does_not_stop_the_trust_report_without_saying_so(
+    tmp_path, monkeypatch
+):
+    """Palace writes its last ``palace.json`` again after the passes were read, and before the cost is."""
+    run = prepared_run(tmp_path, declare=False, fail_after=4)
+    assert run_script(run) == 2
+    metadata = run.root / OUTPUT_DIR / "palace.json"
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            reports,
+            "latest_palace_json",
+            swapped_during(reports.latest_palace_json, metadata, '{"Problem": '),
+        )
+        with pytest.raises(ValueError, match=f"{CHANGED}.*wait until nothing writes"):
+            inspect_run_trustworthiness(run.root)
+    report = inspect_run_trustworthiness(run.root)
+    assert [item.pass_number for item in report.passes] == [1, 2, 3, 4]
+    assert report.selection.integrity == "receipt_bound"
+
+
+@runs_the_script
+def test_the_trust_report_of_a_run_without_a_receipt_may_change(tmp_path, monkeypatch):
+    """Its Palace can be running: the report shows what the folder held when it looked."""
+    run = prepared_run(tmp_path, declare=False, fail_after=4)
+    assert run_script(run) == 2
+    (run.root / RETURNED_RECEIPT).unlink()
+    metadata = run.root / OUTPUT_DIR / "palace.json"
+    monkeypatch.setattr(
+        reports,
+        "latest_palace_json",
+        swapped_during(reports.latest_palace_json, metadata, metadata.read_text()),
+    )
+    report = inspect_run_trustworthiness(run.root)
+    assert report.selection.integrity == "observed_unsealed"
+
+
+@runs_the_script
+@pytest.mark.parametrize("reading", [1, 2, 3])
+def test_a_run_started_again_does_not_stop_the_trust_report_of_a_killed_one(
+    tmp_path, monkeypatch, reading
+):
+    """The script removes what the killed run wrote, right after the report has seen that ``palace.json`` is there.
+
+    The report reads it for the pass, for its cost and for the solve that the run began last.
+    """
+    run = prepared_run(tmp_path, declare=False, fail_after=6)
+    assert run_script(run) == 2
+    (run.root / RETURNED_RECEIPT).unlink()
+    results = run.root / OUTPUT_DIR
+    readings = []
+
+    def read_after_it_was_removed(path):
+        readings.extend([path] if path == results / "palace.json" else [])
+        if len(readings) == reading and results.exists():
+            shutil.rmtree(results)
+        return read_run_record(path)
+
+    monkeypatch.setattr(artifacts, "read_run_record", read_after_it_was_removed)
+    report = inspect_run_trustworthiness(run.root)
+    assert not results.exists()
+    assert report.selection.integrity != "receipt_bound"
+
+
+@runs_the_script
+def test_no_view_mixes_a_result_with_another_run_in_its_folder(tmp_path):
+    """The handoff was run once more: the convergence of the first run and the passes of the second are two things."""
+    run = prepared_run(tmp_path)
+    assert run_script(run) == 0, run.log
+    first = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    assert run_script(run) == 0, run.log
+    for view in (
+        first.show_run_trustworthiness,
+        first.show_physics_quantities,
+        first.show_simulation_benchmark,
+        first.show_all_results,
+    ):
+        with pytest.raises(ValueError, match="another run than the one"):
+            view()
+    second = resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
+    second.show_run_trustworthiness()
+
+
+@runs_the_script
+def test_a_receipt_that_comes_while_the_trust_report_is_made_is_not_half_used(
+    tmp_path, monkeypatch
+):
+    """The run ends after the report has begun, and Palace still writes: nothing in the report counts as checked."""
+    run = prepared_run(tmp_path, declare=False, fail_after=4)
+    assert run_script(run) == 2
+    receipt, kept = run.root / RETURNED_RECEIPT, tmp_path / "receipt.json"
+    receipt.rename(kept)
+
+    def read_after_the_run_ended(path):
+        if kept.exists():
+            kept.rename(receipt)
+        return read_json(path)
+
+    results = run.root / OUTPUT_DIR
+    later = (results / "iteration3/palace.json").read_text()
+    monkeypatch.setattr(reports, "read_json", read_after_the_run_ended)
+    monkeypatch.setattr(
+        reports,
+        "latest_palace_json",
+        swapped_during(reports.latest_palace_json, results / "palace.json", later),
+    )
+    report = inspect_run_trustworthiness(run.root)
+    assert receipt.is_file()
+    assert report.selection.integrity == "observed_unsealed"
+
+
+@runs_the_script
+@pytest.mark.parametrize("completes", [True, False])
+def test_a_pass_that_an_earlier_run_left_there_does_not_change_the_trust_report(
+    tmp_path, completes
+):
+    """The files were copied over those of a run that went on: its ``iteration<k>/`` is for the pass of the top level."""
+    run = prepared_run(tmp_path, declare=False)
+    if not completes:
+        write_failing_tee(tmp_path / "bin", call=2, code=1)
+    assert (run_script(run) == 0) is completes, run.log
+    before = inspect_run_trustworthiness(run.root)
+    last = before.passes[-1].pass_number
+    results = run.root / OUTPUT_DIR
+    left = results / f"iteration{last}"
+    assert not left.exists()
+    shutil.copytree(results / "iteration1", left)
+    shutil.copy(results / "palace.json", left)
+    report = inspect_run_trustworthiness(run.root)
+    assert report.selection == before.selection
+    assert report.selection.selected_pass_index == last - 1
+    assert [item.pass_number for item in report.passes] == list(range(1, last + 1))
+    if not completes:
+        unfinished = read_unfinished_run(run.root, expected_handoff_id=run.handoff_id)
+        assert unfinished.finished_passes[-1] == last
+
+
+@runs_the_script
+def test_a_table_the_receipt_does_not_record_does_not_make_the_run_partial(tmp_path):
+    """The run asked for no loss of surfaces, and such a table of an earlier run is beside its last pass."""
+    run = prepared_run(tmp_path, problem="Driven", refine_s=STOPPED_AFTER_4)
+    assert run_script(run) == 0, run.log
+    assert inspect_run_trustworthiness(run.root).completeness == "complete"
+    stray = run.root / output_table("surface-Q", f"{OUTPUT_DIR}/iteration4")
+    assert not stray.exists()
+    stray.write_text("of an earlier run\n")
+    assert inspect_run_trustworthiness(run.root).completeness == "complete"
 
 
 @runs_the_script
