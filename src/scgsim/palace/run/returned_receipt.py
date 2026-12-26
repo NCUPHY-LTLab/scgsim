@@ -14,8 +14,9 @@ node check or the dry run), the receipt is written after it instead, and the sol
 summarizes the node check from the handoff's setting and the check's record.  For a run with
 a convergence plan the receipt states how the solver ended from the runner's decision record, which it binds by
 hash.  When the config saves fields, it first writes the field manifest of the ParaView files Palace saved and
-records that manifest, not the field files, among the outputs.  The paths, problems and helpers it imports are
-the run-folder, field-manifest and convergence contracts; the copy
+records that manifest, not the field files, among the outputs.  For a run that was told to end during the solve
+it leaves the fields out: Slurm gives a job half a minute then, and hashing them can take longer.  The paths,
+problems and helpers it imports are the run-folder, field-manifest and convergence contracts; the copy
 ``prepare_handoff`` puts in the run folder carries their text in place of the imports, so the copy imports only
 the standard library.
 """
@@ -24,14 +25,19 @@ from __future__ import annotations
 
 import argparse
 import errno
+import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Literal, NamedTuple, get_args
 
 from scgsim.contracts.palace_convergence import (
     ConvergenceDecision,
@@ -61,6 +67,7 @@ from scgsim.contracts.palace_run_folder import (
     RUN_METADATA,
     RUNTIME_COMPATIBILITY,
     RUNTIME_COMPATIBILITY_SCHEMA,
+    TOLD_TO_END,
     WHERE_RUN_FOLDER,
     ExecutionStage,
     FileRecord,
@@ -80,11 +87,14 @@ from scgsim.contracts.palace_run_folder import (
     iteration_number,
     node_check_outputs,
     output_table,
+    palace_finished,
     palace_problem,
     read_json,
     record_for_path,
     refused,
     sha256,
+    slurm_ended_job,
+    slurm_ended_solve,
     table_name,
     utc_timestamp,
     write_json_atomic,
@@ -237,6 +247,7 @@ class _ReturnRequest:
     """What the run script tells the recorder about one execution stage, from its arguments.
 
     ``exit_code`` is the stage's pipeline exit code; ``solver_exit_code`` is given only when the solver ran.
+    ``script_told_to_end`` is whether the script got a SIGTERM during the solve, which Slurm sends to a whole job.
     """
 
     root: Path
@@ -247,6 +258,7 @@ class _ReturnRequest:
     preflight_exit_code: int
     solver_exit_code: int | None
     tee_exit_code: int | None
+    script_told_to_end: bool
     diagnostic_after_the_fact: bool
     receipt_path: str
 
@@ -254,6 +266,47 @@ class _ReturnRequest:
     def solver_invoked(self) -> bool:
         """Whether the solver ran: the preflight passed and the script reached the solve."""
         return self.execution_stage == "solver"
+
+    @cached_property
+    def log(self) -> bytes | None:
+        """The solver log, None when there is none.
+
+        It is read once, and before the outputs are.  Slurm, or a Palace whose launcher has ended, can still write into
+        it, so what the receipt says of the log is of the same bytes everywhere, and no output is older than them.
+        """
+        log = confined_path(self.root, self.log_path)
+        return log.read_bytes() if log.is_file() else None
+
+    @property
+    def job_told_to_end(self) -> bool:
+        """Whether the job was told to end during the solve.
+
+        The solver can get its SIGTERM, and end, before the script has got the one that tells it so.  Slurm wrote its
+        line to the job's log before that.  When Palace had ended well by itself before that line, the job was told to
+        end after the solve.
+        """
+        log, job_id = self.log or b"", self.job["job_id"]
+        ended_during_solve = (
+            slurm_ended_solve(log, job_id)
+            if self.solver_exit_code == 0
+            else slurm_ended_job(log, job_id)
+        )
+        return self.script_told_to_end or ended_during_solve
+
+    @property
+    def palace_finished(self) -> bool:
+        """Whether the log says that Palace solved every pass it was going to solve."""
+        return palace_finished(self.log or b"")
+
+    def log_record(self) -> FileRecord:
+        """The receipt's record of the log, as it was read."""
+        found = self.log
+        return {
+            "path": self.log_path,
+            "bytes": None if found is None else len(found),
+            "sha256": None if found is None else hashlib.sha256(found).hexdigest(),
+            "present": found is not None,
+        }
 
 
 @dataclass(frozen=True)
@@ -301,6 +354,7 @@ def _return_request(argv: list[str]) -> _ReturnRequest:
     parser.add_argument("--preflight-exit-code", type=int, required=True)
     parser.add_argument("--solver-exit-code", type=int, default=None)
     parser.add_argument("--tee-exit-code", type=int, default=None)
+    parser.add_argument("--job-told-to-end", choices=("yes", "no"), default="no")
     parser.add_argument("--diagnostic-after-the-fact", action="store_true")
     parser.add_argument("--receipt-path", default=RETURNED_RECEIPT)
     args = parser.parse_args(argv)
@@ -314,6 +368,7 @@ def _return_request(argv: list[str]) -> _ReturnRequest:
         preflight_exit_code=args.preflight_exit_code,
         solver_exit_code=args.solver_exit_code,
         tee_exit_code=args.tee_exit_code,
+        script_told_to_end=args.job_told_to_end == "yes",
         diagnostic_after_the_fact=args.diagnostic_after_the_fact,
         receipt_path=args.receipt_path,
     )
@@ -411,23 +466,26 @@ def _diagnostic_handoff_id(
 def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     """Observe the run's outputs and inputs, judge its status, and assemble its receipt."""
     root = request.root
-    solver_identity = _solver_identity(root)
     compatibility_schema = _compatibility_schema(handoff.metadata)
     runtime_compatibility = _runtime_compatibility(root, compatibility_schema)
     config = read_json(root / CONFIG)
     ended = _how_it_ended(request, handoff)
-    if writes_paraview_fields(config):
+    if _records_fields(request, config, ended):
         _write_field_manifest(request, handoff)
-    output_files = [
-        record_for_path(root, path)
-        for path in _output_paths(request, handoff, config, compatibility_schema, ended)
-    ]
-    log = record_for_path(root, request.log_path)
+    changed_inputs = _changed_inputs(root, handoff.input_hashes)
+    log = request.log_record()
+    output_files = _output_records(
+        root,
+        lambda: _output_paths(request, handoff, config, compatibility_schema, ended),
+        log,
+    )
+    solver_identity = _solver_identity(root, output_files)
     status = _status(
         request,
         ended,
-        outputs_present=all(record["present"] is True for record in output_files),
-        inputs_match=not _changed_inputs(root, handoff.input_hashes),
+        outputs_present=solver_identity is not None
+        and all(record["present"] is True for record in output_files),
+        inputs_match=not changed_inputs,
         runtime_compatible=_runtime_compatibility_verified(
             root, compatibility_schema, runtime_compatibility
         ),
@@ -450,12 +508,13 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
         "timestamp_utc": utc_timestamp(),
         "job_identity": request.job,
         "input_hashes": handoff.input_hashes,
+        "changed_inputs": changed_inputs,
         "output_files": output_files,
         "log": log,
         "convergence_decision": record_for_path(root, CONVERGENCE_DECISION)
         if ended.declared
         else None,
-        "solver_identity": solver_identity,
+        "solver_identity": solver_identity or {},
     }
     if compatibility_schema is not None:
         receipt["runtime_compatibility"] = runtime_compatibility
@@ -464,6 +523,70 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
     if "node_check" in handoff.metadata:
         receipt["node_check"] = _node_check_summary(root, handoff.metadata)
     return receipt
+
+
+_READINGS = 20
+"""How often the recorder reads a file that changes: Palace writes one once in a solve, so this many are of many solves."""
+
+
+def _output_records(
+    root: Path, listed: Callable[[], list[str]], log: FileRecord
+) -> list[FileRecord]:
+    """The records of the ``listed`` outputs, all as they were at one moment; that of the ``log`` is there already.
+
+    A Palace whose launcher has ended may still write while the files are read, and records of two moments do not say
+    which solve a file is of.  So the recorder looks at the files again when it has read them, and reads those that
+    changed or came once more, until a look finds what the one before it found.
+
+    A file that never rests is left as it was read last, after ``_READINGS`` readings, so that there always is a
+    receipt.  Only a file at the top level can be one, when solves follow each other faster than they are recorded.  A
+    reader leaves the top level out then, and the folders ``iteration<k>/`` have the passes: Palace writes each once.
+    """
+    records: dict[str, FileRecord] = {log["path"]: log}
+    readings: Counter[str] = Counter()
+    seen: dict[str, _FileState | None] = {}
+    while True:
+        found = {path: _file_state(root, path) for path in listed()}
+        came = [path for path in found if path not in seen and path != log["path"]]
+        changed = [
+            path
+            for path, state in seen.items()
+            if _palace_writes(path)
+            and (
+                found.get(path) != state or records[path]["present"] is (state is None)
+            )
+        ]
+        to_read = [path for path in [*came, *changed] if readings[path] < _READINGS]
+        if not to_read:
+            return [records[path] for path in found]
+        records.update((path, record_for_path(root, path)) for path in to_read)
+        readings.update(to_read)
+        seen = found
+
+
+class _FileState(NamedTuple):
+    """What differs when a file was written or replaced, without reading it."""
+
+    inode: int
+    size: int
+    modified_ns: int
+
+
+def _file_state(root: Path, path: str) -> _FileState | None:
+    """The state of a file, None when it is not there.
+
+    One that Palace moved and left a link to keeps its state, also when it was read in between and was not there.
+    """
+    try:
+        found = confined_path(root, path).stat()
+    except FileNotFoundError:
+        return None
+    return _FileState(found.st_ino, found.st_size, found.st_mtime_ns)
+
+
+def _palace_writes(path: str) -> bool:
+    """Whether Palace writes the file, other than its log, which only becomes longer."""
+    return path.startswith(f"{OUTPUT_DIR}/")
 
 
 def _node_check_summary(root: Path, metadata: dict[str, Any]) -> NodeCheckSummary:
@@ -521,6 +644,18 @@ def _node_check_setting(metadata: dict[str, Any]) -> NodeCheckSetting:
     return {"enabled": enabled, "decided_by": decided_by, "slowdown_limit": limit}
 
 
+def _records_fields(
+    request: _ReturnRequest, config: dict[str, Any], ended: _Ended
+) -> bool:
+    """Whether the receipt records the saved fields: hashing many takes longer than Slurm waits for a job it told to
+    end, so then only a run that can be complete has them recorded.
+    """
+    cut_short = ended.told_to_end or (
+        request.job_told_to_end and ended.ending == "stop_escalated"
+    )
+    return writes_paraview_fields(config) and not cut_short
+
+
 def _write_field_manifest(request: _ReturnRequest, handoff: _Handoff) -> None:
     """Write the manifest of the ParaView files in the output folder and in each ``iteration<N>`` folder."""
     root = request.root
@@ -551,12 +686,16 @@ class _Ended:
     problem: str | None = None
 
     @property
+    def told_to_end(self) -> bool:
+        """Whether the job or the runner was told to end while the solver ran."""
+        return self.ending in TOLD_TO_END
+
+    @property
     def stopped(self) -> bool:
-        """Whether the runner ended the solver during its adaptive loop, so the top level is no solve of its own."""
-        return self.ending in (
+        """Whether the solver was ended during its adaptive loop, so the top level is no solve of its own."""
+        return self.told_to_end or self.ending in (
             "stopped_at_convergence",
             "stop_escalated",
-            "runner_terminated",
         )
 
     def required_result_folder(self) -> str | None:
@@ -567,7 +706,11 @@ class _Ended:
 
 
 def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
-    """The solver's ending: from the stage for an undeclared run, from the runner's decision for a declared one."""
+    """The solver's ending: the runner's decision for a declared run, and whether the whole job was told to end.
+
+    Slurm tells the solver to end as it tells the script and the runner, so the solver may have ended before the
+    runner could end it.  Slurm can end the runner before it has completed its decision too: the job was told to end all the same.
+    """
     sealed = next(
         (
             entry
@@ -578,26 +721,29 @@ def _how_it_ended(request: _ReturnRequest, handoff: _Handoff) -> _Ended:
     )
     if not request.solver_invoked:
         return _Ended("not_started", declared=sealed is not None)
+    ended_by_itself = not request.job_told_to_end
+    without_a_stop: RunEnding = "solver_ended" if ended_by_itself else "job_terminated"
+    without_a_record: RunEnding = "not_recorded" if ended_by_itself else without_a_stop
     if sealed is None:
-        return _Ended("solver_ended", declared=False)
+        return _Ended(without_a_stop, declared=False)
     try:
         decision = ConvergenceDecision.from_payload(
             read_json(request.root / CONVERGENCE_DECISION)
         )
     except (OSError, ValueError, TypeError) as error:
         return _Ended(
-            "not_recorded", declared=True, problem=f"{CONVERGENCE_DECISION}: {error}"
+            without_a_record, declared=True, problem=f"{CONVERGENCE_DECISION}: {error}"
         )
     ending = decision.ending
     if ending is None or decision.solver is None:
         return _Ended(
-            "not_recorded",
+            without_a_record,
             declared=True,
             decision=decision,
             problem=f"{CONVERGENCE_DECISION} was written before the stop and never completed",
         )
     return _Ended(
-        ending,
+        without_a_stop if ending == "solver_ended" else ending,
         declared=True,
         decision=decision,
         problem=_decision_problem(request, decision, sealed),
@@ -623,17 +769,41 @@ def _decision_problem(
     return None
 
 
-def _solver_identity(root: Path) -> dict[str, Any]:
-    """The release and peak memory Palace recorded in ``palace.json``; empty when Palace wrote none."""
-    palace_json_path = root / NATIVE_METADATA
-    if not palace_json_path.is_file():
+def _solver_identity(
+    root: Path, output_files: list[FileRecord]
+) -> dict[str, Any] | None:
+    """The release and peak memory in the ``palace.json`` that ``output_files`` records; empty when Palace wrote none.
+
+    None when that file is not whole, or is another one by now: such a run is not complete.
+    """
+    recorded = next(item for item in output_files if item["path"] == NATIVE_METADATA)
+    if not recorded["present"]:
         return {}
-    payload = read_json(palace_json_path)
+    path = root / NATIVE_METADATA
+    content = path.read_bytes() if path.is_file() else b""
+    if hashlib.sha256(content).hexdigest() != recorded["sha256"]:
+        return None
+    try:
+        payload = json.loads(content)
+    except ValueError:
+        return None
     return {
         k: payload[k]
         for k in ("GitTag", "PeakMemoryMegabytes", "PeakNodeMemoryMegabytes")
         if k in payload
     }
+
+
+def _read_native_metadata(path: Path) -> dict[str, Any] | None:
+    """A ``palace.json``; None for one that is no whole JSON, which a Palace ended while it wrote the file leaves,
+    and for one that a Palace whose launcher has ended moves away at this moment.
+
+    The receipt still records the file as it is, and the passes before it.
+    """
+    try:
+        return read_json(path)
+    except (FileNotFoundError, ValueError):
+        return None
 
 
 def _compatibility_schema(handoff_metadata: dict[str, Any]) -> str | None:
@@ -695,8 +865,9 @@ def _output_paths(
     left no solve of its own at the top level (links into its last pass, or a solve under way): those tables
     are recorded when present, and for a stop at convergence the tables of the last pass recorded are
     required instead.  The problem's optional tables, which only some Palace builds write, are recorded where
-    they are present and never required.  A config that saves fields requires the field manifest, which stands
-    for the field files: they are recorded there, not here.
+    they are present and never required.  So are the adapted meshes when Palace was told to end: it can still move
+    one into the folder of its pass, where a record that it is missing would then be wrong.  A config that saves fields requires the field manifest, which stands
+    for the field files: they are recorded there, not here, and not at all for a run cut short (``_records_fields``).
     """
     families = _written_families(handoff.problem, config)
     result_folder = ended.required_result_folder()
@@ -724,11 +895,15 @@ def _output_paths(
             else []
         ),
         *([RUNTIME_COMPATIBILITY] if compatibility_schema is not None else []),
-        *([FIELD_MANIFEST] if writes_paraview_fields(config) else []),
+        *([FIELD_MANIFEST] if _records_fields(request, config, ended) else []),
         *node_check_outputs(handoff.metadata),
     ]
     if collects_adapted_meshes(handoff.metadata.get("palace_identity")):
-        paths.extend(adapted_mesh_output_paths(request.root, config))
+        paths.extend(
+            path
+            for path in adapted_mesh_output_paths(request.root, config)
+            if not ended.told_to_end or confined_path(request.root, path).is_file()
+        )
     return list(dict.fromkeys(paths))
 
 
@@ -805,7 +980,7 @@ def adapted_mesh_output_paths(root: Path, config: dict[str, Any]) -> list[str]:
     Palace 0.18.1 writes the ``Model.Mesh`` stem plus ``.meshgz`` (zlib) or ``.mesh`` next to
     ``palace.json``, in the output folder and in each ``iteration<N>`` folder (``SaveAdaptIterations`` can
     leave confined links there).  Without a ``SaveAdaptMesh`` request no adapted mesh is expected, and the
-    sealed input mesh is never among the paths.
+    sealed input mesh is never among the paths.  A ``palace.json`` that is no whole JSON declares none.
     """
     if config.get("Model", {}).get("Refinement", {}).get("SaveAdaptMesh") is not True:
         return []
@@ -814,19 +989,21 @@ def adapted_mesh_output_paths(root: Path, config: dict[str, Any]) -> list[str]:
         return []
     outputs: list[str] = []
     for directory in [root / OUTPUT_DIR, *_iteration_directories(root)]:
-        outputs.extend(_adapted_mesh_paths_in(root, directory, mesh_name))
+        metadata = _declared_adapted_mesh(root, directory)
+        if metadata is not None:
+            outputs.extend(_adapted_mesh_paths_in(root, directory, mesh_name, metadata))
     return outputs
 
 
-def _adapted_mesh_paths_in(root: Path, directory: Path, mesh_name: str) -> list[str]:
-    """The ``palace.json`` of one output folder and the adapted mesh it declares; none when it declares none."""
+def _declared_adapted_mesh(root: Path, directory: Path) -> str | None:
+    """The path of one output folder's ``palace.json`` when it declares an adapted mesh, None otherwise."""
     metadata_relative = (directory / NATIVE_METADATA_NAME).relative_to(root).as_posix()
     metadata_path = confined_path(root, metadata_relative)
     if not metadata_path.is_file():
-        return []  # The receipt records the missing palace.json among the required outputs.
-    metadata = read_json(metadata_path)
-    if "SavedAdaptedMesh" not in metadata:
-        return []
+        return None  # The receipt records the missing palace.json among the required outputs.
+    metadata = _read_native_metadata(metadata_path)
+    if metadata is None or "SavedAdaptedMesh" not in metadata:
+        return None
     if not isinstance(metadata["SavedAdaptedMesh"], dict):
         raise TypeError(
             refused(
@@ -835,6 +1012,13 @@ def _adapted_mesh_paths_in(root: Path, directory: Path, mesh_name: str) -> list[
                 WHERE_RUN_FOLDER,
             )
         )
+    return metadata_relative
+
+
+def _adapted_mesh_paths_in(
+    root: Path, directory: Path, mesh_name: str, metadata_relative: str
+) -> list[str]:
+    """The ``palace.json`` of one output folder (``metadata_relative``) and the adapted mesh it declares."""
     alternatives = [
         (directory / f"{mesh_name}{suffix}").relative_to(root).as_posix()
         for suffix in ADAPTED_MESH_SUFFIXES
@@ -865,7 +1049,8 @@ def _status(
 ) -> ReceiptStatus:
     """Completed when the inputs match, the outputs are present, the dry run passed and the solver ended well.
 
-    The solver ended well in one of two ways.  ``solver_ended``: every exit code is 0, as for every run.
+    The solver ended well in one of two ways.  ``solver_ended``: every exit code is 0, as for every run, and the
+    log says that Palace solved every pass it was going to solve.
     ``stopped_at_convergence``: the runner's decision records a completed stop and the script's exit code is
     the solver's own, whatever the stop gave.  The output capture must have exited 0 in both.  Everything else
     is ``failed``.
@@ -883,7 +1068,11 @@ def _status(
     ):
         return "failed"
     if ended.ending == "solver_ended":
-        ended_well = request.exit_code == 0 and request.solver_exit_code == 0
+        ended_well = (
+            request.exit_code == 0
+            and request.solver_exit_code == 0
+            and request.palace_finished
+        )
     else:
         ended_well = (
             ended.ending == "stopped_at_convergence"

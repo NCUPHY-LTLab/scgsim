@@ -191,7 +191,7 @@ result.write_summary("launchers.json")
 
 ```json
 {
-  "schema": "scgsim.palace.result-summary.v1",
+  "schema": "scgsim.palace.result-summary.v2",
   "run": {"status": "completed", "solve_started": true},
   "convergence": {
     "verdict": "not_declared",
@@ -261,7 +261,45 @@ result.show_all_results()
 
 ## 失敗或不完整的執行 {#failed-or-partial-run}
 
-執行失敗或只回來一部分時，改用 `inspect_run_trustworthiness` 開啟資料夾：
+執行可能在完成之前就結束：Slurm 作業到達時限、有人取消它，或後面的回合用完了記憶體。在那之前算完的回合仍然是有效的結果，只是網格通常比原本要達到的粗。用 `read_unfinished_run` 讀取它們：
+
+```python
+from scgsim.palace import read_unfinished_run
+
+run = read_unfinished_run(returned_run_dir, expected_handoff_id=expected_id)
+print("Finished passes:", run.finished_passes)
+print("Ended by:", run.stopped_by)
+if run.finished_passes:
+    last = run.finished_passes[-1]
+    capacitance = run.electrostatic_result(palace_iteration=last).capacitance
+    print(f"C[pad][pad] of pass {last}: {capacitance['pad', 'pad'] * 1e15:.2f} fF")
+```
+
+如果本頁的執行是一個 Slurm 作業，並在第 4 個回合到達時限，這段程式會印出：
+
+```text
+Finished passes: (1, 2, 3)
+Ended by: time_limit
+C[pad][pad] of pass 3: 95.43 fF
+```
+
+每次讀取都要指定回合，因為沒有一個回合是這次執行的結果。Eigenmode 用 `epr_result(palace_iteration=...)`，Driven 用 `driven_result(palace_iteration=...)`；讀到的數值與完成的執行在該回合給出的相同。請把回合編號與 `stopped_by` 和數值一起保存，並看看它在回合之間還變化多少。每次呼叫都會從執行資料夾讀取該回合，所以在取得數值之前，請把資料夾留在原處。
+
+| `stopped_by` | 執行為什麼結束 |
+|---|---|
+| `time_limit` | Slurm 作業到達時限 |
+| `cancelled` | 在時限之前就被要求結束：`scancel`，或叢集需要那個節點 |
+| `out_of_memory` | Slurm 回報作業用完了記憶體 |
+| `unknown` | Slurm 作業被要求結束，記錄檔卻沒有說明原因；或檔案不是一次完整執行的檔案 |
+| 其他 | 失敗的原因，見 [`failure`](../reference/specs/result-summary.qmd#failure) 的清單 |
+
+: {tbl-colwidths="[26,74]"}
+
+執行結束時 Palace 正在求解的那個回合，不算在完成的回合之內。執行在第一個回合算完之前就結束時，`finished_passes` 是空的。使用 `save_adapt_iterations=False` 時，Palace 的每個回合都會蓋過前一個，所以最多只有最後一個算完的回合，而且只留到下一次求解開始寫檔為止。執行資料夾必須是用 SCGSim 5.0 或更新版本準備的。
+
+使用自適應掃頻的 Driven 執行，算完的回合仍然可能沒有 S 參數：掃頻在收斂之前就達到取樣數上限，或記錄檔沒有說明掃頻如何結束時，`driven_result` 會拒絕這個回合，並說明原因。
+
+立刻被強制終止的執行，來不及記錄它寫了什麼。`read_unfinished_run` 會拒絕它的資料夾；`inspect_run_trustworthiness` 則顯示裡面有什麼，也能顯示其他失敗或只回來一部分的執行：
 
 ```python
 from IPython.display import display
@@ -271,7 +309,7 @@ report = inspect_run_trustworthiness(returned_run_dir)
 display(report)
 ```
 
-它會對資料夾中有的那幾個回合顯示同樣的收斂表、記錄的狀態，失敗時也說明原因。最後一個可讀回合的結果會當成部分證據顯示，但不會讓執行變成完成。被系統終止的程式結束代碼是 137，常見原因是記憶體不足，但光憑代碼不能證明；報告會說明實際記錄了什麼。[`write_result_summary`](#result-summary) 會把同樣的事實寫成檔案。
+它會對資料夾中有的那幾個回合顯示收斂表、記錄的狀態，失敗時也說明原因。最後一個可讀回合的結果會當成部分證據顯示，但不會讓執行變成完成。中斷的回合不會顯示，因為它的檔案可能混有前一個回合的，或記著前一個回合的時間。輸入在執行期間改變過時，報告會列出是哪些。這時即使選出的回合標成 `receipt_bound`，這些回合和收斂判定也可能屬於另一個模型，而不是你準備的那個，因為這個詞只表示檔案就是那次執行回傳的。`read_unfinished_run` 會拒絕這種執行；放回準備時的輸入之後，`write_result_summary` 會寫出檔案，但不含各回合的數值。用 SCGSim 4.5 以前的版本準備的失敗執行也是如此，它的收據沒有說輸入是否改變過。被系統終止的程式結束代碼是 137，常見原因是記憶體不足，但光憑代碼不能證明；報告會說明實際記錄了什麼。[`write_result_summary`](#result-summary) 會把同樣的事實寫成檔案。
 
 ## AEDT 的結果 {#aedt-read-the-sealed-family-evidence}
 

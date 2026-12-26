@@ -1,4 +1,4 @@
-"""The definition of ``scgsim.palace.result-summary.v1``: one set of records gives the shipped schema and its digest.
+"""The definition of ``scgsim.palace.result-summary.v2``: one set of records gives the shipped schema and its digest.
 
 That each written summary conforms is checked where it is written, by ``palace_result_summary_support``.
 """
@@ -99,7 +99,7 @@ def _with(value: object, *path: str):
 @pytest.mark.parametrize(
     "change",
     [
-        _with("scgsim.palace.result-summary.v2", "schema"),
+        _with("scgsim.palace.result-summary.v1", "schema"),
         _without("convergence", "verdict"),
         _with("pass limit reached", "convergence", "verdict"),
         _with("not_converged", "convergence", "stop_reason"),

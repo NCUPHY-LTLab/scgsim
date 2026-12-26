@@ -7,7 +7,6 @@ import json
 from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
-from scgsim.contracts.palace_run_folder import INDEX_MAP
 from scgsim.palace.mesh.summary import MeshSummary
 from scgsim.palace.reports.observations import CostCards, result_values_html
 from scgsim.palace.reports.plotting import (
@@ -23,7 +22,6 @@ from scgsim.palace.reports.surface_figures import (
     surface_margin_participation_figure,
     surface_ranking_figure,
 )
-from scgsim.palace.results.artifacts import read_optional_json
 from scgsim.palace.results.inspection_records import (
     SurfaceEprSeriesSnapshot,
     SurfaceMarginEprSeriesSnapshot,
@@ -223,18 +221,14 @@ class PhysicsQuantitiesReport:
     @property
     def margins_configured(self) -> bool:
         """Check the run's index map for margin rows."""
-        index_map = read_optional_json(self.trust.run_dir / INDEX_MAP)
-        return bool(read_surface_margin_bindings(index_map))
+        return bool(read_surface_margin_bindings(self.trust.index_map))
 
     def _ipython_display_(self) -> None:
         from IPython.display import HTML, display  # noqa: PLC0415 -- IPython is optional; detached result reading needs no notebook runtime.
 
         display(HTML(self._heading_html()))
         if self.trust.passes:
-            values = result_values_html(
-                self.trust.passes[-1],
-                read_optional_json(self.trust.run_dir / INDEX_MAP),
-            )
+            values = result_values_html(self.trust.passes[-1], self.trust.index_map)
             if values:
                 display(HTML(values))
         snapshots = self.snapshots

@@ -125,7 +125,7 @@ handoff = sim.prepare_handoff(
 
 ## 在另一台電腦執行 Palace {#move-a-run}
 
-以下步驟只適用於 Palace；AEDT 的步驟在 [AEDT 的執行](#aedt-execute-the-prepared-package-locally)。Palace 的 `prepare_handoff` 也會在執行資料夾旁邊寫出它的 `.tar.gz` 封存檔（`handoff.archive_path`）。執行資料夾裡有一個檔案不在封存檔中：這次執行的資源紀錄 `metadata/palace_resource_record.json`。它記錄封存檔的檢查碼，所以是在封存檔之後才寫出，要另外和封存檔一起帶走。要在別處執行：
+以下步驟只適用於 Palace；AEDT 的步驟在 [AEDT 的執行](#aedt-execute-the-prepared-package-locally)。Palace 的 `prepare_handoff` 也會在執行資料夾旁邊寫出它的 `.tar.gz` 封存檔（`handoff.archive_path`）。有一個需要的檔案不在封存檔中：這次執行的資源紀錄 `metadata/palace_resource_record.json`。它記錄封存檔的檢查碼，所以是在封存檔之後才寫出，要另外和封存檔一起帶走。跑過的資料夾還有 `metadata/palace_run.lock` 不會打包；每次執行都會自己建立，留在原處即可。要在別處執行：
 
 1. 在準備的電腦上保留 `handoff.handoff_id`，例如寫進執行資料夾以外的一個檔案。之後讀取結果時，會用它核對取回的資料夾（[收斂與報告](convergence-and-reports.qmd#palace-bind-the-independently-retained-preparation-id)）。
 2. 把封存檔和執行資料夾的 `metadata/palace_resource_record.json` 一起複製到求解器電腦。解開封存檔，把這份紀錄放進解開後資料夾的 `metadata/`，再在解開的資料夾內執行腳本（`bash run_palace.sh` 或 `sbatch run_palace.sbatch`）。腳本會在 setup commands 之後、Palace 開始之前檢查這份紀錄；缺少或是別次執行的紀錄時，腳本在 Palace 開始前停下，不寫收據。腳本用的 `python3` 要是 3.10 或更新；系統的比較舊時，請先把較新的放到 `PATH` 前面（見上方的求解器電腦需求）。以執行資料夾 `4de138d3f97d` 為例：
@@ -140,7 +140,7 @@ handoff = sim.prepare_handoff(
    ```
 
    腳本會先檢查這份紀錄。如果紀錄不在，或是別次執行的紀錄，腳本會在 Palace 啟動前停下，並說明紀錄在哪裡、要放到哪裡（在 Slurm 下，這段訊息寫在 `logs/` 裡的作業記錄檔）。這時什麼都還沒執行，把紀錄複製過去後再執行一次腳本即可。
-3. 等執行結束。在 Slurm 下，`sbatch` 在作業排入佇列時就返回；作業結束時執行才結束，屆時 `metadata/palace_returned_run_receipt.json` 會記錄執行如何結束。一個執行資料夾[一次只能有一個執行](../reference/specs/execution-profiles.qmd#one-run-at-a-time)。不小心提交兩次時，請取消其中一個作業。否則其中一個可能會以代碼 2 停下，在自己的記錄檔裡說明原因，不寫收據；也可能等另一個結束後才開始，重新執行並蓋掉它的結果。收據的 `job_identity` 會寫明結果屬於哪一個作業。
+3. 等執行結束。在 Slurm 下，`sbatch` 在作業排入佇列時就返回；作業結束時執行才結束，屆時 `metadata/palace_returned_run_receipt.json` 會記錄執行如何結束。一個執行資料夾[一次只能有一個執行](../reference/specs/execution-profiles.qmd#one-run-at-a-time)。不小心提交兩次時，請取消其中一個作業。否則其中一個可能會以代碼 2 停下，在自己的記錄檔裡說明原因，不寫收據；也可能等另一個結束後才開始，重新執行並蓋掉它的結果。收據的 `job_identity` 會寫明結果屬於哪一個作業。申請的時間請比你預期需要的長。如果作業仍然到達時限，或被你取消，這次執行會記錄為失敗；把資料夾帶回來之後，[它算完的回合](convergence-and-reports.qmd#failed-or-partial-run)仍然可以讀取。
 4. [把結果帶回來](#bring-back)，放進當初準備的資料夾。
 
 如果求解器在第一步檢查（Palace 對 `config.json` 的 `--dry-run`）就拒絕輸入，Palace 不會開始求解，收據會記載執行停在這一步檢查，因此不會把被拒絕的輸入誤認為求解失敗。

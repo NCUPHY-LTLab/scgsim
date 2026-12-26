@@ -299,9 +299,8 @@ frequency to within 2 × 10⁻¹⁰; with 11 nH the frequency moved by −4.63 %
 where an ideal LC circuit moves by −4.65 %.
 
 The first run has to keep its meshes. Add `save_adapt_mesh=True` to its
-`set_numerical` in section 4; its convergence declaration already keeps every
-pass. A run without a declaration also needs `save_adapt_iterations=True` to
-keep the meshes of the passes before its last.
+`set_numerical` in section 4. Palace keeps every pass, unless you set
+`save_adapt_iterations=False`, which leaves only the mesh of the last one.
 
 ```python
 sim.set_numerical(order=2, amr_max_passes=4, amr_update_fraction=0.7, save_adapt_mesh=True)

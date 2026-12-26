@@ -32,7 +32,9 @@ def _unit_outputs(root: Path, boundaries: dict) -> dict:
         '{"entries": [{"section": "Boundaries.Terminal", "index": 1}]}\n'
     )
     (root / "logs").mkdir()
-    (root / "logs/unit.log").write_text("protocol-unit output fixture only\n")
+    (root / "logs/unit.log").write_text(
+        "Completed 0 iterations of adaptive mesh refinement (AMR):\n"
+    )
     config = {"Problem": {"Type": "Electrostatic"}, "Boundaries": boundaries}
     (root / "config.json").write_text(json.dumps(config))
     (results / "palace.json").write_text("{}\n")
@@ -52,6 +54,7 @@ def _record(root: Path) -> dict:
         preflight_exit_code=0,
         solver_exit_code=0,
         tee_exit_code=0,
+        script_told_to_end=False,
         diagnostic_after_the_fact=False,
         receipt_path="metadata/palace_returned_run_receipt.json",
     )

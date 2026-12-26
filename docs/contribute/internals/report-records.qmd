@@ -54,6 +54,9 @@ run folders. It preserves the recorded receipt status and may expose the latest
 readable evidence without promoting an incomplete run. The strict
 `resolve_palace_result(..., expected_handoff_id=...)` path accepts only a
 completed run folder whose handoff, receipt, solver, and artifact hashes validate.
+`read_unfinished_run(..., expected_handoff_id=...)` accepts only a run folder
+whose receipt says that the run did not complete, and checks it in the same way
+([how](#unfinished-run)).
 
 A number that cannot be read without ambiguity (a table that repeats a column,
 or two rows with the same index) is unavailable, with the reason, and never
@@ -131,7 +134,8 @@ solver-reported count.
 
 `prepare_handoff()` writes `metadata/palace_resource_record.json` after the
 archive, because the record holds the archive's SHA-256, and leaves it out of
-the archive (the archive manifest lists it under `archive_members_excluded`).
+the archive (the archive manifest lists it under `archive_members_excluded`,
+with `metadata/palace_run.lock` when the folder has run before).
 A run carried as its archive therefore carries the record beside it. The
 recorder writes the receipt's status into the record and into the run
 metadata, and `resolve_palace_result()` requires the receipt and both records
@@ -339,8 +343,8 @@ them with `scgsim.contracts.record_schema`, the code that derives the
 sidecar's. A change of the definition fails the test that compares the digest
 pinned in `schema.py`; raise the version when a field changes its name, type or
 meaning, then run `scripts/generate_result_summary_schema.py`. The files in
-`tests/fixtures/palace_result_summary/` were written by the first release of
-version 1 and have to keep passing its schema, so they are not written again.
+`tests/fixtures/palace_result_summary/` are files of version 2 and have to keep
+passing its schema, so they change only with the version.
 
 The package calculates nothing. It reads the detached results
 (`electrostatic_result`, `epr_result`, `driven_result`), the convergence check
@@ -360,8 +364,211 @@ a run in the folder has ended, the missing receipt is refused instead: it was
 left behind, or the run was killed between those two records and the receipt, or
 after it was started again. The folder does not tell which.
 
+### The finished passes of a run that did not complete {#unfinished-run}
+
+`results.finished_passes` reads which passes of such a run are whole, and
+`reports.unfinished_run` gives their values through the readers of a completed
+run. A pass is finished when:
+
+- it has its own `iteration<k>/`, which Palace writes when it goes on to refine
+  the mesh; or it is the solve at the top level, whose `palace.json` has a number
+  of its own ([when that is enough](#palace-solved-every-pass)). A top level with
+  the number of the pass before is the solve under way, also with every table of that
+  solve; the pass before is then read from its own folder;
+- all its tables are there, complete and in the receipt.
+
+The passes are bound to the prepared model by the receipt's `changed_inputs`:
+the sealed inputs whose bytes differed when the run ended. A receipt with an
+entry there is refused, and so is one without the field, which the recorder of
+SCGSim 4.5 or earlier wrote: a failed receipt otherwise does not say that an
+input had changed. The bytes are compared before the solve and after it, so for a
+completed run too, an input that somebody changed and put back in between goes
+unnoticed. Nothing in SCGSim writes to an input after `prepare_handoff`.
+
+The run script of a Slurm profile notes a SIGTERM that comes while the solver
+runs (`trap`), waits for the solver, ignores further ones and gives the recorder
+`--job-told-to-end yes`. The receipt then has the ending `job_terminated`, unless
+the solver exited 0 and the log says that Palace solved every pass. Such a
+receipt, one of `runner_terminated`, and one of `stop_escalated` in a job that
+was told to end have no field manifest: hashing many saved fields takes longer
+than Slurm waits.
+
+The script waits for its launcher only. A launcher that is a shell script ends at
+once while its Palace still writes, and so may a process on another node, which
+nothing on the node of the script can see. So the recorder does not wait for them,
+and writes one receipt, at once: it has the rest of the time to hash the files.
+The reader takes what Palace did afterwards into account, for a receipt with the
+ending `job_terminated` or `runner_terminated` (`receipt_of_what_stayed`):
+
+- The files at the top level of `results/palace` are left out when one of them is
+  no longer as recorded.
+- Palace may have moved the pass that was there into its `iteration<k>/`. When that
+  folder has every file that the receipt records at the top level, `palace.json`
+  included, with the same size and SHA-256, they count as recorded there. The receipt
+  also has to show that Palace had written all of that pass (`_was_written`, as below),
+  since such files can be of an earlier run of the same handoff. One table
+  alone is no evidence, since it can be of the next solve; and until the last file has
+  moved, the top level still has all of them through the links Palace leaves.
+- Palace moves a table and then leaves a link in its place. A receipt written between
+  the two has that table only in `iteration<k>/`, the last of these folders. When the
+  top level has the same file by now, it counts as recorded there too. A table like one
+  of an earlier pass does not: the next solve can write the same numbers again.
+- With `SaveAdaptMesh`, Palace also saves the adapted mesh at the top level, moves it
+  with the tables, and writes the next one there before the next solve. No table
+  depends on it, so a mesh there that is no longer as recorded is left out alone. The
+  `palace.json` in `iteration<k>/` declares the mesh, also before it has been moved
+  there. The receipt of a run that was told to end does not record that it is
+  missing, since Palace can still move it.
+- Palace copies `palace.json` into that folder, and the receipt may have caught the
+  copy half written. The record is left out when the file now has more after exactly
+  the recorded part, and that part is no complete JSON or lacks only the line break at
+  the end. The copy then counts when it is the file that the receipt records at the top
+  level. While that file begins with all that the copy has now, the copy is recorded as
+  it is now: it shows that Palace was moving the pass.
+
+Palace writes nothing else into the folders of the passes, so any other file there
+that has changed is refused.
+
+Palace can also write while the recorder reads the files, and records of two moments
+would not say which solve a file is of. So the receipt records the files as they were
+at one moment (`_output_records`). The recorder reads the log once, before the others
+(`_ReturnRequest.log`): whether the job was told to end, whether Palace had finished,
+and both records of the log in the receipt come from those bytes. The log can go on
+after any run, since Slurm and a launcher write there too, so every reader compares
+and reads only as much of it as the receipt records (`recorded_bytes` with
+`may_have_grown`). `solver_identity` comes from the `palace.json` whose SHA-256
+`output_files` has. When the recorder has read them, it looks at the
+folder again, reads the files whose inode, size or time differ and the new ones once
+more, and stops when a look finds what the one before it found. It reads no file more
+than 20 times, so that there always is a receipt. Palace writes a file once in a
+solve, so only a file at the top level can change that often, when many solves pass
+meanwhile. The reader then leaves the top level out, and the passes are in their
+folders `iteration<k>/`, which Palace writes once.
+
+Of a failed run, the solve at the top level is a finished pass only when Palace had
+written all of it (`_leave_out_a_cut_off_solve`). Palace 0.18.1
+writes the number of a pass into `palace.json` after its tables, and then, in three more
+writes, the time and the memory it took. In between, `palace.json` has the number of
+this pass and the time of the pass before. After the last of them Palace makes
+`iteration<k>/` and moves the pass there. Right before that it prints
+`Adaptive mesh refinement (AMR) iteration <k>:`.
+
+The recorder reads the log before the files, so when that line is there for the number
+at the top level, the recorded pass is complete (`last_written_pass`). It does not count
+when the receipt has files in the folder of that pass: the next solve can then have
+written over the tables. In a run that keeps no earlier pass there is no such folder. There
+the mesh tells: a solve writes the number of its elements into `palace.json` before it
+writes a table, and Palace prints it before each solve. So the pass counts while
+`palace.json` still has the elements that the log gives it (`palace_progress`). A folder that the receipt
+does not record says nothing, whatever is in it: it can be of an earlier run of the same
+handoff that the files were copied back over (`_is_written_and_not_moved`). So a pass is
+left out when the receipt caught the moment between its last write and that line, a few
+milliseconds.
+
+A run can also end while Palace moves a pass. The receipt then has in
+`iteration<k>/` a part of the files that it has at the top level, the same ones and no
+other, since Palace writes to the top level again only after the last has moved. In
+the copy that the readers make of the recorded files, such a pass stays at the top
+level, which has all of it through the links (`_put_back_a_pass_being_moved`). Between
+moving a table and leaving its link, two calls some ten microseconds apart, no folder
+has the whole pass. While the link is not there, the run gives the passes before it.
+
+The trust report finds the passes of a run with a receipt in a copy of what the
+receipt records (`folder_of_the_passes`), not in the folder, as the other readers
+do. A pass that an earlier run left there is not shown.
+Of a failed run it leaves out a solve that was cut off, as above, and selects the last
+pass that `read_whole_solve` reads, which is the check of `read_unfinished_run`: Palace can
+have been moving the tables of a later one, or a full disk can have cut one short.
+The report leaves out the passes after it, so every value it shows as the latest is
+of the selected pass, and the convergence it shows is checked up to that pass. When
+no pass is whole, it shows those that can be read, selects none, and counts none for the convergence. A finished report reads nothing more from the folder: what its views
+need, such as the terminal names and the metadata of the last solve, is taken when
+the report is made (`PalaceTrustReport.index_map`, `attempted_solve`).
+A folder without a receipt is shown as it is.
+
+The convergence runner looks at the passes before the receipt is written, so Palace
+can also have written between the two. Of a run that was told to end,
+`check_recorded_passes` therefore compares only the passes that the runner and the
+reader both found whole in the same `iteration<k>/`. When an input changed during a
+failed run, or its receipt does not say whether one did, nothing is compared: the
+runner may have had another plan.
+
+A launcher can also get its SIGTERM, and end, before the script gets its own. So the
+recorder also takes Slurm's line about this job in the log for the end of the job
+(`slurm_ended_job`). The line about a step does not count: Slurm writes that one
+too when only the step is told to end, as with `"signal": "TERM@120"`.
+
+[]{#palace-solved-every-pass}A launcher can exit 0 because it was told to end, and with `SaveAdaptIterations`
+false each solve writes over the tables of the one before. So neither the exit
+code nor the files say that Palace finished. The log does, in two steps:
+
+| In the log | What it says | Function |
+|---|---|---|
+| `Completed <n> iterations of adaptive mesh refinement (AMR):` | Palace has solved every pass. Palace 0.18.1 writes it once, for every problem and also without refinement | `palace_finished` |
+| after that line, the table `Peak Memory` and the empty line behind its `Total` row | Palace has written its last file. In between it writes the final time and memory into `palace.json` | `palace_wrote_everything` |
+
+: {tbl-colwidths="[38,42,20]"}
+
+The recorder calls a run without a stop `completed` with the first line and exit code 0:
+the solver then ended by itself, so it wrote the rest too. A job that was told to end has
+no such exit code to rely on. Its run is `job_terminated`, with one exception: the
+solver had exited with 0 before the script was told, and the log has everything of the
+second row before Slurm's line (`slurm_ended_solve`). The time limit then came after
+Palace's end, while the script recorded it. The readers take the last solve of a failed run with the second row, or
+with the first and exit code 0 of a solver that ended by itself (`palace_progress`).
+A log that lacks both, as when the disk was full, leaves that solve out.
+
+Slurm writes its messages into the same log, at any moment, so also between the row
+`Total` and the empty line. Before a reader looks for Palace's lines, it takes out those
+that begin with `srun:` or `slurmstepd:`, and the one Open MPI prints when it passes
+Slurm's signal on (`palace_output`). Slurm writes a message and its line break in one
+piece, so Palace's next line begins after it. What ended the job, and whether Palace's end stands
+before Slurm's line, is told from the log as it is, with nothing taken out.
+
+A launcher can put something before each line, as `srun --label` puts the rank. Palace
+starts the two lines of the table, those that begin a pass, and the titles of its time and
+memory tables in the first column. So what stands before them is that label, unless it is
+one of the messages above, and `palace_output` takes it off every line. A message of
+Slurm can come through another rank, one on each node of the job. It is taken out with
+the label of that rank, which differs in its number and, with Open MPI, in the name of
+the stream. When one launcher starts another and both put a label, it can have that of
+the outer one alone.
+
+The convergence runner does not read the log, which its own output goes
+to. It looks at the files, and there they tell the solves apart: a run with a
+declared convergence always keeps its earlier passes.
+
+The reader takes the reason from the log the receipt binds. Slurm writes there,
+before it sends the signal, `*** JOB <id> ON <node> CANCELLED AT <time> ***`,
+with `DUE TO TIME LIMIT` at the time limit and, since Slurm 25.05, `DUE to SIGNAL
+Terminated` for a job that is cancelled. The line has to name the job of the receipt,
+because a launcher can bring the output of another job into the log. The last such line
+counts; only the line that the processes of the job did not end in time (`STEPD
+TERMINATED`) is passed over. The reason is told only from a line that ends with one of
+the whole sentences in Slurm's source. A line that names a job without such a sentence
+was cut off or joined with the next, and after it no earlier reason is given. Then the
+ending says only that the job was told to end, so the reason is `unknown`, and
+`reason_not_recorded` in the summary (`why_slurm_ended_job`). For the recorder a line that is cut off after
+`CANCELLED AT` is enough: it needs to know only that Slurm ended the job
+(`slurm_ended_job`). A run outside a Slurm job has no time limit: it is `cancelled`.
+
+A job that Slurm starts again goes on in the same log. So the script writes a
+line there before it starts anything (`RUN_START_LINE`), and a reader takes only
+what follows the last one: why the run ended, whether Slurm reported a rank out
+of memory (only slurmstepd's own message counts, and it has to name the job of the receipt), and how a Driven sweep's adaptive sampling converged. The log of a run
+prepared with SCGSim 4.5 or earlier has no such line and is read whole.
+
+Palace can be ended while it writes `palace.json`. When the solver did not exit
+0, or the job was told to end, the recorder records such a file as it is, with an empty `solver_identity`,
+and the run is not complete. The passes in other folders are not affected.
+
+`read_unfinished_run` reads each pass once to find out whether it is whole, and keeps
+only where it is (`FinishedPass`). A call for its values reads its files again and
+compares them with the receipt again, so the tables of one pass are held at a time.
+
 Each public call holds `results.folder_at_rest` around everything it reads, once.
-The readers inside do not look at the folder again.
+The readers inside do not look at the folder again. The trust report holds it for a
+folder with a receipt; without one its Palace may still be running.
 
 ### The node check {#palace-node-check}
 
@@ -603,9 +810,16 @@ SIGINT or SIGHUP), it ends the solver first and records why. Ended without that
 chance (SIGKILL, to the runner or to the script's whole process group), it
 leaves the solver to its guard: a process the runner starts with the solver, in
 a session of its own, which tells the solver's session to end once the runner is
-gone, and stays until it has. The guard holds the
-[lock of the run folder](../../reference/specs/execution-profiles.qmd#one-run-at-a-time)
-meanwhile, so another run of the folder does not start before that.
+gone, and stays while it sees a process of that session in `/proc`. Meanwhile it
+can keep another run of the folder out, but only when all of this holds:
+
+- the run took the
+  [lock of the run folder](../../reference/specs/execution-profiles.qmd#one-run-at-a-time):
+  the file system has locks, and the computer's Bash and `python3` can hold one;
+- the runner was given the lock file too. A `python3` that is a program of its
+  own, which starts another Python, may close the files it was given;
+- the system has `/proc`, and the guard can see the processes left in the
+  solver's session there.
 
 Palace 0.18.1 completes pass $k$ in `iteration<k>/` before it refines the mesh
 for pass $k+1$, so the stop comes during that refinement or at the start of the
@@ -628,18 +842,19 @@ exit code:
 
 | `ending` | When | Receipt |
 |---|---|---|
-| `solver_ended` | Palace ended without a stop from SCGSim | `completed` when every exit code is 0, `failed` otherwise |
+| `solver_ended` | Palace ended without a stop from SCGSim | `completed` when every exit code is 0 and the log says that Palace solved every pass, `failed` otherwise |
 | `stopped_at_convergence` | the runner stopped it after a pass at which the verdict is converged, and it ended within the wait | `completed`, with the exit code the stop gave: 143 for Palace's `palace` wrapper script, which the signal ends, 1 for `mpirun` started directly, and 137 for `srun`, which ends its step |
-| `stop_escalated` | it did not end on SIGTERM and was killed | `failed` |
-| `runner_terminated` | the runner itself was told to end and ended Palace for that reason. Told to end while Palace is already ending after the stop at convergence, the stop stands | `failed` |
-| `not_recorded` | the runner left no complete decision record | `failed` |
+| `job_terminated` | the Slurm job was told to end before the solver had ended, whatever its exit code was then, with or without a declaration; or the runner was ended before it had completed its record | `failed` |
+| `stop_escalated` | the runner stopped it at convergence, but it did not end on SIGTERM and was killed | `failed` |
+| `runner_terminated` | the runner itself was told to end and ended Palace for that reason, with SIGKILL when SIGTERM did not. Told to end while Palace is already ending after the stop at convergence, the stop stands | `failed` |
+| `not_recorded` | the runner left no complete decision record, and the job was not told to end | `failed` |
 
 The result of a run stopped at convergence is its last pass: result reading
 takes the tables and the cost from `iteration<k>/`, since the top level holds
 links into it or a solve under way. Palace can also complete its last solve in
 the moment the runner decides. If it has ended by itself by then (exit code 0,
 its last solve at the top level), nothing was stopped and the run is recorded
-as ended by itself. If the stop still reaches it, the run was stopped and its
+as ended by itself, and completed when the log says so too. If the stop still reaches it, the run was stopped and its
 result is that last solve, at the top level.
 
 Result reading computes the check again from the returned files and refuses
@@ -648,7 +863,9 @@ the run, naming what disagrees, when:
 - the passes or the verdict differ from the decision record, or the record is
   not the one the receipt binds;
 - the decision record and the receipt state different endings, or different
-  exit codes of the solver;
+  exit codes of the solver. The one difference allowed is `job_terminated` for a
+  solver the runner saw end by itself, or whose end it did not record: only the
+  script knows that the job was told to end;
 - the top level holds links or a solve under way, and the receipt says Palace
   ended by itself;
 - a decision record is present without a plan, or a plan has none;

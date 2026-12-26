@@ -45,12 +45,13 @@ stage.
 import hashlib
 import json
 import os
+import re
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NamedTuple, TypedDict
 
 # ---- Paths, relative to the run folder ----------------------------------------------------------------
 
@@ -106,6 +107,31 @@ RETURNED_RECEIPT = "metadata/palace_returned_run_receipt.json"
 RUN_LOCK = "metadata/palace_run.lock"
 """The empty file the run script holds a lock on while it runs, so that a second run of the folder is refused.  The
 file stays after the run; the lock does not."""
+RUN_START_LINE = "SCGSim: a run of this folder starts here"
+"""The line a Slurm profile's script writes to the job's log before it starts anything.  Slurm goes on in the same log
+when it starts a job again, so the log of the run the receipt is of begins after the last such line."""
+_WRITTEN_PASS = re.compile(
+    r"^Adaptive mesh refinement \(AMR\) iteration (\d+):", re.MULTILINE
+)
+_MESH_ELEMENTS = re.compile(r"^ elements +\d+ +\d+ +\d+ +(\d+)$", re.MULTILINE)
+"""How many elements the mesh of a solve has, the last number being of all ranks together: Palace prints it before each
+solve, in the table ``Parallel Mesh Stats``."""
+_CLOSING_LINE = r"Completed \d+ iterations? of adaptive mesh refinement \(AMR\):"
+_PALACE_CLOSING_LINE = re.compile(_CLOSING_LINE)
+_PALACE_LAST_LINES = re.compile(
+    rf"{_CLOSING_LINE}(?s:.*?)\nPeak Memory .*\n(?:.+\n)*?Total .*\n\n"
+)
+_PALACE_LINE_STARTS = re.compile(
+    rf"Adaptive mesh refinement \(AMR\) iteration \d+:|Proceeding with solve/estimate iteration \d+|{_CLOSING_LINE}"
+    r"|Elapsed Time Report \(s\)|Peak Memory "
+)
+"""Lines that Palace prints from the first column on, some of which are in the log of every run that solved a pass."""
+_SLURM_MESSAGE = r"(?:srun|slurmstepd)[^\s:]*: "
+_FORWARDED_SIGNAL = r"(?:PRTE|mpirun|mpiexec|orterun): Forwarding signal \d+ to job"
+_JOB_MESSAGE = re.compile(f"{_SLURM_MESSAGE}|{_FORWARDED_SIGNAL}")
+"""How a line begins that Slurm writes into a job's log, or Open MPI when it passes Slurm's signal on: at any moment, and
+so also between two of Palace's that belong together.  Another message of Open MPI brings an empty line with it, which
+must not be taken for Palace's last."""
 FIELD_MANIFEST = "metadata/palace_field_manifest.json"
 """The recorder's record of the ParaView field files Palace saved (``scgsim.contracts.palace_field_manifest``)."""
 RUNTIME_COMPATIBILITY = "metadata/palace_runtime_compatibility.json"
@@ -320,6 +346,7 @@ the solve."""
 RunEnding = Literal[
     "not_started",
     "solver_ended",
+    "job_terminated",
     "stopped_at_convergence",
     "stop_escalated",
     "runner_terminated",
@@ -329,14 +356,20 @@ RunEnding = Literal[
 
 ``not_started``: the run stopped before the solve (the node check or the config's dry run).  ``solver_ended``: the solver ended
 without a stop from SCGSim, by itself or ended by something else; its exit code says which, and only exit
-code 0 completes the run.  ``stopped_at_convergence``: the convergence runner stopped it with SIGTERM after a
+code 0 completes the run.  ``job_terminated``: Slurm told the whole job to end, at its time limit or because it
+was cancelled, while the solver ran.  ``stopped_at_convergence``: the convergence runner stopped it with SIGTERM after a
 pass at which the declared criteria had converged, and it ended within the runner's wait; this completes the
-run whatever exit code the stop gave.  ``stop_escalated``: it did not end on SIGTERM and the runner killed it.
+run whatever exit code the stop gave.  ``stop_escalated``: it did not end on that SIGTERM and the runner killed it.
 ``runner_terminated``: the runner itself was told to end (by the script, the scheduler or a person) and ended
-the solver first.  ``not_recorded``: a declared run whose runner left no readable decision record.
+the solver first, with SIGKILL when SIGTERM did not.  ``not_recorded``: a declared run whose runner left no
+readable decision record.
 """
 COMPLETED_ENDINGS: tuple[RunEnding, ...] = ("solver_ended", "stopped_at_convergence")
 """The endings a completed receipt can state."""
+TOLD_TO_END: tuple[RunEnding, ...] = ("job_terminated", "runner_terminated")
+"""The endings of a run that was told to end while the solver ran.  They do not say by what."""
+NO_SLURM_JOB = "manual"
+"""The job id in the receipt of a run outside a Slurm job."""
 
 
 class FileRecord(TypedDict):
@@ -375,6 +408,7 @@ class _ReceiptFields(TypedDict):
     timestamp_utc: str
     job_identity: JobIdentity
     input_hashes: list[dict[str, Any]]
+    changed_inputs: list[str]
     output_files: list[FileRecord]
     log: FileRecord
     convergence_decision: FileRecord | None
@@ -780,16 +814,202 @@ def sha256(path: Path) -> str:
 
 
 def record_for_path(root: Path, relative_path: str) -> FileRecord:
-    """The record of run-folder file ``relative_path``: its size and SHA-256, or that it is not present."""
+    """The record of run-folder file ``relative_path``: its size and SHA-256, or that it is not present.
+
+    Both are of one reading, because a Palace whose launcher has ended may still write or move the file.
+    """
     path = confined_path(root, relative_path)
-    if not path.is_file():
+    digest, size = hashlib.sha256(), 0
+    try:
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+                size += len(chunk)
+    except FileNotFoundError:
         return {"path": relative_path, "bytes": None, "sha256": None, "present": False}
     return {
         "path": relative_path,
-        "bytes": path.stat().st_size,
-        "sha256": sha256(path),
+        "bytes": size,
+        "sha256": digest.hexdigest(),
         "present": True,
     }
+
+
+def log_of_the_run(content: bytes) -> str:
+    """The part of a solver log the last run of the folder wrote: what follows its start line (``RUN_START_LINE``).
+
+    A job that Slurm starts again goes on in the log of its earlier run, which has passes and an end of its own.  A log
+    without the line is returned whole: a ``direct-local`` run starts a new log, and SCGSim 4.5 or earlier wrote none.
+    A run can be killed in the middle of a character, which is then replaced.
+    """
+    text = content.decode("utf-8", errors="replace")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    _before, _line, last = f"\n{text}".rpartition(f"\n{RUN_START_LINE}\n")
+    return last
+
+
+def palace_output(text: str) -> str:
+    """What Palace printed in the ``text`` of a log (``log_of_the_run``).
+
+    The messages about the job are left out, and so is what a launcher puts before each line of a rank, as
+    ``srun --label`` does: whatever stands before the lines that Palace starts in the first column.  What ended the job
+    is looked for in the log itself, never here.
+    """
+    before = {
+        text[text.rfind("\n", 0, line.start()) + 1 : line.start()]
+        for line in _PALACE_LINE_STARTS.finditer(text)
+    }
+    labels = {start for start in before if not _JOB_MESSAGE.search(start)}
+    label = "|".join(re.escape(item) for item in sorted(labels, key=len, reverse=True))
+    # Slurm writes a message and its line break in one piece.  Should the break be missing, the message ends where a
+    # line of Palace's begins.
+    palace_line = rf"(?:{label})?(?:{_PALACE_LINE_STARTS.pattern}|Total |\n)"
+    message = (
+        rf"{_SLURM_MESSAGE}(?:error: \*\*\* .*?\*\*\*\n?|.*?(?:\n|(?={palace_line})))"
+        rf"|{_FORWARDED_SIGNAL}\n?"
+    )
+    printed: list[str] = []
+    end = 0
+    for found in re.finditer(message, text):
+        kept = text[end : found.start()]
+        start = kept[kept.rfind("\n") + 1 :]
+        printed.append(
+            kept.removesuffix(start) if _begins_a_label(start, labels) else kept
+        )
+        end = found.end()
+    printed.append(text[end:])
+    return re.sub(f"^(?:{label})", "", "".join(printed), flags=re.MULTILINE)
+
+
+def _begins_a_label(start: str, labels: set[str]) -> bool:
+    """Whether what stands before a message on its line is there because a launcher puts ``labels`` before Palace's lines.
+
+    Palace prints from one rank, and slurmstepd can write through another, on each node of the job: the number differs
+    then, which ``srun`` pads with spaces, and so does the stream, which Open MPI names.  When one launcher starts
+    another and both put something before a line, a message of the inner one, or of Slurm about it, has only the first
+    part: Palace is the innermost.
+    """
+    return any(_of_any_rank(label).startswith(_of_any_rank(start)) for label in labels)
+
+
+def _of_any_rank(label: str) -> str:
+    return re.sub(r" *\d+", "0", label).replace("stderr", "stdout")
+
+
+def palace_finished(log: bytes) -> bool:
+    """Whether the ``log`` of a run says that its Palace solved every pass it was going to solve.
+
+    Palace 0.18.1 writes this line once, after its last solve and that solve's files, for every problem and also
+    without refinement.  An exit code of 0 does not say it: a launcher can exit with 0 when it is told to end.  Nor do
+    the tables: with ``SaveAdaptIterations`` false each solve writes over those of the one before.
+    """
+    return _PALACE_CLOSING_LINE.search(palace_output(log_of_the_run(log))) is not None
+
+
+def palace_wrote_everything(log: bytes) -> bool:
+    """Whether the ``log`` of a run says that its Palace has written its last file.
+
+    After its closing line (``palace_finished``) Palace 0.18.1 prints what the run took, writes that into the last
+    solve's ``palace.json``, and then prints the empty line that follows the table of the peak memory
+    (``palace/driver.cpp``).  A run that was told to end can end between the two.
+    """
+    return _has_last_lines(log_of_the_run(log))
+
+
+def _has_last_lines(text: str) -> bool:
+    return _PALACE_LAST_LINES.search(palace_output(text)) is not None
+
+
+class WrittenPass(NamedTuple):
+    """A pass that Palace had written whole: its number, and how many elements its mesh has, None when it is not said."""
+
+    number: int
+    mesh_elements: int | None
+
+
+def last_written_pass(log: bytes) -> WrittenPass | None:
+    """The last pass that the ``log`` of a run says Palace had written before it refined the mesh again.
+
+    Palace 0.18.1 writes the tables of a pass, its number into ``palace.json``, and then what it took.  Then it prints
+    this line, and only after that it begins to move the pass into ``iteration<k>/`` (``SolveEstimateMarkRefine`` in
+    ``palace/drivers/basesolver.cpp``).  So the line is there for a pass only when ``palace.json`` has its own costs.
+    """
+    printed = palace_output(log_of_the_run(log))
+    written = [*_WRITTEN_PASS.finditer(printed)]
+    if not written:
+        return None
+    # The mesh of the next pass is printed after this line, so that of this pass is the last one before it.
+    elements = _MESH_ELEMENTS.findall(printed, 0, written[-1].start())
+    return WrittenPass(int(written[-1][1]), int(elements[-1]) if elements else None)
+
+
+# What slurmstepd writes to a job's log about the job, as Slurm 18.08 to 25.05 word it (``slurmstepd/req.c`` and
+# ``step_terminate_monitor.c``).  Of one start of a job it says once why it ends it, before it signals it; after that it
+# can only say that the processes of the job did not end in time.  Each sentence ends its line.
+_AT = r"AT \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d"
+_NAMES_A_JOB = re.compile(r"\*\*\* JOB (?=\d)")
+_JOB_ENDED = re.compile(r"\*\*\* JOB (?P<job>\d+) ON [^\s*]+ CANCELLED AT ")
+_SENTENCE = re.compile(
+    r"\*\*\* JOB (?P<job>\d+) (?:"
+    rf"ON [^\s*]+ CANCELLED {_AT}(?:"
+    r"(?P<time_limit> DUE TO TIME LIMIT)|(?P<cancelled>"
+    r"| DUE to SIGNAL (?:Terminated|Killed)| DUE TO (?:PREEMPTION|JOB REQUEUE"
+    r"|NODE FAILURE, SEE SLURMCTLD LOG FOR DETAILS))| DUE TO TASK FAILURE)"
+    r"|ON [^\s*]+ FAILED \(non-zero exit code or other failure mode\)"
+    rf"|ON [^\s*]+ UNCORRECTABLE MEMORY ERROR {_AT}"
+    rf"|(?P<not_why>STEPD TERMINATED ON [^\s*]+ {_AT}"
+    r" DUE TO JOB NOT (?:ENDING WITH SIGNALS|RUNNING))) \*\*\*$",
+    re.MULTILINE,
+)
+"""One of these sentences, whole.  Slurm before 25.05 gives no reason for a job that is cancelled."""
+
+
+def slurm_ended_job(log: bytes, job_id: object) -> bool:
+    """Whether the ``log`` of a run says that Slurm ended its job ``job_id``.
+
+    What it says of another job, which a launcher can bring into the log, does not count, nor of a step.
+    """
+    return _end_of_job(log_of_the_run(log), job_id) is not None
+
+
+def slurm_ended_solve(log: bytes, job_id: object) -> bool:
+    """Whether the ``log`` of a run says that Slurm ended its job before Palace had written its last file.
+
+    A job can also reach its time limit after that, while the end of its run is recorded.
+    """
+    text = log_of_the_run(log)
+    end = _end_of_job(text, job_id)
+    return end is not None and not _has_last_lines(text[: end.start()])
+
+
+def _end_of_job(text: str, job_id: object) -> re.Match[str] | None:
+    """The first message in ``text`` that Slurm ended the job, also when its reason was cut off; None without one."""
+    ends = _JOB_ENDED.finditer(text)
+    return next((found for found in ends if found["job"] == job_id), None)
+
+
+def why_slurm_ended_job(
+    log: bytes, job_id: object
+) -> Literal["time_limit", "cancelled"] | None:
+    """What the ``log`` of a run says that Slurm ended its job ``job_id`` for; None when it does not say so.
+
+    The last message about the job counts: the log of a run of SCGSim 4.5 or earlier does not say where a job was
+    started again.  A message that names a job and is not one of Slurm's sentences was cut off or joined with the next,
+    so it can be about any job.  After it no earlier reason is given.
+    """
+    text = log_of_the_run(log)
+    last: re.Match[str] | None = None
+    for message in _NAMES_A_JOB.finditer(text):
+        sentence = _SENTENCE.match(text, message.start())
+        if sentence is None or (sentence["job"] == job_id and not sentence["not_why"]):
+            last = sentence
+    if last is None:
+        return None
+    if last["time_limit"]:
+        return "time_limit"
+    return None if last["cancelled"] is None else "cancelled"
 
 
 def read_json(path: Path) -> dict[str, Any]:

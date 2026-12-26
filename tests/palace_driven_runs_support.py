@@ -42,6 +42,7 @@ from scgsim.contracts.palace_run_folder import (
     HANDOFF_METADATA,
     INDEX_MAP,
     NATIVE_METADATA,
+    RETURNED_RECEIPT,
     output_table,
     sha256,
     solver_log,
@@ -117,8 +118,43 @@ def write_handoff(root: Path) -> list[dict[str, object]]:
     return hashes
 
 
+def write_receipt(
+    root: Path,
+    input_hashes: list[dict[str, object]],
+    *,
+    status: str,
+    outputs: list[str],
+) -> None:
+    """Write the receipt of a run of the fixture folder ``root`` that ended with ``status`` and these ``outputs``.
+
+    A failed one has exit code 137, as a run that was killed for its memory.
+    """
+    exit_code = 137 if status == "failed" else 0
+    record = {
+        "schema": "palace-returned-run-receipt.v2",
+        "schema_version": 2,
+        "handoff_id": handoff_id(root),
+        "route": "B",
+        "problem": "Driven",
+        "status": status,
+        "exit_code": exit_code,
+        "solver_exit_code": exit_code,
+        "tee_exit_code": 0,
+        "ending": "solver_ended",
+        "identity_verified": status == "completed",
+        "input_hashes": input_hashes,
+        "output_files": [file_record(root, path) for path in outputs],
+        "log": file_record(root, LOG),
+        "convergence_decision": None,
+    }
+    (root / RETURNED_RECEIPT).write_text(json.dumps(record), encoding="utf-8")
+
+
 def fixture_result(root: Path) -> ResolvedPalaceResult:
-    """The resolved Driven run of the fixture folder ``root``: its tables read and checked as resolve reads them."""
+    """The resolved Driven run of the fixture folder ``root``: its tables read and checked as resolve reads them.
+
+    A view reads the folder again and compares its receipt, which ``write_receipt`` writes before.
+    """
     config = read_json(root, CONFIG)
     index_map = read_json(root, INDEX_MAP)
     palace_json = read_json(root, NATIVE_METADATA)
@@ -184,7 +220,9 @@ def fixture_result(root: Path) -> ResolvedPalaceResult:
             mesh_manifest={},
             config=config,
             palace_json=palace_json,
-            returned_receipt={},
+            returned_receipt=read_json(root, RETURNED_RECEIPT)
+            if (root / RETURNED_RECEIPT).is_file()
+            else {},
         ),
         convergence=ConvergenceCheck.not_declared(),
         solver_end=SolverEnd(

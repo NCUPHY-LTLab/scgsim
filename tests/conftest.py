@@ -33,7 +33,10 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Reject requested private execution without an explicit manifest."""
+    """Compare small numbers for real, and reject requested private execution without an explicit manifest."""
+    # pytest.approx calls any two numbers less than 1e-12 apart equal, also with rel=..., and so any two capacitances
+    # in farads. Without that default, a comparison with 0 needs its own abs=...
+    type(pytest.approx(1.0)).DEFAULT_ABSOLUTE_TOLERANCE = 0.0
     if config.getoption("run_private_golden") and not config.getoption(
         "private_golden_manifest"
     ):

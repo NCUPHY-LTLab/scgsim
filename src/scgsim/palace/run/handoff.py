@@ -393,7 +393,8 @@ def _create_archive(
     archive_relative = sibling_run_archive_relative(run_dir)
     # The resource record holds the archive's SHA-256, so it cannot be in the archive; it travels beside it.
     # The lock file is there when this folder has run before; a run makes its own.
-    excluded = {paths.resource_record, run_dir / RUN_LOCK}
+    lock = run_dir / RUN_LOCK
+    excluded = {paths.resource_record, lock}
     members = _members(run_dir, exclude=excluded | {paths.archive_manifest})
     write_json(
         paths.archive_manifest,
@@ -405,13 +406,14 @@ def _create_archive(
             "archive_members_excluded_from_self_listing": [
                 paths.relative(paths.archive_manifest)
             ],
-            "archive_members_excluded": [paths.relative(paths.resource_record)],
+            "archive_members_excluded": [
+                paths.relative(paths.resource_record),
+                *([paths.relative(lock)] if lock.exists() else []),
+            ],
         },
     )
     with tarfile.open(paths.archive, "w:gz") as archive:
-        for path in sorted(run_dir.rglob("*")):
-            if path in excluded:
-                continue
+        for path in _paths_below(run_dir, exclude=excluded):
             archive.add(
                 path,
                 arcname=run_archive_arcname(run_dir, path),
@@ -551,11 +553,18 @@ def _pin_field(execution: ExecutionSettings) -> dict[str, Any]:
     return {} if pin is None else {EXPECTED_PALACE: pin}
 
 
+def _paths_below(root: Path, *, exclude: set[Path]) -> list[Path]:
+    """Every file and folder below ``root`` in order, without those in ``exclude`` and what is in them."""
+    return [
+        path
+        for path in sorted(root.rglob("*"))
+        if exclude.isdisjoint((path, *path.parents))
+    ]
+
+
 def _members(root: Path, *, exclude: set[Path]) -> list[dict[str, str | int]]:
     members: list[dict[str, str | int]] = []
-    for path in sorted(root.rglob("*")):
-        if path in exclude:
-            continue
+    for path in _paths_below(root, exclude=exclude):
         relative = path.relative_to(root).as_posix()
         if path.is_dir():
             members.append({"path": relative + "/", "type": "directory"})

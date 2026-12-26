@@ -71,7 +71,7 @@ it was refined from.
 | Checked | Refused when |
 |---|---|
 | The source | it is not a resolved result, or not a completed Eigenmode run |
-| The pass | the run did not solve it; it saved no mesh of it (it needs `save_adapt_mesh=True`, and `save_adapt_iterations=True` for a pass before its last); the pass's `palace.json` does not record a saved mesh with the cells the pass solved on and the attributes of the mesh manifest; a returned file changed since the receipt recorded it; or the run refined with `amr_nonconformal=False`, whose saved mesh Palace would prepare again as a new input |
+| The pass | the run did not solve it; it saved no mesh of it (it needs `save_adapt_mesh=True`, and `save_adapt_iterations=False` keeps none but the last); the pass's `palace.json` does not record a saved mesh with the cells the pass solved on and the attributes of the mesh manifest; a returned file changed since the receipt recorded it; or the run refined with `amr_nonconformal=False`, whose saved mesh Palace would prepare again as a new input |
 | The plan | it builds other geometry: another route, component (cell names included), layer stack or materials, Nets, vacuum region, lumped-element sheets, approximation profile, or Surface-EPR films or margins. The mesh manifest records what the geometry was built from (`build_input`); a run meshed before SCGSim recorded it is refused |
 | The unit | the returned config's `Model.L0` is not the `Model.L0` the new config writes |
 | The folder | the output folder is not empty, or is, holds or lies inside the returned run folder, with paths compared after links are resolved |

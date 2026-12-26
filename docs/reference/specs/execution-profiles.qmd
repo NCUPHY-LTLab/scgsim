@@ -97,9 +97,17 @@ Every other key of `resources` becomes an `#SBATCH` line, as `time` does here,
 sorted by name, so the order you give them in changes neither the script nor
 the handoff ID. A value is text or a number and is written as you give it:
 `sbatch` needs quotes around one with a space, such as
-`"chdir": "'/scratch/my run'"`. `launcher`, `command_style`, `threads` and
+`"comment": "'my run'"`. `launcher`, `command_style`, `threads` and
 `processes` are the script's own, and `output`, `error` and `open_mode` stay
-bound to the run's log.
+bound to the run's log. A `signal` with `B:` is refused
+([why](#ended-early)).
+
+Leave the log of the job in the run folder: only the log shows that Palace had
+finished, or why Slurm ended the job. The script works in the folder you submit it from,
+so a `chdir` to another folder moves nothing but the log, and an `--output` or
+`--error` that you give to `sbatch` sends a part of it elsewhere. The script then stops
+before the solve. A setup command may send its own output elsewhere, also with `exec`:
+after the setup commands the script writes to the log again.
 
 Submit the script with `sbatch`. `srun` is the launcher, so the Slurm profiles
 take the Palace binary and `command_style="binary"`; the wrapper is refused
@@ -167,6 +175,10 @@ you kill a `direct-local` run, Palace may need a moment more to end, and the
 script does not always see that: check that no Palace of that run is left before
 you start it again. Slurm ends every program of a job with the job.
 
+Leave the files of the folder as they are until the run has ended. The script compares
+the inputs with the handoff before the solve and after it, and does not notice one that
+was changed and put back in between.
+
 While it runs, the script holds a lock on `metadata/palace_run.lock`, an empty
 file it creates and leaves there. Where the file system has no locks, or the
 computer's Bash or `python3` cannot hold one, as the Bash that comes with macOS
@@ -179,17 +191,105 @@ only one run is going on.
 | Exit code | What happened | Receipt |
 |---|---|---|
 | 0 | The run completed. | `status="completed"` |
-| 2 | Another run is [using the run folder](#one-run-at-a-time), the folder is incomplete or files of an earlier run cannot be removed, its resource record is missing or another run's, the script, a program beside it or an input is not the one the run was prepared with, a setup command failed, or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
+| 2 | Another run is [using the run folder](#one-run-at-a-time), the folder is incomplete or files of an earlier run cannot be removed, its resource record is missing or another run's, the script, a program beside it or an input is not the one the run was prepared with, a setup command failed, the output of the Slurm job does not go into the [run's log](#palace-command-shapes), or a run prepared from an input package met a [PETSc options file](#package-petsc). Palace was not started. | none |
 | 3 | The [node check](#node-check) failed. Palace was not started. | `execution_stage="node_check"` |
-| 3 | Palace ended without an error, but the run is not complete: an output file is missing, or an input changed while Palace ran. | `execution_stage="solver"` |
+| 3 | Palace ended without an error, but the run is not complete: an output file is missing, an input changed while Palace ran, or the log lacks the line that Palace writes [after its last solve](#palace-finished). | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |
 | 78 | Palace did not accept `config.json` in its dry run. Nothing was solved. | `execution_stage="config_compatibility"` |
-| another | The solve failed. The log and the receipt's `solver_exit_code` say more. | `execution_stage="solver"` |
+| another | The solve failed, or [the job ended before it was complete](#ended-early). The log and the receipt's `solver_exit_code` say more. | `execution_stage="solver"` |
 
 Every receipt of a code other than 0 has `status="failed"`, and one written
 before the solve has `solver_invoked=false`. A solver may also exit with one
 of these numbers itself. The receipt's `execution_stage` says at which step the
 run ended.
+
+[]{#palace-finished}Palace has finished when the run's log holds
+`Completed <n> iterations of adaptive mesh refinement (AMR):`, which Palace writes
+after its last solve, also when it refined nothing. Exit code 0 is not enough,
+because a program that starts Palace can also exit with 0 when it is told to end.
+So if `executable` or a setup command puts a script of your own around Palace, let
+Palace's output through. A run whose job was told to end while Palace, or what
+started it, was still running is not completed either, even when Palace finished
+just then. Its passes [can be read](../../guides/convergence-and-reports.qmd#failed-or-partial-run).
+
+## When a job reaches its time limit or is cancelled {#ended-early}
+
+Slurm tells every process of a job to end when the job reaches its time limit,
+and when you cancel it. It kills what is left after a wait, 30 s unless the
+cluster sets another `KillWait`. The script uses that time: once `srun`, or your
+own `launcher`, has ended, it writes the receipt, with `status="failed"` and
+`ending` `job_terminated` (or `runner_terminated`, when the
+[convergence runner](#convergence-runner) ended Palace). So the passes that
+Palace finished
+[can be read](../../guides/convergence-and-reports.qmd#failed-or-partial-run).
+When Palace had ended by itself before, and only the receipt was left to write, the
+run is completed.
+
+That receipt leaves out the saved fields, since many fields take longer to hash
+than Slurm waits. They stay in the folder, and SCGSim does not read them.
+
+Palace may still write for a moment after that, when your launcher ended before it
+or on another node. The receipt records the files as they were at one moment, right
+before it is written. The passes that Palace had finished by then are not lost:
+
+- SCGSim reads the passes in folders of their own, `results/palace/iteration<k>/`.
+  Palace writes a pass at the top level of `results/palace/` first: its tables, then
+  its number, and then the time and the memory it took. The pass there is finished
+  when the log shows that Palace had written all of it, or when Palace was moving it
+  into its folder. Before that SCGSim leaves it out, because its `palace.json` can still
+  have the time of the pass before. It is left out too when a file there has changed.
+- Palace may have moved a finished pass from the top level into such a folder after
+  the receipt was written. SCGSim reads it there when all its files are there, with
+  the size and the SHA-256 that the receipt records.
+- With `save_adapt_mesh=True`, Palace moves the mesh it saved for a pass too, and
+  writes that of the next pass at the top level. So the mesh there may have changed
+  or be gone. No result table depends on it, and you can still read the passes.
+- The receipt may have recorded a pass's `palace.json` while Palace was copying it
+  into that folder. The file may then have become longer: it has to begin with
+  exactly the bytes that were recorded, and those have to be an incomplete JSON file,
+  or lack only the line break at its end.
+  SCGSim reads the pass only when everything the file has now is the same in the one
+  that the receipt records at the top level.
+- The log may have become longer, also after a run that completed: Slurm or your
+  launcher can still write into it. SCGSim reads the part that the receipt records.
+  Your launcher may also put the rank before each line, as `srun --label` does.
+
+Any other file has to be as the receipt records it, or SCGSim refuses to read the
+run.
+
+Palace may also have ended while it was moving a finished pass into its own folder.
+SCGSim then reads that pass at the top level, where Palace leaves a link to each
+file it has moved. It leaves the link some ten microseconds after it has moved the
+file. If Palace ends right after it has moved a table, no folder has all the tables
+of that pass, and SCGSim gives you the passes before it.
+
+Do not have Slurm signal the script before the end of the job, as
+`"signal": "B:TERM@60"` in `resources` or `sbatch --signal=B:TERM@60` does.
+`prepare_handoff` refuses the first and cannot see the second. The script takes
+the signal for the end of the job, and Slurm writes the same line into the log for
+both, so a later error of Palace would read as `cancelled`, and so would the time
+limit. If Palace and the receipt need more time than the wait, end Palace earlier
+instead, with `"signal": "TERM@120"`: Slurm then ends the step that `srun` started,
+the script writes the receipt, and `stopped_by` is Palace's error. The 120 seconds
+have to last for that. This receipt also records the field files that Palace saved,
+so the script reads all of them first, which can take minutes for a large model:
+give more time, or save no fields.
+
+No receipt is written when:
+
+- the job was told to end before the solve began: nothing was solved;
+- the job was killed at once, for example by `scancel --signal=KILL` or by a
+  node that failed, or Palace and the receipt together took longer than the
+  wait;
+- `config.json` was removed or damaged while Palace ran: the script then ends with
+  exit code 1. Leave the prepared files alone until the run has ended;
+- the profile is `direct-local`. Told to end, that script ends at once, and
+  Palace may run on for a while: check that it has ended before you use the
+  folder again.
+
+The receipt has been checked under Slurm 23.11 on one node, with a program in
+place of Palace, at the time limit and after `scancel`. It has not been checked
+on more than one node.
 
 ## Accept one Palace only: `expected_palace` {#expected-palace}
 
@@ -415,8 +515,7 @@ convergence still ends as completed, and the script exits 0, although the
 solver itself exited non-zero when it was stopped. How the runner watches and stops Palace is
 in [the internals](../../contribute/internals/report-records.qmd#convergence-runner).
 
-`slurm-single-node` has been run under Slurm with a declaration; a job ended
-with `scancel` leaves no receipt, so result reading refuses its folder.
+`slurm-single-node` has been run under Slurm with a declaration.
 `slurm-multi-node` takes the same path and has not been run on more than one
 node.
 
@@ -435,6 +534,9 @@ node.
    on `PATH` when the system's is older.
 3. Copy the whole returned run folder back.
 4. Read it: `resolve_palace_result(run_dir, expected_handoff_id=handoff.handoff_id)`.
+   For a run that did not complete, `read_unfinished_run`, with the same
+   arguments, reads
+   [the passes it finished](../../guides/convergence-and-reports.qmd#failed-or-partial-run).
 
 The ID is your check that the folder you read is the one you prepared: take it
 from your own notes, never from files that came back with the folder.

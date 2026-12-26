@@ -198,6 +198,7 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
                         WHERE_HANDOFF_CALL,
                     ).refusal(found_text(sorted(result)))
                 )
+        _check_early_signal(result.get("signal"))
     style = result.get("command_style", "binary")
     if style not in {"binary", "wrapper"}:
         raise ValueError(
@@ -213,6 +214,23 @@ def _resources(profile: str, resources: Mapping[str, Any] | None) -> dict[str, A
             )
         )
     return result
+
+
+def _check_early_signal(signal: object) -> None:
+    """Refuse an ``sbatch --signal`` with ``B:``, which goes to the run script and not to Palace.
+
+    The script takes a SIGTERM for the end of its job, and Slurm 23.11 writes the same line into the log for both, so
+    a failure of Palace after such a signal would be recorded as a cancelled job.  Any other signal ends the script.
+    """
+    flags, colon, _ = str(signal).strip("'\" ").partition(":")
+    if colon and "B" in flags.upper():
+        raise ValueError(
+            Declared("resources.signal", WHERE_HANDOFF_CALL).refusal(
+                "must not have B:, which sends the signal to the run script alone, and the script takes it for the "
+                "end of the job. Leave signal out: the script writes the receipt when Slurm ends the job. To end "
+                f"Palace earlier, leave out B:, as in 'TERM@120'; {found_text(signal)}"
+            )
+        )
 
 
 def _text_or_number(value: Any, field: str) -> str | int | float:

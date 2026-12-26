@@ -85,7 +85,7 @@ def test_a_changed_file_is_refused_as_the_result_refuses_it(
     """The refusal of ``resolve_palace_result``, word for word, and no file is written."""
     path = completed.root / changed
     original = path.read_bytes()
-    path.write_bytes(original + b"\n")
+    path.write_bytes(b"\n" + original)
     try:
         with pytest.raises(ValueError) as expected:
             resolve_palace_result(
@@ -235,16 +235,19 @@ def test_a_file_replaced_by_a_link_never_hides_a_pass(
 
 
 def test_a_link_that_hides_the_last_pass_of_a_failed_run_is_refused(tmp_path):
-    """Passes 4 and 5 have the same matrix.  Palace leaves such links during a solve; the runner recorded pass 5."""
-    run = prepared_run(tmp_path, fail_after=5)
+    """Passes 5 and 6 have the same matrix.  Palace leaves such links during a solve; the runner recorded pass 6.
+
+    Palace said that it had written pass 6 and failed before it moved it, so the run finished that one too.
+    """
+    run = prepared_run(tmp_path, fail_after=6)
     assert run_script(run) == 2
-    assert len(summary_of(run, tmp_path)["convergence"]["passes"]) == 5
+    assert len(summary_of(run, tmp_path)["convergence"]["passes"]) == 6
     table = run.root / output_table("terminal-C")
-    same = table.parent / "iteration4" / table.name
+    same = table.parent / "iteration5" / table.name
     assert table.read_bytes() == same.read_bytes()
     table.unlink()
     table.symlink_to(same.relative_to(table.parent))
-    with pytest.raises(ValueError, match="recorded .*pass 5, read .*pass 4"):
+    with pytest.raises(ValueError, match="recorded .*pass 6, read .*pass 5"):
         write_result_summary(
             run.root, tmp_path / "after.json", expected_handoff_id=run.handoff_id
         )
@@ -303,10 +306,14 @@ def test_a_file_that_changed_after_the_run_was_read_is_refused(
     )
     path = completed.root / relative
     original = path.read_bytes()
+    old, new = b"1", b"2"
+    if relative == RETURNED_RECEIPT:
+        old, new = completed.handoff_id.encode(), b"0" * len(completed.handoff_id)
+    assert old in original
     if change == "removed":
         path.unlink()
     else:
-        path.write_bytes(original.replace(b"1", b"2"))
+        path.write_bytes(original.replace(old, new))
     try:
         with pytest.raises((FileNotFoundError, ValueError), match=named):
             result.write_summary(tmp_path / "s.json")
@@ -441,16 +448,23 @@ def test_an_ending_a_failed_run_cannot_have_is_refused(tmp_path, ending):
         summary_of(run, tmp_path)
 
 
-@pytest.mark.parametrize("relative", [NATIVE_METADATA, RETURNED_RECEIPT, RUN_METADATA])
-def test_a_record_that_was_cut_short_is_named(completed, tmp_path, relative):
+@pytest.mark.parametrize(
+    ("relative", "problem"),
+    [
+        (NATIVE_METADATA, f"hash mismatch for {NATIVE_METADATA}"),
+        (RETURNED_RECEIPT, f"{RETURNED_RECEIPT}: is not the JSON record"),
+        (RUN_METADATA, f"{RUN_METADATA}: is not the JSON record"),
+    ],
+)
+def test_a_record_that_was_cut_short_is_named(completed, tmp_path, relative, problem):
     """A copy that broke off leaves half a JSON file, which the summary and the result refuse alike."""
     path = completed.root / relative
     whole = path.read_bytes()
     path.write_bytes(whole[: len(whole) // 2])
     try:
-        with pytest.raises(ValueError, match=f"{relative}: is not the JSON record"):
+        with pytest.raises(ValueError, match=problem):
             summary_of(completed, tmp_path)
-        with pytest.raises(ValueError, match=f"{relative}: is not the JSON record"):
+        with pytest.raises(ValueError, match=problem):
             resolve_palace_result(
                 completed.root, expected_handoff_id=completed.handoff_id
             )

@@ -7,7 +7,6 @@ killed, or ends early.  ``write_result_summary`` takes the folder in the state t
 from __future__ import annotations
 
 import os
-import shutil
 import signal
 import sys
 from pathlib import Path
@@ -20,32 +19,36 @@ from palace_stop_support import (
     LONG_S,
     NEVER_SETTLES,
     SETTLES_AT_4,
+    STOPPED_AFTER_4,
     decision_of,
     finish_script,
+    log_name,
     prepared_run,
     rewrite_json,
     run_script,
     shorten_the_stop_wait,
     start_script,
     wait_for,
+    write_failing_tee,
 )
 from test_palace_pinned_palace import palace_on, pin_of, prepared
+from test_palace_unfinished_run import TIME_LIMIT, slurm_run
 
 from scgsim.contracts.palace_run_folder import (
+    CONVERGENCE_DECISION,
     CONVERGENCE_RUNNER,
     MESH,
     OUTPUT_DIR,
     RETURNED_RECEIPT,
     read_json,
 )
+from scgsim.palace import inspect_run_trustworthiness
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
     reason="the runner's stop is checked through /proc",
 )
 
-STOPPED_AFTER_4 = [0.05, 0.05, 0.05, LONG_S, 0.05, 0.05]
-"""The passes of a run SCGSim stops at convergence: it has converged at pass 4 and would refine for a minute."""
 NO_RECORD = (
     "the run folder has no record of an end: the run was not started, has not ended, or was ended before its "
     "script could record it"
@@ -55,7 +58,8 @@ NO_RECORD = (
 def no_results(summary: dict, reason: str) -> None:
     """Neither physics nor benchmark, for one reason."""
     assert summary["physics"] is None and summary["benchmark"] is None
-    assert summary["null_reasons"] == {"physics": reason, "benchmark": reason}
+    assert summary["null_reasons"]["physics"] == reason
+    assert summary["null_reasons"]["benchmark"] == reason
 
 
 def outcome(summary: dict) -> tuple:
@@ -127,11 +131,7 @@ def test_a_palace_that_ends_before_the_limit_is_told_apart(tmp_path):
 
 def test_a_pass_palace_did_not_keep_is_listed_without_its_numbers(tmp_path):
     """Palace without ``SaveAdaptIterations`` leaves the last of six passes: the other five are there, and say why."""
-    run = prepared_run(tmp_path, declare=False)
-    rewrite_json(
-        tmp_path / "bin" / "palace.json",
-        lambda schedule: schedule.update(keep_iterations=False),
-    )
+    run = prepared_run(tmp_path, declare=False, save_adapt_iterations=False)
     assert run_script(run) == 0, run.log
     passes = summary_of(run, tmp_path)["convergence"]["passes"]
     assert [item["number"] for item in passes] == [1, 2, 3, 4, 5, 6]
@@ -259,7 +259,7 @@ def test_a_solver_that_ignores_the_stop_is_escalated(tmp_path, monkeypatch):
 
 
 def test_a_run_told_to_end_says_who_ended_it(tmp_path):
-    """SIGTERM during a solve, as ``scancel`` or a time limit gives time for; Palace's wrapper then ends with 143."""
+    """SIGTERM to the runner alone, as a person sends it; Palace's wrapper then ends with 143."""
     run = prepared_run(tmp_path, refine_s=[LONG_S] * 6, behind_wrapper=True)
     process = start_script(run)
     pids = read_pids(run.pids_path)
@@ -267,8 +267,8 @@ def test_a_run_told_to_end_says_who_ended_it(tmp_path):
     os.kill(pids["runner"], signal.SIGTERM)
     assert finish_script(run, process) != 0
     summary = summary_of(run, tmp_path)
-    assert outcome(summary) == ("failed", "not_converged", "runner_terminated")
-    assert failure_of(summary) == ("convergence_stop", 143)
+    assert outcome(summary) == ("failed", "not_converged", "cancelled")
+    assert failure_of(summary) == ("cancelled", 143)
 
 
 def test_a_runner_that_left_no_record_of_the_end_is_said(tmp_path):
@@ -284,6 +284,44 @@ def test_a_runner_that_left_no_record_of_the_end_is_said(tmp_path):
     assert outcome(summary) == ("failed", "not_converged", "reason_not_recorded")
     assert failure_of(summary) == ("convergence_stop", None)
     assert "watches the convergence" in no_code_reason(summary)
+
+
+@pytest.mark.parametrize("stopping", [False, True])
+def test_a_time_limit_that_costs_the_runner_s_record_is_still_the_time_limit(
+    tmp_path, monkeypatch, stopping
+):
+    """The runner has no time to record how Palace ended, once also after it began to stop it at convergence."""
+    shorten_the_stop_wait(monkeypatch)
+    run = slurm_run(
+        tmp_path,
+        declare=True,
+        refine_s=STOPPED_AFTER_4 if stopping else [LONG_S] * 6,
+        ignore_sigterm=stopping,
+    )
+    process = start_script(run)
+    pids = read_pids(run.pids_path)
+    wait_for(
+        run.root
+        / (
+            CONVERGENCE_DECISION
+            if stopping
+            else "results/palace/iteration1/palace.json"
+        )
+    )
+    with (run.root / log_name(run)).open("a", encoding="utf-8") as log:
+        log.write(f"{TIME_LIMIT}\n")
+    process.terminate()
+    os.kill(pids["runner"], signal.SIGKILL)
+    assert finish_script(run, process) != 0
+    receipt = read_json(run.root / RETURNED_RECEIPT)
+    assert (receipt["ending"], receipt["solver_exit_code"]) == ("job_terminated", 137)
+    assert receipt["convergence_decision"]["present"] is stopping
+    summary = summary_of(run, tmp_path)
+    assert summary["convergence"]["stop_reason"] == "time_limit"
+    assert failure_of(summary) == ("time_limit", None)
+    assert "watches the convergence" in no_code_reason(summary)
+    assert summary["last_finished_pass"]["number"] == (4 if stopping else 1)
+    assert inspect_run_trustworthiness(run.root).failure.category == "time_limit"
 
 
 @pytest.mark.parametrize(
@@ -389,6 +427,13 @@ def test_a_log_that_could_not_be_written_keeps_an_early_end_of_palace(
     assert failure_of(summary) == ("output_capture_error", 1)
     assert len(summary["convergence"]["passes"]) == listed
     assert summary["convergence"]["stop_reason"] == reason
+    # The trust report selects the pass that is given as the last finished one, and no pass whose table is cut short.
+    whole = solved if lines is None else solved - 1
+    finished = summary["last_finished_pass"]
+    assert (finished and finished["number"]) == (whole or None)
+    selection = inspect_run_trustworthiness(run.root).selection
+    assert selection.selected_pass_index == (whole - 1 if whole else None)
+    assert selection.integrity == ("receipt_bound" if whole else "unavailable")
 
 
 @pytest.mark.parametrize("refine_s", [[0.3] * 6, STOPPED_AFTER_4])
@@ -409,18 +454,6 @@ def test_a_run_whose_input_changed_has_no_failed_step(tmp_path, refine_s):
     assert summary["run"]["status"] == "failed"
     assert failure_of(summary) == ("unknown", None)
     assert "an input changed" in no_code_reason(summary)
-
-
-def write_failing_tee(folder: Path, *, call: int, code: int) -> None:
-    """A ``tee`` that copies as the real one and ends its ``call``-th use, 1 the dry run and 2 the solve, with ``code``."""
-    calls = folder / "tee.calls"
-    tee = folder / "tee"
-    tee.write_text(
-        f'#!/bin/sh\necho >> "{calls}"\ncall=$(wc -l < "{calls}")\n{shutil.which("tee")} "$@"\n'
-        f'if [ "$call" -eq {call} ]; then exit {code}; fi\n',
-        encoding="utf-8",
-    )
-    tee.chmod(0o755)
 
 
 # ---- Folders without a record of an end ------------------------------------------------------------------------
@@ -446,6 +479,7 @@ def test_a_cancelled_job_that_recorded_nothing_is_not_recorded(tmp_path, declare
     assert summary["convergence"]["passes"] == []
     assert len(summary["convergence"]["criteria"]) == (4 if declare else 0)
     no_results(summary, NO_RECORD)
+    assert summary["null_reasons"]["last_finished_pass"] == NO_RECORD
 
 
 def test_a_prepared_folder_that_never_ran_is_not_recorded(tmp_path):

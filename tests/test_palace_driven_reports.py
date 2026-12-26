@@ -30,13 +30,12 @@ from palace_driven_runs_support import (
     RESISTOR_RUN,
     UNIFORM_RUN,
     copied_run,
-    file_record,
     fixture_result,
-    handoff_id,
     write_handoff,
+    write_receipt,
 )
 
-from scgsim.contracts.palace_run_folder import OUTPUT_DIR, RETURNED_RECEIPT
+from scgsim.contracts.palace_run_folder import NATIVE_METADATA, OUTPUT_DIR
 from scgsim.palace import (
     DrivenPhysicsReport,
     DrivenTrustReport,
@@ -66,9 +65,21 @@ FULL_SOLVES = {
 
 
 def resolved(name: str, tmp_path: Path):
-    """The resolved Driven run of fixture ``name``, in its folder with its handoff record, as the report reads it."""
-    root = copied_run(name, tmp_path)
-    write_handoff(root)
+    """The resolved Driven run of fixture ``name``, in its folder with its records, as the report reads it."""
+    return resolved_in(copied_run(name, tmp_path))
+
+
+def resolved_in(root: Path):
+    """The resolved Driven run of the fixture folder ``root``, whose handoff and receipt are written here."""
+    tables = sorted(
+        path.relative_to(root).as_posix() for path in (root / OUTPUT_DIR).glob("*.csv")
+    )
+    write_receipt(
+        root,
+        write_handoff(root),
+        status="completed",
+        outputs=[*tables, NATIVE_METADATA],
+    )
     return fixture_result(root)
 
 
@@ -287,8 +298,7 @@ def test_a_sweep_that_reached_its_maximum_is_reported_and_not_read(tmp_path):
         ),
         encoding="utf-8",
     )
-    write_handoff(root)
-    result = fixture_result(root)
+    result = resolved_in(root)
     trust = result.show_run_trustworthiness()
     assert trust.result is None
     assert "reached its maximum of 4 frequency samples" in trust.readback_refusal
@@ -527,32 +537,9 @@ def returned_folder(name: str, tmp_path: Path, *, status: str | None) -> Path:
         shutil.rmtree(root / OUTPUT_DIR)
         (root / LOG).write_text("solver killed\n", encoding="utf-8")
     hashes = write_handoff(root)
-    if status is None:
-        return root
-    exit_code = 137 if status == "failed" else 0
-    outputs = [f"{OUTPUT_DIR}/{table}" for table in ("port-S.csv", "palace.json")]
-    (root / RETURNED_RECEIPT).write_text(
-        json.dumps(
-            {
-                "schema": "palace-returned-run-receipt.v2",
-                "schema_version": 2,
-                "handoff_id": handoff_id(root),
-                "route": "B",
-                "problem": "Driven",
-                "status": status,
-                "exit_code": exit_code,
-                "solver_exit_code": exit_code,
-                "tee_exit_code": 0,
-                "ending": "solver_ended",
-                "identity_verified": status == "completed",
-                "input_hashes": hashes,
-                "output_files": [file_record(root, path) for path in outputs],
-                "log": file_record(root, LOG),
-                "convergence_decision": None,
-            }
-        ),
-        encoding="utf-8",
-    )
+    if status is not None:
+        outputs = [f"{OUTPUT_DIR}/port-S.csv", NATIVE_METADATA]
+        write_receipt(root, hashes, status=status, outputs=outputs)
     return root
 
 

@@ -14,6 +14,7 @@ import subprocess
 import sys
 
 import pytest
+from palace_result_summary_support import summary_of
 from palace_stand_in_solver import (
     end_left_over,
     read_pids,
@@ -21,6 +22,8 @@ from palace_stand_in_solver import (
 )
 from palace_stop_support import (
     LONG_S,
+    STOPPED_AFTER_4,
+    change_the_runner,
     decision_of,
     finish_script,
     prepared_run,
@@ -40,6 +43,7 @@ from scgsim.contracts.palace_run_folder import (
 )
 from scgsim.palace import (
     inspect_run_trustworthiness,
+    read_unfinished_run,
     resolve_palace_result,
 )
 
@@ -119,7 +123,7 @@ def test_a_runner_told_to_end_ends_the_solver_first(tmp_path):
     assert read_json(run.root / RETURNED_RECEIPT)["status"] == "failed"
     assert wait_until_gone(pids) == []
     failure = inspect_run_trustworthiness(run.root).failure
-    assert failure is not None and failure.category == "convergence_stop"
+    assert failure is not None and failure.category == "cancelled"
 
 
 def test_a_runner_told_to_end_while_it_stops_at_convergence_leaves_the_stop_standing(
@@ -183,6 +187,32 @@ try:
 except OSError as error:
     print("REFUSED:", error.strerror, "| pipes as before:", pipes() == before)
 """
+
+
+def test_a_run_told_to_end_as_it_converges_is_not_complete(tmp_path, monkeypatch):
+    """The signal comes while the runner looks at the pass that converges: the run was told to end first."""
+    look = "            check = looker.look()\n"
+    signalled = (
+        '            if check and check.verdict.state == "converged":\n'
+        "                os.killpg(0, signal.SIGTERM)\n"
+    )
+    change_the_runner(monkeypatch, look, look + signalled)
+    run = prepared_run(
+        tmp_path,
+        profile="slurm-single-node",
+        node_check=False,
+        refine_s=STOPPED_AFTER_4,
+    )
+    assert run_script(run) != 0
+    receipt = read_json(run.root / RETURNED_RECEIPT)
+    assert (receipt["status"], receipt["ending"]) == ("failed", "runner_terminated")
+    unfinished = read_unfinished_run(run.root, expected_handoff_id=run.handoff_id)
+    assert unfinished.finished_passes == (1, 2, 3, 4)
+    # No line of Slurm in the log: nothing says whether the job had reached its limit.
+    assert unfinished.stopped_by == "unknown"
+    summary = summary_of(run, tmp_path)
+    assert summary["convergence"]["stop_reason"] == "reason_not_recorded"
+    assert summary["last_finished_pass"]["number"] == 4
 
 
 def test_no_solver_is_started_when_its_guard_cannot_be(tmp_path):

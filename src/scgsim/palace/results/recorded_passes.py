@@ -9,9 +9,11 @@ found and read there, by the code that reads a run folder.  That nothing changes
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -22,40 +24,57 @@ from scgsim.contracts.palace_convergence import (
     returned_passes,
 )
 from scgsim.contracts.palace_run_folder import (
+    ITERATION_PREFIX,
+    NATIVE_METADATA,
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
     confined_path,
+    iteration_number,
+    read_json,
 )
-from scgsim.palace.results.artifacts import extract_hash_map, recorded_bytes
+from scgsim.palace.results.artifacts import (
+    as_int,
+    extract_hash_map,
+    read_optional_json,
+    recorded_bytes,
+)
 from scgsim.palace.results.convergence import check_passes, check_recorded_passes
-from scgsim.palace.results.inspection_records import AmrPassSnapshot
-from scgsim.palace.results.snapshots import collect_amr_passes
-from scgsim.palace.results.tables import configured_mode_count
+from scgsim.palace.results.inspection import PalaceProgress
+
+
+@dataclass(frozen=True)
+class MeshSize:
+    """The mesh of a pass, as its ``palace.json`` records it; None for a number that is not there."""
+
+    elements: int | None
+    degrees_of_freedom: int | None
 
 
 @dataclass(frozen=True)
 class RecordedPasses:
-    """The returned passes in order, what each cost by its number, and the check of the declared convergence.
+    """The returned passes in order, the mesh of each by its number, and the check of the declared convergence.
 
-    The paths in ``folders`` are of the temporary folder, which is gone: their numbers and problems are to be used.
-    ``ends_with_final_solve`` says that the last one is the solve at the top level, which Palace did not refine
-    after; whether its tables are complete is not looked at (``unfinished_run.final_solve_is_whole``).
+    ``folders`` are the run folder's own, and ``check`` is made on them.  ``ends_with_final_solve`` says that the last
+    one is the solve at the top level, which Palace did not refine after; whether its tables are complete is not looked
+    at (``unfinished_run.final_solve_is_whole``).
     """
 
     folders: tuple[PassFolder, ...]
     ends_with_final_solve: bool
-    sizes: Mapping[int, AmrPassSnapshot]
+    sizes: Mapping[int, MeshSize]
     check: ConvergenceCheck
 
 
 def read_recorded_passes(
     root: Path,
-    problem: str,
-    config: dict[str, Any],
     receipt: Mapping[str, Any],
     plan: ConvergencePlan | None,
+    *,
+    progress: PalaceProgress,
 ) -> RecordedPasses:
-    """Read the passes of the run folder ``root`` that its ``receipt`` records.
+    """Find the passes of the run folder ``root`` that its ``receipt`` records, and hold none of their tables.
+
+    ``progress`` tells whether the solve at the top level of a failed run was finished.
 
     Raises:
         FileNotFoundError: a table or a ``palace.json`` the receipt records is not there.
@@ -65,18 +84,182 @@ def read_recorded_passes(
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         copy = Path(temporary)
         _copy_recorded_tables(root, copy, receipt["output_files"])
-        collected = collect_amr_passes(
-            copy, problem, None, None, mode_count=configured_mode_count(config)
-        )
-        returned = returned_passes(copy / OUTPUT_DIR)
+        # The runner's record holds what it found, so it is compared before anything is set aside.  A plan that changed
+        # while a failed run ran gave it other criteria than the prepared ones.
         check = check_passes(plan, copy)
-        check_recorded_passes(root, receipt, check, copy)
+        failed = receipt.get("status") == "failed"
+        if not failed or inputs_problem(receipt) is None:
+            check_recorded_passes(root, receipt, check, copy)
+        if failed:
+            _leave_out_a_cut_off_solve(copy, progress)
+            check = check_passes(plan, copy)
+        returned = returned_passes(copy / OUTPUT_DIR)
         return RecordedPasses(
-            folders=returned.passes,
+            folders=tuple(
+                replace(found, path=root / found.path.relative_to(copy))
+                for found in returned.passes
+            ),
             ends_with_final_solve=returned.final == "pass",
-            sizes={item.pass_number: item for item in collected.passes},
-            check=check,
+            sizes={
+                found.number: _mesh_size(found.path)
+                for found in returned.passes
+                if found.identity_problem is None
+            },
+            check=check_in(root, check, copy),
         )
+
+
+def _mesh_size(folder: Path) -> MeshSize:
+    record = read_optional_json(folder / NATIVE_METADATA_NAME) or {}
+    problem = record.get("Problem")
+    counts = problem if isinstance(problem, dict) else {}
+    return MeshSize(
+        elements=as_int(counts.get("MeshElements")),
+        degrees_of_freedom=as_int(counts.get("DegreesOfFreedom")),
+    )
+
+
+def inputs_problem(receipt: Mapping[str, Any]) -> str | None:
+    """Why the passes may be of another model than the prepared one; None when no input changed during the run.
+
+    A failed receipt does not show it otherwise, and the folder may have been brought back over the prepared one,
+    whose inputs are as they were.
+    """
+    if "changed_inputs" not in receipt:
+        return (
+            "does not say whether an input changed while the run ran: the run folder was prepared with SCGSim 4.5 "
+            "or earlier, so its passes are not given as results"
+        )
+    changed = receipt["changed_inputs"]
+    if not isinstance(changed, list):
+        return (
+            f"has changed_inputs {changed!r}, which is not the list the recorder writes, so it does not say whether "
+            "an input changed while the run ran"
+        )
+    if changed:
+        return (
+            f"says that these inputs changed while the run ran, so its passes may be of another model: "
+            f"{', '.join(map(str, changed))}"
+        )
+    return None
+
+
+@contextmanager
+def folder_of_the_passes(
+    root: Path, receipt: Mapping[str, Any] | None, progress: PalaceProgress
+) -> Iterator[Path]:
+    """The folder a report of the run folder ``root`` finds the passes in: ``root`` itself, while nothing says how the
+    run ended, and otherwise a copy of what the ``receipt`` records.
+
+    So a pass of an earlier run that is still there, or one that Palace wrote after the receipt, is not among them.  Nor
+    is a solve that the end of a failed run cut off; ``progress`` is as for ``read_recorded_passes``.
+    """
+    if receipt is None or receipt.get("status") not in ("completed", "failed"):
+        yield root
+        return
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+        copy = Path(temporary)
+        _copy_recorded_tables(root, copy, receipt["output_files"])
+        if receipt["status"] == "failed":
+            _leave_out_a_cut_off_solve(copy, progress)
+        yield copy
+
+
+def check_in(root: Path, check: ConvergenceCheck, copy: Path) -> ConvergenceCheck:
+    """The ``check`` made in ``copy`` with the folders of the run folder ``root``, which are there later too."""
+    return replace(
+        check,
+        passes=tuple(
+            replace(item, folder=root / item.folder.relative_to(copy))
+            for item in check.passes
+        ),
+        set_aside=tuple(
+            replace(item, folder=root / item.folder.relative_to(copy))
+            for item in check.set_aside
+        ),
+    )
+
+
+def _leave_out_a_cut_off_solve(copy: Path, progress: PalaceProgress) -> None:
+    """Remove the top level of the temporary ``copy`` of a failed run, unless it is a finished pass.
+
+    Palace writes the tables of a pass there, then its number into ``palace.json``, and then what it took.  Only after
+    that does it say so in the log and move the pass into a folder of its own, or end.  So the solve at the top level
+    is a finished pass when Palace had finished, was moving it, or had said so and not begun to move it.
+    """
+    if (
+        progress.finished
+        or _put_back_a_pass_being_moved(copy)
+        or _is_written_and_not_moved(copy, progress.written_pass)
+    ):
+        return
+    for path in [*(copy / OUTPUT_DIR).glob("*")]:
+        if not path.is_dir():
+            path.unlink()
+
+
+def _is_written_and_not_moved(copy: Path, written_pass: int | None) -> bool:
+    """Whether the top level of ``copy`` has a pass that Palace had written whole and had not begun to move.
+
+    Only the recorded log says so (``written_pass``).  An ``iteration<k>/`` that the receipt does not record can be of an
+    earlier run of the same handoff, whatever is in it.  When the receipt has files in that folder, the next solve is at
+    the top level.
+    """
+    try:
+        number = read_json(copy / NATIVE_METADATA)["Problem"]["Iteration"]
+    except (FileNotFoundError, KeyError, TypeError, ValueError):
+        return False
+    folders = (copy / OUTPUT_DIR).glob(f"{ITERATION_PREFIX}*")
+    return number == written_pass and all(
+        iteration_number(folder.name) != number for folder in folders
+    )
+
+
+def _put_back_a_pass_being_moved(copy: Path) -> bool:
+    """Leave a pass that Palace was moving into its ``iteration<k>/`` at the top level of the temporary ``copy``, whole.
+
+    Palace moves its files one by one, leaves a link to each, and writes to the top level again only after the last.  So
+    while the folder has a part of what is at the top level, and nothing else, the top level still has the whole pass.
+    Returns whether there was such a folder.
+    """
+    results = copy / OUTPUT_DIR
+    whole = _contents(results)
+    for folder in results.glob(f"{ITERATION_PREFIX}*"):
+        if folder.is_dir() and _is_a_part(_contents(folder), whole):
+            for name, content in whole.items():
+                (results / name).unlink()
+                (results / name).write_bytes(content)
+            shutil.rmtree(folder)
+            return True
+    return False
+
+
+def _contents(folder: Path) -> dict[str, bytes]:
+    """What ``palace.json`` and each table in ``folder`` hold, by their names, also through a link."""
+    return {
+        path.name: path.read_bytes()
+        for path in folder.glob("*")
+        if is_read(path.name) and path.is_file()
+    }
+
+
+def _is_a_part(moved: dict[str, bytes], whole: dict[str, bytes]) -> bool:
+    """Whether the files ``moved`` are a part of the ``whole`` pass; of ``palace.json``, which is copied, it can be a half."""
+    return (
+        NATIVE_METADATA_NAME in whole
+        and moved != whole
+        and all(
+            whole.get(name, b"").startswith(content)
+            if name == NATIVE_METADATA_NAME
+            else whole.get(name) == content
+            for name, content in moved.items()
+        )
+    )
+
+
+def is_read(name: str) -> bool:
+    """Whether a pass is read from its file ``name``: ``palace.json`` or a table."""
+    return name == NATIVE_METADATA_NAME or name.endswith(".csv")
 
 
 def _copy_recorded_tables(
@@ -93,9 +276,7 @@ def _copy_recorded_tables(
     )
     for relative, entry in recorded.items():
         name = PurePosixPath(relative).name
-        if not relative.startswith(f"{OUTPUT_DIR}/") or not (
-            name == NATIVE_METADATA_NAME or name.endswith(".csv")
-        ):
+        if not relative.startswith(f"{OUTPUT_DIR}/") or not is_read(name):
             continue
         content = recorded_bytes(root, relative, entry)
         source, target = root / relative, copy / relative
@@ -112,4 +293,12 @@ def _copy_recorded_tables(
             target.write_bytes(content)
 
 
-__all__ = ["RecordedPasses", "read_recorded_passes"]
+__all__ = [
+    "MeshSize",
+    "RecordedPasses",
+    "check_in",
+    "folder_of_the_passes",
+    "inputs_problem",
+    "is_read",
+    "read_recorded_passes",
+]
