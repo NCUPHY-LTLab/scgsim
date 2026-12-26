@@ -53,10 +53,12 @@ def begin_to_move_pass_3(run: SimpleNamespace, table: str) -> None:
 
 
 def run_that_archives_pass_3(
-    tmp_path: Path, *, declare: bool = True
+    tmp_path: Path, *, declare: bool = True, **options
 ) -> SimpleNamespace:
-    """A run whose Palace waits between the solve of pass 3 and moving it into a folder of its own."""
-    run = slurm_run(tmp_path, declare=declare, refine_s=None)
+    """A run whose Palace waits between the solve of pass 3 and moving it into a folder of its own; ``options`` are
+    ``slurm_run``'s.
+    """
+    run = slurm_run(tmp_path, declare=declare, refine_s=None, **options)
     rewrite_json(
         tmp_path / "bin" / "palace.json",
         lambda schedule: schedule["passes"][2].update(archive_s=LONG_S),

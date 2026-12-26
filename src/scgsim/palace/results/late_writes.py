@@ -13,6 +13,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from scgsim.contracts.palace_run_folder import (
+    ADAPTED_MESH_SUFFIXES,
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
     TOLD_TO_END,
@@ -27,8 +28,11 @@ def receipt_of_what_stayed(
 ) -> dict[str, Any] | None:
     """The receipt of the files that are still what it records, also where Palace has moved them since.
 
-    * The top level is left out when one of its files is another one now: the next solve writes there.
-    * A table that Palace had moved from there, and not yet left a link to, is recorded there when the link has come.
+    * The top level is left out when one of its files is another one now: the next solve writes there.  The adapted mesh
+      that Palace saves there is left out alone: Palace writes the next one before that solve.
+    * A file that Palace had moved from there, and not yet left a link to, is recorded there when the link has come.
+    * An adapted mesh that was still there, and not yet in the ``iteration<k>/`` of its pass, is recorded in that folder
+      when it has come.
     * The pass that was there is recorded in its ``iteration<k>/`` too, when every file of it is there now, byte for
       byte.
     * The ``palace.json`` of an ``iteration<k>/`` is left out when the receipt has the first part of it only: Palace
@@ -43,25 +47,27 @@ def receipt_of_what_stayed(
         or not all(_names_a_file(entry) for entry in outputs)
     ):
         return receipt
-    linked = _linked_since(root, outputs)
-    replaced = {entry["path"] for entry in linked}
-    outputs = [*(entry for entry in outputs if entry["path"] not in replaced), *linked]
+    came = [*_linked_since(root, outputs), *_mesh_moved_since(root, outputs)]
+    replaced = {entry["path"] for entry in came}
+    outputs = [*(entry for entry in outputs if entry["path"] not in replaced), *came]
     top_level = [entry for entry in outputs if _folder(entry) == OUTPUT_DIR]
     left_out = [entry for entry in outputs if _was_half_copied(root, entry)]
-    if not all(_is_as_recorded(root, entry) for entry in top_level):
-        left_out.extend(top_level)
+    changed = [entry for entry in top_level if not _is_as_recorded(root, entry)]
+    left_out.extend(
+        changed if all(_is_adapted_mesh(entry) for entry in changed) else top_level
+    )
     kept = [entry for entry in outputs if entry not in left_out]
     moved = _moved_since(root, top_level, {entry["path"] for entry in kept})
-    if not linked and not left_out and not moved:
+    if not came and not left_out and not moved:
         return receipt
     return {**receipt, "output_files": [*kept, *moved]}
 
 
 def _linked_since(root: Path, outputs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The records of the tables of the last ``iteration<k>/`` only, as those of the links to them that are there now.
+    """The records of the files of the last ``iteration<k>/`` only, as those of the links to them that are there now.
 
-    Palace moves a table and leaves a link in its place, and the receipt can be of the moment between the two.  The
-    last folder is the one that Palace moves a pass into.  A table of the next solve can be the same as that of an
+    Palace moves a table or a mesh and leaves a link in its place, and the receipt can be of the moment between the two.
+    The last folder is the one that Palace moves a pass into.  A table of the next solve can be the same as that of an
     earlier pass, and is no such link.
     """
     present = {entry["path"] for entry in outputs if entry.get("present") is True}
@@ -77,6 +83,36 @@ def _linked_since(root: Path, outputs: list[dict[str, Any]]) -> list[dict[str, A
         ):
             linked.append(there)
     return linked
+
+
+def _mesh_moved_since(
+    root: Path, outputs: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The record of the adapted mesh at the top level as that of the ``iteration<k>/`` that Palace has moved it into.
+
+    The ``palace.json`` of a pass says that Palace saved its mesh.  So the receipt that found it in that folder before
+    the mesh was there says that the mesh is missing.
+    """
+    meshes = [entry for entry in outputs if _is_adapted_mesh(entry)]
+    moved: list[dict[str, Any]] = []
+    for mesh in meshes:
+        if _folder(mesh) != OUTPUT_DIR or mesh.get("present") is not True:
+            continue
+        for missing in meshes:
+            there = {**mesh, "path": missing["path"]}
+            if (
+                missing.get("present") is False
+                and _pass_of(missing["path"]) is not None
+                and PurePosixPath(missing["path"]).name
+                == PurePosixPath(mesh["path"]).name
+                and _is_as_recorded(root, there)
+            ):
+                moved.append(there)
+    return moved
+
+
+def _is_adapted_mesh(entry: dict[str, Any]) -> bool:
+    return PurePosixPath(entry["path"]).suffix in ADAPTED_MESH_SUFFIXES
 
 
 def _pass_of(path: str) -> int | None:
@@ -95,7 +131,7 @@ def _moved_since(
     """The records of the ``top_level`` files as those of the ``iteration<k>/`` that Palace has moved the pass into.
 
     That folder has every one of them, its ``palace.json`` too, byte for byte: one table alone can be of another solve,
-    and until the last has moved the top level still has them all, through links.
+    and until the last has moved the top level still has them all, through links.  The adapted mesh can come later.
     """
     present = [entry for entry in top_level if entry.get("present") is True]
     if f"{OUTPUT_DIR}/{NATIVE_METADATA_NAME}" not in {
@@ -106,7 +142,12 @@ def _moved_since(
     for folder in (root / OUTPUT_DIR).glob("*"):
         if iteration_number(folder.name) is None:
             continue
-        there = [_in_folder(entry, folder.name) for entry in present]
+        there = [
+            in_folder
+            for entry in present
+            if not _is_adapted_mesh(in_folder := _in_folder(entry, folder.name))
+            or confined_path(root, in_folder["path"]).exists()
+        ]
         if all(_is_as_recorded(root, entry) for entry in there):
             moved.extend(entry for entry in there if entry["path"] not in recorded)
     return moved
