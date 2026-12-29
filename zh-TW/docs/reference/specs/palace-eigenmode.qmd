@@ -97,7 +97,7 @@ sim.set_convergence(
 
 ## 集總埠 {#lumped-ports}
 
-規劃上的每個集總元件（[`set_lumped_elements`](geometry-plan.qmd#lumped-elements)）成為 Palace 的一個集總埠，依規劃的編號排列：`P1` 是第一個。`LumpedElement` 以 Palace 的 `R`、`L`、`C` 帶著它的 R、L、C，是並聯電路；`LumpedPort` 以 `R` 帶著它的阻抗，作為負載，所以模態的 Q 是有載 Q。沒有任何埠被激發。Palace 把帶電感的埠回報為參與比（`junction`），把帶電阻的埠回報為耦合 Q（`external`）；見[結果包含什麼](#results-and-offline-analysis)。以 `open_circuit=True` 宣告的元件沒有集總埠，也沒有邊界條件：它的薄片留在網格中，編號不會讓給其他元件，也沒有參與比（[開路的元件](geometry-plan.qmd#open-element)）。它的薄片面積不在任何 SA 列中。規劃沒有宣告任何元件的繪製薄片不在模型中。Palace 要求每個埠是矩形，所以 `mesh()` 交給 Palace 畫出薄片的中央矩形，並把兩端剩下的部分併入它們所落在的導體。[集總埠會切成矩形](../supported-geometry.qmd#lumped-port-rectangle)說明切口如何選擇，並以 Xmon 的接面埠為例。薄片必須恰好落在兩個不同 Net 的導體上；否則 `plan.prepare()` 會引發 `ValueError`，指出該元件、其薄片的圖層與位置。沒有 Net 的導體自成一個 Net。
+規劃上每個不是開路的集總元件（[`set_lumped_elements`](geometry-plan.qmd#lumped-elements)）成為 Palace 的一個集總埠，名稱是 `P` 加上它在規劃上的編號。`LumpedElement` 以 Palace 的 `R`、`L`、`C` 帶著它的 R、L、C，是並聯電路；`LumpedPort` 以 `R` 帶著它的阻抗，作為負載，所以模態的 Q 是有載 Q。沒有任何埠被激發。Palace 把帶電感的埠回報為參與比（`junction`），把帶電阻的埠回報為耦合 Q（`external`）；見[結果包含什麼](#results-and-offline-analysis)。以 `open_circuit=True` 宣告的元件沒有集總埠，也沒有邊界條件：它的薄片留在網格中，編號不會讓給其他元件，也沒有參與比（[開路的元件](geometry-plan.qmd#open-element)）。它的薄片面積不在任何 SA 列中。規劃沒有宣告任何元件的繪製薄片不在模型中。Palace 要求每個埠是矩形，所以 `mesh()` 交給 Palace 畫出薄片的中央矩形，並把兩端剩下的部分併入它們所落在的導體。[集總埠會切成矩形](../supported-geometry.qmd#lumped-port-rectangle)說明切口如何選擇，並以 Xmon 的接面埠為例。薄片必須恰好落在兩個不同 Net 的導體上；否則 `plan.prepare()` 會引發 `ValueError`，指出該元件、其薄片的圖層與位置。沒有 Net 的導體自成一個 Net。
 
 ## EPR 要求選取什麼 {#selection-and-physical-meaning}
 

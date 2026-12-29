@@ -1,8 +1,8 @@
 """What a Palace simulation does with the plan's lumped elements, read from the snapshot's records.
 
 The plan declares each element once (``GeometryPlan.set_lumped_elements``); here a Palace problem realizes it.
-Eigenmode writes every element as a not excited Palace ``LumpedPort`` ``P<number>`` with its R, L and C, and an
-excitation port as its impedance, a resistance: a load, so the Eigenmode Q is the loaded Q.  An open element
+Eigenmode writes every element with a value as a not excited Palace ``LumpedPort`` ``P<number>`` with its R, L
+and C, and an excitation port as its impedance, a resistance: a load, so its Q is the loaded Q.  An open element
 keeps its number and its sheet, meshed as any other's, and gets no row, so Palace puts no condition on it.
 Driven writes the same rows, and excites each port by itself, numbered as the port is, so port *i* is row and
 column *i* of the S-matrix; a plan with no port has nothing to drive and is refused, and so is one with an open

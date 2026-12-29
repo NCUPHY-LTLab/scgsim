@@ -132,10 +132,24 @@ def build_driven_config(
     The exterior is Palace's natural boundary, as in Eigenmode: no boundary row is written for it.
 
     Raises:
-        ValueError: a port does not match its SGB group, a port is also a Surface-EPR loss group, the mesh has
-            no PEC surface, a material is invalid, or a required Surface-EPR spec has no face.
+        ValueError: a port is an open element, which Driven does not take, a port does not match its SGB group, a
+            port is also a Surface-EPR loss group, the mesh has no PEC surface, a material is invalid, or a
+            required Surface-EPR spec has no face.
     """
+    _require_no_open_port(ports)
     return _lumped_port_config(common, ports, _driven_block(sweep))
+
+
+def _require_no_open_port(ports: Sequence[LayoutPortBinding]) -> None:
+    """Refuse an open element, which would have no row: the plan's is refused before the mesh, a binding here."""
+    opened = [f"P{port.index} {port.name}" for port in ports if port.is_open]
+    if opened:
+        raise ValueError(
+            Declared("ports", "the call to build_driven_config").refusal(
+                f"has the open elements {opened}: Palace Driven does not take an open element, so give each a "
+                "circuit or leave it out"
+            )
+        )
 
 
 def _lumped_port_config(

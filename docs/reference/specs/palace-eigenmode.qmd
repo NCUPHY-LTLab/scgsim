@@ -142,8 +142,8 @@ same as for Electrostatic.
 ## Lumped ports {#lumped-ports}
 
 Each lumped element of the plan
-([`set_lumped_elements`](geometry-plan.qmd#lumped-elements)) becomes one
-Palace lumped port, numbered as the plan numbers it: `P1` is the first. A
+([`set_lumped_elements`](geometry-plan.qmd#lumped-elements)) that is not open
+becomes one Palace lumped port, named `P` and its number on the plan. A
 `LumpedElement` carries its R, L and C as Palace's `R`, `L` and `C`, a
 parallel circuit; a `LumpedPort` carries its impedance as `R`, a load, so the
 mode's Q is the loaded Q. No port is excited. Palace reports a port with an

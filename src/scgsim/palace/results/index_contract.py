@@ -38,6 +38,7 @@ from scgsim.palace.results.surface_contract import (
     surface_epr_entries,
     validate_surface_epr_config,
 )
+from scgsim.palace.results.tables import lumped_ports
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared, found_text, internal
 
@@ -70,7 +71,7 @@ def require_index_map_schema(index_map: Mapping[str, Any]) -> None:
 
 @dataclass(frozen=True)
 class RouteConsistency:
-    """Recorded route, source metadata, mesh and physical indices from one run."""
+    """Recorded route, source metadata, mesh, physical indices and config from one run."""
 
     route: str
     run_metadata: dict[str, Any]
@@ -79,6 +80,7 @@ class RouteConsistency:
     index_map: dict[str, Any]
     index_counts: dict[str, int]
     problem: str
+    config: dict[str, Any]
 
     def validate(self) -> None:
         """Check mesh/index schema and route agreement before interpreting configured groups."""
@@ -86,7 +88,12 @@ class RouteConsistency:
         require_index_map_schema(self.index_map)
         self._validate_route()
         validate_index_entries(self.index_map)
-        validate_lumped_port_numbers(self.index_map, self.problem, self.mesh_manifest)
+        validate_lumped_port_numbers(
+            self.index_map,
+            self.problem,
+            mesh_manifest=self.mesh_manifest,
+            config=self.config,
+        )
         _validate_index_against_manifest(self.index_map, self.mesh_manifest)
 
         self._validate_problem()
@@ -257,9 +264,10 @@ def _configured_excitations(
     index_counts: dict[str, int],
     problem: str,
 ) -> _Excitations:
-    """Read the problem's excitation rows and check that the index map counts as many.
+    """Read the problem's excitation rows, and check that the index map counts as many Terminal rows.
 
-    Electrostatic excites Terminal rows; Eigenmode and Driven configure LumpedPort rows.
+    Electrostatic excites Terminal rows; Eigenmode and Driven configure LumpedPort rows, whose numbers
+    ``validate_lumped_port_numbers`` compares with the index map's.
     """
     excitation = palace_problem(problem).excitation
     if excitation not in {"Terminal", "LumpedPort"}:
@@ -284,13 +292,6 @@ def _configured_excitations(
         "config.Boundaries.LumpedPort",
         allow_empty=True,
     )
-    if index_counts["lumped_port"] != len(ports):
-        raise ValueError(
-            Declared(
-                "lumped port count mismatch between config and index map",
-                RETURNED_RUN_FOLDER,
-            ).refusal(found_text(index_counts["lumped_port"], len(ports)))
-        )
     return _Excitations([], ports)
 
 
@@ -504,8 +505,8 @@ def _validate_ground_union(
 def validate_index_entries(index_map: dict[str, Any]) -> None:
     """Check unique section-local identities, physical attributes and source-role metadata.
 
-    A section numbers its entries 1..N.  Of the lumped ports only the uniqueness is checked here: which gaps their
-    numbers may have depends on the problem and the mesh (:func:`validate_lumped_port_numbers`).
+    A section numbers its entries 1..N.  The numbers of the lumped ports depend on the other records too, so
+    :func:`validate_lumped_port_numbers` checks them; here each is only positive.
     """
     entries = index_map.get("entries")
     if not isinstance(entries, list) or not entries:
@@ -555,65 +556,98 @@ def validate_index_entries(index_map: dict[str, Any]) -> None:
             )
         indices[section].append(index)
         _validate_entry_fields(entry, section, names)
-    ports = indices.pop(LUMPED_PORT_SECTION)
-    if len(set(ports)) != len(ports):
-        raise ValueError(
-            Declared(
-                f"index map {LUMPED_PORT_SECTION} entries must have a number each",
-                RETURNED_RUN_FOLDER,
-            ).refusal(found_text(sorted(ports)))
-        )
+    del indices[LUMPED_PORT_SECTION]
     for section, values in indices.items():
-        if values and sorted(values) != list(range(1, len(values) + 1)):
-            raise ValueError(
-                Declared(
-                    f"index map {section} entries must be numbered 1..N",
-                    RETURNED_RUN_FOLDER,
-                ).refusal(found_text(sorted(values)))
-            )
+        _require_one_to_n(sorted(values), f"index map {section} entries")
     surface_epr_entries(index_map)
 
 
 def validate_lumped_port_numbers(
     index_map: Mapping[str, Any],
     problem: str,
+    *,
     mesh_manifest: Mapping[str, Any] | None,
-    config: Mapping[str, Any] | None = None,
+    config: Mapping[str, Any] | None,
 ) -> None:
-    """Check that the lumped-port entries are numbered 1..N, but for the open elements of an Eigenmode run.
+    """Check the numbers of the lumped-port entries: the one rule for every reader of a run folder or a package.
 
-    An open element keeps its number and its sheet in the mesh, and has no entry and no ``LumpedPort`` row.  So a
-    number may be missing only from an Eigenmode run, and only when ``mesh_manifest`` has the port sheet of that
-    number and ``config``, where it is given, has no row of it: a row without an entry is a lost entry.
+    An open element of an Eigenmode run keeps its number and its port sheet in the mesh, and has no entry and no
+    ``LumpedPort`` row.  So each number is of one entry, and
+
+    - where ``config`` is given, its rows have the same numbers: a row without an entry is a lost entry;
+    - a problem other than Eigenmode numbers its entries 1..N;
+    - an Eigenmode run numbers its port sheets 1..N, and each entry has the number of one.  The other sheets are
+      open elements.  ``mesh_manifest`` states the sheets: without one, as in a partly returned folder, nothing
+      says why a number is missing, and a gap is not refused.
+
+    Only entries, rows and sheets are counted: a record may state any number.
     """
-    numbers = {
+    numbers = sorted(
         entry["index"]
         for entry in index_map["entries"]
         if entry["section"] == LUMPED_PORT_SECTION
-    }
-    missing = set(range(1, max(numbers, default=0) + 1)) - numbers
-    if not missing:
-        return
-    if problem != EIGENMODE.name:
+    )
+    if len(set(numbers)) != len(numbers):
         raise ValueError(
             Declared(
-                f"index map {LUMPED_PORT_SECTION} entries must be numbered 1..N",
+                f"index map {LUMPED_PORT_SECTION} entries must have a number each",
                 RETURNED_RUN_FOLDER,
-            ).refusal(found_text(sorted(numbers)))
+            ).refusal(found_text(numbers))
         )
-    sheets = {
-        record.get("port_index") for record in (mesh_manifest or {}).get("groups", ())
-    }
-    boundaries = optional_dict((config or {}).get("Boundaries")) or {}
-    configured = {row["Index"] for row in boundaries.get("LumpedPort", ())}
-    lost = sorted((missing - sheets) | (missing & configured))
-    if lost:
+    if config is not None:
+        _require_numbers_of_rows(numbers, config)
+    if problem != EIGENMODE.name:
+        _require_one_to_n(numbers, f"index map {LUMPED_PORT_SECTION} entries")
+    elif mesh_manifest is not None:
+        _require_numbers_of_sheets(numbers, mesh_manifest)
+
+
+def _require_numbers_of_rows(numbers: list[int], config: Mapping[str, Any]) -> None:
+    """The ``LumpedPort`` rows of ``config`` have the ``numbers`` of the entries."""
+    rows = sorted(
+        expect_scalar(row, "Index", int, fallback=0) for row in lumped_ports(config)
+    )
+    if rows != numbers:
         raise ValueError(
             Declared(
                 f"index map {LUMPED_PORT_SECTION} entries", RETURNED_RUN_FOLDER
             ).refusal(
-                f"lack the numbers {lost}, which are not open elements: an open element has its port sheet in the "
-                f"mesh manifest and no LumpedPort row in {CONFIG}"
+                f"must have the numbers of the LumpedPort rows in {CONFIG}: "
+                + found_text(numbers, rows)
+            )
+        )
+
+
+def _require_numbers_of_sheets(
+    numbers: list[int], mesh_manifest: Mapping[str, Any]
+) -> None:
+    """The port sheets of ``mesh_manifest`` are numbered 1..N, and each of ``numbers`` is one of theirs.
+
+    A port sheet is a surface among the ``port_surfaces``: no other group shows that an element is in the mesh.
+    """
+    sheets = sorted(
+        expect_scalar(group, "port_index", int, fallback=0)
+        for group in expect_list(mesh_manifest.get("groups"), "mesh manifest groups")
+        if group.get("section") == "port_surfaces" and group.get("dimension") == 2
+    )
+    _require_one_to_n(sheets, "port sheets of the mesh manifest")
+    without = sorted(set(numbers) - set(sheets))
+    if without:
+        raise ValueError(
+            Declared(
+                f"index map {LUMPED_PORT_SECTION} entries", RETURNED_RUN_FOLDER
+            ).refusal(
+                f"have the numbers {without}, and the mesh manifest has no port sheet of these"
+            )
+        )
+
+
+def _require_one_to_n(numbers: list[int], what: str) -> None:
+    """The sorted ``numbers`` are 1..N for the N there are."""
+    if numbers != list(range(1, len(numbers) + 1)):
+        raise ValueError(
+            Declared(f"{what} must be numbered 1..N", RETURNED_RUN_FOLDER).refusal(
+                found_text(numbers)
             )
         )
 

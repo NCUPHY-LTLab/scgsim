@@ -188,6 +188,7 @@ class Run:
             "index_map": self.index,
             "index_counts": count_index_entries(self.index),
             "problem": self.problem,
+            "config": self.config,
         }
         return RouteConsistency(**{**fields, **overrides})
 
