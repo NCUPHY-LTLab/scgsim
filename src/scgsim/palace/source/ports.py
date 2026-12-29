@@ -45,7 +45,8 @@ class LayoutPortBinding:
     """One requested port bound to an authored sheet of the plan; the n-th port requested is Palace ``P<n>``.
 
     ``circuit`` holds the port's Palace ``LumpedPort`` circuit keys with their SI values, such as
-    ``{"L": 1e-8}`` (henry) for an Eigenmode port; the port's ``LumpedPort`` row carries them unchanged.
+    ``{"L": 1e-8}`` (henry) for an Eigenmode port; the port's ``LumpedPort`` row carries them unchanged.  An open
+    element has none and gets no row, and its number stays its own.
     ``direction`` is the authored sheet's direction, from the conductor at its start to the one it points to.
     An ``excited`` port is a Driven excitation of its own, numbered as the port is.  ``reverses_direction``
     says that the row's ``Direction`` is ``direction`` reversed: a Driven port's ``Direction`` points from its
@@ -60,6 +61,11 @@ class LayoutPortBinding:
     circuit: Mapping[str, float]
     excited: bool = False
     reverses_direction: bool = False
+
+    @property
+    def is_open(self) -> bool:
+        """Whether the sheet is an open element's: in the mesh, with no ``LumpedPort`` row."""
+        return not self.circuit
 
 
 def with_rectangular_ports(

@@ -682,7 +682,7 @@ any other unit, with the same F, and flagged for a later look. A unit's
 |---|---|
 | `narrowest_w_um`, `narrowest_g_um` | The narrowest width **w** of the unit's conductors and the narrowest gap **g** from them to another conductor, in µm. `None` when not known, and for g also when no other conductor lies across a gap from them. |
 | `narrowest_w_or_g` | `outside the paper's validated range: ...` when w or g is below 10 µm, `within the paper's validated range: ...` when both are at least 10 µm, `not evaluated: <why>` otherwise. Wang et al. drew their sections with pads and gaps of at least 10 µm. |
-| `junction_lead` | `junction lead: ...` when a junction's sheet lands on one of the unit's conductors, `no junction lead: ...` when none does, `not evaluated: <why>` otherwise. No lead factor (F′ of Smirnov et al.) is applied. |
+| `junction_lead` | `junction lead: ...` when a junction's sheet lands on one of the unit's conductors, `no junction lead: ...` when none does (a junction is an element declared with an inductance, so an open one is not counted), `not evaluated: <why>` otherwise. No lead factor (F′ of Smirnov et al.) is applied. |
 
 **A unit's conductors.** An MA or MS unit lies on its conductor. An SA unit,
 the bare substrate, takes the conductors whose edges its bands are measured

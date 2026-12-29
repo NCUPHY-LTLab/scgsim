@@ -92,7 +92,8 @@ AEDT 會建立模型與各項指定、讀回、儲存專案後關閉；不產生
 | 規劃上 | HFSS Eigenmode | HFSS Driven Terminal |
 |---|---|---|
 | 有電感、沒有電阻的 `LumpedElement` | 接面：其 L 與 C 的 Lumped RLC（未給 C 時 C = 0），帶接面參與比；它的 EPR id 是埠片的名稱 | 拒絕，並指出該元件 |
-| 其他 `LumpedElement` | 其 R、L、C 的並聯 Lumped RLC，是線性電路元件，沒有接面參與比 | 拒絕，並指出該元件 |
+| 其他有值的 `LumpedElement` | 其 R、L、C 的並聯 Lumped RLC，是線性電路元件，沒有接面參與比 | 拒絕，並指出該元件 |
+| `open_circuit=True` 的 `LumpedElement` | 拒絕，並指出該元件 | 拒絕，並指出該元件 |
 | `LumpedPort` | 其阻抗的並聯 Lumped RLC，作為負載 | 一個集總 Terminal 埠，依規劃的順序 |
 
 每張埠片都會像 Palace 一樣，切成它兩個導體之間的矩形（[接面如何切分](#aedt-automatic-junction-partition)）。規劃沒有宣告任何元件的埠片不在模型中。

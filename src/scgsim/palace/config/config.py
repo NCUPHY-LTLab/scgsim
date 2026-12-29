@@ -150,7 +150,7 @@ def _lumped_port_config(
     energy = _domain_energy_rows(domain_volumes, common.materials)
     epr = _surface_epr_rows(common)
     ports_rows = _lumped_ports(groups, ports)
-    _refuse_ports_on_loss_groups(ports_rows.rows, epr.rows)
+    _refuse_port_sheets_as_loss_groups(groups, epr.rows)
     boundaries: dict[str, Any] = {
         "PEC": {"Attributes": _pec_attributes(groups, common.problem)}
     }
@@ -306,15 +306,17 @@ def _pec_attributes(groups: Groups, problem: str) -> list[int]:
     return attributes
 
 
-def _refuse_ports_on_loss_groups(
-    port_rows: Sequence[Mapping[str, Any]], epr_rows: Sequence[Mapping[str, Any]]
+def _refuse_port_sheets_as_loss_groups(
+    groups: Groups, epr_rows: Sequence[Mapping[str, Any]]
 ) -> None:
-    """Refuse a lumped port whose attributes are also a Surface-EPR ``Dielectric`` row's."""
+    """Refuse a lumped element's sheet, an open one's too, whose attributes are also a ``Dielectric`` row's."""
     epr_attributes = {
         int(value) for row in epr_rows for value in row.get("Attributes", ())
     }
     port_attributes = {
-        int(value) for row in port_rows for value in row.get("Attributes", ())
+        int(value)
+        for group in groups.get("port_surfaces", {}).values()
+        for value in group["attributes"]
     }
     if epr_attributes.intersection(port_attributes):
         raise ValueError(
@@ -382,7 +384,7 @@ def _material_resolution(
 def _lumped_ports(groups: Groups, ports: Sequence[LayoutPortBinding]) -> LumpedPortRows:
     """The ``LumpedPort`` rows, port information and index entries of ``ports``, each bound to its SGB group ``P<index>``.
 
-    A row's circuit keys are the port's ``circuit``, written unchanged.  An excited port is the excitation of
+    An open element has its SGB group checked and gets no row.  A row's circuit keys are the port's ``circuit``, written unchanged.  An excited port is the excitation of
     its own ``Index``: Palace requires the two to be equal when every excitation is one port, and writes the
     S-matrix only then.  Its ``Direction`` is the one the port states (``LayoutPortBinding.reverses_direction``).
     """
@@ -391,6 +393,8 @@ def _lumped_ports(groups: Groups, ports: Sequence[LayoutPortBinding]) -> LumpedP
     entries: list[PortEntry] = []
     for port in ports:
         bound = _bound_port_group(groups, port)
+        if port.is_open:
+            continue
         # 0.0 - value rather than -value, so a zero component is written 0.0, not -0.0.
         direction = (
             [0.0 - value for value in bound.direction]

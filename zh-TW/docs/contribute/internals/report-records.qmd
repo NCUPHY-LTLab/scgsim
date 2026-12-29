@@ -82,7 +82,7 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 | 收斂計畫裡的值 | `config.json` | `palace/config/convergence_plan.py` 的 `require_plan_of_config` |
 | 網格 manifest 的 `meshing.statistics` | `palace.msh` | `mesh_statistics.py` |
 
-呼叫端的設定沒有自己的檔案：`config_records.py` 從唯一寫明它的地方取出每個值，例如從 index map 取得 terminal 的名稱，從 `config.json` 取得集總元件的電路，再交給 `write_config()` 所呼叫的同一組產生函式。這樣一來，寫在兩個地方的值，或由模型決定的值，都會被比較；只寫在一個地方的值，則必然等於它自己。只有各問題自己的求解器區塊是照原樣採用，因為產生函式直接從設定抄寫它：這一塊由 `config_settings.py` 檢查。
+呼叫端的設定沒有自己的檔案：`config_records.py` 從唯一寫明它的地方取出每個值，例如從 index map 取得 terminal 的名稱，從 `config.json` 取得集總元件的電路（沒有 `LumpedPort` 列的埠薄片屬於開路的元件），再交給 `write_config()` 所呼叫的同一組產生函式。這樣一來，寫在兩個地方的值，或由模型決定的值，都會被比較；只寫在一個地方的值，則必然等於它自己。只有各問題自己的求解器區塊是照原樣採用，因為產生函式直接從設定抄寫它：這一塊由 `config_settings.py` 檢查。
 
 因此，新增欄位時不必修改檢查，它就會被比較；產生函式若新增引數，就要多從套件取出一個值。但是，以後的 SCGSim 若為相同的輸入寫出不同的值，就會拒絕較早版本寫出的套件，所以這種變更需要新的套件版本。
 

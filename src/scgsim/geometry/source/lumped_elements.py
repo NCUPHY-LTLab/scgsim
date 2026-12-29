@@ -2,7 +2,8 @@
 
 A lumped element is a fact of the device, the same for every solver: the authored port sheet it sits on, the
 two conductors that sheet lands on, and its circuit.  ``LumpedElement`` is a resistance, an inductance and a
-capacitance in parallel, any of them absent (a junction as its inductance included); ``LumpedPort`` is an
+capacitance in parallel, any of them absent (a junction as its inductance included), or an open circuit, whose
+sheet stays in the model without any condition; ``LumpedPort`` is an
 excitation port, with the Net of its reference conductor and its reference impedance.
 ``GeometryPlan.set_lumped_elements`` takes them (``checked_lumped_elements``); ``prepare()`` resolves each one on
 the port sheets the source stage found (``resolved_lumped_elements``), refusing what cannot be one with the
@@ -53,18 +54,29 @@ class LumpedElement:
     parallel circuit is the one Palace's ``LumpedPort`` and HFSS's parallel Lumped RLC both are.  A junction is
     an element with an inductance and optionally a capacitance.
 
+    ``open_circuit=True`` takes the place of the values: the sheet is cut into the model as for an element with
+    values, and the solver gives it no condition, so both have one mesh.  It is always stated, never the meaning
+    of an element without a value.
+
     Raises:
-        ValueError: ``sheet`` is empty, a given value is not a finite number above zero, or none is given.
+        TypeError: a given value is not a number, or ``open_circuit`` is not a bool.
+        ValueError: ``sheet`` is empty, a given value is not a finite number above zero, none is given without
+            ``open_circuit=True``, or one is given with it.
     """
 
     sheet: str
     resistance_ohm: float | None = None
     inductance_h: float | None = None
     capacitance_f: float | None = None
+    open_circuit: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "sheet", _sheet_name(self.sheet, "LumpedElement"))
-        given = False
+        where = _declared(f"LumpedElement({self.sheet!r})")
+        if not isinstance(self.open_circuit, bool):
+            raise TypeError(
+                where.expected("open_circuit", "True or False", self.open_circuit)
+            )
         for field in _CIRCUIT_UNITS:
             value = getattr(self, field)
             if value is None:
@@ -72,17 +84,24 @@ class LumpedElement:
             object.__setattr__(
                 self, field, _positive(value, field, f"LumpedElement({self.sheet!r})")
             )
-            given = True
-        if not given:
+        if self.open_circuit and self.circuit:
             raise ValueError(
-                _declared(f"LumpedElement({self.sheet!r})").refusal(
-                    "give at least one of resistance_ohm, inductance_h and capacitance_f"
+                where.refusal(
+                    f"open_circuit=True and {_values_text(self.circuit)} exclude each other; give the "
+                    "values, or open_circuit=True alone"
+                )
+            )
+        if not self.open_circuit and not self.circuit:
+            raise ValueError(
+                where.refusal(
+                    "give at least one of resistance_ohm, inductance_h and capacitance_f, or open_circuit=True "
+                    "to keep its sheet in the model as an open circuit"
                 )
             )
 
     @property
     def circuit(self) -> dict[str, float]:
-        """The given components by field name, in the order R, L, C."""
+        """The given components by field name, in the order R, L, C; none for an open circuit."""
         return {
             field: value
             for field in _CIRCUIT_UNITS
@@ -90,11 +109,10 @@ class LumpedElement:
         }
 
     def values_text(self) -> str:
-        """The given components as a refusal or a report prints them (``L 1e-08 H``)."""
-        return ", ".join(
-            f"{_CIRCUIT_UNITS[field][0]} {value!r} {_CIRCUIT_UNITS[field][1]}"
-            for field, value in self.circuit.items()
-        )
+        """The given components as a refusal or a report prints them (``L 1e-08 H``), or ``open circuit``."""
+        if self.open_circuit:
+            return "open circuit"
+        return _values_text(self.circuit)
 
 
 @dataclass(frozen=True)
@@ -178,6 +196,14 @@ class LumpedElementRecord:
         )
 
     @property
+    def is_open(self) -> bool:
+        """Whether the element is an open circuit: its sheet is in the model, and no solver condition is on it."""
+        return (
+            isinstance(self.declaration, LumpedElement)
+            and self.declaration.open_circuit
+        )
+
+    @property
     def reference(self) -> JunctionTerminalBinding:
         """A port's reference conductor, the one in its ``reference_net``."""
         port = self._port()
@@ -220,6 +246,8 @@ class LumpedElementRecord:
             }
         else:
             payload |= self.declaration.circuit
+            if self.is_open:
+                payload["open_circuit"] = True
         return payload
 
     def _port(self) -> LumpedPort:
@@ -396,6 +424,14 @@ def _box(region: PortSheetRegionRecord) -> tuple[float, float, float, float]:
     return (min(xs), min(ys), max(xs), max(ys))
 
 
+def _values_text(circuit: Mapping[str, float]) -> str:
+    """The components of ``circuit`` with their symbols and units."""
+    return ", ".join(
+        f"{_CIRCUIT_UNITS[field][0]} {value!r} {_CIRCUIT_UNITS[field][1]}"
+        for field, value in circuit.items()
+    )
+
+
 def _sheet_name(value: object, record: str) -> str:
     if not isinstance(value, str) or not value:
         raise ValueError(
@@ -419,6 +455,27 @@ def _positive(value: object, field: str, record: str) -> float:
 
 def _declared(record: str) -> Declared:
     return Declared(record, "the record given to GeometryPlan.set_lumped_elements")
+
+
+def require_no_open_element(
+    records: Sequence[LumpedElementRecord], calculation: str
+) -> None:
+    """Refuse an open element for a ``calculation`` that has no form for one.
+
+    Raises:
+        ValueError: one of ``records`` is an open circuit; the refusal names it.
+    """
+    for record in records:
+        if record.is_open:
+            raise ValueError(
+                Declared(
+                    f"{record.describe()}, its sheet {record.place()}",
+                    _SET_LUMPED_ELEMENTS,
+                ).refusal(
+                    f"{calculation} does not take an open element: give it a resistance, an inductance or a "
+                    "capacitance, or leave it out of the plan of this calculation"
+                )
+            )
 
 
 def with_lumped_sheets(
@@ -450,6 +507,7 @@ __all__ = [
     "LumpedElementRecord",
     "LumpedPort",
     "checked_lumped_elements",
+    "require_no_open_element",
     "resolved_lumped_elements",
     "with_lumped_sheets",
 ]

@@ -40,9 +40,9 @@ config_path = sim.write_config()
 
 ### 重用已返回的網格 {#reuse-mesh}
 
-`reuse_mesh(source, *, pass_number)` 取代 `mesh()`。`source` 是一個已完成的 Eigenmode 執行經 `resolve_palace_result(...)` 讀回的結果；綁定的計畫與那次執行的計畫相比，只能改集總元件的 R、L、C。不建幾何、不產生網格：輸出資料夾會得到已返回執行的 `geometry/` 與 `mesh/` 紀錄、它的網格清單與路線來源紀錄，以及該輪的網格。第 1 輪是已返回執行自己的網格輸入 `palace.msh`；之後的輪次是 Palace 在求解前存下的加密網格 `palace.meshgz`（Palace 未以 zlib 建置時為 `palace.mesh`）。已用 Palace 0.18.1 檢查。
+`reuse_mesh(source, *, pass_number)` 取代 `mesh()`。`source` 是一個已完成的 Eigenmode 執行經 `resolve_palace_result(...)` 讀回的結果；綁定的計畫與那次執行的計畫相比，只能改集總元件的 R、L、C；把元件改成開路（`open_circuit=True`）或讓開路的元件有值，都屬於這種改變。不建幾何、不產生網格：輸出資料夾會得到已返回執行的 `geometry/` 與 `mesh/` 紀錄、它的網格清單與路線來源紀錄，以及該輪的網格。第 1 輪是已返回執行自己的網格輸入 `palace.msh`；之後的輪次是 Palace 在求解前存下的加密網格 `palace.meshgz`（Palace 未以 zlib 建置時為 `palace.mesh`）。已用 Palace 0.18.1 檢查。
 
-`metadata/reused_mesh.json` 記下網格的來源：已返回執行的 handoff id、輪次、網格的路徑與 SHA-256、它的元素數、寫出它的 Palace 版次與發行版，以及每個改變的集總 R、L、C 及其前後的值。handoff 會把它與其他輸入一起封存，結果中則是 `result.provenance.reused_mesh`。新的執行回報自己的狀態、收斂與成本。加密網格的 `mesh_summary()` 為 `not_recorded`，因為網格清單描述的是它加密之前的網格。
+`metadata/reused_mesh.json` 記下網格的來源：已返回執行的 handoff id、輪次、網格的路徑與 SHA-256、它的元素數、寫出它的 Palace 版次與發行版，以及每個改變的集總 R、L、C 及其前後的值（沒有值時為 `null`，例如開路的元件）。handoff 會把它與其他輸入一起封存，結果中則是 `result.provenance.reused_mesh`。新的執行回報自己的狀態、收斂與成本。加密網格的 `mesh_summary()` 為 `not_recorded`，因為網格清單描述的是它加密之前的網格。
 
 | 檢查 | 拒絕的情況 |
 |---|---|
@@ -93,7 +93,7 @@ sim.set_convergence(
 
 ## 集總埠 {#lumped-ports}
 
-規劃上的每個集總元件（[`set_lumped_elements`](geometry-plan.qmd#lumped-elements)）成為 Palace 的一個集總埠，依規劃的編號排列：`P1` 是第一個。`LumpedElement` 以 Palace 的 `R`、`L`、`C` 帶著它的 R、L、C，是並聯電路；`LumpedPort` 以 `R` 帶著它的阻抗，作為負載，所以模態的 Q 是有載 Q。沒有任何埠被激發。Palace 把帶電感的埠回報為參與比（`junction`），把帶電阻的埠回報為耦合 Q（`external`）；見[結果包含什麼](#results-and-offline-analysis)。規劃沒有宣告任何元件的繪製薄片不在模型中。Palace 要求每個埠是矩形，所以 `mesh()` 交給 Palace 畫出薄片的中央矩形，並把兩端剩下的部分併入它們所落在的導體。[集總埠會切成矩形](../supported-geometry.qmd#lumped-port-rectangle)說明切口如何選擇，並以 Xmon 的接面埠為例。薄片必須恰好落在兩個不同 Net 的導體上；否則 `plan.prepare()` 會引發 `ValueError`，指出該元件、其薄片的圖層與位置。沒有 Net 的導體自成一個 Net。
+規劃上的每個集總元件（[`set_lumped_elements`](geometry-plan.qmd#lumped-elements)）成為 Palace 的一個集總埠，依規劃的編號排列：`P1` 是第一個。`LumpedElement` 以 Palace 的 `R`、`L`、`C` 帶著它的 R、L、C，是並聯電路；`LumpedPort` 以 `R` 帶著它的阻抗，作為負載，所以模態的 Q 是有載 Q。沒有任何埠被激發。Palace 把帶電感的埠回報為參與比（`junction`），把帶電阻的埠回報為耦合 Q（`external`）；見[結果包含什麼](#results-and-offline-analysis)。以 `open_circuit=True` 宣告的元件沒有集總埠，也沒有邊界條件：它的薄片留在網格中，編號不會讓給其他元件，也沒有參與比（[開路的元件](geometry-plan.qmd#open-element)）。它的薄片面積不在任何 SA 列中。規劃沒有宣告任何元件的繪製薄片不在模型中。Palace 要求每個埠是矩形，所以 `mesh()` 交給 Palace 畫出薄片的中央矩形，並把兩端剩下的部分併入它們所落在的導體。[集總埠會切成矩形](../supported-geometry.qmd#lumped-port-rectangle)說明切口如何選擇，並以 Xmon 的接面埠為例。薄片必須恰好落在兩個不同 Net 的導體上；否則 `plan.prepare()` 會引發 `ValueError`，指出該元件、其薄片的圖層與位置。沒有 Net 的導體自成一個 Net。
 
 ## EPR 要求選取什麼 {#selection-and-physical-meaning}
 
@@ -103,7 +103,7 @@ sim.set_convergence(
 |---|---|---|
 | `surface_interfaces` | 表面薄膜 | `"MA"`（金屬-空氣）、`"MS"`（金屬-基板）、`"SA"`（基板-空氣） |
 | `bulk_domain_ids` | 體積區域 | `Domains.Postprocessing.Energy` 中的 SGB 體積名稱 |
-| `port_names` | 埠：電感埠的參與比、電阻埠的耦合 Q | 規劃上集總元件的名稱，即其薄片的名稱 |
+| `port_names` | 埠：電感埠的參與比、電阻埠的耦合 Q | 規劃上集總元件的名稱，即其薄片的名稱；開路的元件沒有可回報的值，會被拒絕 |
 
 `None` 選取全部，`()` 不選任何項目，未知的名稱會在寫出設定或讀取結果時被拒絕。例如 `set_epr_request(surface_interfaces=["MA"], port_names=())` 回報金屬-空氣參與比，不回報任何埠。少選不會把區域或埠從模型中移除，也不改變正規化。
 

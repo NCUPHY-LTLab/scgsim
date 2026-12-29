@@ -26,8 +26,8 @@ from palace_input_package_support import (
     repacked,
     simulation,
 )
+from palace_reuse_mesh_support import returned_run, reused_package
 from test_palace_input_package_settings import accepts, at, every_setting
-from test_palace_reuse_mesh import returned_run, reused_package
 
 from scgsim.contracts.palace_run_folder import (
     CONVERGENCE_PLAN,

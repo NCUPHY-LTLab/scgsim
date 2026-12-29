@@ -56,8 +56,11 @@ NO_VERTICES: Vertices = {}
 
 
 def vertices_of(run_dir: Path) -> Vertices:
-    """The vertices of each surface in the geometry sidecar of the Route B run folder ``run_dir``."""
-    sidecar = read_json(run_dir / geometry_sidecar("B"))
+    """The vertices of each surface in the geometry sidecar of the run folder ``run_dir``, of either route."""
+    (path,) = (
+        path for route in "AB" if (path := run_dir / geometry_sidecar(route)).is_file()
+    )
+    sidecar = read_json(path)
     of_surface: dict[str, dict[str, Place]] = {}
     for face in sidecar["face"].values():
         for edge in (edge for loop in face["loops"] for edge in loop["edges"]):

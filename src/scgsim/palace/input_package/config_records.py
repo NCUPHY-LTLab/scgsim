@@ -63,6 +63,9 @@ _VACUUM = {"material_id": VACUUM_MATERIAL_ID, "kind": VACUUM_MATERIAL["kind"]}
 _SPEC_FIELDS_OF_THE_ROWS = ("film_thickness_m", "model_l0_m", "schema_version")
 """What the index map adds to a Surface-EPR spec; it states the thickness in both units."""
 
+_OPEN_ELEMENT: Mapping[str, Any] = {"Excitation": False}
+"""What stands for the config row an open element does not have: no circuit value and no excitation."""
+
 _ANY_SWEEP = DrivenSweep([Points([1e9])])
 
 Records = Mapping[str, dict[str, Any]]
@@ -177,18 +180,26 @@ def _ports(
 ) -> list[LayoutPortBinding]:
     """The ports of the port ``sheets`` in the mesh, each with the circuit and the excitation its config row has.
 
+    A sheet without a row is an open element's, which only Eigenmode takes: it is in the mesh, and nothing is on it.
     Only an excited port may point against its sheet: from its signal conductor to its reference, which no other
     record states.
     """
     rows = config["Boundaries"].get("LumpedPort", [])  # A model may have none.
+    row_of = {row["Index"]: row for row in rows}
     drawn = sorted(sheets.values(), key=lambda sheet: sheet["port_index"])
     require_equal(
         "the Index of each LumpedPort",
         [row["Index"] for row in rows],
-        [sheet["port_index"] for sheet in drawn],
+        [
+            sheet["port_index"]
+            for sheet in drawn
+            if config["Problem"]["Type"] != EIGENMODE.name
+            or sheet["port_index"] in row_of
+        ],
     )
     ports = []
-    for row, sheet in zip(rows, drawn, strict=True):
+    for sheet in drawn:
+        row = row_of.get(sheet["port_index"], _OPEN_ELEMENT)
         x, y, z = (float(value) for value in sheet["direction"])
         excited = row["Excitation"] is not False
         ports.append(

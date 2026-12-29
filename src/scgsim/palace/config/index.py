@@ -12,7 +12,7 @@ refuses one that selects something the entries of the config being written do no
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, Generic, TypeVar
 
@@ -313,15 +313,28 @@ def _listed(values: tuple[str, ...] | None) -> list[str] | None:
 
 
 def check_epr_request(
-    request: EprRequest | None, entries: Sequence[IndexEntry]
+    request: EprRequest | None,
+    entries: Sequence[IndexEntry],
+    open_elements: Collection[str] = (),
 ) -> None:
     """Refuse an EPR request that selects a binding the entries of the config being written do not list.
+
+    ``open_elements`` are the names of the plan's open elements, which have no entry.
 
     Raises:
         ValueError: a selected interface, bulk domain or port has no entry.
     """
     if request is None:
         return
+    chosen_open = sorted(set(request.port_names or ()) & set(open_elements))
+    if chosen_open:
+        raise ValueError(
+            Declared("EPR request", _WHERE_EPR_REQUEST).refusal(
+                f"selects the port_names {chosen_open}, which the plan declares as open circuits: an open element "
+                "has no participation and no coupling loss; leave it out of port_names, or give it a value in "
+                "GeometryPlan.set_lumped_elements"
+            )
+        )
     offered = {
         "surface_interfaces": (
             request.surface_interfaces,

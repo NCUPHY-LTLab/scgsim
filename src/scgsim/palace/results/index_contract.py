@@ -500,7 +500,11 @@ def _validate_ground_union(
 
 
 def validate_index_entries(index_map: dict[str, Any]) -> None:
-    """Check unique section-local identities, physical attributes and source-role metadata."""
+    """Check unique section-local identities, physical attributes and source-role metadata.
+
+    A section numbers its entries 1..N, but for the lumped ports: an open element of the plan keeps its number and has
+    no entry, so theirs can have gaps.
+    """
     entries = index_map.get("entries")
     if not isinstance(entries, list) or not entries:
         raise ValueError(
@@ -549,6 +553,14 @@ def validate_index_entries(index_map: dict[str, Any]) -> None:
             )
         indices[section].append(index)
         _validate_entry_fields(entry, section, names)
+    ports = indices.pop(LUMPED_PORT_SECTION)
+    if len(set(ports)) != len(ports):
+        raise ValueError(
+            Declared(
+                f"index map {LUMPED_PORT_SECTION} entries must have a number each",
+                RETURNED_RUN_FOLDER,
+            ).refusal(found_text(sorted(ports)))
+        )
     for section, values in indices.items():
         if values and sorted(values) != list(range(1, len(values) + 1)):
             raise ValueError(

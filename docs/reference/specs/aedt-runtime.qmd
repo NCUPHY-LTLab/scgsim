@@ -147,7 +147,8 @@ on the sheet it names. HFSS makes of each one:
 | On the plan | HFSS Eigenmode | HFSS Driven Terminal |
 |---|---|---|
 | `LumpedElement` with an inductance and no resistance | a junction: a Lumped RLC of its L and C (C = 0 when none is given), with junction participation; its EPR id is its sheet's name | refused, naming the element |
-| any other `LumpedElement` | a parallel Lumped RLC of its R, L and C, a linear circuit element with no junction participation | refused, naming the element |
+| any other `LumpedElement` with a value | a parallel Lumped RLC of its R, L and C, a linear circuit element with no junction participation | refused, naming the element |
+| `LumpedElement` with `open_circuit=True` | refused, naming the element | refused, naming the element |
 | `LumpedPort` | a parallel Lumped RLC of its impedance, a load | a lumped Terminal port, in the plan's order |
 
 Each sheet is cut to the rectangle between its two conductors, as Palace cuts

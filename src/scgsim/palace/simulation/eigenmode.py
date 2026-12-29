@@ -43,7 +43,8 @@ from .reuse import reused_pass_mesh
 class EigenmodeSim(PalaceSimulation):
     """Prepare an SGB-authored Eigenmode mesh, config, and manual handoff.
 
-    The lumped elements are the plan's: each is a Palace ``LumpedPort``, an excitation port as its impedance
+    The lumped elements are the plan's: each is a Palace ``LumpedPort``, an excitation port as its impedance and an
+    open element as its sheet in the mesh with no ``LumpedPort``
     (``scgsim.palace.source.lumped_elements``).  The calls run in this order; each later call needs the earlier
     ones::
 
@@ -80,7 +81,7 @@ class EigenmodeSim(PalaceSimulation):
     ) -> None:
         """Select reported EPR quantities without changing the physical solve; stored as an ``EprRequest``.
 
-        ``write_config()`` refuses a selection that names a binding the config does not have.
+        ``write_config()`` refuses a selection that names a binding the config does not have, such as an open element.
 
         Raises:
             TypeError: a selection is not a sequence of IDs.
@@ -186,7 +187,7 @@ class EigenmodeSim(PalaceSimulation):
         """Use the mesh ``source`` solved at pass ``pass_number`` in place of ``mesh()``, to solve it again.
 
         ``source`` is ``resolve_palace_result(...)`` of a completed Eigenmode run.  The bound plan may differ from
-        that run's only in the R, L and C of its lumped elements: the same layout, stack, materials, Nets,
+        that run's only in the R, L and C of its lumped elements, an open one among them: the same layout, stack, materials, Nets,
         vacuum region, lumped-element sheets, Surface-EPR specs and route.  Nothing is built or meshed and no
         Gmsh runs: the output folder, which must be empty and outside the returned run, gets the returned run's
         geometry and mesh records and the chosen mesh, ``palace.msh`` for pass 1 and the adapted mesh Palace
@@ -242,7 +243,8 @@ class EigenmodeSim(PalaceSimulation):
         result = build_eigenmode_config(
             common, ports=self._resolved_ports, eigenmode=self._eigenmode_settings()
         )
-        check_epr_request(self.epr_request, result.index_entries)
+        open_elements = {port.name for port in self._resolved_ports if port.is_open}
+        check_epr_request(self.epr_request, result.index_entries, open_elements)
         return self._finish_config(result.config, self._metadata(result))
 
     def _eigenmode_settings(self) -> EigenmodeSettings:
@@ -281,7 +283,7 @@ class EigenmodeSim(PalaceSimulation):
         return eigenmode_ports(plan)
 
     def _lumped_element_report(self, plan: GeometryPlanSnapshot) -> tuple[str, ...]:
-        """Each element as a ``LumpedPort``, and each authored sheet that carries none as not modeled."""
+        """Each element as a ``LumpedPort``, or as open, and each authored sheet that carries none as not modeled."""
         return eigenmode_report(plan)
 
     def _problem_summary(self, plan: GeometryPlanSnapshot) -> dict[str, Any]:

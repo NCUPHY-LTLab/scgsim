@@ -158,7 +158,7 @@ plan.set_lumped_elements([
 
 | Record | What it is |
 |---|---|
-| `LumpedElement(sheet, *, resistance_ohm=None, inductance_h=None, capacitance_f=None)` | A resistance, an inductance and a capacitance in parallel, in ohm, henry and farad; give at least one. A junction is an element with an inductance and, if you model it, a capacitance. |
+| `LumpedElement(sheet, *, resistance_ohm=None, inductance_h=None, capacitance_f=None, open_circuit=False)` | A resistance, an inductance and a capacitance in parallel, in ohm, henry and farad; give at least one. A junction is an element with an inductance and, if you model it, a capacitance. `open_circuit=True` takes the place of the values ([below](#open-element)). |
 | `LumpedPort(sheet, *, reference_net, impedance_ohm)` | An excitation port: the conductor in `reference_net` is its reference, the other its signal, and `impedance_ohm` is its reference impedance. |
 
 The ports are numbered first, in the order you give them: port 1 is the first
@@ -171,9 +171,33 @@ neither conductor's Net. `snapshot.lumped_elements` holds the result, one
 `LumpedElementRecord` each, with the sheet, its two conductors in the order of
 the sheet's direction (`start`, `end`) and their Nets.
 
+[]{#open-element}**An open element.** `LumpedElement(sheet, open_circuit=True)`
+takes a junction, or any other element, out of a Palace Eigenmode calculation
+without changing the mesh. The sheet is still drawn and meshed, but nothing is put
+on it: no inductance, no port and no boundary condition. The other elements keep
+their names and numbers, so with the second of three elements open the ports are
+`P1` and `P3`:
+
+```python
+plan.set_lumped_elements([
+    LumpedElement("chip/j1", inductance_h=10e-9),
+    LumpedElement("chip/j2", open_circuit=True),
+])
+```
+
+- Keep the element and open it. If you delete it from the list, Eigenmode leaves
+  the sheet out of the model, and the mesh is another one.
+- Opening has to be stated: an element with no value and no `open_circuit=True` is
+  refused, and so is one with both.
+- An open element has no participation. The area of its sheet is not part of the
+  substrate-air (SA) participation, as in Electrostatic.
+- Palace Electrostatic and Q3D take it like any other element, since every element is
+  open there. Palace Driven, HFSS Eigenmode and HFSS Driven Terminal refuse it
+  and name it.
+
 What each simulation does with each element is on
 [Supported calculations](../supported-calculations.qmd#lumped-elements);
-in short, Palace Eigenmode and HFSS Eigenmode realize every element and treat
+in short, Palace Eigenmode and HFSS Eigenmode realize every element with a value and treat
 a port as a load of its impedance, Palace Electrostatic and Q3D leave them
 open, Palace Driven drives each port in turn and realizes the other elements
 as loads, and HFSS Driven Terminal takes the two ports. Every realized element's
