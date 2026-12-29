@@ -215,8 +215,10 @@ class ElectrostaticSim(PalaceSimulation):
         the mesh of the pass and ``metadata/reused_mesh.json``, whose ``changed_values`` are always empty here.
         A pass after the first needs a returned run that saved its meshes, with
         ``set_numerical(save_adapt_mesh=True)``.  The run does not refine the mesh: ``write_config()`` refuses
-        ``amr_max_passes`` other than 0.  On Route A Palace can cut a few more cells as it reads the mesh of an
-        Electrostatic run, at a narrow conductor that was a terminal there and is a ground here;
+        ``amr_max_passes`` other than 0.  A pass after the first of an Eigenmode run is solved cell for cell.  On Route
+        A, at a conductor about one cell wide, the cells can differ from the source's in two cases: more or fewer on
+        pass 1, when the conductor is a ground in one run (as all are in Eigenmode) and a terminal in the other; more
+        on a later pass of an Electrostatic run with conforming refinement, when a terminal of it is a ground here.
         ``result.cost.mesh_elements`` against ``mesh_elements`` of the record's ``source`` shows it.
 
         Returns:

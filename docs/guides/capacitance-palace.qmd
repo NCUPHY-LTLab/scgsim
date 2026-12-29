@@ -205,6 +205,7 @@ are in the [GeometryPlan reference](../reference/specs/geometry-plan.qmd).
 
 To compare a capacitance with an Eigenmode result, or with another capacitance
 run, solve both on one mesh: what differs is then the calculation, not the mesh.
+Reuse a pass after the first for this ([why](#cells-palace-adds)).
 `reuse_mesh(result, pass_number=...)` takes the place of `mesh()`. `result` is a
 completed Eigenmode or Electrostatic run, read with `resolve_palace_result`, and
 the mesh is the one it solved at that pass. Here `plan` is the plan of that run:
@@ -234,17 +235,24 @@ sim.write_config()
   `LumpedElement(sheet, open_circuit=True)`
   ([An open element](../reference/specs/geometry-plan.qmd#open-element)).
 - **The first run has to keep its meshes** for a pass after the first: give its
-  `set_numerical` `save_adapt_mesh=True`. Pass 1 can always be reused.
+  `set_numerical` `save_adapt_mesh=True`. Pass 1 can always be reused, but its
+  cells can differ ([below](#cells-palace-adds)).
 - **The new run does not refine the mesh**, so `amr_max_passes=0` is required.
-- **Palace can cut a few more cells as it reads the mesh.** This can happen when
-  all of these hold: metal is modelled as sheets (Route A); the first run is an
-  Electrostatic one; a Net that was a terminal there is a ground now; its
-  conductor is only about one cell wide somewhere; and the mesh is that of pass 1
-  or comes from conforming refinement, the default of Electrostatic. The cells
-  are added at that conductor, and the capacitance moves slightly with them. To
-  avoid it, make the same Nets terminals in both runs, or refine the first run
-  with `amr_nonconformal=True` and reuse a pass after the first. On the refined
-  meshes of an Eigenmode run it was not seen.
+- []{#cells-palace-adds}**To compare with modes, reuse a pass after the first.**
+  The new run then solves on exactly the cells of the Eigenmode run. Palace can
+  add a few cells as it reads a mesh, only when metal is modelled as sheets
+  (Route A) and where a grounded conductor is about one cell wide; in an
+  Eigenmode run every conductor counts as grounded. So the two runs can solve on
+  different cells, and the capacitance moves slightly, in two cases:
+  - **Pass 1**, when such a conductor is a ground in one run and a terminal in the
+    other. The new run then has more cells if it is the ground there, and fewer if
+    it is the terminal.
+  - **A later pass of an Electrostatic run with conforming refinement**, its
+    default, when a terminal of that run is a ground now. The new run then has
+    more cells. With `amr_nonconformal=True` in the first run this does not happen.
+
+  Two Electrostatic runs with the same terminals and grounds solve on the same
+  cells.
 
 To see whether it happened, compare the cells the new run solved on with those of
 the pass it reuses. The result of the new run has both:
