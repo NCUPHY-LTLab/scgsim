@@ -112,6 +112,7 @@ def write_pass(folder: Path, number: int, counts, run_dir, *, cells=None) -> Non
     else:
         frequencies = (5.0 + number / 100,)
         write_eigenmode_pass(folder, number, counts, frequencies, 0.1 / number)
+        _write_port_tables(folder, read_json(run_dir / CONFIG)["Boundaries"])
     metadata = folder / "palace.json"
     payload = read_json(metadata)
     payload["Problem"]["MeshElements"] = CELLS[number]
@@ -128,6 +129,42 @@ def write_pass(folder: Path, number: int, counts, run_dir, *, cells=None) -> Non
     regions = manifest["meshing"]["statistics"]["physical_regions"]
     mesh = refined_mesh(CELLS[number], regions, vertices=vertices_of(run_dir))
     (folder / "palace.meshgz").write_bytes(compressed(mesh))
+
+
+def _write_port_tables(folder: Path, boundaries: dict) -> None:
+    """The port tables of one mode for the ``LumpedPort`` rows of ``boundaries``, as Palace writes them.
+
+    A column is named by the port's ``Index``: ``port-EPR`` has those with an inductance, the participation of port k
+    being 0.9 / k, and ``port-Q`` those with a resistance.  A table without a column is not written.
+    """
+    rows = boundaries.get("LumpedPort", [])
+    inductive = [row["Index"] for row in rows if "L" in row]
+    resistive = [row["Index"] for row in rows if "R" in row]
+    every = [row["Index"] for row in rows]
+    columns = {
+        "port-EPR": [(f"p[{k}]", 0.9 / k) for k in inductive],
+        "port-Q": [
+            column
+            for k in resistive
+            for column in ((f"Q_ext[{k}]", 1e4), (f"\u03ba_ext[{k}] (GHz)", 5e-4))
+        ],
+        "port-I": [
+            (f"{part}{{I[{k}]}} (A)", 1e-3) for k in every for part in ("Re", "Im")
+        ],
+        "port-V": [
+            (f"{part}{{V[{k}]}} (V)", 1e-3) for k in every for part in ("Re", "Im")
+        ],
+    }
+    for family, found in columns.items():
+        path = folder / f"{family}.csv"
+        if not found:
+            path.unlink(missing_ok=True)
+            continue
+        names, values = zip(*found, strict=True)
+        path.write_text(
+            ",".join(("m", *names)) + "\n" + ",".join(map(str, (1, *values))) + "\n",
+            encoding="utf-8",
+        )
 
 
 def run_handoff(
@@ -203,12 +240,14 @@ def returned_run(
     *,
     package: Path | None = None,
     inductance_h: float | None = 1e-9,
+    plan: GeometryPlan | None = None,
     **solve,
 ) -> SimpleNamespace:
-    """A returned three-pass Eigenmode run on the two-pad plan, which saved every pass's mesh."""
+    """A returned three-pass Eigenmode run which saved every pass's mesh, on the two-pad plan or the ``plan`` given."""
     without_gmsh(monkeypatch)
     sim = EigenmodeSim()
-    sim.set_plan(reuse_plan(monkeypatch, inductance_h=inductance_h).prepare())
+    plan = plan or reuse_plan(monkeypatch, inductance_h=inductance_h)
+    sim.set_plan(plan.prepare())
     sim.set_output_dir(tmp_path / "parent")
     sim.set_eigenmode(num_modes=1, target=4e9)
     sim.set_numerical(**_THREE_SAVED_PASSES)

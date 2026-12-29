@@ -269,7 +269,8 @@ of:
 
 What the caller set has no file of its own: `config_records.py` takes each value
 from the one place that states it, such as the name of a terminal from the index
-map and the circuit of a lumped element from `config.json`, and gives it to the
+map and the circuit of a lumped element from `config.json`, where a port sheet
+without a `LumpedPort` row is an open element's, and gives it to the
 builders `write_config()` calls. A value that is stated in two places, or that
 follows from the model, is then compared; one that is stated once is equal to
 itself. Only the solver block of the problem is taken as it is, because the

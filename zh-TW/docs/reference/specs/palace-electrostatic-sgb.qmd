@@ -415,7 +415,7 @@ $$
 |---|---|
 | `narrowest_w_um`、`narrowest_g_um` | 單位所屬導體最窄的寬度 **w**，以及它們到另一個導體最窄的 gap **g**，單位 µm。不知道時為 `None`；g 在它們隔著 gap 對面沒有其他導體時也是 `None`。 |
 | `narrowest_w_or_g` | w 或 g 小於 10 µm 時為 `outside the paper's validated range: ...`，兩者都至少 10 µm 時為 `within the paper's validated range: ...`，其他情況為 `not evaluated: <原因>`。Wang 等人畫的截面，pad 與 gap 都至少 10 µm。 |
-| `junction_lead` | 有 junction 的集總埠片落在單位的某個導體上時為 `junction lead: ...`，沒有時為 `no junction lead: ...`，其他情況為 `not evaluated: <原因>`。不套用導線的係數（Smirnov 等人的 F′）。 |
+| `junction_lead` | 有 junction 的集總埠片落在單位的某個導體上時為 `junction lead: ...`，沒有時為 `no junction lead: ...`（junction 是宣告了電感的元件，所以開路的元件不算），其他情況為 `not evaluated: <原因>`。不套用導線的係數（Smirnov 等人的 F′）。 |
 
 **單位的導體。** MA 或 MS 單位就在它的導體上。SA 單位是裸露的基板，它的導體是 band 量起的那些邊所屬的導體：例如接地面中一個 pad 周圍的基板，就是 pad 與接地面。它的 w 與 g 取這些導體中最小的。沒有 band 的 SA 面沒有這樣的導體，它的 w 與 g 為 `not evaluated`。
 

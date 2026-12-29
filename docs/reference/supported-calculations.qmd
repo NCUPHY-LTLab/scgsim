@@ -56,9 +56,9 @@ keeps its own boundaries, units and conductor, port or mode order.
 
   | Calculation | A `LumpedElement` (R, L, C) | A `LumpedPort` |
   |---|---|---|
-  | Palace Eigenmode | a lumped port with its R, L and C; its energy participation is reported by its name | a resistance of its impedance, so the Q is the loaded Q |
-  | Palace Driven | a lumped port with its R, L and C that is never driven: a load, outside the S-matrix | one excitation: port *i* of the S-matrix, in the plan's order, terminated in its impedance |
-  | HFSS Eigenmode | an inductance with no resistance is a junction, named by its sheet in the EPR request; otherwise a Lumped RLC | a Lumped RLC of its impedance, as in Palace |
+  | Palace Eigenmode | a lumped port with its R, L and C; its energy participation is reported by its name. With `open_circuit=True`, only its sheet in the mesh | a resistance of its impedance, so the Q is the loaded Q |
+  | Palace Driven | a lumped port with its R, L and C that is never driven: a load, outside the S-matrix; an open one is refused, by name | one excitation: port *i* of the S-matrix, in the plan's order, terminated in its impedance |
+  | HFSS Eigenmode | an inductance with no resistance is a junction, named by its sheet in the EPR request; otherwise a Lumped RLC; an open one is refused, by name | a Lumped RLC of its impedance, as in Palace |
   | HFSS Driven Terminal | refused, by name: not available in an HFSS Driven design yet | one of the two lumped Terminal ports, in the plan's order |
   | Palace Electrostatic, Q3D | left open: the capacitance is the conductors' alone | left open |
 

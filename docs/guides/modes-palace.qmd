@@ -259,6 +259,13 @@ one, and its loss tangent is 3.6 times higher.
   losses add like the surface ones: a hanger resonator's coupling Q is
   1 / (sum of its feedline ports' `inverse_q`).
 
+- []{#take-a-junction-out}**A junction taken out.** To see the modes of the metal
+  alone, or with one junction of several, open the others:
+  `LumpedElement(sheet, open_circuit=True)`. The sheet stays in the mesh with
+  nothing on it, so the runs you compare share one mesh. Leave the open element out
+  of `port_names` in `set_epr_request`, since it has no participation
+  ([An open element](../reference/specs/geometry-plan.qmd#open-element)).
+
 ## Surface EPR near the gaps {#surface-epr-margin-rows}
 
 The field, and so the surface participation, is largest at the gap edges.
@@ -337,7 +344,8 @@ for inductance_nh in (9.0, 11.0, 12.0):
 
 What each run on a reused mesh needs and gives:
 
-- **Only R, L and C change.** The new plan must build what the first run
+- **Only R, L and C change.** You can also open an element, or give an open one a
+  value. The new plan must build what the first run
   built: the same component, stack, Nets, vacuum region, lumped-element
   sheets, Surface-EPR films and margins, and route. `reuse_mesh` compares the
   plan with what the first run recorded and refuses any other change, naming

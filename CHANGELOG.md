@@ -16,7 +16,7 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
-## 5.1.0
+## 5.2.0
 
 ### Added
 
@@ -29,13 +29,13 @@ heading decides which number of the version rises:
   default of Electrostatic. An Eigenmode run of an earlier version can be the
   source. An Electrostatic run of an earlier version whose layout has port sheets
   has to be prepared and run again first.
-  [Solve on the mesh of another run](https://ncuphy-ltlab.github.io/scgsim/v5.1.0/docs/guides/capacitance-palace.html#reuse-a-mesh)
+  [Solve on the mesh of another run](https://ncuphy-ltlab.github.io/scgsim/v5.2.0/docs/guides/capacitance-palace.html#reuse-a-mesh)
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
 - For a program that reads the files itself: an input package of an Electrostatic
   model can hold `palace.meshgz` or `palace.mesh` in place of `palace.msh`, and
   `metadata/reused_mesh.json`. In that record `source.problem` can be
   `Electrostatic`, and `changed_values` is always empty for an Electrostatic run.
-  SCGSim 5.0.0 and earlier refuse such a package.
+  SCGSim 5.1.0 and earlier refuse such a package.
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
 
 ### Fixed
@@ -47,6 +47,27 @@ heading decides which number of the version rises:
   another order than the layout's gave the two meshes different attribute numbers.
   The model itself is the same.
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+
+## 5.1.0
+
+### Added
+
+- `LumpedElement(sheet, open_circuit=True)` keeps the port sheet of an element in
+  the model without an inductance, a port or a boundary condition. Palace
+  Eigenmode then solves the layout with a junction taken out, on the mesh of the
+  layout with it, and the other elements keep their names and numbers.
+  `simulation_drc` and `input_summary()` say which element is open, and
+  `EigenmodeSim.reuse_mesh` takes opening an element, or giving it a value again,
+  as a changed value. Electrostatic and Q3D leave every element open as before;
+  Palace Driven, HFSS Eigenmode and HFSS Driven Terminal refuse an open one.
+  [An open element](https://ncuphy-ltlab.github.io/scgsim/v5.1.0/docs/reference/specs/geometry-plan.html#open-element)
+  ([#459](https://github.com/NCUPHY-LTLab/scgsim/issues/459))
+- For a program that reads the files itself: with an open element, the `Index`
+  values of `Boundaries.LumpedPort` in `config.json`, and those of its entries in
+  `metadata/palace_index_map.json`, can have gaps, such as 1 and 3. SCGSim 5.0.0 and
+  earlier refuse a run folder with such a gap, and any input package with an open
+  element.
+  ([#459](https://github.com/NCUPHY-LTLab/scgsim/issues/459))
 
 ## 5.0.0
 

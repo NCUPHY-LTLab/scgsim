@@ -37,9 +37,9 @@ aliases:
 
   | 計算 | `LumpedElement`（R、L、C） | `LumpedPort` |
   |---|---|---|
-  | Palace Eigenmode | 帶有其 R、L、C 的集總埠；其能量參與比依名稱回報 | 阻值等於其阻抗的電阻，所以 Q 是有載 Q |
-  | Palace Driven | 帶有其 R、L、C、但從不被驅動的集總埠：一個負載，不在 S 矩陣中 | 一個激發：S 矩陣的埠 *i*，依規劃的順序，以其阻抗終接 |
-  | HFSS Eigenmode | 只有電感、沒有電阻的元件是接面，在 EPR 要求中以其埠片命名；其他元件是 Lumped RLC | 阻抗的 Lumped RLC，與 Palace 相同 |
+  | Palace Eigenmode | 帶有其 R、L、C 的集總埠；其能量參與比依名稱回報。以 `open_circuit=True` 宣告時，只有它的埠片留在網格中 | 阻值等於其阻抗的電阻，所以 Q 是有載 Q |
+  | Palace Driven | 帶有其 R、L、C、但從不被驅動的集總埠：一個負載，不在 S 矩陣中；開路的元件會依名稱拒絕 | 一個激發：S 矩陣的埠 *i*，依規劃的順序，以其阻抗終接 |
+  | HFSS Eigenmode | 只有電感、沒有電阻的元件是接面，在 EPR 要求中以其埠片命名；其他元件是 Lumped RLC；開路的元件會依名稱拒絕 | 阻抗的 Lumped RLC，與 Palace 相同 |
   | HFSS Driven Terminal | 依名稱拒絕：HFSS Driven 設計中尚未提供 | 兩個集總 Terminal 埠之一，依規劃的順序 |
   | Palace Electrostatic、Q3D | 保持開路：電容只是導體本身的 | 保持開路 |
 

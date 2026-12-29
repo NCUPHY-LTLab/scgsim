@@ -52,7 +52,8 @@ ordinary Eigenmode needs no Surface EPR, lumped elements or EPR request.
 
 `reuse_mesh(source, *, pass_number)` takes the place of `mesh()`. `source` is
 `resolve_palace_result(...)` of a completed Eigenmode run; the bound plan may
-differ from that run's plan only in the R, L and C of its lumped elements.
+differ from that run's plan only in the R, L and C of its lumped elements. Opening
+an element (`open_circuit=True`) or giving an open one a value is such a change.
 Nothing is built or meshed: the output folder gets the returned run's
 `geometry/` and `mesh/` records, its mesh manifest and route provenance, and the
 mesh of the pass. Pass 1 is the returned run's own mesh input, `palace.msh`; a
@@ -62,7 +63,8 @@ later pass is the refined mesh Palace saved before solving it, `palace.meshgz`
 `metadata/reused_mesh.json` records where the mesh comes from: the returned
 run's handoff id, the pass, the mesh's path and SHA-256, the cells it has, the
 Palace revision and release that wrote it, and each lumped R, L or C that
-changed, with its value before and after. The handoff seals it with the other
+changed, with its value before and after (`null` where it had or has none, as an
+open element). The handoff seals it with the other
 inputs, and the result holds it as `result.provenance.reused_mesh`. The new
 run reports its own status, convergence and cost. Its `mesh_summary()` of a
 refined mesh is `not_recorded`, because the mesh manifest describes the mesh
@@ -141,7 +143,11 @@ parallel circuit; a `LumpedPort` carries its impedance as `R`, a load, so the
 mode's Q is the loaded Q. No port is excited. Palace reports a port with an
 inductance as a participation (`junction`) and a port with a resistance as a
 coupling Q (`external`); see [What a result holds](#results-and-offline-analysis).
-An authored sheet the plan declares nothing on is not in the model. Palace
+An element declared with `open_circuit=True` has no lumped port and no boundary
+condition: its sheet stays in the mesh, its number is not given to another
+element, and it has no participation
+([An open element](geometry-plan.qmd#open-element)). The area of its sheet is in
+no SA row. An authored sheet the plan declares nothing on is not in the model. Palace
 needs each port to be a rectangle, so `mesh()` gives Palace the central
 rectangle of the drawn sheet and joins the two end pieces to the conductors
 they land on.
@@ -159,7 +165,7 @@ its place. A conductor without a Net counts as a Net of its own.
 |---|---|---|
 | `surface_interfaces` | Surface films | `"MA"` (metal-air), `"MS"` (metal-substrate), `"SA"` (substrate-air) |
 | `bulk_domain_ids` | Bulk regions | The SGB volume names of `Domains.Postprocessing.Energy` |
-| `port_names` | Ports: an inductive port's participation, a resistive port's coupling Q | The names of the plan's lumped elements, their sheets' names |
+| `port_names` | Ports: an inductive port's participation, a resistive port's coupling Q | The names of the plan's lumped elements, their sheets' names; an open element has nothing to report and is refused |
 
 `None` selects everything, `()` selects nothing, and an unknown name is
 refused when the configuration is written or the result is read. For example,
