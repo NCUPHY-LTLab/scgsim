@@ -78,7 +78,7 @@ def note_mesh_records(
             _require_returned_run(reused["source"])
             _require_problem_of_source(reused["source"], records[CONFIG])
             _require_copied_mesh(reused["source"], file)
-            _require_pass_of_mesh(reused["source"], contents.tetrahedra)
+            _require_pass_of_mesh(reused["source"], contents)
 
 
 def _require_returned_run(source: Mapping[str, Any]) -> None:
@@ -115,7 +115,7 @@ def _require_copied_mesh(source: Mapping[str, Any], file: PackagedFile) -> None:
     )
 
 
-def _require_pass_of_mesh(source: Mapping[str, Any], tetrahedra: int) -> None:
+def _require_pass_of_mesh(source: Mapping[str, Any], contents: MeshContents) -> None:
     """The returned run solved a mesh at that path, of so many elements, at the pass the record states.
 
     Pass 1 solves the run's own mesh input, at the top of its folder.  Palace saves the mesh of a later pass beside
@@ -140,7 +140,10 @@ def _require_pass_of_mesh(source: Mapping[str, Any], tetrahedra: int) -> None:
     solved = source["mesh_elements"]
     if first and solved is None:  # The run kept no record of its first pass.
         return
-    if path.name == MESH:  # Palace may refine it as it reads it, at a conductor sheet.
+    tetrahedra = contents.tetrahedra
+    # Palace prepares palace.msh and a mesh of conforming refinement as it reads them, and may cut single elements
+    # at a conductor sheet then, so the first pass can solve on more elements than its file has.
+    if path.name == MESH or (first and contents.cut):
         if type(solved) is not int or solved < tetrahedra:
             raise ValueError(
                 f"source.mesh_elements: {found_text(solved, f'at least {tetrahedra}')}"
@@ -201,6 +204,7 @@ def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -
 
     Before it refines, Palace opens the mesh at a conductor sheet, an inner face with metal on both sides, and
     splits some elements there.  So on Route A a sheet has twice its triangles, and a group may have had more.
+    A mesh of conforming refinement holds only the parts it cut the elements into, at least one of each.
     """
     regions = _regions(manifest)
     require_equal(
@@ -208,16 +212,17 @@ def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -
         sorted(contents.groups),
         sorted(regions),
     )
-    sheets = manifest["route_policy"]["conductor_sheets"]
+    may_have_more = contents.cut or manifest["route_policy"]["conductor_sheets"]
     for (dimension, attribute), region in sorted(regions.items()):
         found, stated = (
             contents.groups[dimension, attribute].elements,
             region["element_count"],
         )
-        if not (found == stated or (sheets and found > stated)):
+        if not (found == stated or (may_have_more and found > stated)):
             raise ValueError(
                 f"does not describe the mesh Palace refined: its physical group {attribute} of dimension "
-                f"{dimension} had {stated} elements before, and the mesh was refined from {found}"
+                f"{dimension} had {stated} elements before, and the mesh "
+                f"{'has' if contents.cut else 'was refined from'} {found}"
             )
 
 

@@ -8,6 +8,10 @@ top of ``results/palace``.  A saved mesh is the mesh of pass k only when the ``p
 of the mesh manifest, and the receipt binds both files.  A solve that fails after the mesh is written leaves a
 mesh one pass ahead of the tables; that run is not completed, and its pass does not record the mesh's cells.
 
+The refinement may be nonconforming or conforming.  Palace 0.18.1 takes a nonconforming mesh as the result of an
+earlier refinement and skips its mesh preparation; a conforming one it prepares again as a new input, so it can
+open the mesh at the sheets of other grounds and cut single elements there.
+
 ``pass_mesh`` reads only; ``reuse_mesh()`` copies what it finds into a new run folder.
 """
 
@@ -38,8 +42,8 @@ from scgsim.refusal import Declared, found_text
 
 _WHERE_PASS = "the pass_number given to reuse_mesh"
 _WHERE_RETURNED_RUN = (
-    "the run whose mesh is reused: run it again with set_numerical(save_adapt_mesh=True, "
-    "amr_nonconformal=True), with save_adapt_iterations left as it is, or reuse a pass it saved"
+    "the run whose mesh is reused: run it again with set_numerical(save_adapt_mesh=True), with "
+    "save_adapt_iterations left as it is, or reuse a pass it saved"
 )
 
 
@@ -79,7 +83,6 @@ def pass_mesh(run: ResolvedRunData, pass_number: int) -> PassMesh:
         return _input_mesh(run)
     folder = _solved_pass_folder(run, pass_number)
     palace_json = _pass_record(run, folder, pass_number)
-    _require_nonconforming(run)
     _require_manifest_attributes(run, palace_json, folder)
     relative = _saved_mesh(run, folder, pass_number)
     path, recorded = receipt_bound_file(run, relative)
@@ -184,25 +187,6 @@ def _pass_record(
             )
         )
     return payload
-
-
-def _require_nonconforming(run: ResolvedRunData) -> None:
-    """Refuse an adapted mesh of conforming refinement, which Palace prepares again when it reads it.
-
-    Palace 0.18.1 reads a nonconforming mesh as the result of an earlier refinement and skips its mesh
-    preparation (the internal-boundary crack among it); a conforming one it prepares again as a new input,
-    which no run has checked.
-    """
-    refinement = run.provenance.config.get("Model", {}).get("Refinement", {})
-    if refinement.get("Nonconformal") is not True:
-        raise ValueError(
-            Declared(
-                f"the adapted meshes of {run.run_dir}", _WHERE_RETURNED_RUN
-            ).refusal(
-                "come from conforming refinement (Model.Refinement.Nonconformal is not true), the default of "
-                "Electrostatic; SCGSim reuses only the meshes of nonconforming refinement"
-            )
-        )
 
 
 def _require_manifest_attributes(

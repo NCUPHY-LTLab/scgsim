@@ -12,6 +12,9 @@ volume.  Straight ones are refined at the middle of their edges, so then the sol
 shape.  Where the middle of a curved edge is, the file does not say, so of a higher order only the first part is
 compared.
 
+A mesh of conforming refinement is compared here as one in which nothing was refined: its file holds the solved
+elements alone, so what they were cut from, and where a node was put, cannot be checked.
+
 A file can number its nodes as it likes, so they are counted here from 0 on, in the order of their numbers in the
 file: nothing is as long as the largest number.  A triangle or a pair of nodes is compared as one number made of its
 nodes, which are below 2^31.
@@ -117,6 +120,11 @@ class RefinedMesh:
     def hanging_nodes(self) -> np.ndarray:
         """Each node refinement made and the two it lies between, by their numbers in the file."""
         return self._numbers[self._between]
+
+    @property
+    def highest_node(self) -> int:
+        """The highest number in the file of a node of an element."""
+        return int(self._numbers[-1])
 
     @property
     def tetrahedra(self) -> int:
