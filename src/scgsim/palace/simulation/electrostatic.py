@@ -214,8 +214,10 @@ class ElectrostaticSim(PalaceSimulation):
         The run folder gets what ``EigenmodeSim.reuse_mesh`` writes: the returned run's geometry and mesh records,
         the mesh of the pass and ``metadata/reused_mesh.json``, whose ``changed_values`` are always empty here.
         A pass after the first needs a returned run that saved its meshes, with
-        ``set_numerical(save_adapt_mesh=True)``.  The mesh is solved as it is: ``write_config()`` refuses
-        ``amr_max_passes`` other than 0.
+        ``set_numerical(save_adapt_mesh=True)``.  The run does not refine the mesh: ``write_config()`` refuses
+        ``amr_max_passes`` other than 0.  On Route A Palace can cut a few more cells as it reads the mesh of an
+        Electrostatic run, at a narrow conductor that was a terminal there and is a ground here;
+        ``result.cost.mesh_elements`` against ``mesh_elements`` of the record's ``source`` shows it.
 
         Returns:
             The path of the mesh input in the output folder.

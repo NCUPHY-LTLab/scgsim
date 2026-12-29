@@ -185,6 +185,7 @@ def test_a_run_solves_the_mesh_of_conforming_refinement(
     record = solved.result.provenance.reused_mesh
     assert record["mesh"]["sha256"] == sha256(mesh)
     assert record["source"]["mesh_elements"] == CELLS[pass_number]
+    assert solved.result.cost.mesh_elements == MORE_CELLS
     assert solved.result.status == "completed"
 
 

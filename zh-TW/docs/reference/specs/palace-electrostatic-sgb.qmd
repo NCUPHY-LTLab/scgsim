@@ -141,6 +141,7 @@ handoff = sim.prepare_handoff(
 | 規劃 | 建出網格所依據的內容必須與來源的規劃相同：路線、元件（包括 cell 名稱）、層疊與材料、Net、真空區域、近似設定檔、Surface-EPR 薄膜與邊距，以及帶有集總元件的埠薄片，並依元件的編號順序（`LumpedPort` 在前）。 |
 | 集總元件 | R、L、C 與哪些元件開路都可以不同，也不比較，因為 Electrostatic 不使用任何值；`metadata/reused_mesh.json` 的 `changed_values` 一律是空的。要沿用 Eigenmode 執行的網格，版圖的每塊埠薄片在兩份規劃中都要有元件，因為 Eigenmode 不把沒有元件的薄片放進模型，Electrostatic 則會切出它。否則規劃會被拒絕，並列出薄片的名稱。 |
 | 來源的加密 | 第一輪之後的網格，來源執行需要 `save_adapt_mesh=True`。網格可以來自協調（conforming）加密，即 Electrostatic 的預設，也可以來自非協調加密（`amr_nonconformal=True`）。 |
+| Palace 多切的元素 | 新的執行不加密：`amr_max_passes` 必須是 0。但在 Route A，若某個約一個元素寬的導體，其 Net 在 Electrostatic 來源中是端子、現在是接地，Palace 讀入網格時仍可能在那裡多切出幾個元素。在第 1 輪與協調加密的網格上觀察到這種情況，Palace 會像新網格一樣前處理它們。後續輪次的非協調網格則不做前處理，元素數在那裡沒有改變。在 Eigenmode 來源加密過的網格上沒有觀察到。請比較新執行的 `result.cost.mesh_elements` 與 `result.provenance.reused_mesh["source"]["mesh_elements"]`，後者是來源那一輪求解的元素數（來源沒有留下第一輪的紀錄時為 `None`）。 |
 | SCGSim 5.2.0 之前的 Electrostatic 來源 | 版圖有埠薄片時會被拒絕：它以另一種形式記錄網格由什麼建出，所以無法比較兩份規劃。請重新準備並執行一次。較早版本的 Eigenmode 執行可以重用。 |
 
 端子、接地與儲存的場都是新模擬自己的設定。要比較兩次計算時，請保留來源執行的元素階數。

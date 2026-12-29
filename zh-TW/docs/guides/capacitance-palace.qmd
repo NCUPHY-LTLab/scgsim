@@ -161,7 +161,17 @@ sim.write_config()
 - **可以不同的部分。** 元件的 R、L、C，以及哪些元件是開路。Electrostatic 不使用任何值：每個元件在其中都是開路。
 - **在兩份規劃中，版圖的每塊埠薄片都要有元件。** Eigenmode 不把沒有元件的薄片放進模型，Electrostatic 則會，兩者的網格就會不同；`reuse_mesh` 會指出是哪一塊薄片。要在 Eigenmode 執行中拿掉接面，請保留它的元件並改成開路：`LumpedElement(sheet, open_circuit=True)`（[開路的元件](../reference/specs/geometry-plan.qmd#open-element)）。
 - **要沿用第一輪之後的網格，第一次執行必須留下網格**：在它的 `set_numerical` 加上 `save_adapt_mesh=True`。第 1 輪一定可以重用。
-- **網格照原樣求解**，所以必須設定 `amr_max_passes=0`。
+- **新的執行不加密網格**，所以必須設定 `amr_max_passes=0`。
+- **Palace 讀入網格時，可能多切出幾個元素。** 以下條件都成立時可能發生：金屬以薄片建模（Route A）；第一次執行是 Electrostatic；某個 Net 在那裡是端子，現在是接地；它的導體有某處只有約一個元素寬；而且網格是第 1 輪的，或來自協調（conforming）加密，也就是 Electrostatic 的預設。多出的元素在那個導體處，電容會隨之略有變動。要避免這種情況，請讓兩次執行以相同的 Net 作為端子，或讓第一次執行以 `amr_nonconformal=True` 加密，並重用第 1 輪之後的網格。在 Eigenmode 執行加密過的網格上沒有觀察到這種情況。
+
+要知道有沒有發生，請比較新的執行求解的元素數與它所重用那一輪的元素數。新執行的結果兩者都有：
+
+```python
+new = resolve_palace_result(new_run_dir, expected_handoff_id=new_handoff_id)
+print(new.cost.mesh_elements, new.provenance.reused_mesh["source"]["mesh_elements"])
+```
+
+第一次執行沒有留下第一輪的紀錄時，第二個數字是 `None`。`show_simulation_benchmark()` 的 *Mesh elements* 欄列出一次執行所留下的每一輪的元素數。
 
 [以 Palace 計算模態](modes-palace.qmd#reuse-an-adapted-mesh)在 Eigenmode 執行的網格上，以其他電感再求解。檢查的項目見 [Electrostatic 參考](../reference/specs/palace-electrostatic-sgb.qmd#reuse-mesh)。
 

@@ -9,8 +9,10 @@ of the mesh manifest, and the receipt binds both files.  A solve that fails afte
 mesh one pass ahead of the tables; that run is not completed, and its pass does not record the mesh's cells.
 
 The refinement may be nonconforming or conforming.  Palace 0.18.1 takes a nonconforming mesh as the result of an
-earlier refinement and skips its mesh preparation; a conforming one it prepares again as a new input, so it can
-open the mesh at the sheets of other grounds and cut single elements there.
+earlier refinement and skips its mesh preparation.  A conforming one, and ``palace.msh`` of pass 1, it prepares as a
+new input: it cuts the mesh open at the conductor sheets that are not open yet, and first halves cells where a sheet
+is too narrow for that.  So a run can solve on more cells than the pass it reuses.  This was seen on Route A where a
+terminal of an Electrostatic source is a ground of the new run and about one cell wide.
 
 ``pass_mesh`` reads only; ``reuse_mesh()`` copies what it finds into a new run folder.
 """

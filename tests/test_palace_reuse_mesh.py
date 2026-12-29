@@ -277,7 +277,7 @@ def test_a_package_that_would_refine_its_reused_mesh_is_refused(
         NUMERICAL_CONTROLS,
         "inconsistent_records",
     )
-    assert "a reused mesh is solved as it is" in problem["message"]
+    assert "a reused mesh is not refined again" in problem["message"]
 
 
 @pytest.mark.parametrize("name", ["palace.meshgz", "palace.mesh"])
@@ -518,11 +518,11 @@ def test_a_returned_run_that_did_not_record_its_build_input_is_refused(
 
 
 def test_refinement_on_a_reused_mesh_is_refused(parent, monkeypatch, tmp_path):
-    """The mesh is solved as it is: ``write_config()`` refuses ``amr_max_passes`` other than 0."""
+    """The run does not refine the mesh: ``write_config()`` refuses ``amr_max_passes`` other than 0."""
     sim = eigenmode_child(monkeypatch, tmp_path / "child")
     sim.reuse_mesh(parent.result, pass_number=2)
     sim.set_numerical(amr_max_passes=1, amr_tolerance=1e-3, amr_update_fraction=0.7)
-    with pytest.raises(ValueError, match="a reused mesh is solved as it is"):
+    with pytest.raises(ValueError, match="a reused mesh is not refined again"):
         sim.write_config()
     sim.set_numerical(amr_max_passes=0)
     sim.write_config()

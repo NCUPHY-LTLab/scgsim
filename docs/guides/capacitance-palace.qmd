@@ -235,7 +235,28 @@ sim.write_config()
   ([An open element](../reference/specs/geometry-plan.qmd#open-element)).
 - **The first run has to keep its meshes** for a pass after the first: give its
   `set_numerical` `save_adapt_mesh=True`. Pass 1 can always be reused.
-- **The mesh is solved as it is**, so `amr_max_passes=0` is required.
+- **The new run does not refine the mesh**, so `amr_max_passes=0` is required.
+- **Palace can cut a few more cells as it reads the mesh.** This can happen when
+  all of these hold: metal is modelled as sheets (Route A); the first run is an
+  Electrostatic one; a Net that was a terminal there is a ground now; its
+  conductor is only about one cell wide somewhere; and the mesh is that of pass 1
+  or comes from conforming refinement, the default of Electrostatic. The cells
+  are added at that conductor, and the capacitance moves slightly with them. To
+  avoid it, make the same Nets terminals in both runs, or refine the first run
+  with `amr_nonconformal=True` and reuse a pass after the first. On the refined
+  meshes of an Eigenmode run it was not seen.
+
+To see whether it happened, compare the cells the new run solved on with those of
+the pass it reuses. The result of the new run has both:
+
+```python
+new = resolve_palace_result(new_run_dir, expected_handoff_id=new_handoff_id)
+print(new.cost.mesh_elements, new.provenance.reused_mesh["source"]["mesh_elements"])
+```
+
+The second number is `None` when the first run did not keep a record of its first
+pass. The column *Mesh elements* of `show_simulation_benchmark()` shows the count
+of each pass a run kept.
 
 [Modes with Palace](modes-palace.qmd#reuse-an-adapted-mesh) solves again on the
 mesh of an Eigenmode run with other inductances. What is checked is in the

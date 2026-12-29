@@ -407,11 +407,11 @@ def test_a_capacitance_run_of_an_earlier_scgsim_is_refused_for_its_record(
 
 
 def test_refinement_on_a_reused_mesh_is_refused(eigenmode, monkeypatch, tmp_path):
-    """The mesh is solved as it is: ``write_config()`` refuses ``amr_max_passes`` other than 0."""
+    """The run does not refine the mesh: ``write_config()`` refuses ``amr_max_passes`` other than 0."""
     sim = electrostatic_child(monkeypatch, tmp_path / "child")
     sim.reuse_mesh(eigenmode.result, pass_number=2)
     sim.set_numerical(amr_max_passes=1)
-    with pytest.raises(ValueError, match="a reused mesh is solved as it is"):
+    with pytest.raises(ValueError, match="a reused mesh is not refined again"):
         sim.write_config()
     assert not (tmp_path / "child" / CONFIG).exists()
     assert (tmp_path / "child" / MESH_MANIFEST).is_file()
