@@ -23,13 +23,19 @@ heading decides which number of the version rises:
 - Palace: `ElectrostaticSim.reuse_mesh(source, pass_number=...)` solves the
   capacitance matrix on the mesh that a completed Eigenmode or Electrostatic run
   solved at one pass, in place of `mesh()`. The plan must build the model of that
-  run; the R, L and C of its lumped elements may differ, but each element has to
-  stay declared. A pass after the first needs a source run with
-  `save_adapt_mesh=True` and `amr_nonconformal=True`; the second is not the
-  default of Electrostatic. An Eigenmode run of an earlier version can be the
+  run. The R, L and C of its lumped elements may differ, and so may which of them
+  are open, but every port sheet has to carry an element in both plans when the
+  source is an Eigenmode run. A pass after the first needs a source run with
+  `save_adapt_mesh=True`. An Eigenmode run of an earlier version can be the
   source. An Electrostatic run of an earlier version whose layout has port sheets
   has to be prepared and run again first.
   [Solve on the mesh of another run](https://ncuphy-ltlab.github.io/scgsim/v5.2.0/docs/guides/capacitance-palace.html#reuse-a-mesh)
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+- Palace: `reuse_mesh`, of `EigenmodeSim` too, takes the meshes a run saved with
+  conforming refinement (`amr_nonconformal=False`, the default of Electrostatic).
+  Before, only those of nonconforming refinement could be reused. An input package
+  can hold such a mesh.
+  [Reuse a returned mesh](https://ncuphy-ltlab.github.io/scgsim/v5.2.0/docs/reference/specs/palace-eigenmode.html#reuse-mesh)
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
 - For a program that reads the files itself: an input package of an Electrostatic
   model can hold `palace.meshgz` or `palace.mesh` in place of `palace.msh`, and

@@ -207,15 +207,15 @@ class ElectrostaticSim(PalaceSimulation):
 
         ``source`` is ``resolve_palace_result(...)`` of a completed Eigenmode or Electrostatic run.  The bound plan
         must build that run's model: the same layout, stack, materials, Nets, vacuum region, lumped-element
-        sheets, Surface-EPR specs and route.  Only the R, L and C of its lumped elements may differ, which
-        Electrostatic does not use.  For an Eigenmode run's mesh every port sheet of the layout must carry a
+        sheets in the same order, Surface-EPR specs and route.  Only the R, L and C of its lumped elements may
+        differ, and which of them are open: Electrostatic uses no value.  For an Eigenmode run's mesh every port sheet of the layout must carry a
         lumped element in both plans: Eigenmode leaves out a sheet without one, and Electrostatic cuts it.
 
         The run folder gets what ``EigenmodeSim.reuse_mesh`` writes: the returned run's geometry and mesh records,
         the mesh of the pass and ``metadata/reused_mesh.json``, whose ``changed_values`` are always empty here.
         A pass after the first needs a returned run that saved its meshes, with
-        ``set_numerical(save_adapt_mesh=True)``, and refined with ``amr_nonconformal=True``, which is not the default
-        of Electrostatic.  The mesh is solved as it is: ``write_config()`` refuses ``amr_max_passes`` other than 0.
+        ``set_numerical(save_adapt_mesh=True)``.  The mesh is solved as it is: ``write_config()`` refuses
+        ``amr_max_passes`` other than 0.
 
         Returns:
             The path of the mesh input in the output folder.
@@ -226,7 +226,7 @@ class ElectrostaticSim(PalaceSimulation):
                 Electrostatic run; the pass is not one it solved or it saved no mesh of it; the saved mesh
                 disagrees with the pass's ``palace.json``; the plan builds other geometry, or leaves a sheet
                 without an element for an Eigenmode run's mesh; ``source`` is an Electrostatic run from before
-                SCGSim 5.1 with port sheets, whose geometry cannot be compared; its ``Model.L0`` is not this
+                SCGSim 5.2 with port sheets, whose geometry cannot be compared; its ``Model.L0`` is not this
                 SCGSim's; or the output folder is not empty or overlaps the returned run.
         """
         return self._reuse_pass_mesh(source, pass_number)

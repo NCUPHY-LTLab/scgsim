@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from palace_convergence_support import write_eigenmode_pass, write_electrostatic_pass
 from palace_input_package_support import Packed, packed
 from palace_mesh_file_support import vertices_of, without_gmsh
-from palace_saved_mesh_support import compressed, refined_mesh
+from palace_saved_mesh_support import compressed, cut_mesh, refined_mesh
 from palace_sgb_support import MATERIALS
 from palace_stop_support import isolated_python
 from test_simulation_drc import LAYER_STACK, two_pads
@@ -127,7 +127,9 @@ def write_pass(folder: Path, number: int, counts, run_dir, *, cells=None) -> Non
     }
     metadata.write_text(json.dumps(payload), encoding="utf-8")
     regions = manifest["meshing"]["statistics"]["physical_regions"]
-    mesh = refined_mesh(CELLS[number], regions, vertices=vertices_of(run_dir))
+    refinement = read_json(run_dir / CONFIG)["Model"]["Refinement"]
+    saved = refined_mesh if refinement["Nonconformal"] else cut_mesh
+    mesh = saved(CELLS[number], regions, vertices=vertices_of(run_dir))
     (folder / "palace.meshgz").write_bytes(compressed(mesh))
 
 
@@ -239,24 +241,24 @@ def returned_run(
     tmp_path: Path,
     *,
     package: Path | None = None,
-    inductance_h: float | None = 1e-9,
     plan: GeometryPlan | None = None,
+    amr_nonconformal: bool = True,
     **solve,
 ) -> SimpleNamespace:
     """A returned three-pass Eigenmode run which saved every pass's mesh, on the two-pad plan or the ``plan`` given."""
     without_gmsh(monkeypatch)
     sim = EigenmodeSim()
-    plan = plan or reuse_plan(monkeypatch, inductance_h=inductance_h)
+    plan = plan or reuse_plan(monkeypatch)
     sim.set_plan(plan.prepare())
     sim.set_output_dir(tmp_path / "parent")
     sim.set_eigenmode(num_modes=1, target=4e9)
-    sim.set_numerical(**_THREE_SAVED_PASSES)
+    sim.set_numerical(**_THREE_SAVED_PASSES, amr_nonconformal=amr_nonconformal)
     sim.mesh()
     return run_handoff(sim, tmp_path, three_passes(**solve), package=package)
 
 
 def returned_electrostatic_run(
-    monkeypatch, tmp_path: Path, *, amr_nonconformal=True, **plan
+    monkeypatch, tmp_path: Path, *, amr_nonconformal: bool = True, **plan
 ) -> SimpleNamespace:
     """A returned three-pass Electrostatic run on the two-pad plan, which saved every pass's mesh.
 

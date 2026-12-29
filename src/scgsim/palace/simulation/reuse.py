@@ -62,11 +62,11 @@ _IDENTITY_PARTS = {
     "route": "the route (set_route)",
     "stack_sha256": (
         "the layout (its GDS, cell names included), the layer stack and its materials, the Nets, the vacuum "
-        "region, the sheets of the lumped elements or the approximation profile"
+        "region, the sheets of the lumped elements or their order, or the approximation profile"
     ),
     "surface_epr_specs_sha256": "the Surface-EPR specs (their films or inset margins)",
 }
-_COMPARABLE_ELECTROSTATIC = (5, 1)
+_COMPARABLE_ELECTROSTATIC = (5, 2)
 """The first SCGSim whose Electrostatic runs record the prepared stack as Eigenmode does (#458).
 
 Before, a layout with element sheets had another ``stack_sha256`` in the two problems, though the mesh was the same."""

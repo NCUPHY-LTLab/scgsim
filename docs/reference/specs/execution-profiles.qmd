@@ -669,10 +669,11 @@ What else decides how long a run takes is not in the summary but in
   A GPU needs a Palace built for it.
 
 Nodes and tetrahedra are counted in the mesh file itself, also in a mesh Palace
-refined (`palace.meshgz`, `palace.mesh`). That file still lists the elements
-that were replaced by smaller ones; they are not solved and not counted. The
+refined (`palace.meshgz`, `palace.mesh`). After nonconforming refinement that file
+still lists the elements that were replaced by smaller ones; they are not solved
+and not counted. The
 summary does not give its nodes. On Route A, Palace may split some tetrahedra at the
-conductor sheets when it reads `palace.msh`, so it can solve on slightly more
+conductor sheets when it reads `palace.msh` or a mesh of conforming refinement, so it can solve on slightly more
 than the file holds: in one run on 182,611 where the file has 182,593.
 
 **The input ID is the SHA-256 of this file**, so `sha256sum input_package.json`

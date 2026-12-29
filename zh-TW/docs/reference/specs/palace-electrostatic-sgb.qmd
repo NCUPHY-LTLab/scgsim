@@ -138,9 +138,10 @@ handoff = sim.prepare_handoff(
 | | `ElectrostaticSim.reuse_mesh` |
 |---|---|
 | 來源 | 已完成的 Eigenmode 或 Electrostatic 執行。`EigenmodeSim.reuse_mesh` 只接受 Eigenmode 執行。 |
-| 集總元件 | 不比較它們的 R、L、C，因為 Electrostatic 不使用這些值；`metadata/reused_mesh.json` 的 `changed_values` 一律是空的。元件的宣告必須保留：Eigenmode 不把沒有元件的埠薄片放進模型，Electrostatic 則會切出它，所以要沿用 Eigenmode 執行的網格，版圖的每塊埠薄片在兩份規劃中都要有元件。否則規劃會被拒絕，並列出薄片的名稱。 |
-| 來源的加密 | 第一輪之後的網格，來源執行需要 `save_adapt_mesh=True` 與 `amr_nonconformal=True`。Electrostatic 預設以協調（conforming）方式加密（`amr_nonconformal=False`），這種網格會被拒絕。 |
-| SCGSim 5.1.0 之前的 Electrostatic 來源 | 版圖有埠薄片時會被拒絕：它以另一種形式記錄網格由什麼建出，所以無法比較兩份規劃。請重新準備並執行一次。較早版本的 Eigenmode 執行可以重用。 |
+| 規劃 | 建出網格所依據的內容必須與來源的規劃相同：路線、元件（包括 cell 名稱）、層疊與材料、Net、真空區域、近似設定檔、Surface-EPR 薄膜與邊距，以及帶有集總元件的埠薄片，並依元件的編號順序（`LumpedPort` 在前）。 |
+| 集總元件 | R、L、C 與哪些元件開路都可以不同，也不比較，因為 Electrostatic 不使用任何值；`metadata/reused_mesh.json` 的 `changed_values` 一律是空的。要沿用 Eigenmode 執行的網格，版圖的每塊埠薄片在兩份規劃中都要有元件，因為 Eigenmode 不把沒有元件的薄片放進模型，Electrostatic 則會切出它。否則規劃會被拒絕，並列出薄片的名稱。 |
+| 來源的加密 | 第一輪之後的網格，來源執行需要 `save_adapt_mesh=True`。網格可以來自協調（conforming）加密，即 Electrostatic 的預設，也可以來自非協調加密（`amr_nonconformal=True`）。 |
+| SCGSim 5.2.0 之前的 Electrostatic 來源 | 版圖有埠薄片時會被拒絕：它以另一種形式記錄網格由什麼建出，所以無法比較兩份規劃。請重新準備並執行一次。較早版本的 Eigenmode 執行可以重用。 |
 
 端子、接地與儲存的場都是新模擬自己的設定。要比較兩次計算時，請保留來源執行的元素階數。
 

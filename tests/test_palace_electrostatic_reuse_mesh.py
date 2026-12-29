@@ -23,9 +23,9 @@ from palace_reuse_mesh_support import (
     run_handoff,
     tree_hashes,
 )
-from palace_sgb_support import FILM
+from palace_sgb_support import FILM, MATERIALS
 from test_palace_input_package_pairing import layout
-from test_simulation_drc import LAYER_STACK, MATERIALS
+from test_simulation_drc import LAYER_STACK
 
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
@@ -55,9 +55,9 @@ def eigenmode(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def electrostatic(tmp_path_factory):
-    """One returned three-pass Electrostatic run with nonconforming refinement, prepared with SCGSim 5.1.0."""
+    """One returned three-pass Electrostatic run with nonconforming refinement, prepared with SCGSim 5.2.0."""
     with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(build, "scgsim_version", lambda: "5.1.0")
+        monkeypatch.setattr(build, "scgsim_version", lambda: "5.2.0")
         folder = tmp_path_factory.mktemp("electrostatic")
         yield returned_electrostatic_run(monkeypatch, folder)
 
@@ -77,12 +77,12 @@ def two_sheet_plan(elements):
         layout(10.0),
         root_id="chip",
         layer_stack=LAYER_STACK,
-        material_records=MATERIALS,
+        material_records={**MATERIALS, "PEC": {"kind": "conductor"}},
         coupon_padding_um=0.0,
     )
     plan.set_nets({"pad": ("chip/pad",), "electrode": ("chip/electrode",)})
     plan.set_lumped_elements(elements)
-    return plan.prepare()
+    return plan
 
 
 def build_input(simulation, snapshot, route: str) -> dict:
@@ -111,7 +111,7 @@ def test_every_problem_records_one_identity_of_a_plan_whose_sheets_all_carry_ele
     elements, route
 ):
     """Then a mesh of one problem can be compared with a plan of another."""
-    snapshot = two_sheet_plan(elements)
+    snapshot = two_sheet_plan(elements).prepare()
     of_eigenmode = build_input(EigenmodeSim, snapshot, route)
     assert build_input(ElectrostaticSim, snapshot, route) == of_eigenmode
     if any(isinstance(element, LumpedPort) for element in elements):
@@ -121,7 +121,7 @@ def test_every_problem_records_one_identity_of_a_plan_whose_sheets_all_carry_ele
 @pytest.mark.parametrize("route", ["A", "B"])
 def test_a_sheet_without_an_element_is_another_model_in_each_problem(route):
     """Eigenmode leaves the sheet out and Electrostatic cuts it, so the identities have to differ."""
-    snapshot = two_sheet_plan([LumpedElement("chip/P2", inductance_h=1e-9)])
+    snapshot = two_sheet_plan([LumpedElement("chip/P2", inductance_h=1e-9)]).prepare()
     assert build_input(EigenmodeSim, snapshot, route) != build_input(
         ElectrostaticSim, snapshot, route
     )
@@ -164,6 +164,56 @@ def test_a_capacitance_run_solves_the_mesh_of_any_pass(
     assert result.terminals.names == ("pad", "electrode")
     assert child.result.mesh_summary()["mesh_sha256"] == digest
     assert tree_hashes(parent.handoff.run_dir) == before
+
+
+def element(sheet: str, inductance_h: float | None) -> LumpedElement:
+    """An element of that inductance on ``chip/<sheet>``, or an open one."""
+    if inductance_h is None:
+        return LumpedElement(f"chip/{sheet}", open_circuit=True)
+    return LumpedElement(f"chip/{sheet}", inductance_h=inductance_h)
+
+
+def capacitance_of(elements, folder) -> ElectrostaticSim:
+    """An Electrostatic simulation of the two pads with ``elements``, ready for ``reuse_mesh``."""
+    sim = ElectrostaticSim()
+    sim.set_plan(two_sheet_plan(elements).prepare())
+    sim.set_output_dir(folder)
+    for net in ("pad", "electrode"):
+        sim.add_terminal(net, net_id=net)
+    sim.set_numerical(amr_max_passes=0)
+    return sim
+
+
+@pytest.mark.parametrize("sheets", [("P1", "P2"), ("P2", "P1")], ids="-".join)
+@pytest.mark.parametrize("of_source", [(1e-9, None), (1e-9, 2e-9), (None, None)])
+def test_values_and_open_elements_do_not_matter_to_a_capacitance_run(
+    monkeypatch, tmp_path, of_source, sheets
+):
+    """Any values and open elements in the two plans fit, also declared in another order than the layout has them."""
+    source = [element(*given) for given in zip(sheets, of_source, strict=True)]
+    parent = returned_run(monkeypatch, tmp_path, plan=two_sheet_plan(source))
+    digest = sha256(parent.handoff.run_dir / "results/palace/iteration2/palace.meshgz")
+    for number, values in enumerate([(1e-9, None), (None, 3e-9), (None, None)]):
+        elements = [element(*given) for given in zip(sheets, values, strict=True)]
+        sim = capacitance_of(elements, tmp_path / f"child{number}")
+        assert sha256(sim.reuse_mesh(parent.result, pass_number=2)) == digest
+    child = run_handoff(sim, tmp_path, one_pass)
+    assert child.result.provenance.reused_mesh["changed_values"] == []
+    assert child.result.electrostatic_result().terminals.names == ("pad", "electrode")
+
+
+def test_plans_that_declare_their_elements_in_another_order_are_refused(
+    monkeypatch, tmp_path
+):
+    """The order numbers the sheets in the mesh, and the refusal names it."""
+    source = [element("P1", 1e-9), element("P2", 1e-9)]
+    parent = returned_run(monkeypatch, tmp_path, plan=two_sheet_plan(source))
+    sim = capacitance_of(source[::-1], tmp_path / "child")
+    with pytest.raises(
+        ValueError, match="the sheets of the lumped elements or their order"
+    ):
+        sim.reuse_mesh(parent.result, pass_number=2)
+    assert not (tmp_path / "child").exists()
 
 
 def test_two_solvers_on_one_mesh_record_the_same_mesh(eigenmode, monkeypatch, tmp_path):
@@ -328,7 +378,7 @@ def test_a_capacitance_run_without_an_element_gives_its_mesh_to_another(
 
 
 def older(run: SimpleNamespace, version: str):
-    """The result of ``run`` as an SCGSim ``version`` before 5.1 prepared it: its stack hashed in another form."""
+    """The result of ``run`` as an SCGSim ``version`` before 5.2 prepared it: its stack hashed in another form."""
     provenance = run.handoff.run_dir / route_provenance("B")
     stated = {**read_json(provenance), "scgsim_version": version}
     provenance.write_text(json.dumps(stated), encoding="utf-8")
@@ -347,24 +397,13 @@ def test_a_capacitance_run_of_an_earlier_scgsim_is_refused_for_its_record(
     parent = returned_electrostatic_run(monkeypatch, tmp_path)
     sim = electrostatic_child(monkeypatch, tmp_path / "child")
     with pytest.raises(
-        ValueError, match=r"was prepared with SCGSim 5\.0\.0"
+        ValueError, match=r"was prepared with SCGSim 5\.1\.0"
     ) as refusal:
-        sim.reuse_mesh(older(parent, "5.0.0"), pass_number=2)
+        sim.reuse_mesh(older(parent, "5.1.0"), pass_number=2)
     assert "builds other geometry" not in str(refusal.value)
     assert "prepare and run it again" in str(refusal.value)
     with pytest.raises(ValueError, match="builds other geometry"):
-        sim.reuse_mesh(older(parent, "5.1.0"), pass_number=2)
-
-
-def test_the_conforming_meshes_of_the_default_refinement_are_refused(
-    monkeypatch, tmp_path
-):
-    """Electrostatic refines conformingly by default; the refusal says which setting gives a mesh to reuse."""
-    parent = returned_electrostatic_run(monkeypatch, tmp_path, amr_nonconformal=False)
-    sim = electrostatic_child(monkeypatch, tmp_path / "child")
-    with pytest.raises(ValueError, match="amr_nonconformal=True"):
-        sim.reuse_mesh(parent.result, pass_number=2)
-    assert sim.reuse_mesh(parent.result, pass_number=1).name == MESH
+        sim.reuse_mesh(older(parent, "5.2.0"), pass_number=2)
 
 
 def test_refinement_on_a_reused_mesh_is_refused(eigenmode, monkeypatch, tmp_path):

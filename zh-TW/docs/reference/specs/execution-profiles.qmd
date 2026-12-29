@@ -348,7 +348,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 - **Driven：** 要解的頻率，見 `Solver.Driven.Samples`；`Boundaries.LumpedPort` 裡 `Excitation` 不是 `false` 的每個埠各解一次。自適應掃頻對每個埠最多求解 `Solver.Driven.AdaptiveMaxSamples` 次，沒有這個鍵時是 20 次。
 - **每種問題：** Palace 用 CPU 還是 GPU 求解，見 `Solver.Device`。使用 GPU 時，Palace 必須是為 GPU 建置的版本。
 
-節點數與四面體數都是在網格檔本身裡數出來的，Palace 細化過的網格（`palace.meshgz`、`palace.mesh`）也一樣。那種檔案仍然列著已經被較小元素取代的元素；它們不會被求解，也不計入。摘要不列出它的節點數。在 Route A，Palace 讀取 `palace.msh` 時，可能會在導體 sheet 處分割一些四面體，所以實際求解的數目可能比檔案裡的略多：有一次執行求解 182,611 個，而檔案裡有 182,593 個。
+節點數與四面體數都是在網格檔本身裡數出來的，Palace 細化過的網格（`palace.meshgz`、`palace.mesh`）也一樣。非協調細化後的檔案仍然列著已經被較小元素取代的元素；它們不會被求解，也不計入。摘要不列出它的節點數。在 Route A，Palace 讀取 `palace.msh` 或協調細化的網格時，可能會在導體 sheet 處分割一些四面體，所以實際求解的數目可能比檔案裡的略多：有一次執行求解 182,611 個，而檔案裡有 182,593 個。
 
 **輸入 ID 就是這個檔案的 SHA-256**，所以 `sha256sum input_package.json` 會印出它。它透過清單涵蓋其他每個檔案，所以也涵蓋 `config.json` 裡的每項設定；它不受求解的 Palace、行程數，或其他交給 `prepare_handoff` 的設定影響。這個檔案只有一種寫法：鍵經過排序的精簡 JSON，只用 ASCII，結尾沒有換行；其他寫法都會被拒絕，重複的鍵也是。
 

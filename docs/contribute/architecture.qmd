@@ -126,7 +126,7 @@ Two problems share a mesh because `source/layout_ports.py` prepares one model
 for both: Electrostatic numbers and cuts the sheets of the lumped elements as
 Eigenmode does, and then the sheets without an element, which Eigenmode leaves
 out. A plan whose every sheet carries an element therefore has one
-`GeometryBuildRequest.identity()` in both. Electrostatic runs meshed before 5.1.0
+`GeometryBuildRequest.identity()` in both. Electrostatic runs meshed before 5.2.0
 hashed the stack before the owners of the sheets were marked, so their identity
 is refused as not comparable when the layout has sheets.
 

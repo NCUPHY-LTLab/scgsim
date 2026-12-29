@@ -62,7 +62,7 @@ Palace 與 AEDT 求解的模型出自同一個建構器：
 
 `reuse_mesh(source, pass_number=...)` 不經建構就抵達 `MESHED`：它讓執行資料夾從一個已返回的執行解過的某一輪開始，用於只改集總 R、L、C 的 plan。`simulation/reuse.py` 依序檢查：來源是已完成的結果，且它的問題是 `contracts/palace_reused_mesh.py` 為新問題列出的（Eigenmode 只用 Eigenmode 的網格，Electrostatic 兩者都可以）；`results/pass_mesh.py` 依 Palace 自己的紀錄（`Problem.Iteration`、`SavedAdaptedMesh` 與 `Problem.MeshElements` 的比對、收據的雜湊）找出該輪的網格；新 plan 的 `GeometryBuildRequest.identity()` 等於網格清單的 `build_input`，這是 `mesh()` 每次執行都會記下的；`Model.L0` 相同。接著 `mesh/reuse.py` 把已返回執行的網格階段與網格複製到新資料夾，並寫出 `metadata/reused_mesh.json`。網格結果帶著這份紀錄，所以 `write_config()` 會拒絕在它上面加密，交接也會封存它。
 
-兩種問題能共用網格，是因為 `source/layout_ports.py` 為兩者準備同一個模型：Electrostatic 先照 Eigenmode 的方式為集總元件的薄片編號並切割，再處理沒有元件的薄片，後者 Eigenmode 不放進模型。因此每塊薄片都有元件的 plan，在兩種問題中的 `GeometryBuildRequest.identity()` 相同。5.1.0 之前產生網格的 Electrostatic 執行，是在標記薄片所屬的導體之前就計算層疊的雜湊，所以版圖有薄片時會以無法比較為由拒絕。
+兩種問題能共用網格，是因為 `source/layout_ports.py` 為兩者準備同一個模型：Electrostatic 先照 Eigenmode 的方式為集總元件的薄片編號並切割，再處理沒有元件的薄片，後者 Eigenmode 不放進模型。因此每塊薄片都有元件的 plan，在兩種問題中的 `GeometryBuildRequest.identity()` 相同。5.2.0 之前產生網格的 Electrostatic 執行，是在標記薄片所屬的導體之前就計算層疊的雜湊，所以版圖有薄片時會以無法比較為由拒絕。
 
 `mesh()` 與 `write_config()` 會先退回、捨棄它們要重建的內容，之後才檢查需要的條件。`write_config()` 把每個中繼資料檔經由暫存檔寫出，最後才寫 `config.json`（`config.files.persist_problem_files`），所以 `config.json` 是新的執行資料夾，一定有它需要的每個中繼資料檔，也沒有過時的檔案。這是逐檔成立的，不是整個資料夾的單一交易；在記憶體中退回，也不會刪除磁碟上較舊的檔案。
 

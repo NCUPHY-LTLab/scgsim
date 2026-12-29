@@ -220,17 +220,21 @@ sim.reuse_mesh(result, pass_number=3)
 sim.write_config()
 ```
 
-- **Keep every lumped element declared.** The plan must build the model of the
-  first run, so only the R, L and C of its elements may change, and Electrostatic
-  does not use them: every element is open. To take a junction out of an
-  Eigenmode run, change its values too, for example to a very small capacitance
-  alone, and do not delete it from `set_lumped_elements`. Without an element,
-  Eigenmode leaves the sheet out of the model and Electrostatic does not, so the
-  two have no mesh in common and `reuse_mesh` names the sheet.
+- **What must be equal in the two plans.** The component (the same object, or one
+  with the same cell name), the layer stack and materials, the Nets, the vacuum
+  region, the Surface-EPR films and margins, and the route. The same port sheets
+  must carry lumped elements, declared in the same order. Any other plan is
+  refused, and the message says what differs.
+- **What may differ.** The R, L and C of the elements, and which of them are open.
+  Electrostatic uses no value: every element is open in it.
+- **Give every port sheet of the layout an element, in both plans.** Eigenmode
+  leaves a sheet without one out of its model and Electrostatic does not, so the
+  meshes would differ; `reuse_mesh` names such a sheet. To take a junction out of
+  the Eigenmode run, keep its element and open it:
+  `LumpedElement(sheet, open_circuit=True)`
+  ([An open element](../reference/specs/geometry-plan.qmd#open-element)).
 - **The first run has to keep its meshes** for a pass after the first: give its
-  `set_numerical` `save_adapt_mesh=True`. An Electrostatic run also needs
-  `amr_nonconformal=True`, because it refines conformingly by default and SCGSim
-  does not reuse such a mesh. Pass 1 can always be reused.
+  `set_numerical` `save_adapt_mesh=True`. Pass 1 can always be reused.
 - **The mesh is solved as it is**, so `amr_max_passes=0` is required.
 
 [Modes with Palace](modes-palace.qmd#reuse-an-adapted-mesh) solves again on the

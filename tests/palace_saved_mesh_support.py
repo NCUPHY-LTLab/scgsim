@@ -1,7 +1,7 @@
 """Meshes as Palace saves them after refinement: ``palace.meshgz``, or ``palace.mesh`` without compression.
 
 ``refined_mesh`` refines the elements a mesh manifest states as MFEM does and writes them in the layout of the files
-Palace 0.18.1 wrote.  Before that they are the pairs of ``palace_mesh_file_support``, so nothing could solve the
+Palace 0.18.1 wrote; ``cut_mesh`` halves them, as conforming refinement does.  Before that they are the pairs of ``palace_mesh_file_support``, so nothing could solve the
 model on them; no test here starts Palace.  ``SPOILED`` is the ways such a file is spoiled in the tests, and
 ``SPOILED_FIRST`` the ways an element that was not refined is.  MFEM stops at the ones with other kinds or numbers
 of nodes and reads the rest without a word (tried with MFEM 4.10).
@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import zlib
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from itertools import combinations, count, islice
+from itertools import combinations, count, cycle, islice
 from typing import Any
 
 import numpy as np
@@ -38,8 +38,27 @@ rank
 # rank attr geom ref_type nodes/children
 elements
 """
-_SAVED_NODES = """
-# mesh curvature GridFunction
+_CUT_HEAD = """MFEM mesh v1.0
+
+#
+# MFEM Geometry Types (see fem/geom.hpp):
+#
+# POINT       = 0
+# SEGMENT     = 1
+# TRIANGLE    = 2
+# SQUARE      = 3
+# TETRAHEDRON = 4
+# CUBE        = 5
+# PRISM       = 6
+# PYRAMID     = 7
+#
+
+dimension
+3
+
+elements
+"""
+_NODES = """
 nodes
 FiniteElementSpace
 FiniteElementCollection: H1_3D_P1
@@ -47,6 +66,7 @@ VDim: 3
 Ordering: 1
 
 """
+_SAVED_NODES = "\n# mesh curvature GridFunction" + _NODES
 SAVED_END = "\nmfem_mesh_end\n"
 MEMBER_HEAD = b"\x1f\x8b\x08\0\0\0\0\0\0\x03"
 """The start of a gzip member as in the files Palace wrote: no file name, comment or time, and Unix."""
@@ -150,6 +170,62 @@ def refined_mesh(
     written = [places[node] for node in _as_written(first, elements, nodes)]
     written += [(0, 0, 0)] * (len(edges) if order == 2 else 0)
     return _saved(rows, surfaces, parents, np.array(written), order)
+
+
+def cut_mesh(
+    tetrahedra: int,
+    regions: list[dict[str, Any]] | None = None,
+    *,
+    vertices: Vertices = NO_VERTICES,
+    order: int = 1,
+) -> bytes:
+    """The mesh of ``regions`` as Palace saves it once conforming refinement has made ``tetrahedra`` elements of it.
+
+    One element more comes from halving the edge from corner 0 of an element, which no other element has, to its
+    corner 1; the elements are halved in turn.  A triangle on that edge is halved too.  The file has only the parts,
+    in MFEM's format of any conforming mesh.  Of ``order`` 2, the nodes of the edges are all at one place.
+    """
+    regions = regions or _ONE_VOLUME
+    elements = _unrefined(regions)
+    built = len(elements)
+    if tetrahedra < built:
+        raise ValueError(f"{built} elements do not become {tetrahedra}")
+    tips = tips_of((region.get("name", "") for region in regions), vertices)
+    places = list(pairs(built, tips).places)
+    for number in islice(cycle(range(built)), tetrahedra - built):
+        element = elements[number]
+        (own, end, *rest), across = element.corners, element.faces
+        middle = len(places)
+        ends = (places[own], places[end])
+        places.append(tuple(sum(axis) / 2 for axis in zip(*ends, strict=True)))
+        elements[number] = _Tetrahedron(
+            element.attribute, [own, middle, *rest], [0, *across[1:]]
+        )
+        elements.append(
+            _Tetrahedron(
+                element.attribute, [middle, end, *rest], [across[0], 0, *across[2:]]
+            )
+        )
+    rows = [f"{e.attribute} 4 {_words(e.corners)}" for e in elements]
+    surfaces = [
+        f"{attribute} 2 {_words(c for i, c in enumerate(e.corners) if i != face)}"
+        for e in elements
+        for face, attribute in enumerate(e.faces)
+        if attribute
+    ]
+    corners = len(places)
+    if order == 2:
+        edges = {frozenset(p) for e in elements for p in combinations(e.corners, 2)}
+        places += [(0, 0, 0)] * len(edges)
+    return (
+        _CUT_HEAD
+        + _counted_rows(rows)
+        + "\nboundary\n"
+        + _counted_rows(surfaces)
+        + f"\nvertices\n{corners}\n"
+        + _NODES.replace("P1", f"P{order}")
+        + "".join(f"{x:.16g} {y:.16g} {z:.16g}\n" for x, y, z in places)
+    ).encode()
 
 
 def opened_mesh(built: bytes, *, scale: float = 1.0, split: bool = False) -> bytes:
@@ -302,7 +378,7 @@ def _counted_rows(rows: list[str]) -> str:
 def compressed(mesh: bytes) -> bytes:
     """``mesh`` as MFEM writes ``palace.meshgz``: a gzip member for each time it flushes the file, the last empty."""
     text, end, _ = mesh.partition(SAVED_END.encode())
-    return b"".join(map(member, (text, end, b"")))
+    return b"".join(map(member, (text, end, b"") if end else (text, b"")))
 
 
 def member(text: bytes, head: bytes = MEMBER_HEAD) -> bytes:
@@ -480,6 +556,7 @@ __all__ = [
     "SPOILED_ANYWHERE",
     "SPOILED_FIRST",
     "compressed",
+    "cut_mesh",
     "exchanged",
     "member",
     "refined_mesh",

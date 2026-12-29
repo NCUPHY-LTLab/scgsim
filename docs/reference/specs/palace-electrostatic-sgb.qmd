@@ -216,9 +216,10 @@ makes the same checks, with these differences.
 | | `ElectrostaticSim.reuse_mesh` |
 |---|---|
 | The source | A completed Eigenmode or Electrostatic run. `EigenmodeSim.reuse_mesh` takes only an Eigenmode run. |
-| Lumped elements | Their R, L and C are not compared, because Electrostatic does not use them, and `changed_values` in `metadata/reused_mesh.json` is always empty. Their declarations must stay: Eigenmode leaves out a port sheet that carries no element, and Electrostatic cuts it, so for the mesh of an Eigenmode run each port sheet of the layout needs an element in both plans. Otherwise the plan is refused, with the names of the sheets. |
-| Refinement of the source | A pass after the first needs `save_adapt_mesh=True` and `amr_nonconformal=True` in the source run. Electrostatic refines conformingly by default (`amr_nonconformal=False`), and such a mesh is refused. |
-| An Electrostatic source from before SCGSim 5.1.0 | Refused when its layout has port sheets: it recorded what its mesh was built from in another form, so the plans cannot be compared. Prepare and run it again. An Eigenmode run of an earlier version can be reused. |
+| The plan | Equal to the plan of the source in what the mesh is built from: route, component (cell names included), layer stack and materials, Nets, vacuum region, approximation profile, Surface-EPR films and margins, and the port sheets that carry elements, in the order the elements are numbered (each `LumpedPort` first). |
+| Lumped elements | Their R, L and C, and which are open, may differ and are not compared, because Electrostatic uses no value; `changed_values` in `metadata/reused_mesh.json` is always empty. For the mesh of an Eigenmode run each port sheet of the layout needs an element in both plans, because Eigenmode leaves out a sheet without one and Electrostatic cuts it. Otherwise the plan is refused, with the names of the sheets. |
+| Refinement of the source | A pass after the first needs `save_adapt_mesh=True` in the source run. The mesh may come from conforming refinement, the default of Electrostatic, or from nonconforming refinement (`amr_nonconformal=True`). |
+| An Electrostatic source from before SCGSim 5.2.0 | Refused when its layout has port sheets: it recorded what its mesh was built from in another form, so the plans cannot be compared. Prepare and run it again. An Eigenmode run of an earlier version can be reused. |
 
 Terminals, grounds and saved fields are those of the new simulation. Keep the
 element order of the source run when you compare the two.

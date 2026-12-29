@@ -34,6 +34,7 @@ from palace_reuse_mesh_support import (
     eigenmode_child,
     one_pass,
     returned_run,
+    reuse_plan,
     reused_package,
     run_handoff,
     tree_hashes,
@@ -235,7 +236,8 @@ def test_a_package_carries_the_reused_mesh_of_a_model_without_elements(
     monkeypatch, tmp_path
 ):
     """Its config has no lumped port and its record of the reused mesh no changed value."""
-    first = returned_run(monkeypatch, tmp_path, inductance_h=None)
+    plan = reuse_plan(monkeypatch, inductance_h=None)
+    first = returned_run(monkeypatch, tmp_path, plan=plan)
     sim = eigenmode_child(monkeypatch, tmp_path / "child", inductance_h=None)
     sim.reuse_mesh(first.result, pass_number=2)
     sim.write_config()
@@ -560,20 +562,6 @@ def test_a_mesh_in_another_length_unit_is_refused(parent, monkeypatch, tmp_path)
     )
     sim = eigenmode_child(monkeypatch, tmp_path / "child")
     with pytest.raises(ValueError, match=r"writes its mesh in Model.L0 = 0.001 m"):
-        sim.reuse_mesh(other, pass_number=2)
-
-
-def test_an_adapted_mesh_of_conforming_refinement_is_refused(
-    parent, monkeypatch, tmp_path
-):
-    """Palace prepares a conforming saved mesh again when it reads it, which no run has checked."""
-    config = json.loads(json.dumps(parent.result.provenance.config))
-    config["Model"]["Refinement"]["Nonconformal"] = False
-    other = replace(
-        parent.result, provenance=replace(parent.result.provenance, config=config)
-    )
-    sim = eigenmode_child(monkeypatch, tmp_path / "child")
-    with pytest.raises(ValueError, match="come from conforming refinement"):
         sim.reuse_mesh(other, pass_number=2)
 
 
