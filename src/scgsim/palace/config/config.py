@@ -384,9 +384,10 @@ def _material_resolution(
 def _lumped_ports(groups: Groups, ports: Sequence[LayoutPortBinding]) -> LumpedPortRows:
     """The ``LumpedPort`` rows, port information and index entries of ``ports``, each bound to its SGB group ``P<index>``.
 
-    An open element has its SGB group checked and gets no row.  A row's circuit keys are the port's ``circuit``, written unchanged.  An excited port is the excitation of
-    its own ``Index``: Palace requires the two to be equal when every excitation is one port, and writes the
-    S-matrix only then.  Its ``Direction`` is the one the port states (``LayoutPortBinding.reverses_direction``).
+    An open element has its SGB group checked and gets no row.  A row's circuit keys are the port's ``circuit``,
+    written unchanged.  An excited port is the excitation of its own ``Index``: Palace requires the two to be
+    equal when every excitation is one port, and writes the S-matrix only then.  Its ``Direction`` is the one
+    the port states (``LayoutPortBinding.reverses_direction``).
     """
     rows: list[dict[str, Any]] = []
     information: list[dict[str, Any]] = []

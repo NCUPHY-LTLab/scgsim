@@ -31,7 +31,12 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
 )
 from scgsim.geometry import GeometryPlan, LumpedElement, LumpedPort
-from scgsim.palace import DrivenSim, EigenmodeSim, ElectrostaticSim
+from scgsim.palace import DrivenSim, EigenmodeSim, ElectrostaticSim, Points
+from scgsim.palace.results.index_contract import (
+    RouteConsistency,
+    validate_lumped_port_numbers,
+)
+from scgsim.palace.results.tables import count_index_entries
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the run script is a POSIX shell script"
@@ -238,6 +243,62 @@ def test_a_run_with_every_element_open_is_one_without_ports(monkeypatch, tmp_pat
     assert not row["junction"]
     assert not row["external"]
     run.result.show_all_results()
+
+
+def _checked_index_map(sim, *lost: int, config: dict | None = None) -> None:
+    """Check the index map ``sim`` wrote against its mesh manifest, without the port entries numbered ``lost``."""
+    root = sim.output_dir
+    index_map = read_json(root / INDEX_MAP)
+    index_map["entries"] = [
+        entry
+        for entry in index_map["entries"]
+        if entry["section"] != "Boundaries.LumpedPort" or entry["index"] not in lost
+    ]
+    manifest = read_json(root / MESH_MANIFEST)
+    validate_lumped_port_numbers(index_map, sim.problem, manifest, config)
+    run = {"route": "B", "problem": sim.problem, "route_a_thin_film": None}
+    counts = count_index_entries(index_map)
+    RouteConsistency("B", run, run, manifest, index_map, counts, sim.problem).validate()
+
+
+def test_a_driven_index_map_with_a_gap_is_refused(monkeypatch, tmp_path):
+    """Driven takes no open element, so a missing number is a lost entry though the mesh has its sheet."""
+    without_gmsh(monkeypatch)
+    plan = plan_of(VALUE)
+    plan.set_lumped_elements(
+        [LumpedPort(sheet, reference_net="pad", impedance_ohm=50.0) for sheet in SHEETS]
+    )
+    sim = DrivenSim()
+    sim.set_plan(plan.prepare())
+    sim.set_output_dir(tmp_path / "run")
+    sim.set_driven([Points([5e9])])
+    sim.set_numerical(amr_max_passes=0)
+    sim.mesh()
+    sim.write_config()
+    _checked_index_map(sim)
+    with pytest.raises(ValueError, match=r"must be numbered 1\.\.N.*\[1, 3\]"):
+        _checked_index_map(sim, 2)
+
+
+def test_an_eigenmode_index_map_has_a_gap_only_for_an_open_element(
+    monkeypatch, tmp_path
+):
+    """A missing number needs its port sheet in the mesh manifest, and no row in the config."""
+    without_gmsh(monkeypatch)
+    sim = eigenmode(plan_of(VALUE, None, VALUE), tmp_path / "run")
+    sim.mesh()
+    sim.write_config()
+    config = read_json(tmp_path / "run" / CONFIG)
+    _checked_index_map(sim, config=config)
+    with pytest.raises(ValueError, match=r"lack the numbers \[1\]"):
+        _checked_index_map(sim, 1, config=config)
+
+    manifest_path = tmp_path / "run" / MESH_MANIFEST
+    manifest = read_json(manifest_path)
+    manifest["groups"] = [g for g in manifest["groups"] if g.get("port_index") != 2]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"lack the numbers \[2\]"):
+        _checked_index_map(sim, config=config)
 
 
 # ---- What the simulation says --------------------------------------------------------------------------------

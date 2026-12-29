@@ -3,14 +3,14 @@
 The plan declares each element once (``GeometryPlan.set_lumped_elements``); here a Palace problem realizes it.
 Eigenmode writes every element as a not excited Palace ``LumpedPort`` ``P<number>`` with its R, L and C, and an
 excitation port as its impedance, a resistance: a load, so the Eigenmode Q is the loaded Q.  An open element
-keeps its number and its sheet, meshed as any other's, and gets no row, so Palace puts no condition on it.  Driven writes the
-same rows, and excites each port by itself, numbered as the port is, so port *i* is row and column *i* of the
-S-matrix; a plan with no port has nothing to drive and is refused, and so is one with an open element.  An authored sheet that carries no element
-is not modeled.  Electrostatic realizes none: its capacitance matrix is the conductors', with every lumped
-element open.  It still cuts the sheet of each element to the open rectangle Eigenmode models, so that both
-build the same metal and the same bands (#358, #361); a sheet that carries no element stays as authored.  What
-each problem does with an element is one line of ``simulation_drc``'s report and one entry of
-``input_summary()``.
+keeps its number and its sheet, meshed as any other's, and gets no row, so Palace puts no condition on it.
+Driven writes the same rows, and excites each port by itself, numbered as the port is, so port *i* is row and
+column *i* of the S-matrix; a plan with no port has nothing to drive and is refused, and so is one with an open
+element.  An authored sheet that carries no element is not modeled.  Electrostatic realizes none: its
+capacitance matrix is the conductors', with every lumped element open.  It still cuts the sheet of each element
+to the open rectangle Eigenmode models, so that both build the same metal and the same bands (#358, #361); a
+sheet that carries no element stays as authored.  What each problem does with an element is one line of
+``simulation_drc``'s report and one entry of ``input_summary()``.
 """
 
 from __future__ import annotations
@@ -175,7 +175,10 @@ def _circuit_text(record: LumpedElementRecord) -> str:
 
 
 def _palace_circuit(record: LumpedElementRecord) -> dict[str, float]:
-    """The Palace ``LumpedPort`` circuit keys of ``record``: its R, L, C, or a port's impedance as R; none of an open one."""
+    """The Palace ``LumpedPort`` circuit keys of ``record``: its R, L, C, or a port's impedance as R.
+
+    An open element has none.
+    """
     declaration = record.declaration
     if isinstance(declaration, LumpedPort):
         return {"R": declaration.impedance_ohm}

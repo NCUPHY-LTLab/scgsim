@@ -63,6 +63,7 @@ from scgsim.palace.results.index_contract import (
     require_index_map_schema,
     require_manifest_schema,
     validate_index_entries,
+    validate_lumped_port_numbers,
 )
 from scgsim.palace.results.inspection import (
     failure_diagnosis,
@@ -392,6 +393,7 @@ class _InspectedRun:
         if index_map is not None:
             require_index_map_schema(index_map)
             validate_index_entries(index_map)
+            validate_lumped_port_numbers(index_map, problem, mesh_manifest, config)
             if config is not None:
                 validate_surface_epr_config(config, index_map)
         return cls(

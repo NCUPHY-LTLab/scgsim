@@ -20,6 +20,7 @@ from scgsim.contracts.palace_index_map import (
 )
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
+    EIGENMODE,
     INDEX_MAP,
     INDEX_MAP_SCHEMA_VERSION,
     MANIFEST_SCHEMA_VERSION,
@@ -85,6 +86,7 @@ class RouteConsistency:
         require_index_map_schema(self.index_map)
         self._validate_route()
         validate_index_entries(self.index_map)
+        validate_lumped_port_numbers(self.index_map, self.problem, self.mesh_manifest)
         _validate_index_against_manifest(self.index_map, self.mesh_manifest)
 
         self._validate_problem()
@@ -502,8 +504,8 @@ def _validate_ground_union(
 def validate_index_entries(index_map: dict[str, Any]) -> None:
     """Check unique section-local identities, physical attributes and source-role metadata.
 
-    A section numbers its entries 1..N, but for the lumped ports: an open element of the plan keeps its number and has
-    no entry, so theirs can have gaps.
+    A section numbers its entries 1..N.  Of the lumped ports only the uniqueness is checked here: which gaps their
+    numbers may have depends on the problem and the mesh (:func:`validate_lumped_port_numbers`).
     """
     entries = index_map.get("entries")
     if not isinstance(entries, list) or not entries:
@@ -570,6 +572,50 @@ def validate_index_entries(index_map: dict[str, Any]) -> None:
                 ).refusal(found_text(sorted(values)))
             )
     surface_epr_entries(index_map)
+
+
+def validate_lumped_port_numbers(
+    index_map: Mapping[str, Any],
+    problem: str,
+    mesh_manifest: Mapping[str, Any] | None,
+    config: Mapping[str, Any] | None = None,
+) -> None:
+    """Check that the lumped-port entries are numbered 1..N, but for the open elements of an Eigenmode run.
+
+    An open element keeps its number and its sheet in the mesh, and has no entry and no ``LumpedPort`` row.  So a
+    number may be missing only from an Eigenmode run, and only when ``mesh_manifest`` has the port sheet of that
+    number and ``config``, where it is given, has no row of it: a row without an entry is a lost entry.
+    """
+    numbers = {
+        entry["index"]
+        for entry in index_map["entries"]
+        if entry["section"] == LUMPED_PORT_SECTION
+    }
+    missing = set(range(1, max(numbers, default=0) + 1)) - numbers
+    if not missing:
+        return
+    if problem != EIGENMODE.name:
+        raise ValueError(
+            Declared(
+                f"index map {LUMPED_PORT_SECTION} entries must be numbered 1..N",
+                RETURNED_RUN_FOLDER,
+            ).refusal(found_text(sorted(numbers)))
+        )
+    sheets = {
+        record.get("port_index") for record in (mesh_manifest or {}).get("groups", ())
+    }
+    boundaries = optional_dict((config or {}).get("Boundaries")) or {}
+    configured = {row["Index"] for row in boundaries.get("LumpedPort", ())}
+    lost = sorted((missing - sheets) | (missing & configured))
+    if lost:
+        raise ValueError(
+            Declared(
+                f"index map {LUMPED_PORT_SECTION} entries", RETURNED_RUN_FOLDER
+            ).refusal(
+                f"lack the numbers {lost}, which are not open elements: an open element has its port sheet in the "
+                f"mesh manifest and no LumpedPort row in {CONFIG}"
+            )
+        )
 
 
 def _validate_entry_fields(

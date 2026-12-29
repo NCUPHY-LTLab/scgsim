@@ -1,13 +1,13 @@
 """Lumped elements on the plan: the declarations a study gives and the records ``prepare()`` resolves them to.
 
-A lumped element is a fact of the device, the same for every solver: the authored port sheet it sits on, the
-two conductors that sheet lands on, and its circuit.  ``LumpedElement`` is a resistance, an inductance and a
+A lumped element is a fact of the device, the same for every solver: the authored port sheet it sits on, the two
+conductors that sheet lands on, and its circuit.  ``LumpedElement`` is a resistance, an inductance and a
 capacitance in parallel, any of them absent (a junction as its inductance included), or an open circuit, whose
-sheet stays in the model without any condition; ``LumpedPort`` is an
-excitation port, with the Net of its reference conductor and its reference impedance.
-``GeometryPlan.set_lumped_elements`` takes them (``checked_lumped_elements``); ``prepare()`` resolves each one on
-the port sheets the source stage found (``resolved_lumped_elements``), refusing what cannot be one with the
-sheet's layer and place, and the snapshot carries the ``LumpedElementRecord``s every simulation reads.
+sheet stays in the model without any condition; ``LumpedPort`` is an excitation port, with the Net of its
+reference conductor and its reference impedance.  ``GeometryPlan.set_lumped_elements`` takes them
+(``checked_lumped_elements``); ``prepare()`` resolves each one on the port sheets the source stage found
+(``resolved_lumped_elements``), refusing what cannot be one with the sheet's layer and place, and the snapshot
+carries the ``LumpedElementRecord``s every simulation reads.
 
 The records are numbered once, here: the ports first, in the order given (port *i* is row and column *i* of
 the S-matrix), then the other elements, in the order given.  Every Palace and AEDT simulation marks the sheet of
