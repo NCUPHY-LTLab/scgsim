@@ -271,6 +271,7 @@ def assert_readers_accept_the_run(result, route, manifest, config):
         index,
         count_index_entries(index),
         "Electrostatic",
+        config.config,
     ).validate()
     validate_config_index_correspondence(
         config.config, index, count_index_entries(index), "Electrostatic"

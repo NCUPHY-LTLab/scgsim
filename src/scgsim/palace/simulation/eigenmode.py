@@ -43,8 +43,8 @@ from .reuse import reused_pass_mesh
 class EigenmodeSim(PalaceSimulation):
     """Prepare an SGB-authored Eigenmode mesh, config, and manual handoff.
 
-    The lumped elements are the plan's: each is a Palace ``LumpedPort``, an excitation port as its impedance and
-    an open element as its sheet in the mesh with no ``LumpedPort`` (``scgsim.palace.source.lumped_elements``).
+    The lumped elements are the plan's: each with a value is a Palace ``LumpedPort``, and so is an excitation port,
+    as its impedance.  An open one is only its sheet in the mesh (``scgsim.palace.source.lumped_elements``).
     The calls run in this order; each later call needs the earlier ones::
 
         plan.set_surface_epr(specs)  # optional, on the plan: without it, no Surface EPR

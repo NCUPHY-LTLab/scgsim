@@ -272,6 +272,7 @@ def check_index_and_config(
         records.index_map,
         index_counts,
         problem,
+        records.config,
     ).validate()
     validate_config_problem(
         records.config, problem, mesh=mesh_input(records.reused_mesh)
