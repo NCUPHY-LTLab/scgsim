@@ -6,7 +6,8 @@ the Electrostatic problem adds.  It realizes none of the plan's lumped elements:
 conductors', with every lumped element open, and says so (``scgsim.palace.source.lumped_elements``).  Each
 element's sheet is still cut to the open rectangle Eigenmode models, so both build the same metal and bands.  It
 writes the plan's sealed Surface-EPR correction record beside its config (``SURFACE_EPR_CORRECTION``), which the
-handoff seals and ``electrostatic_result()`` of the run applies.
+handoff seals and ``electrostatic_result()`` of the run applies.  ``reuse_mesh()`` takes a returned Eigenmode or
+Electrostatic run's mesh in place of ``mesh()`` (``reuse``).
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from scgsim.contracts.palace_run_folder import (
     SURFACE_EPR_CORRECTION,
 )
 from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
+from scgsim.palace.reports.resolved_result import ResolvedPalaceResult
 
 from ..config.config import build_electrostatic_config
 from ..config.config_records import (
@@ -200,6 +202,35 @@ class ElectrostaticSim(PalaceSimulation):
             )
         )
 
+    def reuse_mesh(self, source: ResolvedPalaceResult, *, pass_number: int) -> Path:
+        """Use the mesh ``source`` solved at pass ``pass_number`` in place of ``mesh()``, to solve it for capacitance.
+
+        ``source`` is ``resolve_palace_result(...)`` of a completed Eigenmode or Electrostatic run.  The bound plan
+        must build that run's model: the same layout, stack, materials, Nets, vacuum region, lumped-element
+        sheets, Surface-EPR specs and route.  Only the R, L and C of its lumped elements may differ, which
+        Electrostatic does not use.  For an Eigenmode run's mesh every port sheet of the layout must carry a
+        lumped element in both plans: Eigenmode leaves out a sheet without one, and Electrostatic cuts it.
+
+        The run folder gets what ``EigenmodeSim.reuse_mesh`` writes: the returned run's geometry and mesh records,
+        the mesh of the pass and ``metadata/reused_mesh.json``, whose ``changed_values`` are always empty here.
+        A pass after the first needs a returned run that saved its meshes, with
+        ``set_numerical(save_adapt_mesh=True)``, and refined with ``amr_nonconformal=True``, which is not the default
+        of Electrostatic.  The mesh is solved as it is: ``write_config()`` refuses ``amr_max_passes`` other than 0.
+
+        Returns:
+            The path of the mesh input in the output folder.
+
+        Raises:
+            TypeError: ``source`` is not a resolved result, or ``pass_number`` is not an integer.
+            ValueError: no plan is bound or no output folder is set; ``source`` is not a completed Eigenmode or
+                Electrostatic run; the pass is not one it solved or it saved no mesh of it; the saved mesh
+                disagrees with the pass's ``palace.json``; the plan builds other geometry, or leaves a sheet
+                without an element for an Eigenmode run's mesh; ``source`` is an Electrostatic run from before
+                SCGSim 5.1 with port sheets, whose geometry cannot be compared; its ``Model.L0`` is not this
+                SCGSim's; or the output folder is not empty or overlaps the returned run.
+        """
+        return self._reuse_pass_mesh(source, pass_number)
+
     def write_config(self) -> Path:
         """Write ``config.json`` and its metadata for the current mesh, terminals, grounds and policies.
 
@@ -212,9 +243,9 @@ class ElectrostaticSim(PalaceSimulation):
             The path of the written ``config.json``.
 
         Raises:
-            ValueError: ``mesh()`` has not built the current mesh, AMR is left open, the config refuses
-                the bindings, ``save_fields`` saves the fields of some terminals and not the others', or the plan's
-                correction record does not fit the run's films or margins.
+            ValueError: ``mesh()`` has not built the current mesh, AMR is left open (or, on a reused mesh, set
+                to refine), the config refuses the bindings, ``save_fields`` saves the fields of some terminals and
+                not the others', or the plan's correction record does not fit the run's films or margins.
             FileNotFoundError: a file of the current mesh is gone from the run folder.
         """
         common = self._start_config()

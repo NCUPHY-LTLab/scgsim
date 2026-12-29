@@ -355,6 +355,10 @@ What each run on a reused mesh needs and gives:
   saved mesh is the one that pass solved, and refuses a pass whose mesh was
   not kept.
 
+To compute the capacitance matrix on the same mesh, give the result to
+`ElectrostaticSim.reuse_mesh`
+([Capacitance with Palace](capacitance-palace.qmd#reuse-a-mesh)).
+
 The mesh was refined for the first run's inductance and is not refined again
 for the new one. For a large change of L, check the frequency against a run
 that refines by itself. Palace numbers the modes of each run by frequency; with

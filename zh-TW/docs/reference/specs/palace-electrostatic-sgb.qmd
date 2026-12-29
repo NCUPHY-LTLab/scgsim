@@ -44,6 +44,7 @@ handoff = sim.prepare_handoff(
 | `set_convergence(...)` | 自適應細化何時算收斂；見[宣告](#convergence-declaration)。 |
 | `input_summary()` | 在寫出任何檔案之前，顯示模型將會是什麼樣子。 |
 | `mesh()` | 建立 SGB 模型、檢查細微結構、產生網格並寫出 `palace.msh`。 |
+| `reuse_mesh(source, *, pass_number)` | 取代 `mesh()`：沿用一個已返回的 Eigenmode 或 Electrostatic 執行在某一輪求解過的網格；見[重用已返回的網格](#reuse-mesh)。 |
 | `write_config()` | 為該網格寫出 Palace 的 `config.json`。 |
 | `prepare_handoff(profile=..., executable=..., resources=...)` | 寫出執行腳本與交接；它不啟動 Palace。見[執行設定檔](execution-profiles.qmd)。 |
 | `write_input_package(path)` | 取代 `prepare_handoff`：把輸入寫成一個不含腳本的檔案，交給別人執行。見[輸入套件](execution-profiles.qmd#input-package)。 |
@@ -129,6 +130,19 @@ handoff = sim.prepare_handoff(
 ### 網格摘要 {#mesh-manifest-and-detached-summary}
 
 `sim.mesh_summary()`，以及已解析計算上的同名呼叫，回傳網格的設定、節點、元素與區域數量、階數與邊長。Eigenmode 另外給出由網格與有限元素階數估計的自由度數；那不是 Palace 的計數。它讀取的記錄見[內部實作](../../contribute/internals/report-records.qmd#mesh-manifest)。
+
+## 重用已返回的網格 {#reuse-mesh}
+
+`reuse_mesh(source, *, pass_number)` 取代 `mesh()`，與 [Eigenmode](palace-eigenmode.qmd#reuse-mesh) 相同：寫出同樣的檔案，做同樣的檢查，差別如下。
+
+| | `ElectrostaticSim.reuse_mesh` |
+|---|---|
+| 來源 | 已完成的 Eigenmode 或 Electrostatic 執行。`EigenmodeSim.reuse_mesh` 只接受 Eigenmode 執行。 |
+| 集總元件 | 不比較它們的 R、L、C，因為 Electrostatic 不使用這些值；`metadata/reused_mesh.json` 的 `changed_values` 一律是空的。元件的宣告必須保留：Eigenmode 不把沒有元件的埠薄片放進模型，Electrostatic 則會切出它，所以要沿用 Eigenmode 執行的網格，版圖的每塊埠薄片在兩份規劃中都要有元件。否則規劃會被拒絕，並列出薄片的名稱。 |
+| 來源的加密 | 第一輪之後的網格，來源執行需要 `save_adapt_mesh=True` 與 `amr_nonconformal=True`。Electrostatic 預設以協調（conforming）方式加密（`amr_nonconformal=False`），這種網格會被拒絕。 |
+| SCGSim 5.1.0 之前的 Electrostatic 來源 | 版圖有埠薄片時會被拒絕：它以另一種形式記錄網格由什麼建出，所以無法比較兩份規劃。請重新準備並執行一次。較早版本的 Eigenmode 執行可以重用。 |
+
+端子、接地與儲存的場都是新模擬自己的設定。要比較兩次計算時，請保留來源執行的元素階數。
 
 ## Surface-EPR 邊距 {#surface-epr-margins}
 

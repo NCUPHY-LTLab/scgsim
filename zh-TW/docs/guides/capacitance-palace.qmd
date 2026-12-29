@@ -142,6 +142,27 @@ uv run pad_capacitance.py
 
 預設情況下，金屬薄膜是有實際厚度的實體，這裡是 100 nm 的鋁（Route B）。在 `mesh()` 之前呼叫 `sim.set_route("A")`，每層薄膜會改成厚度為零的薄片，而凸塊等體積保持原樣（Route A）。何時該用哪一種，見[選擇幾何近似](../concepts/model-and-numerics.qmd#choose-the-geometric-approximation)；以 `set_route("A", approximation_profile=...)` 傳入的 `substrate_face` 與 `metal_gap_equivalent` 兩種 profile，見 [GeometryPlan 參考](../reference/specs/geometry-plan.qmd)。
 
+## 在另一次執行的網格上求解 {#reuse-a-mesh}
+
+要把電容與 Eigenmode 的結果或另一次電容計算互相比較時，請讓兩者在同一個網格上求解：這樣差異來自計算，而不是網格。`reuse_mesh(result, pass_number=...)` 取代 `mesh()`。`result` 是以 `resolve_palace_result` 讀回的、已完成的 Eigenmode 或 Electrostatic 執行，網格就是它在那一輪求解的網格。這裡的 `plan` 是那次執行的規劃：
+
+```python
+sim = ElectrostaticSim()
+sim.set_plan(plan.prepare())
+sim.set_output_dir("runs/pad-capacitance-on-the-modes-mesh")
+sim.add_terminal("pad", net_id="pad")
+sim.add_ground(net_id="ground")
+sim.set_numerical(order=2, amr_max_passes=0)
+sim.reuse_mesh(result, pass_number=3)
+sim.write_config()
+```
+
+- **保留每個集總元件的宣告。** 規劃必須建出第一次執行的模型，所以只能改元件的 R、L、C，而 Electrostatic 不使用這些值：每個元件都是開路。要在 Eigenmode 中拿掉接面的作用時，也請改它的值，例如只給一個極小的電容，不要從 `set_lumped_elements` 刪掉它。沒有元件時，Eigenmode 不把那塊薄片放進模型，Electrostatic 則會，兩者就沒有共同的網格，`reuse_mesh` 會指出是哪一塊薄片。
+- **要沿用第一輪之後的網格，第一次執行必須留下網格**：在它的 `set_numerical` 加上 `save_adapt_mesh=True`。Electrostatic 的執行還需要 `amr_nonconformal=True`，因為它預設以協調（conforming）方式加密，而 SCGSim 不重用這種網格。第 1 輪一定可以重用。
+- **網格照原樣求解**，所以必須設定 `amr_max_passes=0`。
+
+[以 Palace 計算模態](modes-palace.qmd#reuse-an-adapted-mesh)在 Eigenmode 執行的網格上，以其他電感再求解。檢查的項目見 [Electrostatic 參考](../reference/specs/palace-electrostatic-sgb.qmd#reuse-mesh)。
+
 ## 執行之前 {#before-you-run}
 
 - `ElectrostaticSim.simulation_drc(plan)` 在幾秒內、不建網格，就檢查版圖能否建模與建網格（[檢查版圖](check-a-layout.qmd)）。

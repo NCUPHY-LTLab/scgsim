@@ -607,7 +607,7 @@ These files, under the names they have in the run folder, and no other:
 |---|---|---|
 | `input_package.json` | every problem | the [model summary and the list of files](#package-record) |
 | `palace.msh` | every problem | the solve |
-| `palace.meshgz` or `palace.mesh`, in place of `palace.msh` | Eigenmode after [`reuse_mesh`](palace-eigenmode.qmd#reuse-mesh) with a mesh Palace refined | the solve |
+| `palace.meshgz` or `palace.mesh`, in place of `palace.msh` | Eigenmode or Electrostatic after [`reuse_mesh`](palace-eigenmode.qmd#reuse-mesh) with a mesh Palace refined | the solve |
 | `config.json` | every problem | the solve |
 | `metadata/mesh_manifest.json`, `metadata/palace_index_map.json`, `metadata/route_a_provenance.json` or `metadata/route_b_provenance.json` | every problem | the run folder and the result |
 | `metadata/palace_material_resolution.json`, `metadata/palace_numerical_controls.json` | every problem | the record of the materials and numerical settings the config was made from |
@@ -615,7 +615,7 @@ These files, under the names they have in the run folder, and no other:
 | `geometry/semantic_geometry_route_a.sidecar.json` or `geometry/semantic_geometry_route_b.sidecar.json` | every problem | the model the other records were made from: the check compares them with it. Also the names of conductors and surfaces, for a Surface-EPR correction and for `reuse_mesh` from the result |
 | `metadata/palace_convergence_plan.json` | every problem, when a convergence is declared | stopping the solve, and the result |
 | `metadata/surface_epr_correction.json` | Electrostatic, when a correction is set | the result |
-| `metadata/reused_mesh.json` | Eigenmode after `reuse_mesh` | naming the mesh to solve, and the result |
+| `metadata/reused_mesh.json` | Eigenmode or Electrostatic after `reuse_mesh` | naming the mesh to solve, and the result |
 
 The layout (GDS), the CAD files of the geometry (BREP, XAO, STEP), the mesh
 quality report and all logs stay with the preparer. The results, fields and

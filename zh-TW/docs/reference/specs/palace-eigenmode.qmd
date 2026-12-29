@@ -53,6 +53,8 @@ config_path = sim.write_config()
 | 資料夾 | 輸出資料夾不是空的，或它就是、包含或位於已返回的執行資料夾之中（路徑在解析連結後比較） |
 | 加密 | `write_config()` 拒絕不為 0 的 `amr_max_passes`：網格照原樣求解 |
 
+[`ElectrostaticSim.reuse_mesh`](palace-electrostatic-sgb.qmd#reuse-mesh) 在 Eigenmode 執行的網格上求解電容矩陣。
+
 請保留已返回執行的其他數值設定，包括元素階數，讓新的執行只差在集總元件的值。為某個電感加密的網格不會為另一個電感重新加密；模態編號是 Palace 在每次執行中各自給的。
 
 ## AMR 預設值 {#eigenmode-mesh-and-amr-defaults}

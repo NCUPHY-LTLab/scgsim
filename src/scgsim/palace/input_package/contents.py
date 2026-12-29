@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from typing import Any, TypedDict
 
+from scgsim.contracts.palace_reused_mesh import REUSED_MESH_SOURCES
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONFIG_SCHEMA,
@@ -83,7 +84,7 @@ def required_files(problem: str, route: str) -> set[str]:
     """The files every package of ``problem`` on ``route`` holds, besides its mesh.
 
     The geometry sidecar is what the check compares the other records with (``geometry_records``).  An
-    Electrostatic result reads its Surface-EPR conductors from it, and ``EigenmodeSim.reuse_mesh`` the groups of a
+    Electrostatic result reads its Surface-EPR conductors from it, and ``reuse_mesh()`` the groups of a
     returned mesh.
     """
     files = {*_ALWAYS, route_provenance(route), geometry_sidecar(route)}
@@ -97,7 +98,7 @@ def optional_files(problem: str) -> set[str]:
     files = {CONVERGENCE_PLAN}
     if problem == ELECTROSTATIC.name:
         files.add(SURFACE_EPR_CORRECTION)
-    if problem == EIGENMODE.name:
+    if problem in REUSED_MESH_SOURCES:
         files.add(REUSED_MESH_RECORD)
     return files
 

@@ -370,7 +370,9 @@ def test_a_port_between_straight_edges_keeps_its_face_and_conductors(
     # Preparation as it was before every port was partitioned: the sheet whole, its landings cut by SGB.  A
     # whole sheet is no lumped sheet, whose bands need its rectangle; this model has no bands anyway.
     monkeypatch.setattr(
-        workflow, "with_rectangular_ports", lambda build_input: build_input
+        workflow,
+        "with_rectangular_ports",
+        lambda build_input, _sheet_ids: build_input,
     )
     monkeypatch.setattr(
         workflow, "with_lumped_sheets", lambda build_input, _sheet_ids: build_input
@@ -577,9 +579,9 @@ def test_a_plan_request_for_a_port_the_simulation_did_not_select_is_dropped(
     inputs = []
     real = workflow.with_rectangular_ports
 
-    def recording(build_input):
+    def recording(build_input, sheet_ids):
         inputs.append(build_input)
-        return real(build_input)
+        return real(build_input, sheet_ids)
 
     monkeypatch.setattr(workflow, "with_rectangular_ports", recording)
     prepared, region, _ = prepared_port(eigenmode_sim(component))

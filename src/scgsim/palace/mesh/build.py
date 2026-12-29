@@ -59,7 +59,7 @@ _WHERE_SURFACE_EPR = "the call to GeometryPlan.set_surface_epr"
 class MeshBuildResult:
     """The mesh stage of one run folder: its mesh input, the physical groups and the records written with it.
 
-    ``mesh()`` builds and meshes the geometry into it; ``EigenmodeSim.reuse_mesh`` copies a returned run's
+    ``mesh()`` builds and meshes the geometry into it; ``reuse_mesh()`` copies a returned run's
     records into it with one solved pass's mesh as the mesh input, and ``reused_mesh_record`` is then the record
     of where that mesh comes from (``REUSED_MESH_RECORD``), None for a mesh this run folder built.
     """

@@ -33,6 +33,7 @@ from scgsim.geometry.source.plan import GeometryPlan, simulation_plan
 from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 from scgsim.geometry.source.summary import InputSummary, summarize_geometry_input
 from scgsim.meshing import Budgets, MesherOptions, SizingRecipe
+from scgsim.palace.reports.resolved_result import ResolvedPalaceResult
 from scgsim.refusal import Declared, found_text
 
 from ..config.config_keys import require_known_keys
@@ -76,6 +77,7 @@ from ..source.workflow import (
 )
 from .drc import SimulationDrcReport, check_meshing_stage, run_stages
 from .lifecycle import CALLS, Call, Stage
+from .reuse import reused_pass_mesh
 
 _WHERE_MESH_AGAIN = "the run folder: call mesh() or reuse_mesh() again"
 _WHERE_NUMERICAL_ARG = "the numerical argument of the simulation"
@@ -184,7 +186,7 @@ class PalaceSimulation(ABC):
         self._stage = Stage.BOUND
 
     def set_output_dir(self, path: str | Path) -> None:
-        """Select the run folder ``mesh()`` (or ``EigenmodeSim.reuse_mesh``) writes into; it must be empty then.
+        """Select the run folder ``mesh()`` (or ``reuse_mesh()``) writes into; it must be empty then.
 
         Raises:
             TypeError: ``path`` is not a string or ``Path``.
@@ -389,6 +391,21 @@ class PalaceSimulation(ABC):
         check_meshing_stage(geometry, self._lumped_element_report(plan))
         return self._meshed(request, mesh_route_geometry(geometry, self.mesh_controls))
 
+    def _reuse_pass_mesh(self, source: ResolvedPalaceResult, pass_number: int) -> Path:
+        """The ``reuse_mesh()`` of the problems that have one: ``mesh()`` with a returned run's mesh for a build."""
+        self._fall_back("reuse_mesh")
+        plan = self._require("reuse_mesh", self._plan)
+        output_dir = self._output_dir_for("reuse_mesh()")
+        request = self._geometry_request(plan)
+        mesh = reused_pass_mesh(
+            source,
+            pass_number,
+            problem=self.problem,
+            request=request,
+            output_dir=output_dir,
+        )
+        return self._meshed(request, mesh)
+
     def _output_dir_for(self, call: str) -> Path:
         """The output folder ``call`` writes the run folder into; refused when none is set."""
         if self.output_dir is None:
@@ -402,7 +419,7 @@ class PalaceSimulation(ABC):
     def _meshed(self, request: LayoutGeometryRequest, mesh: MeshBuildResult) -> Path:
         """Hold ``mesh`` with the resolved ports and materials of ``request``: the ``MESHED`` stage ``mesh()`` reaches.
 
-        ``EigenmodeSim.reuse_mesh`` reaches the same stage with a reused mesh.  Returns the mesh input's path.
+        ``reuse_mesh()`` reaches the same stage with a reused mesh.  Returns the mesh input's path.
         """
         if request.materials is not None:
             self._materials = request.materials

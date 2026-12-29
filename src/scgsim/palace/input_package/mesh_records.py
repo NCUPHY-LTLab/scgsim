@@ -18,8 +18,10 @@ from typing import Any
 
 import numpy as np
 
+from scgsim.contracts.palace_reused_mesh import REUSED_MESH_SOURCES
 from scgsim.contracts.palace_run_folder import (
     ADAPTED_MESH_SUFFIXES,
+    CONFIG,
     EIGENMODE,
     MESH,
     MESH_MANIFEST,
@@ -74,6 +76,7 @@ def note_mesh_records(
             require_fields("the record", reused, _REUSED_MESH)
             require_equal("mesh", reused["mesh"], dict(file))
             _require_returned_run(reused["source"])
+            _require_problem_of_source(reused["source"], records[CONFIG])
             _require_copied_mesh(reused["source"], file)
             _require_pass_of_mesh(reused["source"], contents.tetrahedra)
 
@@ -92,9 +95,18 @@ def _require_returned_run(source: Mapping[str, Any]) -> None:
             raise ValueError(f"source.palace.{field}: {found}")
 
 
+def _require_problem_of_source(
+    source: Mapping[str, Any], config: Mapping[str, Any]
+) -> None:
+    """The returned run is of a problem whose mesh ``reuse_mesh`` takes for the problem of this ``config``."""
+    problems = REUSED_MESH_SOURCES[config["Problem"]["Type"]]
+    if source["problem"] not in problems:
+        found = found_text(source["problem"], " or ".join(problems))
+        raise ValueError(f"source.problem: {found}")
+
+
 def _require_copied_mesh(source: Mapping[str, Any], file: PackagedFile) -> None:
-    """The mesh of the returned Eigenmode run is the one here: ``reuse_mesh`` copies it under its own name."""
-    require_equal("source.problem", source["problem"], EIGENMODE.name)
+    """The mesh of the returned run is the one here: ``reuse_mesh`` copies it under its own name."""
     copied = source["mesh"]
     require_equal(
         "source.mesh",

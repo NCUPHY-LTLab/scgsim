@@ -260,6 +260,7 @@ def test_public_simplepad_prepares_route_a_thin_film_ports():
         stack=snapshot.stack,
         build_input=snapshot.geometry_input,
         settings=GeometrySettings(route="A", approximation_profile=None),
+        port_sheet_source_layers=snapshot.stack["metadata"]["port_sheet_source_layers"],
     )
     overlap_widths = {
         item.host_semantic_id: max(x for x, _ in item.overlap_loop)

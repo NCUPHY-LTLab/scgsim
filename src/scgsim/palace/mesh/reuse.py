@@ -1,6 +1,6 @@
 """Start a run folder on a returned run's mesh: its mesh stage copied, one solved pass's mesh as the mesh input.
 
-This is the mesh stage of ``EigenmodeSim.reuse_mesh``, in place of building and meshing the geometry.  The new
+This is the mesh stage of ``reuse_mesh()``, in place of building and meshing the geometry.  The new
 folder holds what ``mesh()`` would have written for the same plan, copied from the returned run: the
 ``geometry/`` and ``mesh/`` records, the mesh manifest and the route provenance, each with the bytes the
 returned run was handed off with.  Its mesh input is the chosen pass's mesh under the name Palace gave it

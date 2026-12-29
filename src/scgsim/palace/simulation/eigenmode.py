@@ -36,7 +36,6 @@ from ..source.lumped_elements import (
 )
 from ..source.ports import RequestedPort
 from .core import PalaceSimulation, index_map
-from .reuse import reused_pass_mesh
 
 
 @dataclass
@@ -208,14 +207,7 @@ class EigenmodeSim(PalaceSimulation):
                 the pass's ``palace.json``; the plan builds other geometry; the returned run's ``Model.L0`` is
                 not this SCGSim's; or the output folder is not empty or overlaps the returned run.
         """
-        self._fall_back("reuse_mesh")
-        plan = self._require("reuse_mesh", self._plan)
-        output_dir = self._output_dir_for("reuse_mesh()")
-        request = self._geometry_request(plan)
-        mesh = reused_pass_mesh(
-            source, pass_number, request=request, output_dir=output_dir
-        )
-        return self._meshed(request, mesh)
+        return self._reuse_pass_mesh(source, pass_number)
 
     def write_config(self) -> Path:
         """Write ``config.json`` and its metadata for the current mesh, ports and Eigenmode settings.

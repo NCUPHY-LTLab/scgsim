@@ -1,9 +1,10 @@
-"""Reuse the mesh a returned Eigenmode run solved at one pass, for a plan that differs only in lumped R, L and C.
+"""Reuse the mesh a returned run solved at one pass, for a plan that builds the same model.
 
-``EigenmodeSim.reuse_mesh`` calls ``reused_pass_mesh`` in place of building and meshing the geometry.  It runs
-four checks, then starts the run folder on the chosen mesh:
+``EigenmodeSim.reuse_mesh`` and ``ElectrostaticSim.reuse_mesh`` call ``reused_pass_mesh`` in place of building and
+meshing the geometry.  It runs four checks, then starts the run folder on the chosen mesh:
 
-1. the source is a completed Eigenmode result (``resolve_palace_result``);
+1. the source is a completed result (``resolve_palace_result``) of a problem whose mesh this one can solve on
+   (``REUSED_MESH_SOURCES``);
 2. the pass is one the run solved, and its mesh is the one Palace solved it on (``results.pass_mesh``);
 3. the new plan builds what the returned run built: the same route, prepared stack and Surface-EPR specs as
    its mesh manifest records (``build_input``), so only the lumped elements' R, L and C can differ;
@@ -19,7 +20,15 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from scgsim.contracts.palace_run_folder import EIGENMODE, MESH_MANIFEST
+from scgsim.contracts.palace_reused_mesh import REUSED_MESH_SOURCES
+from scgsim.contracts.palace_run_folder import (
+    EIGENMODE,
+    ELECTROSTATIC,
+    MESH_MANIFEST,
+    ProblemName,
+    read_json,
+    route_provenance,
+)
 from scgsim.refusal import Declared, found_text
 
 from ..config.config_records import MODEL_L0_M
@@ -31,13 +40,19 @@ from ..source.layout_ports import GeometryBuildRequest, LayoutGeometryRequest
 from ..source.lumped_elements import CIRCUIT_UNITS
 from ..source.ports import LayoutPortBinding
 
-_WHERE_SOURCE = "the source given to reuse_mesh: pass resolve_palace_result(...) of a completed Eigenmode run"
+_WHERE_SOURCE = "the source given to reuse_mesh: pass resolve_palace_result(...) of a completed {} run"
 _WHERE_PLAN = (
     "the plan bound with set_plan: change only the R, L and C of its lumped elements "
     "(GeometryPlan.set_lumped_elements), or mesh() the new plan"
 )
+_WHERE_ELEMENTS = (
+    "the call to GeometryPlan.set_lumped_elements, in the plans of both runs"
+)
 _WHERE_RETURNED_MESH = (
     "the returned run whose mesh is reused: mesh it again with this SCGSim"
+)
+_WHERE_RETURNED_RUN = (
+    "the returned run whose mesh is reused: prepare and run it again with this SCGSim"
 )
 
 # What each entry of the build identity covers, as a refusal names it.
@@ -50,26 +65,33 @@ _IDENTITY_PARTS = {
     ),
     "surface_epr_specs_sha256": "the Surface-EPR specs (their films or inset margins)",
 }
+_COMPARABLE_ELECTROSTATIC = (5, 1)
+"""The first SCGSim whose Electrostatic runs record the prepared stack as Eigenmode does (#458).
+
+Before, a layout with element sheets had another ``stack_sha256`` in the two problems, though the mesh was the same."""
 
 
 def reused_pass_mesh(
     source: object,
     pass_number: int,
     *,
+    problem: ProblemName,
     request: LayoutGeometryRequest,
     output_dir: Path,
 ) -> MeshBuildResult:
-    """Start ``output_dir`` on the mesh ``source`` solved at pass ``pass_number``, for the plan of ``request``.
+    """Start ``output_dir`` on the mesh ``source`` solved at pass ``pass_number``, for a run of ``problem``.
 
     ``request`` is the new plan's geometry request (``layout_geometry_request``): its ports carry the new R, L
-    and C, and its build request is compared with what the returned run's mesh was built from.
+    and C, none for a problem without lumped ports, and its build request is compared with what the returned run's
+    mesh was built from.
 
     Raises:
         TypeError: ``source`` is not a resolved result, or ``pass_number`` not an integer.
         ValueError: a check above refuses, or ``output_dir`` overlaps the returned run or is not empty.
     """
-    run = _completed_eigenmode(source)
+    run = _completed_source(source, REUSED_MESH_SOURCES[problem])
     mesh = pass_mesh(run, pass_number)
+    _require_elements_on_sheets(run, request.source)
     _require_same_build_input(run, request.source)
     _require_same_length_unit(run)
     record = {
@@ -88,24 +110,43 @@ def reused_pass_mesh(
     )
 
 
-def _completed_eigenmode(source: object) -> ResolvedRunData:
-    """``source`` as the checked record of a completed Eigenmode run."""
+def _completed_source(
+    source: object, problems: Sequence[ProblemName]
+) -> ResolvedRunData:
+    """``source`` as the checked record of a completed run of one of ``problems``."""
+    accepted = " or ".join(problems)
+    where = _WHERE_SOURCE.format(accepted)
     if not isinstance(source, ResolvedRunData):
         raise TypeError(
-            Declared("reuse_mesh", _WHERE_SOURCE).expected(
+            Declared("reuse_mesh", where).expected(
                 "source",
                 "the result resolve_palace_result returned",
                 type(source).__name__,
             )
         )
-    if source.problem != EIGENMODE.name or source.status != "completed":
+    if source.problem not in problems or source.status != "completed":
         raise ValueError(
-            Declared(f"the run {source.run_dir}", _WHERE_SOURCE).refusal(
+            Declared(f"the run {source.run_dir}", where).refusal(
                 f"is a {source.status} {source.problem} run; reuse_mesh reuses the mesh of a completed "
-                "Eigenmode run"
+                f"{accepted} run"
             )
         )
     return source
+
+
+def _require_elements_on_sheets(
+    run: ResolvedRunData, request: GeometryBuildRequest
+) -> None:
+    """Refuse an Eigenmode run's mesh for a model that cuts a sheet without an element, which Eigenmode leaves out."""
+    bare = request.sheets_without_element()
+    if bare and run.problem == EIGENMODE.name:
+        raise ValueError(
+            Declared("the plan", _WHERE_ELEMENTS).refusal(
+                f"declares no lumped element on the port sheets {bare}: Electrostatic cuts such a "
+                "sheet into its mesh and Eigenmode leaves it out, so the mesh of an Eigenmode run does not fit. "
+                "Declare an element on each; Electrostatic does not use its R, L and C"
+            )
+        )
 
 
 def _require_same_build_input(
@@ -126,7 +167,10 @@ def _require_same_build_input(
     differing = [
         part for part in _IDENTITY_PARTS if recorded.get(part) != current[part]
     ]
+    if "stack_sha256" in differing:
+        _require_comparable_stack(run)
     if differing:
+        bare = request.sheets_without_element()
         raise ValueError(
             Declared("the plan", _WHERE_PLAN).refusal(
                 "builds other geometry than the mesh it reuses: "
@@ -137,6 +181,34 @@ def _require_same_build_input(
                     {part: recorded.get(part) for part in differing},
                 )
                 + ")"
+                + (
+                    f"; the plan has no lumped element on the sheets {bare}"
+                    if bare
+                    else ""
+                )
+            )
+        )
+
+
+def _require_comparable_stack(run: ResolvedRunData) -> None:
+    """Refuse an Electrostatic run whose own mesh is from before its prepared stack was recorded as Eigenmode's.
+
+    The route provenance names the SCGSim that built the mesh.  The record differs only for a layout with element
+    sheets, and a run on a reused mesh has the record of the run that was compared with it.
+    """
+    if run.problem != ELECTROSTATIC.name or run.provenance.reused_mesh is not None:
+        return
+    manifest = run.provenance.mesh_manifest
+    if not any(group["section"] == "port_surfaces" for group in manifest["groups"]):
+        return
+    version = read_json(run.run_dir / route_provenance(run.route))["scgsim_version"]
+    if tuple(map(int, version.split(".")[:2])) < _COMPARABLE_ELECTROSTATIC:
+        first = ".".join(map(str, _COMPARABLE_ELECTROSTATIC))
+        raise ValueError(
+            Declared(f"the run {run.run_dir}", _WHERE_RETURNED_RUN).refusal(
+                f"was prepared with SCGSim {version}. Before {first}, an Electrostatic run of a layout with port "
+                "sheets recorded what its mesh was built from in another form, so whether the plan builds the "
+                "same model cannot be checked"
             )
         )
 

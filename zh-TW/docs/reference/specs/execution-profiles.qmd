@@ -304,7 +304,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 |---|---|---|
 | `input_package.json` | 每種問題 | [模型摘要與檔案清單](#package-record) |
 | `palace.msh` | 每種問題 | 求解 |
-| `palace.meshgz` 或 `palace.mesh`，取代 `palace.msh` | 以 [`reuse_mesh`](palace-eigenmode.qmd#reuse-mesh) 重用 Palace 細化過的網格時的 Eigenmode | 求解 |
+| `palace.meshgz` 或 `palace.mesh`，取代 `palace.msh` | 以 [`reuse_mesh`](palace-eigenmode.qmd#reuse-mesh) 重用 Palace 細化過的網格時的 Eigenmode 或 Electrostatic | 求解 |
 | `config.json` | 每種問題 | 求解 |
 | `metadata/mesh_manifest.json`、`metadata/palace_index_map.json`、`metadata/route_a_provenance.json` 或 `metadata/route_b_provenance.json` | 每種問題 | 執行資料夾與結果 |
 | `metadata/palace_material_resolution.json`、`metadata/palace_numerical_controls.json` | 每種問題 | config 所依據的材料與數值設定的紀錄 |
@@ -312,7 +312,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 | `geometry/semantic_geometry_route_a.sidecar.json` 或 `geometry/semantic_geometry_route_b.sidecar.json` | 每種問題 | 其他紀錄所依據的模型，檢查會拿它們和這個檔案比較。也含有導體與表面的名稱，供 Surface-EPR 修正，以及從結果使用 `reuse_mesh` |
 | `metadata/palace_convergence_plan.json` | 每種問題，有宣告收斂時 | 停止求解，以及結果 |
 | `metadata/surface_epr_correction.json` | Electrostatic，有設定修正時 | 結果 |
-| `metadata/reused_mesh.json` | 使用 `reuse_mesh` 後的 Eigenmode | 指明要求解的網格，以及結果 |
+| `metadata/reused_mesh.json` | 使用 `reuse_mesh` 後的 Eigenmode 或 Electrostatic | 指明要求解的網格，以及結果 |
 
 版圖（GDS）、幾何的 CAD 檔（BREP、XAO、STEP）、網格品質報告與所有記錄檔都留在準備的一方。從套件準備的執行，它的結果、場與報告，和直接準備的執行相同。
 

@@ -77,6 +77,9 @@ it was refined from.
 | The folder | the output folder is not empty, or is, holds or lies inside the returned run folder, with paths compared after links are resolved |
 | The refinement | `write_config()` refuses `amr_max_passes` other than 0: the mesh is solved as it is |
 
+[`ElectrostaticSim.reuse_mesh`](palace-electrostatic-sgb.qmd#reuse-mesh) solves
+the mesh of an Eigenmode run for the capacitance matrix.
+
 Keep the returned run's other numerical settings, the element order among
 them, so the new run differs only in its lumped values. A mesh refined for one
 inductance is not refined again for another; mode numbers are Palace's own in

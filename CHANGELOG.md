@@ -16,6 +16,38 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 5.1.0
+
+### Added
+
+- Palace: `ElectrostaticSim.reuse_mesh(source, pass_number=...)` solves the
+  capacitance matrix on the mesh that a completed Eigenmode or Electrostatic run
+  solved at one pass, in place of `mesh()`. The plan must build the model of that
+  run; the R, L and C of its lumped elements may differ, but each element has to
+  stay declared. A pass after the first needs a source run with
+  `save_adapt_mesh=True` and `amr_nonconformal=True`; the second is not the
+  default of Electrostatic. An Eigenmode run of an earlier version can be the
+  source. An Electrostatic run of an earlier version whose layout has port sheets
+  has to be prepared and run again first.
+  [Solve on the mesh of another run](https://ncuphy-ltlab.github.io/scgsim/v5.1.0/docs/guides/capacitance-palace.html#reuse-a-mesh)
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+- For a program that reads the files itself: an input package of an Electrostatic
+  model can hold `palace.meshgz` or `palace.mesh` in place of `palace.msh`, and
+  `metadata/reused_mesh.json`. In that record `source.problem` can be
+  `Electrostatic`, and `changed_values` is always empty for an Electrostatic run.
+  SCGSim 5.0.0 and earlier refuse such a package.
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+
+### Fixed
+
+- Palace: `ElectrostaticSim` records in the mesh manifest that its mesh was built
+  from the same model as that of `EigenmodeSim` when every port sheet of the
+  layout carries a lumped element, and numbers the sheets as the elements are
+  numbered. Before, `build_input.stack_sha256` differed, and elements declared in
+  another order than the layout's gave the two meshes different attribute numbers.
+  The model itself is the same.
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+
 ## 5.0.0
 
 Your code, and the models, run folders and results of 4.x, keep working, except

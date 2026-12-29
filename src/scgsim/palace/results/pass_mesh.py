@@ -8,7 +8,7 @@ top of ``results/palace``.  A saved mesh is the mesh of pass k only when the ``p
 of the mesh manifest, and the receipt binds both files.  A solve that fails after the mesh is written leaves a
 mesh one pass ahead of the tables; that run is not completed, and its pass does not record the mesh's cells.
 
-``pass_mesh`` reads only; ``EigenmodeSim.reuse_mesh`` copies what it finds into a new run folder.
+``pass_mesh`` reads only; ``reuse_mesh()`` copies what it finds into a new run folder.
 """
 
 from __future__ import annotations
@@ -38,8 +38,8 @@ from scgsim.refusal import Declared, found_text
 
 _WHERE_PASS = "the pass_number given to reuse_mesh"
 _WHERE_RETURNED_RUN = (
-    "the run whose mesh is reused: run it again with set_numerical(save_adapt_mesh=True), with "
-    "save_adapt_iterations and amr_nonconformal left as they are, or reuse a pass it saved"
+    "the run whose mesh is reused: run it again with set_numerical(save_adapt_mesh=True, "
+    "amr_nonconformal=True), with save_adapt_iterations left as it is, or reuse a pass it saved"
 )
 
 
@@ -199,8 +199,8 @@ def _require_nonconforming(run: ResolvedRunData) -> None:
             Declared(
                 f"the adapted meshes of {run.run_dir}", _WHERE_RETURNED_RUN
             ).refusal(
-                "come from conforming refinement (Model.Refinement.Nonconformal is not true); SCGSim reuses "
-                "only the nonconforming meshes of an Eigenmode run's default refinement"
+                "come from conforming refinement (Model.Refinement.Nonconformal is not true), the default of "
+                "Electrostatic; SCGSim reuses only the meshes of nonconforming refinement"
             )
         )
 

@@ -76,7 +76,7 @@ class PalaceProvenance:
     """Resolved provenance payloads used to claim run identity.
 
     ``reused_mesh`` is the sealed record of where the run's mesh input comes from when it reuses a returned
-    run's mesh (``EigenmodeSim.reuse_mesh``), None for a run that meshed its own ``palace.msh``.
+    run's mesh (``reuse_mesh()``), None for a run that meshed its own ``palace.msh``.
     ``source_input`` is the sealed record of the input package the run folder was prepared from, None for a run
     prepared where it was meshed.
     """

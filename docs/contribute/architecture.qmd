@@ -99,7 +99,7 @@ The lifecycle is one table, `scgsim.palace.simulation.lifecycle`:
 |---|---|---|
 | `UNBOUND` | creating the simulation | |
 | `BOUND` | `set_plan` | `mesh()` reads its value: output folder, route, mesh controls, Eigenmode ports |
-| `MESHED` | `mesh()`, or `EigenmodeSim.reuse_mesh()` | only `write_config()` reads its value |
+| `MESHED` | `mesh()`, or `reuse_mesh()` of Eigenmode and Electrostatic | only `write_config()` reads its value |
 | `CONFIG_WRITTEN` | `write_config()` | |
 | `HANDED_OFF` | `prepare_handoff()` | |
 
@@ -107,10 +107,12 @@ A call made before the stage it needs is refused with a message that names
 the call to make first. Route B is the default for both problems, and Surface
 EPR is computed only when the plan was given specs.
 
-`EigenmodeSim.reuse_mesh(source, pass_number=...)` reaches `MESHED` without a
-build: it starts the run folder on a pass a returned Eigenmode run solved,
+`reuse_mesh(source, pass_number=...)` reaches `MESHED` without a
+build: it starts the run folder on a pass a returned run solved,
 for a plan that changes only lumped R, L and C. `simulation/reuse.py` runs its
-checks in order: the source is a completed Eigenmode result; `results/pass_mesh.py`
+checks in order: the source is a completed result of a problem that
+`contracts/palace_reused_mesh.py` lists for the new one (Eigenmode takes the mesh
+of Eigenmode, Electrostatic of both); `results/pass_mesh.py`
 finds the pass's mesh from Palace's own records (`Problem.Iteration`,
 `SavedAdaptedMesh` against `Problem.MeshElements`, the receipt's hashes); the
 new plan's `GeometryBuildRequest.identity()` equals the mesh manifest's
@@ -119,6 +121,14 @@ same. `mesh/reuse.py` then copies the returned run's mesh stage and the mesh
 into the new folder and writes `metadata/reused_mesh.json`. The mesh result
 carries that record, so `write_config()` refuses refinement on it, and the
 handoff seals it.
+
+Two problems share a mesh because `source/layout_ports.py` prepares one model
+for both: Electrostatic numbers and cuts the sheets of the lumped elements as
+Eigenmode does, and then the sheets without an element, which Eigenmode leaves
+out. A plan whose every sheet carries an element therefore has one
+`GeometryBuildRequest.identity()` in both. Electrostatic runs meshed before 5.1.0
+hashed the stack before the owners of the sheets were marked, so their identity
+is refused as not comparable when the layout has sheets.
 
 `mesh()` and `write_config()` first fall back, discarding what they will
 rebuild, and only then check what they need. `write_config()` writes each
