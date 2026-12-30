@@ -33,13 +33,15 @@ REFUSED = "This Palace was built without ParMETIS and would use METIS instead, s
 REPLACED = "Palace said that it uses the METIS column ordering in place of ParMETIS"
 MESSAGE = "ParMETIS column ordering requested but Palace was not built with ParMETIS support, using METIS instead!"
 CUT_MESSAGE = MESSAGE.removesuffix("ParMETIS support, using METIS instead!")
+QUOTED_MESSAGE = f'looked for "{MESSAGE}" and did not find it'
+IN_THE_RECEIPT = {"requested": "ParMETIS", "used": "METIS"}
 
 
 def build_without_parmetis(palace: Path, message: str = MESSAGE) -> None:
-    """Make the stand-in ``palace`` one built without ParMETIS, which says ``message`` when the config asks for it."""
+    """Make the stand-in ``palace`` warn with ``message``, whatever the config asks for, as one without ParMETIS."""
     schedule = palace.with_suffix(".json")
     entries = json.loads(schedule.read_text())
-    entries.update(version="0.20.0", without_parmetis=message)
+    entries.update(version="0.20.0", warning=message)
     schedule.write_text(json.dumps(entries))
 
 
@@ -50,10 +52,11 @@ def build_without_parmetis(palace: Path, message: str = MESSAGE) -> None:
     [
         ("ParMETIS", MESSAGE, 78),
         ("ParMETIS", CUT_MESSAGE, 0),
+        ("ParMETIS", QUOTED_MESSAGE, 0),
         ("ParMETIS", None, 0),
         ("METIS", MESSAGE, 0),
     ],
-    ids=["without", "without, the message is cut", "with", "without, METIS asked for"],
+    ids=["whole", "cut", "quoted", "no warning", "METIS asked for"],
 )
 def test_a_dry_run_that_says_metis_is_used_instead_stops_the_run(
     tmp_path, style, ordering, message, exit_code
@@ -122,11 +125,28 @@ def test_the_receipt_says_that_the_solve_used_metis(launched, tmp_path, declare)
     job = launched(without_parmetis=True, declare=declare)
     assert run_script(job) == 0, job.log
     receipt = read_json(job.root / RETURNED_RECEIPT)
-    assert receipt["column_ordering"] == {"requested": "ParMETIS", "used": "METIS"}
+    assert receipt["column_ordering"] == IN_THE_RECEIPT
     assert REPLACED in job.log
     result = resolve_palace_result(job.root, expected_handoff_id=job.handoff_id)
     assert result.status == "completed"
     assert summary_of(job, tmp_path)["run"]["status"] == "completed"
+
+
+@needs_proc
+@pytest.mark.parametrize(
+    "through",
+    [
+        "sed 's/^/0: /'",
+        "sed 's/^/0: /' | sed -n '1,/using METIS instead/p'",
+    ],
+    ids=["whole log", "the log ends with the warning"],
+)
+def test_the_warning_is_found_behind_the_label_of_a_launcher(launched, through):
+    """``srun --label`` numbers every line; the warning is found by itself, also when Palace printed nothing after it."""
+    job = launched(without_parmetis=True, through=through)
+    run_script(job)
+    receipt = read_json(job.root / RETURNED_RECEIPT)
+    assert receipt["column_ordering"] == IN_THE_RECEIPT
 
 
 @needs_proc
@@ -136,16 +156,12 @@ def test_the_receipt_says_that_the_solve_used_metis(launched, tmp_path, declare)
         ("ParMETIS", False, "cat"),
         ("ParMETIS", True, "sed '1,/using METIS instead/d'"),
         ("ParMETIS", True, f"sed 's/{MESSAGE}/{CUT_MESSAGE}/'"),
-        ("METIS", False, f"cat; echo '{MESSAGE}'"),
+        ("ParMETIS", False, f"cat; echo 'launcher: {QUOTED_MESSAGE}'"),
+        ("METIS", True, "cat"),
     ],
-    ids=[
-        "with ParMETIS",
-        "without, the start of the log is missing",
-        "without, the message is cut",
-        "METIS asked for, the launcher quotes the message",
-    ],
+    ids=["no warning", "start missing", "cut", "quoted", "METIS asked for"],
 )
-def test_without_the_message_the_receipt_says_nothing(
+def test_without_the_whole_warning_the_receipt_says_nothing(
     launched, ordering, without_parmetis, through
 ):
     """What Palace does not say in full about this config is not concluded: no field, whatever it used."""

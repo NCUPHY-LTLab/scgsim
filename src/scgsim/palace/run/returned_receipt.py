@@ -89,7 +89,6 @@ from scgsim.contracts.palace_run_folder import (
     node_check_outputs,
     output_table,
     palace_finished,
-    palace_output,
     palace_problem,
     read_json,
     record_for_path,
@@ -243,19 +242,21 @@ def _resource_record_problem(root: Path) -> str | None:
 
 # ---- The ParMETIS column ordering ---------------------------------------------------------------------
 
-_PARMETIS_REPLACED = (
-    "ParMETIS column ordering requested but Palace was not built with "
-    "ParMETIS support, using METIS instead"
+_PARMETIS_REPLACED = re.compile(
+    r"^(.*?)(?:\x1b\[[\d;]*m)?--> Warning!.*\n"
+    r"\1ParMETIS column ordering requested but Palace was not built with ParMETIS support, using METIS instead!$",
+    re.MULTILINE,
 )
-"""What a Palace built without ParMETIS (possible from 0.20) prints as it reads a config that asks for it.
+"""The warning a Palace built without ParMETIS (possible from 0.20) prints as it reads a config that asks for it.
 
-It then goes on with METIS.  SCGSim repeats this message and concludes nothing when it is missing or cut.
+It is Palace's heading, in colour, and the line below it; a launcher may put the same label before both.  Palace then goes
+on with METIS.  SCGSim repeats this warning and concludes nothing when it is missing or not whole.
 """
 
 
 def _says_metis_replaces_parmetis(output: str, config: Path) -> bool:
     """Whether the ``config`` asks for ParMETIS and Palace says in its ``output`` that it uses METIS instead."""
-    if _PARMETIS_REPLACED not in output:
+    if _PARMETIS_REPLACED.search(output) is None:
         return False
     linear = read_json(config).get("Solver", {}).get("Linear", {})
     return linear.get("ColumnOrdering") == "ParMETIS"
@@ -272,7 +273,7 @@ class ColumnOrdering(TypedDict):
 
 
 class _Receipt(ReturnedReceipt, total=False):
-    """The receipt with the field that only a run has whose log has Palace's message (``_PARMETIS_REPLACED``)."""
+    """The receipt with the field that only a run has whose log has Palace's warning (``_PARMETIS_REPLACED``)."""
 
     column_ordering: ColumnOrdering
 
@@ -568,7 +569,7 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> _Receipt:
         receipt["node_check"] = _node_check_summary(root, handoff.metadata)
     log = request.log if request.solver_invoked else None
     if log is not None and _says_metis_replaces_parmetis(
-        palace_output(log_of_the_run(log)), root / CONFIG
+        log_of_the_run(log), root / CONFIG
     ):
         receipt["column_ordering"] = {"requested": "ParMETIS", "used": "METIS"}
     return receipt
