@@ -148,7 +148,7 @@ Capacitance matrix (fF): pad
 > pass was read after it. SCGSim stopped Palace after pass 4: 3 of the 7 passes
 > its limit allows were not run.
 
-意思是：在讀到的 4 個回合中於第 4 回合收斂，條件在第 3、4 回合連續成立；最後成立的是 C diagonal；SCGSim 在第 4 回合後停下 Palace，上限允許的 7 個回合中有 3 個沒有執行。沒有收斂的執行會把上限允許的每一回合都解完，這句話則會列出仍未成立的條件，以及差了多少。
+意思是：在讀到的 4 個回合中於第 4 回合收斂，條件在第 3、4 回合連續成立；最後成立的是 C diagonal；SCGSim 在第 4 回合後停下 Palace，上限允許的 7 個回合中有 3 個沒有執行。沒有收斂的執行會把上限允許的每一回合都解完，或在第一個超過你給的[大小上限](#size-limit)的回合之後結束，這句話則會列出仍未成立的條件，以及差了多少。
 
 ### 數值是多少？ {#physics-view}
 
@@ -172,6 +172,42 @@ Capacitance matrix (fF): pad
 成本檢視的資料以程式可讀的形式保存同樣的拆分：`data["pass_cost_records"]` 的每筆紀錄列出每組的秒數，以及每組讓峰值記憶體上升了多少（[每個回合的成本](../reference/specs/report-model.qmd#pass-cost)）。
 
 各檢視逐張卡片的版面，見[報告模型](../reference/specs/report-model.qmd#declared-convergence)。
+
+## 限制計算的大小 {#size-limit}
+
+每次細化都會增加未知數（自由度，DOFs）。算到某個回合時，電腦的記憶體可能不夠，或是矩陣大到 Palace 的求解器無法處理，計算就會失敗。要讓細化早一點停下，請給一個上限。這是[上面的範例](#declare-convergence)（Electrostatic 模擬）中的 `set_numerical` 呼叫，加上了上限：
+
+```python
+sim.set_numerical(order=2, amr_max_passes=6, amr_max_dofs=2_000_000)
+```
+
+**Palace 什麼時候比較。** 每個回合求解完，如果 `amr_max_passes` 還允許下一個回合，Palace 就會拿**剛解完那個回合**的 DOFs 與上限比較；上限是 0 時代表沒有限制，不會比較。超過就停下；沒有超過就細化並再求解一次，不管下一個回合會有多大。因此，第一個網格，以及沒有超過上限的回合之後的那個回合，仍然必須算得動。所以不要直接填你能求解的最大規模，要先除以每個回合成長的倍率：
+
+$$
+\text{要設的上限} = \frac{\text{能求解的最大 DOFs}}{\text{每個回合的成長倍率}}
+$$
+
+Eigenmode 與 Driven，以及使用其他求解器或[矩陣排序](../reference/specs/palace-eigenmode.qmd#column-ordering)的計算，請把上限加進原本就設定這些項目的那次呼叫。再呼叫一次會讓部分設定回到預設值（[哪些設定](../reference/specs/palace-eigenmode.qmd#eigenmode-mesh-and-amr-defaults)）。
+
+**範例。** 假設這台電腦最多能求解 500 萬個 DOFs。[上面的表](#benchmark-view)中，第 4 回合有 2,285,940 個 DOFs，第 3 回合有 928,764 個，所以最後一次成長是 2.46 倍；500 萬 ÷ 2.46 大約是 200 萬。
+
+- 設 `amr_max_dofs=2_000_000`：第 3 回合沒有超過上限，Palace 會細化並求解第 4 回合。第 4 回合超過上限，Palace 就在那裡停下。
+- 設 `amr_max_dofs=5_000_000`：第 4 回合也沒有超過上限，Palace 會繼續算第 5 回合。以同樣的倍率估計，第 5 回合約有 560 萬個 DOFs，超出這台電腦的能力。
+
+這裡假設計算到那時還沒有收斂：一旦收斂，不論上限多大，SCGSim 都會停下它。
+
+成長倍率可以從同一個版圖、規模較小的計算得到：報告會列出每個回合的 *DOFs*。倍率取決於版圖與 `amr_update_fraction`，前幾個回合通常比較大；不確定時請取較大的倍率。代價是計算可能提早一個回合停下：下一個回合的成長也許比你假設的小，其實還算得動。
+
+**結果。** 計算的狀態是 `completed`，結果取最後一個回合。上限與收斂無關：有宣告收斂時，除非你的條件已經成立，否則判定是 `not_converged`；沒有宣告時，判定是 `not_declared`。
+
+在[結果摘要](../reference/specs/result-summary.qmd#stop-reasons)中，如果還有回合沒算，`stop_reason` 是 `ended_before_pass_limit`；如果超過上限的回合剛好也是 `amr_max_passes` 允許的最後一個回合，則是 `pass_limit_reached`。Palace 自己的誤差容許值（`amr_tolerance`）也可能讓計算在回合數上限之前結束。如果你的上限不是 0（0 代表沒有上限），請比較最後一個回合的 DOFs 與這個上限：超過的話，不論誤差多大，Palace 都不會再細化。
+
+[]{#large-matrix}**非常大的計算。** 即使記憶體足夠，計算也可能失敗。Palace 求解 Eigenmode 與 Driven 時通常使用直接求解器 SuperLU，它要計算矩陣元素的個數，能數到多少由建置 Palace 的人決定：Palace 預設的建置使用 32 位元整數，建置時設 `PALACE_WITH_64BIT_INT=ON` 才會改用 64 位元。使用 32 位元整數、SuperLU 自己的排序與二階元素時，[估計](https://github.com/NCUPHY-LTLab/scgsim/issues/390)大約到 1.44 億個 DOFs 就會到頂。遇到這類計算時，請在原本的 `set_numerical` 呼叫中加上其中一項；另外再呼叫一次，會讓部分設定回到預設值：
+
+1. **`solver_type="STRUMPACK"`：你的 Palace 建置時包含 STRUMPACK**（另一個直接求解器）時使用。在一份[公開的比較](https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/releases/tag/data-2026.12.24-r2)中，兩個量子位元版圖分別有 3,900 萬與 6,300 萬個 DOFs，它的結果與 SuperLU 相同，記憶體少 60 到 71 %，而且沒有比較慢。那次比較每個設定只跑一次，用的是比 0.18.1 新的 Palace。Palace 預設的建置不包含 STRUMPACK；兩者都有時，Palace 0.18.1 會選 SuperLU，所以要指定求解器。
+2. **`column_ordering="ParMETIS"`：只有 SuperLU 時使用。** SuperLU 會改用另一種方式排序矩陣（[矩陣排序](../reference/specs/palace-eigenmode.qmd#column-ordering)）。這種排序也有自己的極限，而且與行程數有關。
+
+不論用哪一種，都要設上限。
 
 ## 在腳本中讀出數值 {#numbers-in-a-script}
 

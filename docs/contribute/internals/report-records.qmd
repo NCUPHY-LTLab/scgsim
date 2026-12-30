@@ -189,6 +189,14 @@ compatibility record gains `expected_palace` (`PalacePinCheck`): the expected
 and observed values, `matched` and `problem`. A handoff without a pin writes
 none of these fields, so its records are the ones of before.
 
+A Palace built without ParMETIS (possible from 0.20) prints a warning when the config
+asks for that column ordering, uses METIS and exits 0. SCGSim repeats this warning and
+concludes nothing when it is missing. In the output of the dry run it makes
+`verify-config` refuse the config. In this run's part of the solver log it makes the
+recorder write `column_ordering` into the receipt (`ColumnOrdering` in the recorder),
+which changes no status. No reader requires this added field, so the receipt's version
+stays.
+
 If this preflight fails, the returned receipt records
 `execution_stage="config_compatibility"`, `solver_invoked=false`, its separate
 preflight and pipeline exit codes, and `solver_exit_code=null`. Receipts use
@@ -405,7 +413,7 @@ unnoticed. Nothing in SCGSim writes to an input after `prepare_handoff`.
 The run script of a Slurm profile notes a SIGTERM that comes while the solver
 runs (`trap`), waits for the solver, ignores further ones and gives the recorder
 `--job-told-to-end yes`. The receipt then has the ending `job_terminated`, unless
-the solver exited 0 and the log says that Palace solved every pass. Such a
+the solver exited 0 and the log says that Palace solved its last pass. Such a
 receipt, one of `runner_terminated`, and one of `stop_escalated` in a job that
 was told to end have no field manifest: hashing many saved fields takes longer
 than Slurm waits.
@@ -521,7 +529,7 @@ code nor the files say that Palace finished. The log does, in two steps:
 
 | In the log | What it says | Function |
 |---|---|---|
-| `Completed <n> iterations of adaptive mesh refinement (AMR):` | Palace has solved every pass. Palace 0.18.1 writes it once, for every problem and also without refinement | `palace_finished` |
+| `Completed <n> iterations of adaptive mesh refinement (AMR):` | Palace has solved its last pass. Palace 0.18.1 writes it once, for every problem and also without refinement | `palace_finished` |
 | after that line, the table `Peak Memory` and the empty line behind its `Total` row | Palace has written its last file. In between it writes the final time and memory into `palace.json` | `palace_wrote_everything` |
 
 : {tbl-colwidths="[38,42,20]"}
@@ -731,7 +739,7 @@ intended native interface model.
 
 With a declaration, the declared criteria take the place of Palace's own
 tolerance. `write_config()` writes `Model.Refinement.Tol` as the smallest normal
-double, so that only `amr_max_passes` ends the run, and
+double, so that Palace ends by itself only at `amr_max_passes` or `amr_max_dofs`, and
 `SaveAdaptIterations: true`, so that Palace keeps every pass in
 `results/palace/iteration<k>`. It writes the plan of the check to
 `metadata/palace_convergence_plan.json`: for each criterion its label as the
@@ -818,9 +826,9 @@ runner:
    solver's session and waits until all of it has ended: the command, the
    launcher it started and the ranks the launcher ends. If any of it is still
    running 60 s later, it sends SIGKILL;
-4. when the solver has ended, after the stop or by itself at `amr_max_passes`,
-   writes the decision record again with the passes `results/palace` then holds
-   and the solver's exit code.
+4. when the solver has ended, after the stop or by itself at `amr_max_passes` or
+   `amr_max_dofs`, writes the decision record again with the passes `results/palace`
+   then holds and the solver's exit code.
 
 The runner does not leave the solver running unwatched. Told to end (SIGTERM,
 SIGINT or SIGHUP), it ends the solver first and records why. Ended without that
@@ -859,7 +867,7 @@ exit code:
 
 | `ending` | When | Receipt |
 |---|---|---|
-| `solver_ended` | Palace ended without a stop from SCGSim | `completed` when every exit code is 0 and the log says that Palace solved every pass, `failed` otherwise |
+| `solver_ended` | Palace ended without a stop from SCGSim | `completed` when every exit code is 0 and the log says that Palace solved its last pass, `failed` otherwise |
 | `stopped_at_convergence` | the runner stopped it after a pass at which the verdict is converged, and it ended within the wait | `completed`, with the exit code the stop gave: 143 for Palace's `palace` wrapper script, which the signal ends, 1 for `mpirun` started directly, and 137 for `srun`, which ends its step |
 | `job_terminated` | the Slurm job was told to end before the solver had ended, whatever its exit code was then, with or without a declaration; or the runner was ended before it had completed its record | `failed` |
 | `stop_escalated` | the runner stopped it at convergence, but it did not end on SIGTERM and was killed | `failed` |

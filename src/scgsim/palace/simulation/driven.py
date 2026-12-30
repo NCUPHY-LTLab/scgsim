@@ -120,9 +120,11 @@ class DrivenSim(PalaceSimulation):
         preconditioner: str = "Default",
         device: str = "CPU",
         ksp_type: str | None = None,
+        column_ordering: str | None = None,
         amr_max_passes: int | None = None,
         amr_nonconformal: bool | None = None,
         amr_nc_levels: int | None = None,
+        amr_max_dofs: int | None = None,
         amr_tolerance: float | None = None,
         amr_update_fraction: float | None = None,
         save_adapt_iterations: bool | None = None,
@@ -135,11 +137,12 @@ class DrivenSim(PalaceSimulation):
 
         ``order`` is the FEM order of the Nédélec space; a ``DrivenSim`` solves with second-order elements,
         because at first order the phase of the S-parameters comes out too coarse on the mesh ``mesh()``
-        writes.  ``amr_max_passes`` is Palace ``MaxIts``; a ``DrivenSim`` starts at 0, no AMR.  An AMR pass solves the whole sweep again, every port at every
-        frequency, so refine on a short sweep. Enabled AMR needs ``amr_update_fraction`` and either
-        ``amr_tolerance`` or a declaration from ``set_convergence()``.  As in ``EigenmodeSim.set_numerical``, an omitted AMR, Krylov or
-        nonconformal-level control keeps its current value; explicit ``ksp_type="Default"`` uses Palace's
-        default.
+        writes.  ``amr_max_passes`` is Palace ``MaxIts``; a ``DrivenSim`` starts at 0, no AMR.  An AMR pass
+        solves the whole sweep again, every port at every frequency, so refine on a short sweep.  Enabled AMR
+        needs ``amr_update_fraction`` and either ``amr_tolerance`` or a declaration from ``set_convergence()``.
+        ``amr_max_dofs`` and ``column_ordering`` are those of ``EigenmodeSim.set_numerical``.  As there, an
+        omitted AMR, Krylov or nonconformal-level control keeps its current value; explicit
+        ``ksp_type="Default"`` uses Palace's default.
 
         Raises:
             ValueError: a control is out of its range or choices.
@@ -154,9 +157,11 @@ class DrivenSim(PalaceSimulation):
                 preconditioner=preconditioner,
                 device=device,
                 ksp_type=ksp_type,
+                column_ordering=column_ordering,
                 amr_max_passes=amr_max_passes,
                 amr_nonconformal=amr_nonconformal,
                 amr_nc_levels=amr_nc_levels,
+                amr_max_dofs=amr_max_dofs,
                 amr_tolerance=amr_tolerance,
                 amr_update_fraction=amr_update_fraction,
                 save_adapt_iterations=save_adapt_iterations,

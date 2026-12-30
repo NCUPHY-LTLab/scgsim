@@ -194,7 +194,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `cause` | 發生了什麼 | `exit_code` |
 |---|---|---|
 | `node_check` | 有節點沒有通過[求解前的檢查](../../guides/run-elsewhere.qmd#node-check) | 3 |
-| `config_compatibility` | Palace 拒絕了設定，或它不是這次計算指定的 Palace | 78；不是指定的 Palace 時是 4 |
+| `config_compatibility` | Palace 拒絕了設定、會改用 METIS 而不用設定指定的 ParMETIS 排序，或它不是這次計算指定的 Palace | 78；不是指定的 Palace 時是 4 |
 | `out_of_memory` | Slurm 回報作業用完了記憶體 | Palace 的代碼 |
 | `time_limit` | Palace 求解時，Slurm 作業到達時限 | Palace 的代碼 |
 | `cancelled` | 在時限之前，計算就被 `scancel` 或叢集要求結束 | Palace 的代碼 |
@@ -233,8 +233,8 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `stop_reason` | 發生了什麼 |
 |---|---|
 | `converged` | 宣告的條件已經成立了足夠的回合，SCGSim 因此停止 Palace |
-| `pass_limit_reached` | 允許的回合都求解了。不細化的計算只有一個回合，也以此結束。 |
-| `ended_before_pass_limit` | Palace 在上限之前自行結束，例如達到它自己的誤差容許值（`amr_tolerance`） |
+| `pass_limit_reached` | 允許的回合都求解了，最後一個回合的 DOFs 超過 `amr_max_dofs` 時也一樣。不細化的計算只有一個回合，也以此結束。 |
+| `ended_before_pass_limit` | Palace 在上限之前自行結束，例如達到它自己的誤差容許值（`amr_tolerance`），或某個回合的 DOFs 超過 [`amr_max_dofs`](../../guides/convergence-and-reports.qmd#size-limit)，而且還有回合沒算 |
 | `run_failed` | 計算在 Palace 完成之前失敗；[`failure`](#failure) 會說明原因 |
 | `stop_escalated` | SCGSim 在收斂時停止 Palace，但 Palace 沒有及時結束而被強制終止；計算是 `failed` |
 | `time_limit` | Slurm 作業到達時限 |

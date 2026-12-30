@@ -182,7 +182,7 @@ sim.set_convergence(
 一個回合是 Palace 的一次求解：第 1 回合求解輸入網格，第 $k$ 回合在 $k-1$ 次細化之後。變化條件比較第 $k$ 回合與第 $k-1$ 回合，所以在第 1 回合不會成立。有多個數字的物理量，每個數字都成立才算成立。計算在第 $k$ 回合收斂，是指每個條件在以 $k$ 結束的 `minimum_converged_passes` 個回合中都成立。邊距列是其整個表面列的一部分，兩者絕不相加。
 
 ::: {.callout-note title="對邊距以外的 Surface EPR 宣告條件"}
-變化條件只說明物理量在兩個回合之間變動不大，不說明它離極限還有多遠。在 SCGSim 量測過的版圖上，整個表面的參與比每個回合都在增加，沒有任何針對它的變化條件成立，所以這類計算會跑到回合上限。邊距以外的參與比（`margin_um=`）則會穩定下來，雖然不是每個回合都穩定，這正是 `minimum_converged_passes` 的用途。請把 Surface-EPR 條件放在邊距上。量測記錄在[這裡](https://github.com/NCUPHY-LTLab/scgsim/issues/248#issuecomment-6873586635)。
+變化條件只說明物理量在兩個回合之間變動不大，不說明它離極限還有多遠。在 SCGSim 量測過的版圖上，整個表面的參與比每個回合都在增加，沒有任何針對它的變化條件成立，所以這類計算會跑到回合或大小的上限。邊距以外的參與比（`margin_um=`）則會穩定下來，雖然不是每個回合都穩定，這正是 `minimum_converged_passes` 的用途。請把 Surface-EPR 條件放在邊距上。量測記錄在[這裡](https://github.com/NCUPHY-LTLab/scgsim/issues/248#issuecomment-6873586635)。
 :::
 
 再呼叫一次會取代整份宣告；`set_convergence(None)` 移除它，不帶任何條件的 `set_convergence()` 會被拒絕。這個呼叫保留網格，捨棄設定與交接，與 `set_numerical` 相同。
@@ -207,7 +207,7 @@ sim.set_convergence(
 
 ### 寫出什麼 {#what-is-written-and-how-it-relates-to-the-amr-controls}
 
-有宣告時，你的條件取代 Palace 自己的容差：`write_config()` 讓只有 `amr_max_passes` 能結束 Palace，並讓 Palace 把每個回合保存在 `results/palace/iteration<k>`。條件寫到 `metadata/palace_convergence_plan.json`，並與交接一起封存，所以計畫被改過的回傳計算會被拒絕。沒有宣告時，設定就是 AMR 控制本身給出的。這份記錄的內容見[內部實作](../../contribute/internals/report-records.qmd#convergence-plan-record)。
+有宣告時，你的條件取代 Palace 自己的容差：`write_config()` 讓只有 `amr_max_passes`，以及你有設定時的 [`amr_max_dofs`](../../guides/convergence-and-reports.qmd#size-limit)，能結束 Palace，並讓 Palace 把每個回合保存在 `results/palace/iteration<k>`。條件寫到 `metadata/palace_convergence_plan.json`，並與交接一起封存，所以計畫被改過的回傳計算會被拒絕。沒有宣告時，設定就是 AMR 控制本身給出的。這份記錄的內容見[內部實作](../../contribute/internals/report-records.qmd#convergence-plan-record)。
 
 ### 收斂時停止 {#convergence-stop}
 

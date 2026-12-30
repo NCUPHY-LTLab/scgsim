@@ -37,7 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, get_args
+from typing import Any, Literal, NamedTuple, TypedDict, get_args
 
 from scgsim.contracts.palace_convergence import (
     ConvergenceDecision,
@@ -85,6 +85,7 @@ from scgsim.contracts.palace_run_folder import (
     collects_adapted_meshes,
     confined_path,
     iteration_number,
+    log_of_the_run,
     node_check_outputs,
     output_table,
     palace_finished,
@@ -239,6 +240,53 @@ def _resource_record_problem(root: Path) -> str | None:
     return None
 
 
+# ---- The ParMETIS column ordering ---------------------------------------------------------------------
+
+_PARMETIS_REPLACED = re.compile(
+    r"^((?: *0: )?(?:\[1,0\]<stdout>: ?)?)(?:\x1b\[[\d;]*m)?--> Warning!(?:\x1b\[[\d;]*m)?\n"
+    r"\1ParMETIS column ordering requested but Palace was not built with ParMETIS support, using METIS instead!$",
+    re.MULTILINE,
+)
+"""The warning a Palace built without ParMETIS (possible from 0.20) prints as it reads a config that asks for it.
+
+It is two whole lines, Palace's heading, in colour, and the message.  A launcher may put the same label before both:
+``0: `` of ``srun --label``, ``[1,0]<stdout>:`` of ``mpirun --tag-output``, or the two in this order, each once.  The
+number is 0, because only Palace's first process prints; ``srun`` puts spaces before it when the job has more than ten
+tasks, and Open MPI 5 one after its colon.
+Palace then goes on with METIS.  SCGSim repeats this warning and concludes nothing when it is missing or not whole.
+"""
+
+
+def _says_metis_replaces_parmetis(output: str, config: Path) -> bool:
+    """Whether the ``config`` asks for ParMETIS and Palace says in its ``output`` that it uses METIS instead.
+
+    A config that cannot be read, or has no such setting where Palace reads it, does not ask for it.
+    """
+    if _PARMETIS_REPLACED.search(output) is None:
+        return False
+    try:
+        ordering = read_json(config)["Solver"]["Linear"]["ColumnOrdering"]
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+    return ordering == "ParMETIS"
+
+
+class ColumnOrdering(TypedDict):
+    """The receipt's ``column_ordering``: what the config asks for and what Palace says it uses instead.
+
+    Palace says so as it reads the config, so ``used`` is its choice also when the solve then failed.
+    """
+
+    requested: Literal["ParMETIS"]
+    used: Literal["METIS"]
+
+
+class _Receipt(ReturnedReceipt, total=False):
+    """The receipt with the field that only a run has whose log has Palace's warning (``_PARMETIS_REPLACED``)."""
+
+    column_ordering: ColumnOrdering
+
+
 # ---- The returned-run receipt -------------------------------------------------------------------------
 
 
@@ -331,6 +379,12 @@ def _record_return(request: _ReturnRequest) -> int:
     for path in (RESOURCE_RECORD, RUN_METADATA):
         _record_status(request, handoff, receipt, path)
     write_json_atomic(confined_path(request.root, request.receipt_path), receipt)
+    if "column_ordering" in receipt:
+        print(
+            "Palace said that it uses the METIS column ordering in place of ParMETIS, because it was built without "
+            f"ParMETIS: {request.receipt_path} records it. METIS changes no result, but a very large run can fail "
+            "for it."
+        )
     if receipt["status"] == "completed" or request.diagnostic_after_the_fact:
         return 0
     return request.exit_code if request.exit_code != 0 else 3
@@ -463,7 +517,7 @@ def _diagnostic_handoff_id(
     )
 
 
-def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
+def _receipt(request: _ReturnRequest, handoff: _Handoff) -> _Receipt:
     """Observe the run's outputs and inputs, judge its status, and assemble its receipt."""
     root = request.root
     compatibility_schema = _compatibility_schema(handoff.metadata)
@@ -490,7 +544,7 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
             root, compatibility_schema, runtime_compatibility
         ),
     )
-    receipt: ReturnedReceipt = {
+    receipt: _Receipt = {
         "schema": RETURNED_RECEIPT_SCHEMA,
         "schema_version": RETURNED_RECEIPT_SCHEMA_VERSION,
         "handoff_id": handoff.handoff_id,
@@ -522,6 +576,13 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
         receipt["route_a_thin_film"] = handoff.metadata["route_a_thin_film"]
     if "node_check" in handoff.metadata:
         receipt["node_check"] = _node_check_summary(root, handoff.metadata)
+    log = request.log if request.solver_invoked else None
+    if (
+        log is not None
+        and CONFIG not in changed_inputs
+        and _says_metis_replaces_parmetis(log_of_the_run(log), root / CONFIG)
+    ):
+        receipt["column_ordering"] = {"requested": "ParMETIS", "used": "METIS"}
     return receipt
 
 
@@ -1214,11 +1275,15 @@ class _ProbeOutput:
 
 @dataclass(frozen=True)
 class _DryRun:
-    """Palace's dry run of the config: its exit code, the config's record, and whether it passed unchanged."""
+    """Palace's dry run of the config: its exit code, the config's record, and whether it passed unchanged.
+
+    ``replaces_parmetis`` is whether Palace said that it would use METIS in place of the ParMETIS the config asks for.
+    """
 
     exit_code: int | None
     config: FileRecord
     verified: bool
+    replaces_parmetis: bool = False
 
 
 @dataclass(frozen=True)
@@ -1248,7 +1313,8 @@ def _print_executable(argv: list[str]) -> int:
 def _verify_config(argv: list[str]) -> int:
     """Dry-run Palace on the sealed config and record what it met.
 
-    The exit code is 0 for an accepted config and ``CONFIG_REFUSED_EXIT_CODE`` for one Palace does not accept.
+    The exit code is 0 for an accepted config and ``CONFIG_REFUSED_EXIT_CODE`` for one Palace does not accept
+    or says it would solve with METIS in place of ParMETIS.
     When the handoff pins its Palace, the files are compared with the pin before Palace is given the config: an
     executable that differs is not run at all, a wrapper only for its version, and the exit code is
     ``OTHER_PALACE_EXIT_CODE``.
@@ -1291,6 +1357,11 @@ def _verify_config(argv: list[str]) -> int:
         f"compatible={str(dry_run.verified).lower()} native_git_tag={observed_label} "
         f"binary_sha_recorded={str(binary.sha256 is not None).lower()}"
     )
+    if dry_run.replaces_parmetis:
+        print(
+            "This Palace was built without ParMETIS and would use METIS instead, so nothing was solved: "
+            "use a Palace built with ParMETIS, or leave column_ordering out or give another one."
+        )
     return 0 if dry_run.verified else CONFIG_REFUSED_EXIT_CODE
 
 
@@ -1445,12 +1516,20 @@ def _single_line_value(label: str, text: str) -> str | None:
 
 
 def _dry_run(probe: _ProbeRequest, root: Path) -> _DryRun:
-    """Palace's ``--dry-run`` of the config; it passes only when Palace accepts it and leaves it unchanged."""
+    """Palace's ``--dry-run`` of the config; it passes only when Palace accepts it as it is and leaves it unchanged."""
     before = record_for_path(root, probe.config_path)
-    exit_code = _run_probe(probe.command("--dry-run", probe.config_path)).exit_code
+    output = _run_probe(probe.command("--dry-run", probe.config_path))
     after = record_for_path(root, probe.config_path)
-    verified = exit_code == 0 and after["present"] is True and after == before
-    return _DryRun(exit_code=exit_code, config=after, verified=verified)
+    replaces_parmetis = _says_metis_replaces_parmetis(
+        output.text, confined_path(root, probe.config_path)
+    )
+    accepted = output.exit_code == 0 and after["present"] is True and after == before
+    return _DryRun(
+        exit_code=output.exit_code,
+        config=after,
+        verified=accepted and not replaces_parmetis,
+        replaces_parmetis=replaces_parmetis,
+    )
 
 
 def _no_dry_run(probe: _ProbeRequest, root: Path) -> _DryRun:

@@ -185,8 +185,9 @@ A third figure plots Palace's error estimate for each pass. With
 > pass was read after it. SCGSim stopped Palace after pass 4: 3 of the 7 passes
 > its limit allows were not run.
 
-A run that does not converge solves every pass its limit allows, and the
-sentence names each criterion that still fails, by how much.
+A run that does not converge solves every pass its limit allows, or ends after the
+first pass above the [maximum size](#size-limit) you gave, and the sentence names
+each criterion that still fails, by how much.
 
 ### What are the numbers? {#physics-view}
 
@@ -226,6 +227,88 @@ raised the peak memory
 
 The layout of each view, card by card, is in the
 [report model](../reference/specs/report-model.qmd#declared-convergence).
+
+## Limit how large a run gets {#size-limit}
+
+Each refinement adds unknowns (degrees of freedom, DOFs), and a run can reach a pass
+that the computer has no memory for, or that is too large for Palace's solver. It then
+fails. To let the refinement stop earlier, give a maximum. This is the
+`set_numerical` call of [the example above](#declare-convergence), an Electrostatic
+simulation, with the maximum added:
+
+```python
+sim.set_numerical(order=2, amr_max_passes=6, amr_max_dofs=2_000_000)
+```
+
+**When Palace compares.** Palace compares after each pass that `amr_max_passes`
+lets another one follow, unless the maximum is 0, which means no limit. It takes the
+DOFs of the pass it has just solved. If they are above the maximum, it stops; if not,
+it refines and solves again, however large the next pass turns out. The first mesh, and
+the pass after one that is not above the maximum, therefore still have to fit. So do
+not give the largest size you can solve. Divide that size by how much a pass grows:
+
+$$
+\text{maximum to give} = \frac{\text{largest size you can solve}}{\text{growth from one pass to the next}}.
+$$
+
+For Eigenmode and Driven, and for a run with another solver or
+[column ordering](../reference/specs/palace-eigenmode.qmd#column-ordering), add the
+maximum to the call that already sets these. A second call returns some settings to
+their defaults
+([which ones](../reference/specs/palace-eigenmode.qmd#eigenmode-mesh-and-amr-defaults)).
+
+**An example.** Say that this computer can solve 5 million DOFs. In
+[the table above](#benchmark-view), pass 4 has 2,285,940 DOFs and pass 3 has
+928,764, so the last growth was a factor 2.46, and 5 million / 2.46 is about
+2 million.
+
+- With `amr_max_dofs=2_000_000`, pass 3 is below the maximum, so Palace refines
+  and solves pass 4. Pass 4 is above it, so Palace stops there.
+- With `amr_max_dofs=5_000_000`, pass 4 is below the maximum too. Palace would go
+  on to pass 5, which at the same growth has about 5.6 million DOFs: too many.
+
+This assumes that the run has not converged by then: once it has, SCGSim stops it,
+whatever the maximum.
+
+Take the growth from the *DOFs* that the report gives for each pass of a smaller run
+of the same layout. It depends on the layout and on `amr_update_fraction`, and is
+often larger in the first passes. If you are not sure, take the larger factor. The
+price is that a run may stop one pass early: the next pass may have grown less than
+you assumed, and would have fitted.
+
+**The result.** The run is `completed`, and its result is that of the last pass. The
+maximum says nothing about convergence. If you declared one, the verdict is
+`not_converged` unless your criteria held; if you declared none, it is `not_declared`.
+
+In the [result summary](../reference/specs/result-summary.qmd#stop-reasons) the
+`stop_reason` is `ended_before_pass_limit` when there were passes left. If the pass
+above the maximum was also the last one that `amr_max_passes` allows, it is
+`pass_limit_reached`. Palace's own error tolerance (`amr_tolerance`) can end a run
+before the pass limit too. If your maximum is not 0, which sets no limit, compare the
+DOFs of the last pass with it: if there are more, Palace would not have refined further
+whatever the error was.
+
+[]{#large-matrix}**Very large runs.** A run can fail even when there is memory left.
+SuperLU, the direct solver that Palace normally uses for Eigenmode and Driven, counts
+the entries of its matrix, and whoever builds Palace decides how far it can count. As
+Palace is built by default, it uses 32-bit numbers; `PALACE_WITH_64BIT_INT=ON` gives it
+64-bit ones. With 32-bit numbers, SuperLU's own ordering and second-order elements, a
+run is [estimated](https://github.com/NCUPHY-LTLab/scgsim/issues/390) to reach the end
+at about 144 million DOFs. For such a run, add one of these to the `set_numerical`
+call that you already have, since a second call returns some settings to their defaults:
+
+1. **`solver_type="STRUMPACK"`, if your Palace was built with STRUMPACK**, another
+   direct solver. In a [public comparison](https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/releases/tag/data-2026.12.24-r2)
+   of two qubit layouts, at 39 and 63 million DOFs, it gave the same results as SuperLU
+   with 60 to 71 % less memory, and was not slower. That was one run per setting, with
+   a Palace newer than 0.18.1. Palace's default build has no STRUMPACK, and Palace
+   0.18.1 takes SuperLU when it has both, so name the solver.
+2. **`column_ordering="ParMETIS"`, if it has only SuperLU.** SuperLU then orders the
+   matrix in another way
+   ([Column ordering](../reference/specs/palace-eigenmode.qmd#column-ordering)).
+   That has a limit of its own, which depends on the number of processes.
+
+Keep a maximum with either one.
 
 ## Read the numbers in a script {#numbers-in-a-script}
 

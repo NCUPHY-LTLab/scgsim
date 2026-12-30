@@ -16,6 +16,8 @@ It does what Palace 0.18.1 was recorded doing in the stop experiments of issue 2
   the tables of the one before, after it has written the counts of its own mesh into ``palace.json``;
 * the last solve stays at the top level, and it prints ``Completed N iterations of adaptive mesh refinement`` and, after
   ``last_writes_s``, the tables of time and memory with the empty line that ends them;
+* with a ``MaxSize`` in ``config.json``, the first pass with more DOFs than that is the last solve, whatever the
+  schedule still has;
 * a pass whose tables folder has a ``paraview`` folder writes it with the tables, and it moves into
   ``iteration<k>/`` with them, as Palace's ``SaveAdaptIterations`` moves the saved fields.
 
@@ -30,7 +32,8 @@ tells when it ends.  Like an MPI rank, the rank ends by itself shortly after its
 no signal on, as Palace's own ``palace`` wrapper does with ``prterun`` (issue 248, the stop check with real
 Palace): a signal to the solver's first process then reaches the wrapper only.  A schedule (JSON beside the
 script) sets the pass tables, the pauses, a failure after a pass, and whether it ignores SIGTERM.  A test can add
-``version``, what it prints as its version, ``finishes_anyway``, to go on after SIGTERM until its solves are done, ``cut_short``, the files of the results folder that SIGTERM leaves half written,
+``version``, what it prints as its version, ``warning``, what it warns of as it reads the config, in a dry run
+and in a solve, ``finishes_anyway``, to go on after SIGTERM until its solves are done, ``cut_short``, the files of the results folder that SIGTERM leaves half written,
 ``next_tables``, the folder of the solve whose tables SIGTERM finds written at the top level without their
 ``palace.json``, ``last_words``, what it prints then, and ``told_to_end_exit``, what it exits with then, as a launcher
 of the user's own may exit with 0.  A pass with ``archive_s`` stays at the top level that long after it was solved.
@@ -100,6 +103,8 @@ def main(arguments):
         print("Palace version: " + SCHEDULE.get("version", "0.18.1"))
         print("Schema version: 1-7-0")
         return 0
+    if "warning" in SCHEDULE:
+        print("\n\x1b[38;2;255;255;000m--> Warning!\x1b[0m\n" + SCHEDULE["warning"] + "\n", flush=True)
     if arguments[:1] == ["--dry-run"]:
         return 0
     rank = subprocess.Popen([sys.executable, "-I", "-c", RANK], process_group=0)
@@ -136,6 +141,7 @@ def main(arguments):
     results = Path("results/palace")
     passes = SCHEDULE["passes"]
     refinement = json.loads(Path("config.json").read_text())["Model"].get("Refinement", {})
+    max_size = refinement.get("MaxSize", 0)
     keeps_passes = refinement.get("SaveAdaptIterations", True)
     for number, entry in enumerate(passes, start=1):
         mesh = json.loads(Path(entry["tables"], "palace.json").read_text())["Problem"]
@@ -170,7 +176,9 @@ def main(arguments):
             shutil.copytree(source / "paraview", results / "paraview")
         print(f" Indicator norm = {entry['norm']:.3e}", flush=True)
         fails = SCHEDULE["fail_after"] == number
-        if number == len(passes) and not fails:
+        # Palace compares the DOFs of the pass it has just solved, before it refines again.
+        last = number == len(passes) or 0 < max_size < mesh.get("DegreesOfFreedom", 0)
+        if last and not fails:
             print(f"Completed {number - 1} iterations of adaptive mesh refinement (AMR):", flush=True)
             pause(entry.get("last_writes_s", 0))
             print(SCHEDULE.get("last_lines", LAST_LINES), flush=True)

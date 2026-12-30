@@ -239,7 +239,7 @@ run that had ended. The error names both causes.
 | `cause` | What happened | `exit_code` |
 |---|---|---|
 | `node_check` | A node failed the [check before the solve](../../guides/run-elsewhere.qmd#node-check) | 3 |
-| `config_compatibility` | Palace refused the configuration, or it was not the Palace the run was prepared for | 78, or 4 for another Palace |
+| `config_compatibility` | Palace refused the configuration or would have used METIS in place of the ParMETIS ordering it asks for, or it was not the Palace the run was prepared for | 78, or 4 for another Palace |
 | `out_of_memory` | Slurm reported that the job ran out of memory | Palace's |
 | `time_limit` | The Slurm job reached its time limit while Palace was solving | Palace's |
 | `cancelled` | The run was told to end before that, by `scancel` or by the cluster | Palace's |
@@ -288,8 +288,8 @@ count, even when the criteria hold there.
 | `stop_reason` | What happened |
 |---|---|
 | `converged` | SCGSim stopped Palace because the declared criteria had held for enough passes |
-| `pass_limit_reached` | Every allowed pass was solved. A run without refinement has one pass and ends here. |
-| `ended_before_pass_limit` | Palace ended by itself before the limit, as it does when its own error tolerance (`amr_tolerance`) is met |
+| `pass_limit_reached` | Every allowed pass was solved, also when the last one had more DOFs than `amr_max_dofs`. A run without refinement has one pass and ends here. |
+| `ended_before_pass_limit` | Palace ended by itself before the limit, as it does when its own error tolerance (`amr_tolerance`) is met, or when a pass had more DOFs than [`amr_max_dofs`](../../guides/convergence-and-reports.qmd#size-limit) and passes were left |
 | `run_failed` | The run failed before Palace had finished; [`failure`](#failure) says how |
 | `stop_escalated` | SCGSim stopped Palace at convergence, but Palace did not end in time and was killed; the run is `failed` |
 | `time_limit` | The Slurm job reached its time limit |

@@ -16,6 +16,42 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 5.3.0
+
+### Added
+
+- Palace: `set_numerical(amr_max_dofs=...)` limits how large a run gets. Palace
+  refines no further after a pass it solved had more degrees of freedom (DOFs) than
+  that. The run ends as a completed one and its saved passes can be read. The first
+  mesh, and the pass after one at or below the maximum, still have to fit, so choose
+  the number from how much a pass grows. It is `Model.Refinement.MaxSize` of `config.json`;
+  left out, nothing is written, as before.
+  [Limit how large a run gets](https://ncuphy-ltlab.github.io/scgsim/v5.3.0/docs/guides/convergence-and-reports.html#size-limit)
+  ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
+- Palace: `set_numerical(column_ordering=...)` chooses how the direct solver orders
+  the matrix, such as `"ParMETIS"`. An input package can hold it, so it no longer
+  takes a hand edit of `config.json`, which the package check refuses. A name that
+  the solver would replace by another ordering without saying so is refused. It is
+  `Solver.Linear.ColumnOrdering`; left out, nothing is written, as before.
+  [The orderings of each solver](https://ncuphy-ltlab.github.io/scgsim/v5.3.0/docs/reference/specs/palace-eigenmode.html#column-ordering)
+  ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
+- For a program that reads the files itself: `config.json` can have the two keys
+  above, and `metadata/palace_numerical_controls.json` the fields
+  `amr_max_dofs` and `column_ordering`, each only when it was set. In a result
+  summary, `stop_reason` of a run that ended at `amr_max_dofs` is
+  `ended_before_pass_limit` when passes were left, and `pass_limit_reached` when that
+  pass was the last one allowed. SCGSim 5.2.0 and earlier refuse an input package with
+  either setting.
+  ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
+- `metadata/record_palace_return.py`, a program that every run folder carries, has
+  changed. From Palace 0.20 on, a Palace built without ParMETIS says that it uses METIS
+  in place of `column_ordering="ParMETIS"`. When it says so in the dry run, the run ends
+  before the solve, with exit code 78. When it says so in the log of the solve, the
+  returned receipt has a new field, `column_ordering`, with `requested` `"ParMETIS"` and
+  `used` `"METIS"`. Every other receipt is as before.
+  [What this check covers](https://ncuphy-ltlab.github.io/scgsim/v5.3.0/docs/reference/specs/palace-eigenmode.html#column-ordering)
+  ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
+
 ## 5.2.0
 
 ### Added

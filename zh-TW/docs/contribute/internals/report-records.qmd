@@ -58,6 +58,8 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 
 使用 [`expected_palace`](../../reference/specs/execution-profiles.qmd#expected-palace) 時，交接 metadata 與執行身分記有兩個 SHA-256 值（`PalacePin`），腳本先以 `find-executable` 找到的路徑取代執行檔的名稱，讓比對的檔案就是之後每一行啟動的檔案，再把它們交給 `verify-config`：它先計算執行檔的雜湊，才為任何目的執行它；接著計算包裝器說出的 binary；兩者都相符才進行 dry run。不符時以 4 結束（`OTHER_PALACE_EXIT_CODE`），憑證與前置檢查失敗時相同。相容性紀錄多出 `expected_palace`（`PalacePinCheck`）：預期與觀察的值、`matched` 與 `problem`。沒有指定 Palace 的交接不寫出這些欄位，所以它的紀錄與以前相同。
 
+建置時沒有包含 ParMETIS 的 Palace（從 0.20 起可能）在設定要求這種矩陣排序時，會印出一則警告，改用 METIS，並以 0 結束。SCGSim 轉達這則警告；沒有看到它時，不下任何結論。它出現在 dry run 的輸出時，`verify-config` 拒絕這份設定。它出現在求解器日誌中屬於這次執行的部分時，記錄器把 `column_ordering` 寫進憑證（記錄器中的 `ColumnOrdering`），不改變狀態。這是新增的欄位，沒有讀取程式需要它，所以憑證的版本不變。
+
 若此前置檢查失敗，回傳憑證記錄 `execution_stage="config_compatibility"`、`solver_invoked=false`、分開的前置檢查與管線結束碼，以及 `solver_exit_code=null`。只有實際呼叫求解器命令之後，憑證才使用 `execution_stage="solver"`。
 
 ### 輸入套件 {#palace-input-package}
@@ -117,7 +119,7 @@ index map 的表面列必須和 sidecar 涵蓋相同的面，不只是名稱相�
 
 憑證的 `changed_inputs` 把這些回合綁定到準備好的模型：它列出執行結束時內容已經不同的封存輸入。這個欄位有內容的憑證會被拒絕；沒有這個欄位的也會被拒絕，那是 SCGSim 4.5 或更早版本的記錄器寫的，因為失敗的憑證除此之外不會說明輸入改變過。內容在求解前與求解後各比對一次，所以如果有人在這中間改了輸入又改回來，就不會被發現，完成的執行也一樣。`prepare_handoff` 之後，SCGSim 不會再寫入任何輸入。
 
-Slurm 設定檔的執行腳本會記下求解期間收到的 SIGTERM（`trap`），等求解器結束，忽略之後的訊號，並把 `--job-told-to-end yes` 交給記錄器。憑證的 `ending` 這時是 `job_terminated`，除非求解器的結束碼是 0，而且日誌說 Palace 已經解完每個回合。這種憑證、`runner_terminated` 的憑證，以及作業被要求結束時 `stop_escalated` 的憑證，都沒有場檔清單：場檔很多時，計算雜湊的時間會超過 Slurm 等待的時間。
+Slurm 設定檔的執行腳本會記下求解期間收到的 SIGTERM（`trap`），等求解器結束，忽略之後的訊號，並把 `--job-told-to-end yes` 交給記錄器。憑證的 `ending` 這時是 `job_terminated`，除非求解器的結束碼是 0，而且日誌說 Palace 已經解完最後一個回合。這種憑證、`runner_terminated` 的憑證，以及作業被要求結束時 `stop_escalated` 的憑證，都沒有場檔清單：場檔很多時，計算雜湊的時間會超過 Slurm 等待的時間。
 
 腳本只等啟動程式。寫成 shell 腳本的啟動程式會立刻結束，它的 Palace 這時可能還在寫檔；別的節點上的行程也可能如此，而腳本所在的節點看不到它們。所以記錄器不等它們，只寫一份憑證，而且立刻寫，剩下的時間都用來計算檔案的雜湊。Palace 之後做的事由讀取程式處理。憑證的 `ending` 是 `job_terminated` 或 `runner_terminated` 時（`receipt_of_what_stayed`）：
 
@@ -147,7 +149,7 @@ Slurm 設定檔的執行腳本會記下求解期間收到的 SIGTERM（`trap`）
 
 | 日誌裡有 | 表示 | 函式 |
 |---|---|---|
-| `Completed <n> iterations of adaptive mesh refinement (AMR):` | Palace 已經解完每個回合。Palace 0.18.1 只寫一次，每種問題都有，沒有細化時也有 | `palace_finished` |
+| `Completed <n> iterations of adaptive mesh refinement (AMR):` | Palace 已經解完最後一個回合。Palace 0.18.1 只寫一次，每種問題都有，沒有細化時也有 | `palace_finished` |
 | 在這一句之後的 `Peak Memory` 表格，以及它的 `Total` 列後面的空行 | Palace 已經寫完最後一個檔案。它在這兩步之間把最後的時間與記憶體寫進 `palace.json` | `palace_wrote_everything` |
 
 : {tbl-colwidths="[38,42,20]"}
@@ -218,7 +220,7 @@ Palace 0.18.1 根據設定類型及相鄰求解元素建立原生表面被積函
 
 ### 收斂計畫 {#convergence-plan-record}
 
-有宣告時，宣告的準則取代 Palace 自己的容許誤差。`write_config()` 把 `Model.Refinement.Tol` 寫成最小的正規雙精度浮點數，使得只有 `amr_max_passes` 會結束執行，並寫出 `SaveAdaptIterations: true`，讓 Palace 把每個回合保留在 `results/palace/iteration<k>`。它把檢查的計畫寫到 `metadata/palace_convergence_plan.json`：每條準則在報告中顯示的標籤；每個數的結果表、列、欄位與欄位的組合方式（參與率是其各列欄位的總和）；檢定、門檻，以及 `minimum_converged_passes`。一個量由哪些欄位組成，只在這裡、依同一份設定寫出的索引對照表條目決定一次。`prepare_handoff()` 把計畫與其他輸入一起封存，因此回傳的執行若計畫已改變會被拒絕。沒有宣告時，以上都不會寫出，設定檔只由 AMR 控制決定。
+有宣告時，宣告的準則取代 Palace 自己的容許誤差。`write_config()` 把 `Model.Refinement.Tol` 寫成最小的正規雙精度浮點數，使得 Palace 只會在 `amr_max_passes` 或 `amr_max_dofs` 自行結束，並寫出 `SaveAdaptIterations: true`，讓 Palace 把每個回合保留在 `results/palace/iteration<k>`。它把檢查的計畫寫到 `metadata/palace_convergence_plan.json`：每條準則在報告中顯示的標籤；每個數的結果表、列、欄位與欄位的組合方式（參與率是其各列欄位的總和）；檢定、門檻，以及 `minimum_converged_passes`。一個量由哪些欄位組成，只在這裡、依同一份設定寫出的索引對照表條目決定一次。`prepare_handoff()` 把計畫與其他輸入一起封存，因此回傳的執行若計畫已改變會被拒絕。沒有宣告時，以上都不會寫出，設定檔只由 AMR 控制決定。
 
 ### 封存的修正紀錄 {#sealed-correction-record}
 
@@ -247,7 +249,7 @@ support_primitive ── sources ──> source_curve ── entity ──> a co
 1. 在它自己的 session 中啟動指令碼原本會執行的求解指令；Palace 的輸出照舊進入日誌；
 2. 每秒查看一次 `results/palace`。某個回合的 `iteration<k>/` 資料夾在兩次查看之間沒有變化時，才算這個回合；每多一個回合，執行器就執行與讀取結果時相同的檢查；
 3. 判定為已收斂時，先寫出 `metadata/palace_convergence_decision.json`，再對求解器的 session 送出 SIGTERM，並等到它全部結束：指令本身、它啟動的啟動器，以及由啟動器結束的各個 rank。60 秒後仍有任何一個在執行，就送出 SIGKILL；
-4. 求解器結束後（停止之後，或在 `amr_max_passes` 自行結束），再寫一次決定紀錄，內容是 `results/palace` 當時的回合與求解器的結束碼。
+4. 求解器結束後（停止之後，或在 `amr_max_passes` 或 `amr_max_dofs` 自行結束），再寫一次決定紀錄，內容是 `results/palace` 當時的回合與求解器的結束碼。
 
 執行器不會留下無人看管的求解器。被要求結束時（SIGTERM、SIGINT 或 SIGHUP），它先結束求解器並記下原因。來不及這麼做就被結束時（執行器本身或指令碼的整個行程群組收到 SIGKILL），求解器交給它的守護行程：執行器與求解器一同啟動、位於自己 session 中的行程，一旦執行器不在，就要求求解器的 session 結束，只要在 `/proc` 還看得到它的行程就不離開。這段期間它可以擋下同一資料夾的另一次執行，但以下三項都要成立：
 
@@ -263,7 +265,7 @@ Palace 0.18.1 先在 `iteration<k>/` 完成第 $k$ 回合，才為第 $k+1$ 回�
 
 | `ending` | 情況 | 回執 |
 |---|---|---|
-| `solver_ended` | Palace 結束時 SCGSim 沒有停止它 | 所有結束碼為 0，而且日誌說 Palace 已經解完每個回合時 `completed`，否則 `failed` |
+| `solver_ended` | Palace 結束時 SCGSim 沒有停止它 | 所有結束碼為 0，而且日誌說 Palace 已經解完最後一個回合時 `completed`，否則 `failed` |
 | `stopped_at_convergence` | 執行器在判定已收斂的回合之後停止它，且它在等待時間內結束 | `completed`，結束碼是停止造成的那一個：Palace 的 `palace` 包裝指令碼被訊號結束時為 143，直接啟動 `mpirun` 時為 1，由 `srun` 啟動時為 137（`srun` 會結束它的 step） |
 | `job_terminated` | 求解器結束之前，Slurm 作業就被要求結束，不論求解器當時的結束碼是多少，有沒有宣告收斂都一樣；或執行器還沒寫完紀錄就被結束 | `failed` |
 | `stop_escalated` | 執行器在收斂時停止它，但它沒有因 SIGTERM 結束，被強制終止 | `failed` |

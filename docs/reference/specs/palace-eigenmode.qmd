@@ -108,12 +108,57 @@ In a later `set_numerical(...)` call, an omitted argument behaves as follows:
 
 | Arguments | When omitted |
 |---|---|
-| `ksp_type`, `amr_max_passes`, `amr_nonconformal`, `amr_nc_levels`, `amr_tolerance`, `amr_update_fraction` | keep their current values |
-| `order`, `tolerance`, `max_iterations`, `solver_type`, `preconditioner`, `device`, `save_adapt_iterations`, `save_adapt_mesh`, `estimator_mg`, `output_paraview`, `output_grid_function` | return to their defaults |
+| `ksp_type`, `amr_max_passes`, `amr_nonconformal`, `amr_nc_levels`, `amr_max_dofs`, `amr_tolerance`, `amr_update_fraction` | keep their current values |
+| `order`, `tolerance`, `max_iterations`, `solver_type`, `column_ordering`, `preconditioner`, `device`, `save_adapt_iterations`, `save_adapt_mesh`, `estimator_mg`, `output_paraview`, `output_grid_function` | return to their defaults |
 
 `EigenmodeSim(numerical=NumericalControls(order=2))` holds the same settings
 as `EigenmodeSim()` followed by `set_numerical(order=2)`. These are input
 settings, not recommendations.
+
+`amr_max_dofs` is a whole number from 0 to 2,147,483,647, the largest that Palace
+reads. Without it, or with 0, there is no limit.
+[Limit how large a run gets](../../guides/convergence-and-reports.qmd#size-limit) says
+when Palace compares it and how to choose it. A run that does not refine
+(`amr_max_passes=0`), as on a reused mesh, does not use it.
+
+## Column ordering {#column-ordering}
+
+A direct solver first puts the unknowns of the matrix in an order that keeps its
+work and memory small. `set_numerical(column_ordering=...)` chooses how, in Palace's
+spelling. `solver_type` names the program that solves the matrix and `column_ordering`
+how that program orders it first, so choose the two together. Usually, leave the
+ordering out: the solver then takes its own.
+
+| `solver_type` | `column_ordering` |
+|---|---|
+| `"Default"`, `"SuperLU"` | `"METIS"`, `"ParMETIS"`, `"AMD"` |
+| `"STRUMPACK"` | `"METIS"`, `"ParMETIS"`, `"AMD"`, `"RCM"` (usually needs far more memory) |
+| `"MUMPS"` | `"METIS"`, `"ParMETIS"`, `"AMD"`, `"PORD"` |
+
+`set_numerical` refuses any other name: Palace would use another ordering in its place
+without saying so, or cannot use it as Palace is normally built (`"Scotch"`,
+`"PTScotch"`). It also refuses an ordering with `preconditioner="AMS"` or
+`"BoomerAMG"`, which have none. For Electrostatic, whose default solver is BoomerAMG,
+name a direct solver as well, such as `solver_type="SuperLU"`; without one,
+`write_config()` refuses the ordering.
+
+Palace 0.18.1 always has ParMETIS. From 0.20 on, Palace can be built without it. It then
+prints a message and uses METIS in place of `"ParMETIS"`. That does not change the
+result, but a very large run may then fail. SCGSim passes on what Palace says, twice:
+
+- **Before the solve,** in the dry run that every run script makes. With that message
+  the run ends there, with [exit code 78](execution-profiles.qmd#exit-codes).
+- **After the solve,** in the log. With that message, and a `config.json` that nobody
+  changed while the run went on, `metadata/palace_returned_run_receipt.json` has the field
+  `column_ordering: {"requested": "ParMETIS", "used": "METIS"}`. The run does not fail
+  for it, since METIS changes no result. Palace says this as it reads the config, so
+  `used` is what it chose, also in the receipt of a run that then failed.
+
+The dry run checks the Palace that the run script finds. A launcher that enters a
+container or has another `PATH` can start another one for the solve; then only the
+receipt says so, if the message is in the log. Without the field, SCGSim found no such
+message in what this run wrote to the log, or `config.json` was changed while the run went
+on. So a missing field alone does not show that ParMETIS was used.
 
 ## Convergence on Eigenmode {#eigenmode-convergence}
 
