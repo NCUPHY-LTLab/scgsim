@@ -266,17 +266,22 @@ def new_run_folder(output_dir: str | Path) -> Path:
     """Create the run folder ``output_dir`` and its folders; a folder that holds anything is refused.
 
     ``mesh()`` and ``reuse_mesh()`` start a run folder here, so no file of an earlier run is read as this one's.
+    Of two calls that both find it empty, the one that makes the first folder in it has it; the other is refused.
     """
     run_dir = Path(output_dir).expanduser().resolve()
-    if run_dir.exists() and any(run_dir.iterdir()):
-        raise ValueError(
-            Declared("output_dir", _WHERE_OUTPUT_FOLDER).refusal(
-                f"must be empty before mesh() or reuse_mesh() writes into it: {run_dir}"
-            )
+    not_empty = ValueError(
+        Declared("output_dir", _WHERE_OUTPUT_FOLDER).refusal(
+            f"must be empty before mesh() or reuse_mesh() writes into it: {run_dir}"
         )
+    )
+    if run_dir.exists() and any(run_dir.iterdir()):
+        raise not_empty
     run_dir.mkdir(parents=True, exist_ok=True)
-    for folder in (GEOMETRY_DIR, MESH_DIR, METADATA_DIR, LOGS_DIR, OUTPUT_DIR):
-        (run_dir / folder).mkdir(parents=True, exist_ok=True)
+    try:
+        for folder in (GEOMETRY_DIR, MESH_DIR, METADATA_DIR, LOGS_DIR, OUTPUT_DIR):
+            (run_dir / folder).mkdir(parents=True)  # OUTPUT_DIR is two folders deep
+    except FileExistsError as error:
+        raise not_empty from error
     return run_dir
 
 

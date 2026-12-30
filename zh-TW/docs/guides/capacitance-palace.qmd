@@ -150,6 +150,7 @@ uv run pad_capacitance.py
 sim = ElectrostaticSim()
 sim.set_plan(plan.prepare())
 sim.set_output_dir("runs/pad-capacitance-on-the-modes-mesh")
+sim.set_route("B")  # the route of that run; "B" when it set none
 sim.add_terminal("pad", net_id="pad")
 sim.add_ground(net_id="ground")
 sim.set_numerical(order=2, amr_max_passes=0)
@@ -157,7 +158,7 @@ sim.reuse_mesh(result, pass_number=3)
 sim.write_config()
 ```
 
-- **兩份規劃必須相同的部分。** 元件（同一個物件，或 cell 名稱相同的元件）、層疊與材料、Net、真空區域、Surface-EPR 薄膜與邊距，以及路線。有集總元件的埠薄片必須相同，宣告的順序也必須相同。其他規劃會被拒絕，訊息會說明哪裡不同。
+- **兩次執行必須相同的部分。** 元件（同一個物件，或 cell 名稱相同的元件）、層疊與材料、Net、真空區域、Surface-EPR 薄膜與邊距，以及路線和它的近似設定（approximation profile）。最後這兩項屬於模擬，不在規劃裡：請給它與第一次執行相同的 `set_route("A", approximation_profile=...)`。有集總元件的埠薄片必須相同，宣告的順序也必須相同。其他任何不同都會被拒絕，訊息會說明哪裡不同。
 - **可以不同的部分。** 元件的 R、L、C，以及哪些元件是開路。Electrostatic 不使用任何值：每個元件在其中都是開路。
 - **來源是 Eigenmode 執行時，版圖的每塊埠薄片在兩份規劃中都要有元件。** Eigenmode 不把沒有元件的薄片放進模型，Electrostatic 則會，兩者的網格就會不同；`reuse_mesh` 會指出是哪一塊薄片。兩份 Electrostatic 規劃則可以讓同一塊薄片都沒有元件。要在 Eigenmode 執行中拿掉接面，請保留它的元件並改成開路：`LumpedElement(sheet, open_circuit=True)`（[開路的元件](../reference/specs/geometry-plan.qmd#open-element)）。
 - **要沿用第一輪之後的網格，第一次執行必須留下網格**：在它的 `set_numerical` 加上 `save_adapt_mesh=True`。若同時設定 `save_adapt_iterations=False`，仍然只會留下最後一輪的網格。第 1 輪不需要這項設定：它的網格本來就在執行資料夾裡。

@@ -324,6 +324,7 @@ for inductance_nh in (9.0, 11.0, 12.0):
     point = EigenmodeSim()
     point.set_plan(plan.prepare())
     point.set_output_dir(Path(".artifacts/pad-modes") / f"L{inductance_nh:g}nH-{uuid4().hex[:8]}")
+    point.set_route("B")  # the route of the first run; "B" when it set none
     point.set_eigenmode(num_modes=1, target=3e9)
     point.set_epr_request(surface_interfaces=("MA", "MS", "SA"), port_names=(port,))
     point.set_numerical(order=2, amr_max_passes=0)
@@ -347,7 +348,9 @@ What each run on a reused mesh needs and gives:
 - **Only R, L and C change.** You can also open an element, or give an open one a
   value. The new plan must build what the first run
   built: the same component, stack, Nets, vacuum region, lumped-element
-  sheets, Surface-EPR films and margins, and route. `reuse_mesh` compares the
+  sheets, Surface-EPR films and margins, and route with its approximation
+  profile. The new simulation does not take these last two from the plan: give it
+  the same `set_route("A", approximation_profile=...)`. `reuse_mesh` compares the
   plan with what the first run recorded and refuses any other change, naming
   what differs. Change the values on the same plan, as the loop does: a
   component built again under another cell name is another layout.

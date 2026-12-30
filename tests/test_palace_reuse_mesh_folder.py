@@ -55,6 +55,34 @@ def test_a_changed_geometry_record_is_refused_before_a_folder_is_made(
     assert sim.reuse_mesh(parent.result, pass_number=2).is_file()
 
 
+@pytest.mark.parametrize("call", ["mesh", "reuse_mesh"])
+def test_of_two_calls_that_find_one_folder_empty_one_is_refused(
+    parent, monkeypatch, tmp_path, call
+):
+    """The second comes in after the first has looked: it has the folder, and the first writes nothing into it."""
+    folder = tmp_path / "child"
+    first, second = (eigenmode_child(monkeypatch, folder) for _ in range(2))
+    make, of_second = Path.mkdir, {}
+
+    def second_comes_in(path: Path, *given, **named) -> None:
+        if path.parent == folder and not of_second:
+            of_second["started"] = ""
+            second.reuse_mesh(parent.result, pass_number=2)
+            of_second.update(tree_hashes(folder))
+        make(path, *given, **named)
+
+    with monkeypatch.context() as between:
+        between.setattr(Path, "mkdir", second_comes_in)
+        with pytest.raises(ValueError, match="must be empty before mesh"):
+            if call == "mesh":
+                first.mesh()
+            else:
+                first.reuse_mesh(parent.result, pass_number=1)
+    del of_second["started"]
+    assert tree_hashes(folder) == of_second
+    assert second.write_config().is_file()
+
+
 def test_a_mesh_replaced_once_it_was_compared_is_refused(parent, monkeypatch, tmp_path):
     """The copy is compared with the record of the returned run, not with what the file holds by then."""
     mesh = parent.handoff.run_dir / MESH

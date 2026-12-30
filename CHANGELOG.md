@@ -60,6 +60,9 @@ heading decides which number of the version rises:
   it makes the output folder. Before, a changed one was refused with part of the
   folder written, which the next call then refused as not empty.
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+- Palace: of two calls of `mesh()` or `reuse_mesh` that start in one empty output
+  folder at the same time, one is refused. Before, both could write into it.
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
 - Palace: `prepare_handoff` refuses a reused mesh that changed since `reuse_mesh`
   copied it, before it removes or writes a file. Before, it handed off the changed
   mesh, and the result of the run was refused. It also refuses a `config.json` whose

@@ -483,6 +483,23 @@ def test_a_reused_mesh_that_is_no_whole_mesh_is_refused(sheets, monkeypatch, tmp
             sim.write_config()
 
 
+@posix
+def test_the_grounds_are_judged_in_the_mesh_that_was_copied(
+    sheets, monkeypatch, tmp_path
+):
+    """The mesh of an Eigenmode run is cut at the pad and would pass; the one of the record is not."""
+    sim = child_with_grounds(monkeypatch, tmp_path / "child", "pad")
+    mesh = sim.reuse_mesh(sheets["Electrostatic", True].result, pass_number=2)
+    other = child_with_grounds(monkeypatch, tmp_path / "other", "pad")
+    cut = other.reuse_mesh(sheets["Eigenmode", True].result, pass_number=2)
+    other.write_config()
+    mesh.write_bytes(cut.read_bytes())
+    with pytest.raises(ValueError, match="is not the one that was copied") as found:
+        sim.write_config()
+    assert "reuse the mesh again in a new one" in str(found.value)
+    assert not (tmp_path / "child" / CONFIG).exists()
+
+
 # ---- A new ground in a package ---------------------------------------------------------------------------------
 
 

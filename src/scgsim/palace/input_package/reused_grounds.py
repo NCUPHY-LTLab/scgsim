@@ -13,14 +13,15 @@ the mesh, which shows it as open.
 from __future__ import annotations
 
 import gzip
+import hashlib
 import zlib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from scgsim.contracts.palace_run_folder import MESH
 from scgsim.palace.mesh.physical_groups import Groups
-from scgsim.refusal import Declared
+from scgsim.refusal import Declared, found_text
 
 from .mesh_file import MeshContents, mesh_contents
 
@@ -36,26 +37,39 @@ _NOT_COMPRESSED = (EOFError, gzip.BadGzipFile, zlib.error)
 
 
 def require_grounds_cut_in_file(
-    config: Mapping[str, Any], mesh: Path, groups: Groups
+    config: Mapping[str, Any], mesh: Path, groups: Groups, *, recorded_sha256: str
 ) -> None:
     """``require_grounds_cut`` for the mesh file ``mesh``, when it is one of conforming refinement.
 
-    Only such a file is read whole here.  That any other is whole and the right one is checked by the handoff, which
+    Only such a file is read whole here, and must be the one with ``recorded_sha256``, which ``reuse_mesh()`` copied.  That any other is whole and the right one is checked by the handoff, which
     compares its SHA-256 with the record, and by the check of an input package, which reads it whole.
 
     Raises:
-        ValueError: a ground is not open in the mesh, or a mesh of conforming refinement is not whole.
+        ValueError: a ground is not open in the mesh, or a mesh of conforming refinement is not whole or not the one
+            that was copied.
     """
+    digest = hashlib.sha256()
     try:
         if not _refined_conformingly(mesh):
             return
         with mesh.open("rb") as file:
-            contents = mesh_contents(mesh.name, iter(lambda: file.read(1 << 20), b""))
+            contents = mesh_contents(mesh.name, _hashed_blocks(file, digest))
+        if (found := digest.hexdigest()) != recorded_sha256:
+            raise ValueError(
+                f"is not the one that was copied: {found_text(found, recorded_sha256)}"
+            )
     except (ValueError, *_NOT_COMPRESSED) as error:
         raise ValueError(
             Declared(f"the reused mesh {mesh}", _WHERE_MESH).refusal(str(error))
         ) from error
     require_grounds_cut(config, contents, groups)
+
+
+def _hashed_blocks(file: BinaryIO, digest: hashlib._Hash) -> Iterator[bytes]:
+    """The bytes of ``file`` in blocks, each added to ``digest``: the hash is of the very bytes that are read."""
+    while block := file.read(1 << 20):
+        digest.update(block)
+        yield block
 
 
 def _refined_conformingly(mesh: Path) -> bool:

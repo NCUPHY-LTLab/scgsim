@@ -255,9 +255,10 @@ class ElectrostaticSim(PalaceSimulation):
 
         Raises:
             ValueError: ``mesh()`` has not built the current mesh, AMR is left open (or, on a reused mesh, set
-                to refine), a ground is one at which Palace would cut the reused mesh again (``reuse_mesh``), the
-                config refuses the bindings, ``save_fields`` saves the fields of some terminals and not the others',
-                or the plan's correction record does not fit the run's films or margins.
+                to refine), a ground is one at which Palace would cut the reused mesh again (``reuse_mesh``) or that mesh
+                is not the one that was copied, the config refuses the bindings, ``save_fields`` saves the fields of
+                some terminals and not the others', or the plan's correction record does not fit the run's films or
+                margins.
             FileNotFoundError: a file of the current mesh is gone from the run folder.
         """
         common = self._start_config()
@@ -270,7 +271,12 @@ class ElectrostaticSim(PalaceSimulation):
         mesh = self._require("write_config", self._mesh_result)
         # Without sheets nothing is cut, and the mesh, which can take seconds to read, is not read.
         if mesh.reused_mesh_record is not None and self.route == "A":
-            require_grounds_cut_in_file(result.config, mesh.mesh_path, mesh.groups)
+            require_grounds_cut_in_file(
+                result.config,
+                mesh.mesh_path,
+                mesh.groups,
+                recorded_sha256=mesh.reused_mesh_record["mesh"]["sha256"],
+            )
         metadata = self._metadata(result)
         correction = self._require("write_config", self._plan).surface_epr_correction
         if correction is not None:

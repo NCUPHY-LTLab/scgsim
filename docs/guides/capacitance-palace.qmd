@@ -214,6 +214,7 @@ the mesh is the one it solved at that pass. Here `plan` is the plan of that run:
 sim = ElectrostaticSim()
 sim.set_plan(plan.prepare())
 sim.set_output_dir("runs/pad-capacitance-on-the-modes-mesh")
+sim.set_route("B")  # the route of that run; "B" when it set none
 sim.add_terminal("pad", net_id="pad")
 sim.add_ground(net_id="ground")
 sim.set_numerical(order=2, amr_max_passes=0)
@@ -221,10 +222,12 @@ sim.reuse_mesh(result, pass_number=3)
 sim.write_config()
 ```
 
-- **What must be equal in the two plans.** The component (the same object, or one
+- **What must be equal in the two runs.** The component (the same object, or one
   with the same cell name), the layer stack and materials, the Nets, the vacuum
-  region, the Surface-EPR films and margins, and the route. The same port sheets
-  must carry lumped elements, declared in the same order. Any other plan is
+  region, the Surface-EPR films and margins, and the route with its approximation
+  profile. The simulation, not the plan, holds these last two: give it the same
+  `set_route("A", approximation_profile=...)` as the first run. The same port sheets
+  must carry lumped elements, declared in the same order. Anything else is
   refused, and the message says what differs.
 - **What may differ.** The R, L and C of the elements, and which of them are open.
   Electrostatic uses no value: every element is open in it.
