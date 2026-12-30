@@ -148,8 +148,8 @@ result, but a very large run may then fail. SCGSim passes on what Palace says, t
 
 - **Before the solve,** in the dry run that every run script makes. With that message
   the run ends there, with [exit code 78](execution-profiles.qmd#exit-codes).
-- **After the solve,** in the log. With that message
-  `metadata/palace_returned_run_receipt.json` has the field
+- **After the solve,** in the log. With that message, and a `config.json` that nobody
+  changed while the run went on, `metadata/palace_returned_run_receipt.json` has the field
   `column_ordering: {"requested": "ParMETIS", "used": "METIS"}`. The run does not fail
   for it, since METIS changes no result. Palace says this as it reads the config, so
   `used` is what it chose, also in the receipt of a run that then failed.
@@ -157,8 +157,8 @@ result, but a very large run may then fail. SCGSim passes on what Palace says, t
 The dry run checks the Palace that the run script finds. A launcher that enters a
 container or has another `PATH` can start another one for the solve; then only the
 receipt says so, if the message is in the log. Without the field, SCGSim found no such
-message in what this run wrote to the log; that alone does not show that ParMETIS was
-used.
+message in what this run wrote to the log, or `config.json` was changed while the run went
+on. So a missing field alone does not show that ParMETIS was used.
 
 ## Convergence on Eigenmode {#eigenmode-convergence}
 
