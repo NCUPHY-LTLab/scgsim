@@ -585,6 +585,10 @@ archive:
   record, under `archive.readback`: `status` (`matched`), `files_checked` and
   the `path` and `sha256` of `mesh`.
 
+These checks are for a file that was changed before the call. One that another
+program replaces while the call runs is not looked for:
+[nothing else may write into the folder then](../supported-calculations.qmd#one-writer).
+
 ## Input packages {#input-package}
 
 An input package lets another computer, with its own launcher, process count

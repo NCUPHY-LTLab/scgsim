@@ -286,6 +286,8 @@ SCGSim 自己做四項檢查，所以你不必再對網格或壓縮檔重複檢�
 - **config 指名的就是要交接的網格。** `config.json` 的 `Model.Mesh` 是另一個檔案時，`prepare_handoff()` 會拒絕，同樣是在刪除或寫出任何檔案之前。請再呼叫一次 `write_config()`。
 - **壓縮檔含有封存的檔案。** `prepare_handoff()` 在寫完 `.tar.gz` 後把它讀回，要求 `palace.msh`、每個封存的輸入、以及壓縮檔 manifest 列出的每個成員都在裡面，且 SHA-256 與記錄相同。不符就拒絕並刪除該壓縮檔。結果記在 resource record 的 `archive.readback`：`status`（`matched`）、`files_checked`，以及 `mesh` 的 `path` 與 `sha256`。
 
+這些檢查針對的是呼叫之前就已變動的檔案，不會檢查是否有檔案在呼叫期間被其他程式換掉：[這段期間其他程式都不能寫入這個資料夾](../supported-calculations.qmd#one-writer)。
+
 ## 輸入套件 {#input-package}
 
 輸入套件讓另一台電腦用自己的啟動器、行程數與 Palace，求解在這裡建立網格的模型。它是一個只含資料的 `.tar.gz` 檔。用法見[讓別人執行你的模型](../../guides/run-elsewhere.qmd#input-package)；本節說明它的規則。
