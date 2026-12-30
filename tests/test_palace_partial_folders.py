@@ -30,6 +30,7 @@ from scgsim.contracts.palace_run_folder import (
     OUTPUT_DIR,
     RETURNED_RECEIPT,
     SEALED_WHEN_PRESENT,
+    SOURCE_INPUT_RECORD,
     read_json,
 )
 from scgsim.palace import inspect_run_trustworthiness
@@ -49,14 +50,23 @@ RUNS = {
     "Electrostatic, A": lambda to: returned_electrostatic(to, route="A"),
     "Driven, A": lambda to: returned_driven(to, route="A"),
 }
+SEALED_BESIDES = {
+    "Eigenmode, from a package": {SOURCE_INPUT_RECORD},
+    "Electrostatic, A": {CONVERGENCE_PLAN},
+}
+"""The inputs each run seals besides those that every run has; a run not named here seals none."""
 NEEDED = {HANDOFF_METADATA, CONVERGENCE_PLAN}
 """What a folder cannot be read without: the plan only when the handoff sealed one."""
 
 
 @pytest.fixture(scope="module", params=RUNS)
 def root(request, tmp_path_factory) -> Path:
-    """The complete folder of each run."""
-    return RUNS[request.param](tmp_path_factory.mktemp("run")).root
+    """The complete folder of each run, which seals what ``SEALED_BESIDES`` says."""
+    folder = RUNS[request.param](tmp_path_factory.mktemp("run")).root
+    sealed = {item["path"] for item in read_json(folder / HANDOFF_METADATA)["hashes"]}
+    besides = SEALED_BESIDES.get(request.param, set())
+    assert sealed & set(SEALED_WHEN_PRESENT) == besides
+    return folder
 
 
 def passes(folder: Path) -> list[int]:
@@ -130,11 +140,18 @@ def test_an_input_that_is_there_has_to_be_the_one_of_the_run(root, tmp_path):
                 passes(folder)
 
 
-@pytest.mark.parametrize("path", [CONFIG, MESH_MANIFEST, INDEX_MAP, CONVERGENCE_PLAN])
+@pytest.mark.parametrize(
+    ("root", "path"),
+    [
+        (run, path)
+        for run in RUNS
+        for path in (CONFIG, MESH_MANIFEST, INDEX_MAP, CONVERGENCE_PLAN)
+        if path != CONVERGENCE_PLAN or path in SEALED_BESIDES.get(run, ())
+    ],
+    indirect=["root"],
+)
 def test_what_is_read_is_what_is_compared(root, tmp_path, monkeypatch, path):
     """Another file that is there only while the report reads it is refused: before and after it is the right one."""
-    if not (root / path).is_file():
-        pytest.skip("the run declared no convergence")
     folder = brought_back(root, tmp_path / "run")
     record = folder / path
     right = record.read_bytes()
@@ -177,11 +194,18 @@ def test_the_handoff_has_to_record_every_input(root, tmp_path):
                     passes(folder)
 
 
-@pytest.mark.parametrize("path", SEALED_WHEN_PRESENT)
+@pytest.mark.parametrize(
+    ("root", "path"),
+    [
+        (run, path)
+        for run in RUNS
+        for path in SEALED_WHEN_PRESENT
+        if path not in SEALED_BESIDES.get(run, ())
+    ],
+    indirect=["root"],
+)
 def test_a_record_the_handoff_did_not_seal_is_refused(root, tmp_path, path):
     """With a receipt and without: it was put there after the handoff."""
-    if (root / path).is_file():
-        pytest.skip("the handoff sealed one")
     for k, without in enumerate(((), (RETURNED_RECEIPT,))):
         folder = brought_back(root, tmp_path / str(k), without=without)
         (folder / path).write_text("{}", encoding="utf-8")
