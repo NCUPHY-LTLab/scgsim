@@ -268,27 +268,38 @@ def test_an_input_package_carries_a_mesh_of_conforming_refinement(
 
 
 @posix
-def test_the_first_pass_on_a_cut_mesh_can_have_more_elements_than_its_file(
+def test_a_run_that_solved_on_more_cells_than_its_mesh_has_is_no_source(
     parents, monkeypatch, tmp_path
 ):
-    """A run on such a mesh is itself a source: its package states the elements its first pass solved."""
+    """The file is not the mesh it solved on: ``reuse_mesh`` says so with both numbers, and a package cannot state it.
+
+    Its own result is read, as ``test_a_run_solves_the_mesh_of_conforming_refinement`` shows.
+    """
     sim = electrostatic_child(monkeypatch, tmp_path / "child")
     sim.reuse_mesh(parents["Electrostatic"].result, pass_number=2)
     child = run_handoff(sim, tmp_path, _solve_with_more_cells)
     again = electrostatic_child(monkeypatch, tmp_path / "again")
+    with pytest.raises(ValueError, match="reuse the mesh of the run it came") as found:
+        again.reuse_mesh(child.result, pass_number=1)
+    assert f"solved on {MORE_CELLS} cells" in str(found.value)
+    assert f"the mesh it reused has {CELLS[2]}" in str(found.value)
+    assert not (tmp_path / "again").exists()
+
+    same = electrostatic_child(monkeypatch, tmp_path / "same")
+    same.reuse_mesh(parents["Electrostatic"].result, pass_number=2)
+    child = run_handoff(same, tmp_path, one_pass)
     again.reuse_mesh(child.result, pass_number=1)
-    archive = tmp_path / "again.tar.gz"
-    run = run_handoff(again, tmp_path, one_pass, package=archive)
-    package = Packed(archive, run.result.source_input["input_id"])
-    assert package.check().size.mesh_tetrahedra == CELLS[2]
-    assert run.result.provenance.reused_mesh["source"]["mesh_elements"] == MORE_CELLS
-    fewer = change_json(
-        REUSED_MESH_RECORD,
-        lambda record: record["source"].update(mesh_elements=CELLS[2] - 1),
-    )
-    assert repacked(package, tmp_path, fewer).problems() == [
-        (REUSED_MESH_RECORD, "inconsistent_records")
-    ]
+    again.write_config()
+    package = packed(again, tmp_path / "again.tar.gz")
+    package.check()
+    for cells in (CELLS[2] - 1, MORE_CELLS):
+        other = change_json(
+            REUSED_MESH_RECORD,
+            lambda record, cells=cells: record["source"].update(mesh_elements=cells),
+        )
+        assert repacked(package, tmp_path, other).problems() == [
+            (REUSED_MESH_RECORD, "inconsistent_records")
+        ]
 
 
 # ---- A new ground ------------------------------------------------------------------------------------------------
@@ -439,9 +450,12 @@ def test_a_reused_mesh_that_is_no_whole_mesh_is_refused(sheets, monkeypatch, tmp
     """``write_config()`` reads the file, and says which one and what to do."""
     sim = child_with_grounds(monkeypatch, tmp_path / "child", "electrode")
     mesh = sim.reuse_mesh(sheets["Electrostatic", True].result, pass_number=2)
-    mesh.write_bytes(mesh.read_bytes()[:-40])
-    with pytest.raises(ValueError, match=r"the reused mesh .*palace\.meshgz"):
-        sim.write_config()
+    whole = mesh.read_bytes()
+    # Without its end, without the end of the header, and not compressed.
+    for spoiled in (whole[:-40], whole[:8], gzip.decompress(whole)):
+        mesh.write_bytes(spoiled)
+        with pytest.raises(ValueError, match=r"the reused mesh .*palace\.meshgz"):
+            sim.write_config()
 
 
 # ---- A new ground in a package ---------------------------------------------------------------------------------

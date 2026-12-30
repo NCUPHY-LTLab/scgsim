@@ -15,6 +15,7 @@ has read, so a package cannot hold a config ``write_config()`` refuses.
 from __future__ import annotations
 
 import gzip
+import zlib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,8 @@ _WHERE_NEW_GROUND = (
 _WHERE_MESH = "the file reuse_mesh() copied into the run folder: reuse the mesh again in a new one"
 _NONCONFORMING = b"MFEM NC mesh"
 """The start of a mesh Palace saved after nonconforming refinement."""
+_NOT_COMPRESSED = (EOFError, gzip.BadGzipFile, zlib.error)
+"""What ``gzip`` raises for a file that ends too early or is not compressed."""
 
 
 def require_grounds_cut_in_file(
@@ -42,15 +45,15 @@ def require_grounds_cut_in_file(
     Raises:
         ValueError: a ground is not open in the mesh, or the file is no whole mesh.
     """
-    if not _refined_conformingly(mesh):
-        return
-    with mesh.open("rb") as file:
-        try:
+    try:
+        if not _refined_conformingly(mesh):
+            return
+        with mesh.open("rb") as file:
             contents = mesh_contents(mesh.name, iter(lambda: file.read(1 << 20), b""))
-        except ValueError as error:
-            raise ValueError(
-                Declared(f"the reused mesh {mesh}", _WHERE_MESH).refusal(str(error))
-            ) from error
+    except (ValueError, *_NOT_COMPRESSED) as error:
+        raise ValueError(
+            Declared(f"the reused mesh {mesh}", _WHERE_MESH).refusal(str(error))
+        ) from error
     require_grounds_cut(config, contents, groups)
 
 

@@ -656,10 +656,12 @@ class PalaceSimulation(ABC):
         Raises:
             ValueError: ``write_config()`` has not written the config of the current mesh, a handoff
                 argument is invalid, or a reused mesh changed since ``reuse_mesh()`` copied it.
-            FileNotFoundError: ``config.json`` or the mesh is gone from the run folder.
+            FileNotFoundError: ``config.json``, the mesh, its manifest or the record of a reused mesh is gone from the
+                run folder.
         """
         mesh = self._require("prepare_handoff", self._mesh_result)
         self._require("prepare_handoff", self.config_path)
+        _check_mesh_files(mesh)
         execution = execution_settings(
             profile=profile,
             executable=executable,
@@ -687,12 +689,14 @@ class PalaceSimulation(ABC):
 
         Raises:
             ValueError: ``write_config()`` has not written the config of the current mesh.
+            FileNotFoundError: the mesh, its manifest or the record of a reused mesh is gone from the run folder.
             FileExistsError: ``path`` is there already.
             InputPackageError: a package cannot carry something of this simulation, such as a sweep of more than
                 1,048,576 frequencies; nothing is written.
         """
         self._require("write_input_package", self.config_path)
         mesh = self._require("write_input_package", self._mesh_result)
+        _check_mesh_files(mesh)
         return write_input_package(mesh.output_dir, path, problem=self.problem)
 
     # ---- The lifecycle table, applied ---------------------------------------------------------------
@@ -725,7 +729,8 @@ def _check_mesh_files(mesh: MeshBuildResult) -> None:
     """Refuse a mesh whose mesh input, mesh manifest or reused-mesh record is gone from the run folder or no longer reads.
 
     The config is written beside the mesh and the handoff seals both with the manifest, so a run folder
-    changed after ``mesh()`` or ``reuse_mesh()`` is refused before anything is written into it.
+    changed after ``mesh()`` or ``reuse_mesh()`` is refused before anything is written into it.  What reads the folder
+    later takes one without the record for a run that was meshed; only the simulation knows it was not.
     """
     paths = (mesh.mesh_path, mesh.mesh_manifest_path, mesh.reused_mesh_record)
     for path in (path for path in paths if path is not None):

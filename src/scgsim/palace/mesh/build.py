@@ -262,26 +262,36 @@ def _margin_lists(
     return lists
 
 
-def new_run_folder(output_dir: str | Path) -> Path:
-    """Create the run folder ``output_dir`` and its folders; a folder that holds anything is refused.
-
-    ``mesh()`` and ``reuse_mesh()`` start a run folder here, so no file of an earlier run is read as this one's.
-    """
+def _new_run_folder(output_dir: str | Path) -> Path:
+    """Create the run folder ``output_dir`` and its folders; a folder that holds anything is refused."""
     run_dir = Path(output_dir).expanduser().resolve()
+    require_empty_run_folder(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    make_run_subfolders(run_dir)
+    return run_dir
+
+
+def require_empty_run_folder(run_dir: Path) -> None:
+    """Refuse a ``run_dir`` that holds anything; it need not exist.
+
+    ``mesh()`` and ``reuse_mesh()`` start a run folder with this, so no file of an earlier run is read as this one's.
+    """
     if run_dir.exists() and any(run_dir.iterdir()):
         raise ValueError(
             Declared("output_dir", _WHERE_OUTPUT_FOLDER).refusal(
                 f"must be empty before mesh() or reuse_mesh() writes into it: {run_dir}"
             )
         )
-    run_dir.mkdir(parents=True, exist_ok=True)
+
+
+def make_run_subfolders(run_dir: Path) -> None:
+    """Create the folders of a run in ``run_dir``."""
     for folder in (GEOMETRY_DIR, MESH_DIR, METADATA_DIR, LOGS_DIR, OUTPUT_DIR):
         (run_dir / folder).mkdir(parents=True, exist_ok=True)
-    return run_dir
 
 
 def _prepare_paths(output_dir: str | Path, route: str) -> BuildPaths:
-    run_dir = new_run_folder(output_dir)
+    run_dir = _new_run_folder(output_dir)
     return BuildPaths(
         run_dir=run_dir,
         geometry_dir=run_dir / GEOMETRY_DIR,

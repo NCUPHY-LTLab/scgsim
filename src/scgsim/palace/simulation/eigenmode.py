@@ -205,8 +205,9 @@ class EigenmodeSim(PalaceSimulation):
             TypeError: ``source`` is not a resolved result, or ``pass_number`` is not an integer.
             ValueError: no plan is bound or no output folder is set; ``source`` is not a completed Eigenmode
                 run; the pass is not one it solved or it saved no mesh of it; the saved mesh disagrees with
-                the pass's ``palace.json``; the plan builds other geometry; the returned run's ``Model.L0`` is
-                not this SCGSim's; or the output folder is not empty or overlaps the returned run.
+                the pass's ``palace.json``; the run itself reused a refined mesh and solved on other cells than it
+                has; the plan builds other geometry; the returned run's ``Model.L0`` is not this SCGSim's; or the
+                output folder is not empty or overlaps the returned run.
         """
         return self._reuse_pass_mesh(source, pass_number)
 

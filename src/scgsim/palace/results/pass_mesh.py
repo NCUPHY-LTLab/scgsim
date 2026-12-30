@@ -15,7 +15,8 @@ cells where such a sheet is about one cell wide.  In Eigenmode every conductor c
 Electrostatic is not cut.  A conforming mesh is saved with what its run cut, so a run solves on its very cells unless
 a conductor is a ground now at which that mesh is not cut open, which ``write_config()`` refuses
 (``input_package.reused_grounds``).  On ``palace.msh`` of Route A the cells can be more or fewer, when a narrow sheet is
-a ground in one of the two runs and a terminal in the other.
+a ground in one of the two runs and a terminal in the other.  A run on a refined mesh that reports other cells than
+the mesh has did not solve on that file, so it is no source.
 
 ``pass_mesh`` reads only; ``reuse_mesh()`` copies what it finds into a new run folder.
 """
@@ -31,6 +32,7 @@ from typing import Any
 from scgsim.contracts.palace_convergence import returned_passes
 from scgsim.contracts.palace_run_folder import (
     ADAPTED_MESH_SUFFIXES,
+    MESH,
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
     mesh_input,
@@ -50,6 +52,7 @@ _WHERE_RETURNED_RUN = (
     "the run whose mesh is reused: run it again with set_numerical(save_adapt_mesh=True), with "
     "save_adapt_iterations left as it is, or reuse a pass it saved"
 )
+_WHERE_FIRST_RUN = "the run whose mesh is reused: reuse the mesh of the run it came from, which its metadata/reused_mesh.json names"
 
 
 @dataclass(frozen=True)
@@ -57,8 +60,8 @@ class PassMesh:
     """The mesh one pass of a returned run solved, and the bytes the run returned it with.
 
     ``relative`` is its path in the returned run folder.  ``mesh_elements`` and ``palace_git_tag`` are the
-    pass's ``palace.json``: the cells it solved on and the Palace that wrote it; for pass 1 of a run that kept
-    no pass folders, no cells and the tag of the run.
+    pass's ``palace.json``: the cells it solved on and the Palace that wrote it; for pass 1 on ``palace.msh`` of a run
+    that kept no pass folders, no cells and the tag of the run.
     """
 
     number: int
@@ -103,7 +106,10 @@ def pass_mesh(run: ResolvedRunData, pass_number: int) -> PassMesh:
 
 
 def _input_mesh(run: ResolvedRunData) -> PassMesh:
-    """Pass 1: the run's own mesh input, with the bytes the handoff sealed."""
+    """Pass 1: the run's own mesh input, with the bytes the handoff sealed.
+
+    A mesh Palace refined is one the run must have solved on as it is (``_require_cells_of_reused_mesh``).
+    """
     relative = mesh_input(run.provenance.reused_mesh)
     sealed = next(
         (
@@ -126,6 +132,10 @@ def _input_mesh(run: ResolvedRunData) -> PassMesh:
             ).refusal("is missing or changed since the handoff sealed it")
         )
     first = _first_pass_record(run)
+    if relative != MESH:
+        # A run does not refine a mesh it reuses, so the record at the top of its results is of its first pass.
+        first = first if first is not None else run.provenance.palace_json
+        _require_cells_of_reused_mesh(run, first["Problem"]["MeshElements"])
     return PassMesh(
         number=1,
         relative=relative,
@@ -137,6 +147,24 @@ def _input_mesh(run: ResolvedRunData) -> PassMesh:
             first if first is not None else run.provenance.palace_json
         ),
     )
+
+
+def _require_cells_of_reused_mesh(run: ResolvedRunData, solved: int) -> None:
+    """Refuse a run on a mesh Palace refined that ``solved`` on another number of cells than the mesh has.
+
+    Its own reused-mesh record has the cells of the mesh.  Palace cut some of them as it read the mesh, so the file is
+    not the mesh the run solved on.  The result of the run is right for the cells it reports.  A record from before
+    SCGSim 5.2 can have None: such a mesh is one of nonconforming refinement, which Palace does not cut.
+    """
+    record = run.provenance.reused_mesh
+    held = None if record is None else record["source"]["mesh_elements"]
+    if held is not None and solved != held:
+        raise ValueError(
+            Declared(f"pass 1 of {run.run_dir}", _WHERE_FIRST_RUN).refusal(
+                f"solved on {solved} cells, and the mesh it reused has {held}: its mesh file is not the mesh it "
+                "solved on"
+            )
+        )
 
 
 def _first_pass_record(run: ResolvedRunData) -> dict[str, Any] | None:

@@ -738,7 +738,9 @@ took.
   manifest states of the mesh, such as the edges of its tetrahedra and their
   lengths, is counted again in the file. Of a mesh Palace refined, the elements
   it had before are compared; on Route A there may be more, because Palace splits
-  the mesh at the conductor sheets. Either mesh must have a node at every vertex
+  the mesh at the conductor sheets. A mesh of conforming refinement does not hold the
+  elements it had before, so of it only the least number in each group is checked.
+  Either mesh must have a node at every vertex
   the geometry gives each surface, on that surface, and none outside the
   geometry, so a mesh of the same layout that was scaled, moved or turned is
   refused. Of the nodes between the vertices the geometry says nothing, so a

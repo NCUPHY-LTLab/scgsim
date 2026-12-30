@@ -148,12 +148,12 @@ def _require_pass_of_mesh(source: Mapping[str, Any], contents: MeshContents) -> 
             f"source.pass and source.mesh.path: no run solves the mesh {str(path)!r} at pass {number!r}"
         )
     solved = source["mesh_elements"]
+    tetrahedra = contents.tetrahedra
     if first and solved is None:  # The run kept no record of its first pass.
         return
-    tetrahedra = contents.tetrahedra
-    # Palace prepares palace.msh and a mesh of conforming refinement as it reads them, and may cut single elements
-    # at a conductor sheet then, so the first pass can solve on more elements than its file has.
-    if path.name == MESH or (first and contents.cut):
+    if path.name == MESH:
+        # Palace prepares palace.msh as it reads it, and may cut single elements at a conductor sheet then, so the
+        # first pass can solve on more elements than the file has.  A mesh it refined is solved on as it is.
         if type(solved) is not int or solved < tetrahedra:
             raise ValueError(
                 f"source.mesh_elements: {found_text(solved, f'at least {tetrahedra}')}"

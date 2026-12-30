@@ -221,8 +221,9 @@ one for conforming refinement, and refuses any other, so an MFEM that writes a
 new one, or another comment in it, needs a change there. The conforming one has
 the solved elements alone. What they were cut from cannot be checked, so the
 check requires each group to have at least the elements the mesh manifest
-states. It also accepts a source whose first pass solved more elements than such a
-file has, because Palace prepares that file again as it reads it.
+states. A run on a mesh Palace refined must have solved exactly the elements the
+file has; one that reports others is no source for `reuse_mesh`, because its file is
+not the mesh it solved on.
 
 Nothing in a mesh file is passed over. Each line has one form or is refused,
 and what it says is compared with a record or with the rest of the file.

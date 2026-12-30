@@ -234,7 +234,8 @@ class ElectrostaticSim(PalaceSimulation):
             TypeError: ``source`` is not a resolved result, or ``pass_number`` is not an integer.
             ValueError: no plan is bound or no output folder is set; ``source`` is not a completed Eigenmode or
                 Electrostatic run; the pass is not one it solved or it saved no mesh of it; the saved mesh
-                disagrees with the pass's ``palace.json``; the plan builds other geometry, or leaves a sheet
+                disagrees with the pass's ``palace.json``; the run itself reused a refined mesh and solved on other
+                cells than it has; the plan builds other geometry, or leaves a sheet
                 without an element for an Eigenmode run's mesh; ``source`` is an Electrostatic run from before
                 SCGSim 5.2 with port sheets, whose geometry cannot be compared; its ``Model.L0`` is not this
                 SCGSim's; or the output folder is not empty or overlaps the returned run.
