@@ -125,12 +125,14 @@ when Palace compares it and how to choose it. A run that does not refine
 
 A direct solver first puts the unknowns of the matrix in an order that keeps its
 work and memory small. `set_numerical(column_ordering=...)` chooses how, in Palace's
-spelling. Leave it out for the solver's own choice.
+spelling. `solver_type` names the program that solves the matrix and `column_ordering`
+how that program orders it first, so choose the two together. Usually, leave the
+ordering out: the solver then takes its own.
 
 | `solver_type` | `column_ordering` |
 |---|---|
 | `"Default"`, `"SuperLU"` | `"METIS"`, `"ParMETIS"`, `"AMD"` |
-| `"STRUMPACK"` | `"METIS"`, `"ParMETIS"`, `"AMD"`, `"RCM"` |
+| `"STRUMPACK"` | `"METIS"`, `"ParMETIS"`, `"AMD"`, `"RCM"` (usually needs far more memory) |
 | `"MUMPS"` | `"METIS"`, `"ParMETIS"`, `"AMD"`, `"PORD"` |
 
 `set_numerical` refuses any other name: Palace would use another ordering in its place
@@ -140,9 +142,9 @@ without saying so, or cannot use it as Palace is normally built (`"Scotch"`,
 name a direct solver as well, such as `solver_type="SuperLU"`; without one,
 `write_config()` refuses the ordering.
 
-This holds for Palace 0.18.1, whose builds always have ParMETIS. Later releases, from
-0.20, can be built without it; for `"ParMETIS"` they then print a warning and use
-METIS, so with such a Palace look for that warning in the log.
+Palace 0.18.1 always has ParMETIS. Later releases can be built without it and would
+then use METIS in place of `"ParMETIS"`. With such a Palace, the run script stops
+before the solve and says so.
 
 ## Convergence on Eigenmode {#eigenmode-convergence}
 

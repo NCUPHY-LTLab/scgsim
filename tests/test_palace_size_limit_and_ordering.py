@@ -1,4 +1,5 @@
-"""``amr_max_dofs`` and ``column_ordering``: what is written, what is refused, and how a run ends at the limit.
+"""``amr_max_dofs`` and ``column_ordering``: what is written, what is refused, and how a run ends at the limit
+or with a Palace that lacks the ordering.
 
 The runs are SCGSim's own script on a stand-in Palace, which compares the DOFs of each pass it solved with
 ``Model.Refinement.MaxSize`` as Palace 0.18.1 does.  Each of its passes has 1000 DOFs more than the one before.
@@ -6,6 +7,7 @@ The runs are SCGSim's own script on a stand-in Palace, which compares the DOFs o
 
 from __future__ import annotations
 
+import json
 import sys
 
 import pytest
@@ -13,7 +15,12 @@ from palace_convergence_support import driven, eigenmode, electrostatic
 from palace_result_summary_support import summary_of
 from palace_stop_support import NEVER_SETTLES, prepared_run, run_script
 
-from scgsim.contracts.palace_run_folder import CONFIG, NUMERICAL_CONTROLS, read_json
+from scgsim.contracts.palace_run_folder import (
+    CONFIG,
+    NUMERICAL_CONTROLS,
+    RETURNED_RECEIPT,
+    read_json,
+)
 from scgsim.palace import (
     DrivenSim,
     EigenmodeSim,
@@ -212,3 +219,37 @@ def test_a_run_ends_after_the_first_pass_above_the_limit(
             if solved == 6
             else f"Palace ended by itself after pass {solved}."
         )
+
+
+# ---- A Palace built without ParMETIS -------------------------------------------------------------------------
+
+
+@needs_proc
+@pytest.mark.parametrize("style", ["binary", "wrapper"])
+@pytest.mark.parametrize(
+    ("ordering", "without_parmetis", "exit_code"),
+    [("ParMETIS", True, 78), ("ParMETIS", False, 0), ("METIS", True, 0)],
+)
+def test_a_palace_that_would_replace_the_ordering_solves_nothing(
+    tmp_path, style, ordering, without_parmetis, exit_code
+):
+    """Its dry run only warns and exits with 0; the run script ends there, and says why and what to do."""
+    run = prepared_run(
+        tmp_path, problem="Eigenmode", style=style, column_ordering=ordering
+    )
+    schedule = tmp_path / "bin" / "palace.json"
+    entries = json.loads(schedule.read_text())
+    entries |= {"version": "0.20.0", "without_parmetis": without_parmetis}
+    schedule.write_text(json.dumps(entries))
+
+    assert run_script(run) == exit_code, run.log
+    refused = exit_code != 0
+    assert run.pids_path.exists() is not refused
+    told = "built without ParMETIS and would use METIS instead, so nothing was solved"
+    assert (told in run.log) is refused
+    receipt = read_json(run.root / RETURNED_RECEIPT)
+    stage = "config_compatibility" if refused else "solver"
+    assert (receipt["execution_stage"], receipt["solver_invoked"]) == (
+        stage,
+        not refused,
+    )

@@ -43,6 +43,11 @@ heading decides which number of the version rises:
   pass was the last one allowed. SCGSim 5.2.0 and earlier refuse an input package with
   either setting.
   ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
+- `metadata/record_palace_return.py`, a program that every run folder carries, has
+  changed: it now ends a run before the solve, with exit code 78, when the config asks
+  for ParMETIS and Palace was built without it (possible from Palace 0.20) and would
+  use METIS instead.
+  ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
 
 ## 5.2.0
 

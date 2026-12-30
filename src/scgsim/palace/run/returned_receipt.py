@@ -1177,7 +1177,9 @@ _SUPPORTED_PALACE_TAGS = frozenset(
 )
 """The ``Palace version`` lines of the supported upstream release; recognising one attests no build."""
 CONFIG_REFUSED_EXIT_CODE = 78
-"""The exit code of ``verify-config``, and of the run script, when Palace does not accept the config."""
+"""The exit code of ``verify-config``, and of the run script, when Palace does not accept the config as it is."""
+_PARMETIS_REPLACED = "ParMETIS column ordering requested but Palace was not built with"
+"""What a Palace built without ParMETIS (possible from 0.20) prints as it reads the config, and goes on with METIS."""
 OTHER_PALACE_EXIT_CODE = 4
 """The exit code of ``verify-config``, and of the run script, when the Palace found is not the one the handoff pins."""
 
@@ -1214,11 +1216,15 @@ class _ProbeOutput:
 
 @dataclass(frozen=True)
 class _DryRun:
-    """Palace's dry run of the config: its exit code, the config's record, and whether it passed unchanged."""
+    """Palace's dry run of the config: its exit code, the config's record, and whether it passed unchanged.
+
+    ``replaces_parmetis`` says that Palace would solve with another column ordering than the config's.
+    """
 
     exit_code: int | None
     config: FileRecord
     verified: bool
+    replaces_parmetis: bool = False
 
 
 @dataclass(frozen=True)
@@ -1248,7 +1254,8 @@ def _print_executable(argv: list[str]) -> int:
 def _verify_config(argv: list[str]) -> int:
     """Dry-run Palace on the sealed config and record what it met.
 
-    The exit code is 0 for an accepted config and ``CONFIG_REFUSED_EXIT_CODE`` for one Palace does not accept.
+    The exit code is 0 for an accepted config and ``CONFIG_REFUSED_EXIT_CODE`` for one Palace does not accept
+    or would solve with another column ordering.
     When the handoff pins its Palace, the files are compared with the pin before Palace is given the config: an
     executable that differs is not run at all, a wrapper only for its version, and the exit code is
     ``OTHER_PALACE_EXIT_CODE``.
@@ -1291,6 +1298,11 @@ def _verify_config(argv: list[str]) -> int:
         f"compatible={str(dry_run.verified).lower()} native_git_tag={observed_label} "
         f"binary_sha_recorded={str(binary.sha256 is not None).lower()}"
     )
+    if dry_run.replaces_parmetis:
+        print(
+            "This Palace was built without ParMETIS and would use METIS instead, so nothing was solved: "
+            "leave column_ordering out or give another one, or use a Palace built with ParMETIS."
+        )
     return 0 if dry_run.verified else CONFIG_REFUSED_EXIT_CODE
 
 
@@ -1445,12 +1457,18 @@ def _single_line_value(label: str, text: str) -> str | None:
 
 
 def _dry_run(probe: _ProbeRequest, root: Path) -> _DryRun:
-    """Palace's ``--dry-run`` of the config; it passes only when Palace accepts it and leaves it unchanged."""
+    """Palace's ``--dry-run`` of the config; it passes only when Palace accepts it as it is and leaves it unchanged."""
     before = record_for_path(root, probe.config_path)
-    exit_code = _run_probe(probe.command("--dry-run", probe.config_path)).exit_code
+    output = _run_probe(probe.command("--dry-run", probe.config_path))
     after = record_for_path(root, probe.config_path)
-    verified = exit_code == 0 and after["present"] is True and after == before
-    return _DryRun(exit_code=exit_code, config=after, verified=verified)
+    replaces_parmetis = _PARMETIS_REPLACED in output.text
+    verified = (
+        output.exit_code == 0
+        and after["present"] is True
+        and after == before
+        and not replaces_parmetis
+    )
+    return _DryRun(output.exit_code, after, verified, replaces_parmetis)
 
 
 def _no_dry_run(probe: _ProbeRequest, root: Path) -> _DryRun:

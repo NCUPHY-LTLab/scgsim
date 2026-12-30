@@ -130,6 +130,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     save_adapt_mesh: bool | None = None,
     save_adapt_iterations: bool | None = None,
     amr_max_dofs: int | None = None,
+    column_ordering: str | None = None,
 ) -> SimpleNamespace:
     """Write the config and handoff of a six-pass run with its stand-in Palace; nothing runs yet.
 
@@ -139,8 +140,8 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
     is an Electrostatic run's ``set_electrostatic(save_fields=...)`` and an Eigenmode run's
     ``set_eigenmode(save=...)``; an Eigenmode run has as many modes as each pass of ``values`` has frequencies.
     ``correction`` is an Electrostatic plan's sealed Surface-EPR correction record, or None.  ``node_check`` is
-    ``prepare_handoff``'s, and ``save_adapt_mesh``, ``save_adapt_iterations`` and ``amr_max_dofs`` are
-    ``set_numerical``'s.
+    ``prepare_handoff``'s, and ``save_adapt_mesh``, ``save_adapt_iterations``, ``amr_max_dofs`` and
+    ``column_ordering`` are ``set_numerical``'s.
     """
     if problem == "Electrostatic":
         sim = sim or electrostatic(tmp_path / "model", correction=correction)
@@ -169,6 +170,7 @@ def prepared_run(  # noqa: PLR0913 -- one run folder, each switch independent
         save_adapt_mesh=save_adapt_mesh,
         save_adapt_iterations=save_adapt_iterations,
         amr_max_dofs=amr_max_dofs,
+        column_ordering=column_ordering,
         **(
             {}
             if problem == "Electrostatic"

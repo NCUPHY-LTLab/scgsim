@@ -200,7 +200,12 @@ Eigenmode 與 Driven，以及使用其他求解器或[矩陣排序](../reference
 
 在[結果摘要](../reference/specs/result-summary.qmd#stop-reasons)中，如果還有回合沒算，`stop_reason` 是 `ended_before_pass_limit`；如果超過上限的回合剛好也是 `amr_max_passes` 允許的最後一個回合，則是 `pass_limit_reached`。Palace 自己的誤差容許值（`amr_tolerance`）也可能讓計算在回合數上限之前結束。請比較最後一個回合的 DOFs 與你的上限：如果超過，那麼不論誤差多大，Palace 都不會再細化。
 
-[]{#large-matrix}**非常大的計算。** 即使記憶體足夠，計算也可能失敗。Palace 求解 Eigenmode 與 Driven 時通常使用直接求解器 SuperLU，它要計算矩陣元素的個數，能數到多少由建置 Palace 的人決定：Palace 預設的建置使用 32 位元整數，建置時設 `PALACE_WITH_64BIT_INT=ON` 才會改用 64 位元。使用 32 位元整數、SuperLU 自己的排序與二階元素時，[估計](https://github.com/NCUPHY-LTLab/scgsim/issues/390)大約到 1.44 億個 DOFs 就會到頂。`set_numerical(column_ordering="ParMETIS")` 讓它以另一種方式排序矩陣。這種排序也有自己的極限，而且與行程數有關，所以這類計算同樣要設上限。可以使用的名稱見[矩陣排序](../reference/specs/palace-eigenmode.qmd#column-ordering)。
+[]{#large-matrix}**非常大的計算。** 即使記憶體足夠，計算也可能失敗。Palace 求解 Eigenmode 與 Driven 時通常使用直接求解器 SuperLU，它要計算矩陣元素的個數，能數到多少由建置 Palace 的人決定：Palace 預設的建置使用 32 位元整數，建置時設 `PALACE_WITH_64BIT_INT=ON` 才會改用 64 位元。使用 32 位元整數、SuperLU 自己的排序與二階元素時，[估計](https://github.com/NCUPHY-LTLab/scgsim/issues/390)大約到 1.44 億個 DOFs 就會到頂。遇到這類計算時：
+
+1. **如果你的 Palace 建置時包含 STRUMPACK**（另一個直接求解器），請用它：`set_numerical(solver_type="STRUMPACK")`。在一份[公開的比較](https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/releases/tag/data-2026.12.24-r2)中，兩個量子位元版圖分別有 3,900 萬與 6,300 萬個 DOFs，它的結果與 SuperLU 相同，記憶體少 60 到 71 %，而且沒有比較慢。那次比較每個設定只跑一次，用的是比 0.18.1 新的 Palace。Palace 預設的建置不包含 STRUMPACK；兩者都有時，Palace 0.18.1 會選 SuperLU，所以要指定求解器。
+2. **如果只有 SuperLU**，`set_numerical(column_ordering="ParMETIS")` 讓 SuperLU 以另一種方式排序矩陣（[矩陣排序](../reference/specs/palace-eigenmode.qmd#column-ordering)）。這種排序也有自己的極限，而且與行程數有關。
+
+不論用哪一種，都要設上限。
 
 ## 在腳本中讀出數值 {#numbers-in-a-script}
 

@@ -107,7 +107,7 @@ timeout --foreground 0 srun "$PALACE_EXECUTABLE" "$PALACE_CONFIG"
 | 3 | [節點檢查](#node-check)不通過。Palace 沒有啟動。 | `execution_stage="node_check"` |
 | 3 | Palace 沒有回報錯誤就結束，但執行不完整：缺少某個輸出檔、某個輸入在 Palace 執行期間改變，或記錄檔裡沒有 Palace [最後一次求解之後](#palace-finished)寫的那一句。 | `execution_stage="solver"` |
 | 4 | 找到的 Palace 不是 [`expected_palace`](#expected-palace) 指定的那一份。沒有求解。 | `execution_stage="config_compatibility"` |
-| 78 | Palace 在 dry run 中不接受 `config.json`。沒有求解。 | `execution_stage="config_compatibility"` |
+| 78 | Palace 在 dry run 中不接受 `config.json`，或建置時沒有包含設定指定的 ParMETIS [矩陣排序](palace-eigenmode.qmd#column-ordering)。沒有求解。 | `execution_stage="config_compatibility"` |
 | 其他 | 求解失敗，或[作業在完成之前就結束](#ended-early)。詳情見記錄檔與收據的 `solver_exit_code`。 | `execution_stage="solver"` |
 
 結束代碼不是 0 的收據都是 `status="failed"`，在求解前寫出的收據則是 `solver_invoked=false`。求解器自己也可能以其中某個數字結束。收據的 `execution_stage` 說明執行停在哪一步。
