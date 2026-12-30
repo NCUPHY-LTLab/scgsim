@@ -143,9 +143,14 @@ name a direct solver as well, such as `solver_type="SuperLU"`; without one,
 `write_config()` refuses the ordering.
 
 Palace 0.18.1 always has ParMETIS. Later releases can be built without it and would
-then use METIS in place of `"ParMETIS"`. With such a Palace, the run script stops
-before the solve and says so. It checks the Palace that `executable` names, and does
-not notice when a script of your own starts another one for the solve.
+then use METIS in place of `"ParMETIS"`. That does not change the result, but a very
+large run may then fail. When the Palace that the run script finds is such a one, the
+script stops before the solve and says so.
+
+As for [`expected_palace`](execution-profiles.qmd#expected-palace), this check is made
+where the script runs. On another node of a Slurm job, or inside a container that your
+`launcher` enters, the same path may be another Palace, which the check does not see.
+Palace itself then writes to the log of the run that it is `using METIS instead`.
 
 ## Convergence on Eigenmode {#eigenmode-convergence}
 
