@@ -26,7 +26,9 @@ from scgsim.contracts.palace_run_folder import (
     CONVERGENCE_PLAN,
     INDEX_MAP,
     INDEX_MAP_SCHEMA_VERSION,
+    REUSED_MESH_RECORD,
     ProblemName,
+    read_json,
 )
 from scgsim.geometry.models.physical import ApproximationProfile
 from scgsim.geometry.source.plan import GeometryPlan, simulation_plan
@@ -51,6 +53,7 @@ from ..config.numerical import (
     ProblemDefaults,
 )
 from ..input_package.package import InputPackage
+from ..input_package.problems import differences
 from ..input_package.write import write_input_package
 from ..mesh.build import (
     MeshBuildResult,
@@ -80,6 +83,7 @@ from .lifecycle import CALLS, Call, Stage
 from .reuse import reused_pass_mesh
 
 _WHERE_MESH_AGAIN = "the run folder: call mesh() or reuse_mesh() again"
+_WHERE_REUSE_AGAIN = "the run folder: call reuse_mesh() again, into an empty folder"
 _WHERE_NUMERICAL_ARG = "the numerical argument of the simulation"
 _WHERE_SET_CONVERGENCE = "the call to set_convergence"
 
@@ -655,7 +659,7 @@ class PalaceSimulation(ABC):
 
         Raises:
             ValueError: ``write_config()`` has not written the config of the current mesh, a handoff
-                argument is invalid, or a reused mesh changed since ``reuse_mesh()`` copied it.
+                argument is invalid, or a reused mesh or its record changed since ``reuse_mesh()`` wrote it.
             FileNotFoundError: ``config.json``, the mesh, its manifest or the record of a reused mesh is gone from the
                 run folder.
         """
@@ -688,7 +692,8 @@ class PalaceSimulation(ABC):
         Give them the file and, apart from it, the ``input_id`` of the package this returns.
 
         Raises:
-            ValueError: ``write_config()`` has not written the config of the current mesh.
+            ValueError: ``write_config()`` has not written the config of the current mesh, or the record of a reused
+                mesh is not the one ``reuse_mesh()`` wrote.
             FileNotFoundError: the mesh, its manifest or the record of a reused mesh is gone from the run folder.
             FileExistsError: ``path`` is there already.
             InputPackageError: a package cannot carry something of this simulation, such as a sweep of more than
@@ -729,11 +734,14 @@ def _check_mesh_files(mesh: MeshBuildResult) -> None:
     """Refuse a mesh whose mesh input, mesh manifest or reused-mesh record is gone from the run folder or no longer reads.
 
     The config is written beside the mesh and the handoff seals both with the manifest, so a run folder
-    changed after ``mesh()`` or ``reuse_mesh()`` is refused before anything is written into it.  What reads the folder
-    later takes one without the record for a run that was meshed; only the simulation knows it was not.
+    changed after ``mesh()`` or ``reuse_mesh()`` is refused before anything is written into it.  The record must be
+    the one ``reuse_mesh()`` wrote: what reads the folder later cannot tell a missing or another valid one.  It names
+    the SHA-256 of the mesh, which the handoff and the input package compare with the file.
     """
-    paths = (mesh.mesh_path, mesh.mesh_manifest_path, mesh.reused_mesh_record)
-    for path in (path for path in paths if path is not None):
+    reused = mesh.reused_mesh_record
+    record_path = mesh.output_dir / REUSED_MESH_RECORD
+    paths = [mesh.mesh_path, mesh.mesh_manifest_path]
+    for path in paths if reused is None else [*paths, record_path]:
         if not path.is_file():
             raise FileNotFoundError(
                 Declared(f"The current {path.name}", _WHERE_MESH_AGAIN).refusal(
@@ -742,6 +750,24 @@ def _check_mesh_files(mesh: MeshBuildResult) -> None:
             )
     # Only a check: parsing refuses a manifest that no longer reads as JSON; its content is not needed here.
     json.loads(mesh.mesh_manifest_path.read_text(encoding="utf-8"))
+    if reused is not None:
+        _require_record_of_reuse(record_path, reused)
+
+
+def _require_record_of_reuse(path: Path, written: Mapping[str, Any]) -> None:
+    """Refuse a reused-mesh record at ``path`` with another content than ``reuse_mesh()`` has ``written``."""
+    changed = {
+        place: (found, expected)
+        for place, found, expected in differences(read_json(path), written)
+    }
+    if changed:
+        # The pass says most to the user, where it is another one.
+        place = "source.pass" if "source.pass" in changed else next(iter(changed))
+        raise ValueError(
+            Declared(f"The current {path.name}", _WHERE_REUSE_AGAIN).refusal(
+                f"is not the one reuse_mesh() wrote: {place}: {found_text(*changed[place])}"
+            )
+        )
 
 
 def index_map(entries: Sequence[IndexEntry], **extra: Any) -> dict[str, Any]:

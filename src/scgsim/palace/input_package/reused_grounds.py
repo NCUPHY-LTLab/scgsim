@@ -1,15 +1,13 @@
 """Which conductors a run on a reused mesh can have as grounds, so that Palace solves on the cells of that mesh.
 
 Palace prepares a mesh of conforming refinement again as it reads it: it cuts the mesh open at the conductor sheets
-that are grounds and not open yet, and first halves cells where such a sheet is about one cell wide.  The mesh shows
-which sheets are open: a triangle of one has an element on one side only, and of any other on both.  So the rule
-needs no record of the runs before: a conductor that is no terminal must be open in the mesh.  In Eigenmode none is a
-terminal.  Without sheets (Route B) a conductor is left out of the mesh, which shows it as open.
+that are grounds and not open yet, and first halves cells where such a sheet is about one cell wide.  So a conductor
+that is no terminal, in Eigenmode every one, must be open in the mesh.  The mesh itself shows it: a triangle of an open
+sheet has an element on one side only, and of any other on both.  A conductor that is a volume (Route B) is left out of
+the mesh, which shows it as open.
 
 ``palace.msh`` every run prepares for itself, and a mesh of nonconforming refinement Palace does not prepare again.
-
-``write_config()`` applies the rule to the file in the run folder, and the check of an input package to the mesh it
-has read, so a package cannot hold a config ``write_config()`` refuses.
+``write_config()`` and the check of an input package both apply the rule.
 """
 
 from __future__ import annotations
@@ -40,10 +38,13 @@ _NOT_COMPRESSED = (EOFError, gzip.BadGzipFile, zlib.error)
 def require_grounds_cut_in_file(
     config: Mapping[str, Any], mesh: Path, groups: Groups
 ) -> None:
-    """``require_grounds_cut`` for the mesh file ``mesh``, which is read only when it is one of conforming refinement.
+    """``require_grounds_cut`` for the mesh file ``mesh``, when it is one of conforming refinement.
+
+    Only such a file is read whole here.  That any other is whole and the right one is checked by the handoff, which
+    compares its SHA-256 with the record, and by the check of an input package, which reads it whole.
 
     Raises:
-        ValueError: a ground is not open in the mesh, or the file is no whole mesh.
+        ValueError: a ground is not open in the mesh, or a mesh of conforming refinement is not whole.
     """
     try:
         if not _refined_conformingly(mesh):

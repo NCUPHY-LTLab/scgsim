@@ -11,6 +11,7 @@ import hashlib
 import json
 import sys
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -41,6 +42,8 @@ from scgsim.contracts.palace_run_folder import (
     sha256,
 )
 from scgsim.palace.input_package.mesh_file import mesh_contents
+from scgsim.palace.results.pass_mesh import pass_mesh
+from scgsim.palace.simulation import reuse
 
 MORE_CELLS = CELLS[2] + 3
 """What a first pass solves on when Palace cut three elements at a conductor sheet as it read the mesh."""
@@ -292,7 +295,7 @@ def test_a_run_that_solved_on_more_cells_than_its_mesh_has_is_no_source(
     again.write_config()
     package = packed(again, tmp_path / "again.tar.gz")
     package.check()
-    for cells in (CELLS[2] - 1, MORE_CELLS):
+    for cells in (CELLS[2] - 1, MORE_CELLS, None):
         other = change_json(
             REUSED_MESH_RECORD,
             lambda record, cells=cells: record["source"].update(mesh_elements=cells),
@@ -300,6 +303,28 @@ def test_a_run_that_solved_on_more_cells_than_its_mesh_has_is_no_source(
         assert repacked(package, tmp_path, other).problems() == [
             (REUSED_MESH_RECORD, "inconsistent_records")
         ]
+
+
+@posix
+@pytest.mark.parametrize("conforming", [True, False])
+def test_a_run_whose_record_has_no_number_of_cells_is_no_source(
+    sheets, monkeypatch, tmp_path, conforming
+):
+    """An earlier SCGSim could write such a record of a refined mesh; nothing then says that the run solved on it."""
+    child = child_with_grounds(monkeypatch, tmp_path / "child", "electrode")
+    with monkeypatch.context() as earlier:
+        earlier.setattr(
+            reuse,
+            "pass_mesh",
+            lambda *given: replace(pass_mesh(*given), mesh_elements=None),
+        )
+        source = sheets["Electrostatic", conforming].result
+        child.reuse_mesh(source, pass_number=2)
+    result = run_handoff(child, tmp_path, one_pass).result
+    again = child_with_grounds(monkeypatch, tmp_path / "again", "electrode")
+    with pytest.raises(ValueError, match="reuse the mesh of the run it came") as found:
+        again.reuse_mesh(result, pass_number=1)
+    assert "a number its record does not state" in str(found.value)
 
 
 # ---- A new ground ------------------------------------------------------------------------------------------------

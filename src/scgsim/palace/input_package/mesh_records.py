@@ -149,9 +149,9 @@ def _require_pass_of_mesh(source: Mapping[str, Any], contents: MeshContents) -> 
         )
     solved = source["mesh_elements"]
     tetrahedra = contents.tetrahedra
-    if first and solved is None:  # The run kept no record of its first pass.
-        return
     if path.name == MESH:
+        if solved is None:  # The run kept no record of its first pass.
+            return
         # Palace prepares palace.msh as it reads it, and may cut single elements at a conductor sheet then, so the
         # first pass can solve on more elements than the file has.  A mesh it refined is solved on as it is.
         if type(solved) is not int or solved < tetrahedra:

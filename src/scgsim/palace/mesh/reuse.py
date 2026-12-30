@@ -60,9 +60,7 @@ def reuse_mesh_stage(source: MeshSource, output_dir: Path) -> MeshBuildResult:
     """Start the empty run folder ``output_dir`` on ``source``: copy its mesh stage and mesh, write the record.
 
     The records are checked before anything is written; ``pass_mesh`` has checked the mesh.  Each copy is checked too.
-    All is written in a folder of this call inside ``output_dir`` and moved up at the end, so when a copy fails, for
-    whatever reason, that folder alone is removed: ``output_dir`` is again absent, or empty, and a file that another
-    call wrote there meanwhile is left.
+    When anything fails, ``output_dir`` is again absent, or empty, but for what another call wrote there meanwhile.
 
     Raises:
         ValueError: ``output_dir`` is the returned run folder, lies inside it or holds it, or is not empty, at the
@@ -91,6 +89,7 @@ def _folder_of_this_call(run_dir: Path) -> Iterator[Path]:
     """A new folder in ``run_dir`` for the block, which moves out what it keeps; ``run_dir`` is created when absent.
 
     It is inside ``run_dir`` so that a folder prepared on another disk, or in one the user cannot write, works too.
+    At the end it is removed with what is left in it, and after a failure so is a ``run_dir`` created here.
     """
     try:
         run_dir.mkdir(parents=True)
@@ -106,14 +105,14 @@ def _folder_of_this_call(run_dir: Path) -> Iterator[Path]:
             shutil.rmtree(stage, ignore_errors=True)
     except BaseException:
         if created:
-            # Refused, and rightly left, when another call has written into it.
+            # One that another call has written into is not empty, and stays.
             with suppress(OSError):
                 run_dir.rmdir()
         raise
 
 
 def _move_up(stage: Path) -> None:
-    """Move what ``stage`` holds into the run folder around it, which must hold nothing else.
+    """Move what ``stage`` holds into the run folder around it, which must hold nothing else: all of it or nothing.
 
     The folders go first: a folder does not take the place of one that holds files, but a file does of a file.
     """
@@ -126,8 +125,15 @@ def _move_up(stage: Path) -> None:
                 "which this call did not write and leaves there; choose a folder nothing else writes into"
             )
         )
-    for path in sorted(stage.iterdir(), key=Path.is_file):
-        path.rename(run_dir / path.name)
+    moved: list[Path] = []
+    try:
+        for path in sorted(stage.iterdir(), key=Path.is_file):
+            path.rename(run_dir / path.name)
+            moved.append(path)
+    except BaseException:
+        for path in moved:
+            (run_dir / path.name).rename(path)
+        raise
 
 
 def _write_mesh_and_record(source: MeshSource, folder: Path) -> None:
@@ -168,7 +174,7 @@ def _mesh_build_result(
         xao_path=run_dir / provenance["xao_path"],
         sidecar_path=run_dir / sidecar,
         quality_report_path=run_dir / manifest["meshing"]["quality_report"]["path"],
-        reused_mesh_record=run_dir / REUSED_MESH_RECORD,
+        reused_mesh_record=read_json(stage / REUSED_MESH_RECORD),
     )
 
 

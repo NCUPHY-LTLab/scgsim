@@ -403,7 +403,7 @@ def test_a_pass_no_run_has_that_mesh_of_is_refused(
 
 
 def test_the_elements_a_pass_solved_are_those_of_its_mesh(reused, tmp_path):
-    """Only the first pass may have no record, and only ``palace.msh`` may be refined as Palace reads it."""
+    """Only for ``palace.msh`` may the first pass have no record, or more elements: Palace refines it as it reads it."""
 
     def solved(of_pass: int, path: str, elements: object) -> Packed:
         number = 2 if path.startswith("results") else 1
@@ -414,13 +414,13 @@ def test_the_elements_a_pass_solved_are_those_of_its_mesh(reused, tmp_path):
     for accepted in (
         (1, "palace.msh", None),
         (1, "palace.msh", 10**6),
-        (2, "palace.meshgz", None),
     ):
         solved(*accepted).check()
     for refused in (
         (1, "palace.msh", 1),
         (1, "palace.msh", "many"),
         (2, "palace.meshgz", 10**6),
+        (2, "palace.meshgz", None),
         (2, saved, 10**6),
         (2, saved, None),
     ):

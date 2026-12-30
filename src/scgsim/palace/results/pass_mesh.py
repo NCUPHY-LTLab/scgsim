@@ -8,15 +8,11 @@ top of ``results/palace``.  A saved mesh is the mesh of pass k only when the ``p
 of the mesh manifest, and the receipt binds both files.  A solve that fails after the mesh is written leaves a
 mesh one pass ahead of the tables; that run is not completed, and its pass does not record the mesh's cells.
 
-The refinement may be nonconforming or conforming.  Palace 0.18.1 takes a nonconforming mesh as the result of an
-earlier refinement and skips its mesh preparation.  A conforming one, and ``palace.msh`` of pass 1, it prepares as a
-new input: it cuts the mesh open at the conductor sheets of the run's grounds that are not open yet, and first halves
-cells where such a sheet is about one cell wide.  In Eigenmode every conductor counts as a ground; a terminal of
-Electrostatic is not cut.  A conforming mesh is saved with what its run cut, so a run solves on its very cells unless
-a conductor is a ground now at which that mesh is not cut open, which ``write_config()`` refuses
-(``input_package.reused_grounds``).  On ``palace.msh`` of Route A the cells can be more or fewer, when a narrow sheet is
-a ground in one of the two runs and a terminal in the other.  A run on a refined mesh that reports other cells than
-the mesh has did not solve on that file, so it is no source.
+Palace prepares ``palace.msh`` as it reads it, and on Route A can cut cells at a narrow conductor sheet that is a
+ground of the run: every conductor in Eigenmode, and no terminal in Electrostatic.  So two runs on one ``palace.msh``
+can solve on a few cells more or fewer.  A mesh Palace refined is solved on as it is (``input_package.reused_grounds``
+says when, and what ``write_config()`` refuses for it).  So a run on one that reports other cells than the mesh has did
+not solve on that file, and is no source.
 
 ``pass_mesh`` reads only; ``reuse_mesh()`` copies what it finds into a new run folder.
 """
@@ -79,7 +75,8 @@ def pass_mesh(run: ResolvedRunData, pass_number: int) -> PassMesh:
     Raises:
         TypeError: ``pass_number`` is not an integer.
         ValueError: it is not a pass the run solved, the run saved no mesh of it, the mesh and the pass's
-            ``palace.json`` disagree, or a file is missing or changed since the receipt recorded it.
+            ``palace.json`` disagree, the run solved on other cells than the refined mesh it reused has, or a file is
+            missing or changed since the receipt recorded it.
     """
     if type(pass_number) is not int:
         raise TypeError(
@@ -106,10 +103,7 @@ def pass_mesh(run: ResolvedRunData, pass_number: int) -> PassMesh:
 
 
 def _input_mesh(run: ResolvedRunData) -> PassMesh:
-    """Pass 1: the run's own mesh input, with the bytes the handoff sealed.
-
-    A mesh Palace refined is one the run must have solved on as it is (``_require_cells_of_reused_mesh``).
-    """
+    """Pass 1: the run's own mesh input, with the bytes the handoff sealed."""
     relative = mesh_input(run.provenance.reused_mesh)
     sealed = next(
         (
@@ -131,40 +125,42 @@ def _input_mesh(run: ResolvedRunData) -> PassMesh:
                 f"the mesh input {relative} of {run.run_dir}", RETURNED_RUN_FOLDER
             ).refusal("is missing or changed since the handoff sealed it")
         )
-    first = _first_pass_record(run)
-    if relative != MESH:
-        # A run does not refine a mesh it reuses, so the record at the top of its results is of its first pass.
-        first = first if first is not None else run.provenance.palace_json
-        _require_cells_of_reused_mesh(run, first["Problem"]["MeshElements"])
+    if relative == MESH:
+        first = _first_pass_record(run)
+        solved = None if first is None else first["Problem"]["MeshElements"]
+    else:
+        # A run does not refine a mesh it reuses, so the record of the whole solve is that of pass 1.
+        first, solved = None, _cells_of_refined_mesh(run)
     return PassMesh(
         number=1,
         relative=relative,
         path=path,
         bytes=sealed["bytes"],
         sha256=sealed["sha256"],
-        mesh_elements=None if first is None else first["Problem"]["MeshElements"],
+        mesh_elements=solved,
         palace_git_tag=_git_tag(
             first if first is not None else run.provenance.palace_json
         ),
     )
 
 
-def _require_cells_of_reused_mesh(run: ResolvedRunData, solved: int) -> None:
-    """Refuse a run on a mesh Palace refined that ``solved`` on another number of cells than the mesh has.
+def _cells_of_refined_mesh(run: ResolvedRunData) -> int:
+    """The cells ``run`` solved on, refused unless its own record says that the refined mesh it reused has as many.
 
-    Its own reused-mesh record has the cells of the mesh.  Palace cut some of them as it read the mesh, so the file is
-    not the mesh the run solved on.  The result of the run is right for the cells it reports.  A record from before
-    SCGSim 5.2 can have None: such a mesh is one of nonconforming refinement, which Palace does not cut.
+    The result of a refused run is right all the same, for the cells it reports.
     """
+    solved = run.cost.mesh_elements
     record = run.provenance.reused_mesh
     held = None if record is None else record["source"]["mesh_elements"]
-    if held is not None and solved != held:
+    if solved is None or solved != held:
         raise ValueError(
             Declared(f"pass 1 of {run.run_dir}", _WHERE_FIRST_RUN).refusal(
-                f"solved on {solved} cells, and the mesh it reused has {held}: its mesh file is not the mesh it "
-                "solved on"
+                f"solved on {solved} cells, and the mesh it reused has "
+                f"{'a number its record does not state' if held is None else held}: only a run that solved on "
+                "exactly the cells of its mesh file is a source"
             )
         )
+    return solved
 
 
 def _first_pass_record(run: ResolvedRunData) -> dict[str, Any] | None:

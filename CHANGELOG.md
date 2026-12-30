@@ -66,9 +66,15 @@ heading decides which number of the version rises:
   copied it, before it removes or writes a file. Before, it handed off the changed
   mesh, and the result of the run was refused.
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
-- Palace: `prepare_handoff` and `write_input_package` refuse a run folder from which
-  `metadata/reused_mesh.json` is gone after `reuse_mesh`. Before, a run on a reused
-  `palace.msh` was then handed on as one that was meshed.
+- Palace: `prepare_handoff` and `write_input_package` refuse a run folder in which
+  `metadata/reused_mesh.json` is gone or not the one `reuse_mesh` wrote, and
+  `write_config` one with another record. Before, a run on a reused `palace.msh`
+  without the record was handed on as one that was meshed.
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+- Palace: a run that itself reused a mesh Palace refined can give that mesh to
+  `reuse_mesh` only when it solved on exactly the cells its record states for the
+  mesh. A record of an earlier version without that number is refused, in an input
+  package too: reuse the mesh of the run it came from.
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
 
 ## 5.1.0

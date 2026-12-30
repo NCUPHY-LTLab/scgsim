@@ -172,7 +172,7 @@ new = resolve_palace_result(new_run_dir, expected_handoff_id=new_handoff_id)
 print(new.cost.mesh_elements, new.provenance.reused_mesh["source"]["mesh_elements"])
 ```
 
-第一次執行沒有留下第一輪的紀錄時，第二個數字是 `None`。`show_simulation_benchmark()` 的 *Mesh elements* 欄列出一次執行所留下的每一輪的元素數。
+第一次執行求解的是 `palace.msh`、又沒有留下第一輪的紀錄時，第二個數字是 `None`。`show_simulation_benchmark()` 的 *Mesh elements* 欄列出一次執行所留下的每一輪的元素數。
 
 [以 Palace 計算模態](modes-palace.qmd#reuse-an-adapted-mesh)在 Eigenmode 執行的網格上，以其他電感再求解。檢查的項目見 [Electrostatic 參考](../reference/specs/palace-electrostatic-sgb.qmd#reuse-mesh)。
 

@@ -268,8 +268,8 @@ new = resolve_palace_result(new_run_dir, expected_handoff_id=new_handoff_id)
 print(new.cost.mesh_elements, new.provenance.reused_mesh["source"]["mesh_elements"])
 ```
 
-The second number is `None` when the first run did not keep a record of its first
-pass. The column *Mesh elements* of `show_simulation_benchmark()` shows the count
+The second number is `None` when the first run solved `palace.msh` and did not keep
+a record of its first pass. The column *Mesh elements* of `show_simulation_benchmark()` shows the count
 of each pass a run kept.
 
 [Modes with Palace](modes-palace.qmd#reuse-an-adapted-mesh) solves again on the

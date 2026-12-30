@@ -60,8 +60,8 @@ class MeshBuildResult:
     """The mesh stage of one run folder: its mesh input, the physical groups and the records written with it.
 
     ``mesh()`` builds and meshes the geometry into it; ``reuse_mesh()`` copies a returned run's
-    records into it with one solved pass's mesh as the mesh input, and ``reused_mesh_record`` is then the record
-    of where that mesh comes from (``REUSED_MESH_RECORD``), None for a mesh this run folder built.
+    records into it with one solved pass's mesh as the mesh input, and ``reused_mesh_record`` is then the content of
+    the record of where that mesh comes from (``REUSED_MESH_RECORD``), None for a mesh this run folder built.
     """
 
     output_dir: Path
@@ -73,7 +73,7 @@ class MeshBuildResult:
     xao_path: Path
     sidecar_path: Path
     quality_report_path: Path
-    reused_mesh_record: Path | None = None
+    reused_mesh_record: Mapping[str, Any] | None = None
 
 
 @diagnostic_stage("palace.mesh.prepare")

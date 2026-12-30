@@ -748,7 +748,7 @@ took.
   and the ports are those of `config.json`,
   and a declared convergence reads the numbers this `config.json` gives for each
   name it shows. The record of a mesh Palace refined must state the tetrahedra
-  the file holds, when it states them.
+  the file holds.
 - **`write_config()` would write this `config.json`.** The numerical settings in
   their record give exactly what `Problem`, `Model` and `Solver` hold, apart from
   the problem's own block, such as `Solver.Eigenmode`. The geometry sidecar, with
