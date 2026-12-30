@@ -30,7 +30,7 @@ needs_proc = pytest.mark.skipif(
     reason="the runner's stop is checked through /proc",
 )
 REFUSED = "This Palace was built without ParMETIS and would use METIS instead, so nothing was solved"
-REPLACED = "Palace solved with the METIS column ordering, not with ParMETIS"
+REPLACED = "Palace used the METIS column ordering, not ParMETIS"
 
 
 def build_without_parmetis(palace: Path) -> None:

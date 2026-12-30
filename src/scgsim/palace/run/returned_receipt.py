@@ -357,8 +357,8 @@ def _record_return(request: _ReturnRequest) -> int:
     write_json_atomic(confined_path(request.root, request.receipt_path), receipt)
     if "column_ordering" in receipt:
         print(
-            "Palace solved with the METIS column ordering, not with ParMETIS as the config asks, because it was built "
-            f"without ParMETIS: {request.receipt_path} records it. The ordering does not change the result."
+            "Palace used the METIS column ordering, not ParMETIS as the config asks, because it was built without "
+            f"ParMETIS: {request.receipt_path} records it. That changes no result, but a very large run can fail for it."
         )
     if receipt["status"] == "completed" or request.diagnostic_after_the_fact:
         return 0
