@@ -7,6 +7,7 @@ rectangle Palace's lumped element needs (``with_rectangular_ports``).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
@@ -26,6 +27,7 @@ from scgsim.geometry.models.junctions import (
 from scgsim.geometry.models.regions import hosts_along_direction
 from scgsim.refusal import Declared
 
+_WHERE_BINDING = "the call that makes the LayoutPortBinding"
 _WHERE_LAYOUT = "the layout"
 
 
@@ -51,6 +53,10 @@ class LayoutPortBinding:
     An ``excited`` port is a Driven excitation of its own, numbered as the port is.  ``reverses_direction``
     says that the row's ``Direction`` is ``direction`` reversed: a Driven port's ``Direction`` points from its
     signal conductor to its reference, and this sheet was drawn from the reference to the signal.
+
+    Raises:
+        ValueError: the port is excited without a resistance, the reference impedance of its S-parameters, or
+            reversed without being excited, or a circuit value is not a finite number above 0.
     """
 
     index: int
@@ -61,6 +67,31 @@ class LayoutPortBinding:
     circuit: Mapping[str, float]
     excited: bool = False
     reverses_direction: bool = False
+
+    def __post_init__(self) -> None:
+        """Refuse a port that contradicts itself: its row would miss, or say something else than the binding."""
+        port = Declared(f"P{self.index} {self.name!r}", _WHERE_BINDING)
+        for key, value in self.circuit.items():
+            if not (math.isfinite(value) and value > 0):
+                raise ValueError(
+                    port.refusal(
+                        f"has {key} = {value!r}, and a circuit value is a finite number above 0"
+                    )
+                )
+        if self.excited and "R" not in self.circuit:
+            raise ValueError(
+                port.refusal(
+                    "is excited and has no resistance R: an excited port is a LumpedPort of its reference impedance, "
+                    "and an open element has no excitation"
+                )
+            )
+        if self.reverses_direction and not self.excited:
+            raise ValueError(
+                port.refusal(
+                    "reverses its direction and is not excited: only an excited port points from its signal conductor "
+                    "to its reference"
+                )
+            )
 
     @property
     def is_open(self) -> bool:

@@ -58,10 +58,11 @@ shared with another conductor, an edge facing only vacuum.  The die outer edge, 
 never move a band, and no port does but a lumped sheet.  The die outer edge is a dicing line: a gap edge that runs
 straight onto it is measured as if its conductor continued past it, so its bands run straight to the die edge.
 
-A lumped sheet (a port sheet that carries a lumped element of the plan: a port or an R, L and C) is the one
-other origin, of an exposed-dielectric face only (SA or SS, #359, #361).  The solver's lumped element holds the
-field on the sheet uniform, so the field beside the sheet's edges concentrates, and grows as the mesh is refined,
-as beside a metal edge.  The edges of the sheet's rectangle whose other side is exposed dielectric (its two long
+A lumped sheet (a port sheet that carries a lumped element of the plan: a port, an R, L and C or an open circuit)
+is the one other origin, of an exposed-dielectric face only (SA or SS, #359, #361).  A lumped element that the
+solver realizes holds the field on the sheet uniform, so the field beside the sheet's edges concentrates, and grows
+as the mesh is refined, as beside a metal edge.  An element left open does not, and its sheet is measured from all
+the same, so that the bands of one plan are the same with and without its value (#459).  The edges of the sheet's rectangle whose other side is exposed dielectric (its two long
 edges) are origins of the face beside them, whose bands the edge correction then treats like those of the metal
 edges, with the same factor (the Human's choice on #359).  The sheet itself lies in no interface and in no band:
 the face has it as a hole.  A conductor face is not measured from it, so the metal bands do not move.  A port

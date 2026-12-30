@@ -76,6 +76,7 @@ class NativeEigenmodeQInfinityTests(unittest.TestCase):
                         "route": "A",
                         "profile": "synthetic-stabilization-test-only",
                         "route_a_thin_film": None,
+                        "hashes": [],
                     }
                 ),
                 encoding="utf-8",

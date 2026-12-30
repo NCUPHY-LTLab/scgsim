@@ -37,6 +37,16 @@ heading decides which number of the version rises:
   element.
   ([#459](https://github.com/NCUPHY-LTLab/scgsim/issues/459))
 
+### Fixed
+
+- Palace: `inspect_run_trustworthiness` refuses a folder without a receipt when
+  its `config.json`, index map or another prepared record is not the one the run
+  was handed off with. Before, it compared these files only when the receipt was
+  there, and could report the results with the records of another run. A folder of
+  Route A whose mesh manifest has not come back yet is now reported; it was
+  refused.
+  ([#459](https://github.com/NCUPHY-LTLab/scgsim/issues/459))
+
 ## 5.0.0
 
 Your code, and the models, run folders and results of 4.x, keep working, except

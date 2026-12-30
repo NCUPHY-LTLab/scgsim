@@ -465,11 +465,12 @@ def test_a_changed_plan_is_refused(tmp_path):
     plan_path.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(ValueError, match="hash"):
         resolve_palace_result(run.root, expected_handoff_id=run.handoff_id)
-    with pytest.raises(ValueError, match=f"mismatch for {CONVERGENCE_PLAN}"):
+    # The handoff's own hash of the plan refuses it, with a receipt and without.
+    another = f"{CONVERGENCE_PLAN} in .* is not the one this run was handed off with"
+    with pytest.raises(ValueError, match=another):
         inspect_run_trustworthiness(run.root)
-    # Without a receipt to compare with, the handoff's own hash of the plan refuses it.
     (run.root / RETURNED_RECEIPT).unlink()
-    with pytest.raises(ValueError, match="changed after the handoff"):
+    with pytest.raises(ValueError, match=another):
         inspect_run_trustworthiness(run.root)
 
 

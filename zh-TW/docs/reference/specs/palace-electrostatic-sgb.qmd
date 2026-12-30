@@ -224,7 +224,7 @@ Palace 自己把 `Nonconformal` 預設為 `true`；SCGSim 一律寫出這個鍵�
 
 **接地。** 既不是端子也不是接地的導體，預設會接地（`unassigned_conductor_policy="ground"`）。設為 `unassigned_conductor_policy="error"` 時，如開頭的範例，每個導體都必須是端子或接地：那裡焊墊是端子，接地 Net 由 `add_ground` 保持 0 V。`add_ground(net_id=...)` 讓實際的導體接地；`exterior_boundary_policy="ground"` 則讓模型的外表面接地，兩者分開記錄。
 
-[]{#electrostatic-lumped-elements}**集總元件。** Electrostatic 不實現任何集總元件：每個元件都是開路，電容矩陣只屬於導體。但每個元件的 sheet，不論是埠、接面、電阻或電容，仍照 Eigenmode 的方式切割。Palace 的集總元件必須是矩形，所以 Eigenmode 只保留 sheet 中間的矩形，兩端併進 sheet 所落的導體；Electrostatic 也這樣做。兩種問題因此建出相同的金屬與相同的條帶，比較兩者的參與率時，比的是兩種方法，而不是元件附近兩種形狀的金屬。中間的矩形保持開路，它連接的兩個導體仍然分開，各自是一個端子或接地。無法切成矩形的 sheet 會被拒絕，和 Eigenmode 拒絕的一樣。沒有元件的 sheet 維持畫出來的樣子。
+[]{#electrostatic-lumped-elements}**集總元件。** Electrostatic 不實現任何集總元件：每個元件都是開路，電容矩陣只屬於導體。但每個元件的 sheet，不論是埠、接面、電阻、電容或開路的元件，仍照 Eigenmode 的方式切割。Palace 的集總元件必須是矩形，所以 Eigenmode 只保留 sheet 中間的矩形，兩端併進 sheet 所落的導體；Electrostatic 也這樣做。兩種問題因此建出相同的金屬與相同的條帶，比較兩者的參與率時，比的是兩種方法，而不是元件附近兩種形狀的金屬。中間的矩形保持開路，它連接的兩個導體仍然分開，各自是一個端子或接地。無法切成矩形的 sheet 會被拒絕，和 Eigenmode 拒絕的一樣。沒有元件的 sheet 維持畫出來的樣子。
 
 []{#source-and-geometry-authority}模擬的幾何只來自它所取得的規劃；其參考是 [GeometryPlan 與 SGB](geometry-plan.qmd)。
 

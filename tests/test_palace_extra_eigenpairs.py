@@ -226,6 +226,7 @@ def test_the_trust_report_of_a_run_with_extra_modes_shows_the_requested_mode(tmp
                 "route": "A",
                 "profile": "synthetic-extra-eigenpairs-test-only",
                 "route_a_thin_film": None,
+                "hashes": [],
             }
         ),
         encoding="utf-8",

@@ -172,13 +172,15 @@ whole-surface row. Sidewalls are never banded.
 
 The sheet of a lumped element counts too, for the bare substrate beside it. A
 lumped element is what the plan puts on a port sheet with
-`set_lumped_elements`: an excitation port, a junction, a resistor or a
-capacitor. Where the solver realizes it, as in Eigenmode, the element holds the
+`set_lumped_elements`: an excitation port, a junction, a resistor, a
+capacitor or an open element. Where the solver realizes it, as in Eigenmode, the element holds the
 field on its sheet uniform, so the field concentrates along the sheet's two
 long edges, as at a metal edge, and grows as the mesh is refined. So on the
 substrate-air surface, distance is also measured from those two edges: the
 strip within 0.5 µm of them is in band 0, like the strip beside a metal edge,
 and the [edge correction](#edge-correction) treats it the same way.
+An open element does not hold the field uniform. Its edges are measured from
+all the same, so the bands do not change with the element's value.
 The sheet itself is in no band, and the metal's bands do not move. A sheet the
 plan puts nothing on is not measured from. Every solver cuts a lumped
 element's sheet to the same rectangle, Palace Electrostatic and Q3D included,

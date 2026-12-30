@@ -35,12 +35,16 @@ _THREE_PASSES = {
 
 
 def returned_eigenmode(
-    directory: Path, *inductances: float | None, route: str = "B"
+    directory: Path,
+    *inductances: float | None,
+    route: str = "B",
+    package: bool = False,
 ) -> SimpleNamespace:
-    """An Eigenmode run of elements with these ``inductances``, None for an open one."""
+    """An Eigenmode run of elements with these ``inductances``, None for an open one, or one from its input package."""
     sim = eigenmode(plan_of(*inductances), directory / "run", route)
     sim.set_numerical(**_THREE_PASSES, save_adapt_mesh=True, save_adapt_iterations=True)
-    return _returned(sim, directory, three_passes())
+    archive = directory / "sent.tar.gz" if package else None
+    return _returned(sim, directory, three_passes(), package=archive)
 
 
 def returned_electrostatic(directory: Path, *, route: str = "B") -> SimpleNamespace:
@@ -98,12 +102,14 @@ def _solve_of(write_pass: Callable[[Path, int, dict[str, int]], None]):
     return write
 
 
-def _returned(sim, directory: Path, write_solve) -> SimpleNamespace:
+def _returned(
+    sim, directory: Path, write_solve, *, package: Path | None = None
+) -> SimpleNamespace:
     """``sim`` meshed without Gmsh and run: the ``root`` of the run, its ``result`` and the ``sim``."""
     with pytest.MonkeyPatch.context() as patch:
         without_gmsh(patch)
         sim.mesh()
-        run = run_handoff(sim, directory, write_solve)
+        run = run_handoff(sim, directory, write_solve, package=package)
     return SimpleNamespace(
         root=run.handoff.run_dir,
         result=run.result,
@@ -125,7 +131,8 @@ def brought_back(
         changed = {path: read_json(root / path) for path in records}
         change(changed)
         for path, record in changed.items():
-            (folder / path).write_text(json.dumps(record), encoding="utf-8")
+            if record != read_json(root / path):
+                (folder / path).write_text(json.dumps(record), encoding="utf-8")
     for path in without:
         (folder / path).unlink()
     return folder
