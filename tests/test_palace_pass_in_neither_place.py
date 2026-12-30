@@ -8,6 +8,7 @@ import sys
 import pytest
 from palace_moved_pass_support import (
     begin_to_move_pass_3,
+    number_pass_3,
     record_in_receipt,
     run_that_archives_pass_3,
     run_that_converges_at_pass_3,
@@ -27,15 +28,19 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.parametrize("declare", [False, True])
-@pytest.mark.parametrize("linked", [False, True])
+@pytest.mark.parametrize(
+    ("linked", "numbers_first"), [(False, False), (False, True), (True, False)]
+)
 def test_a_pass_is_left_out_only_while_a_table_is_in_neither_place(
-    tmp_path, linked, declare
+    tmp_path, linked, numbers_first, declare
 ):
     """The receipt is of the moment between moving a table and leaving its link, which Palace can do after the receipt.
     While the link is not there, no folder has all of pass 3.  Its own already has the tables that the criteria read, and
-    they hold there for enough passes for the first time.
+    they hold there for enough passes for the first time.  Palace 0.18.1 had copied the number of the pass there too.
     """
-    run = run_that_converges_at_pass_3(tmp_path, declare=declare)
+    run = run_that_converges_at_pass_3(
+        tmp_path, declare=declare, numbers_first=numbers_first
+    )
     process = started_until_pass_3_is_whole(run)
     begin_to_move_pass_3(run, "error-indicators.csv")
     results = run.root / OUTPUT_DIR
@@ -57,7 +62,7 @@ def test_a_pass_is_left_out_only_while_a_table_is_in_neither_place(
     # A pass that is not given does not decide the convergence, for the summary as for the report.
     assert summary["convergence"]["verdict"] == report.convergence.verdict.state
     assert summary["convergence"]["converged_at_pass"] == (3 if linked else None)
-    assert len(summary["convergence"]["passes"]) == 3
+    assert len(summary["convergence"]["passes"]) == (3 if numbers_first else last)
 
 
 def test_a_run_without_a_whole_pass_did_not_converge(tmp_path):
@@ -101,6 +106,7 @@ def test_a_table_of_the_next_solve_like_that_of_an_earlier_pass_is_no_link(tmp_p
         if table.name != "terminal-C.csv":
             shutil.move(table, results / "iteration3")
             table.symlink_to(f"iteration3/{table.name}")
+    number_pass_3(run)
     assert read(run).finished_passes == (1, 2, 3)
     assert summary_of(run, tmp_path)["last_finished_pass"]["number"] == 3
     selection = inspect_run_trustworthiness(run.root).selection

@@ -1,10 +1,10 @@
 """Which pass each folder of a returned ``results/palace`` is, by what its files are, and what the check reports.
 
-The folders are written with the structure Palace 0.18.1 leaves (seen in real run folders):
+The folders are written with the structure Palace leaves (seen in real run folders of 0.18.1 and later):
 
 * after solve k, when it refines again, Palace moves the top-level tables into ``iteration<k>/``, leaves a
   symbolic link to each at the top level and writes a new top-level ``palace.json``; ``iteration<k>/palace.json``
-  records ``Problem.Iteration = k``;
+  records ``Problem.Iteration = k`` (when it does so, ``test_palace_pass_numbers`` has);
 * the next solve replaces the links one by one, starting some tables (``eig.csv``, ``port-EPR.csv``) with their
   header only;
 * the last solve of a run that ends by itself stays at the top level as regular files recording its iteration.
@@ -331,31 +331,44 @@ def test_a_final_result_beside_a_misnamed_iteration_is_not_compared_with_it(tmp_
 
 
 @pytest.mark.parametrize(
-    ("conflict", "criteria", "differing"),
-    [
-        ({"norm": 0.1}, (_INDICATOR,), "['error-indicators.csv']"),
-        ({"participation": 5.0e-3}, (_MA,), "['surface-Q.csv']"),
-    ],
+    ("other", "criterion"),
+    [({"norm": 0.1}, _INDICATOR), ({"participation": 5.0e-3}, _MA)],
     ids=["indicator", "whole-surface participation"],
 )
-def test_two_readings_of_one_pass_that_conflict_are_not_used(
-    tmp_path, conflict, criteria, differing
+def test_the_tables_of_a_solve_without_its_number_take_nothing_from_the_pass_before(
+    tmp_path, other, criterion
 ):
-    """B6: iteration2 and the final result both record pass 2 with regular files that differ."""
+    """Every table of solve 3 is there beside the number 2: Palace had not said that it was finished, and pass 2 is."""
     results = _results(tmp_path)
-    _electrostatic(results / "iteration1", 1, norm=0.2, participation=2e-3)
+    _electrostatic(results / "iteration1", 1, norm=0.2, participation=1e-3)
     _electrostatic(results / "iteration2", 2, norm=0.01)
-    _electrostatic(results, 2, **conflict)
-    check = _check(tmp_path, *criteria)
+    _electrostatic(results, 2, **other)
+    returned = returned_passes(results)
+    assert returned.final == "unfinished"
+    check = _check(tmp_path, criterion)
     assert _numbers(check) == [1, 2]
-    second = check.passes[1]
-    reason = f"pass 2 is recorded by iteration2 and the final result, whose tables differ: {differing}"
-    assert second.identity_problem == reason
-    assert not second.holds and second.streak == 0
-    assert _reasons(check, 2) == {reason}
-    assert check.verdict.state == "not_converged"
-    assert ">2?</td>" in pass_table_html(check)
-    assert [item.pass_number for item in _snapshots(tmp_path).passes] == [1]
+    assert check.passes[1].identity_problem is None
+    assert (check.verdict.state, check.verdict.pass_number) == ("converged", 2)
+    (aside,) = check.set_aside
+    assert "a solve after pass 2 that Palace did not record as finished" in aside.reason
+    assert [item.pass_number for item in _snapshots(tmp_path).passes] == [1, 2]
+
+
+def test_a_top_level_that_records_an_earlier_pass_with_other_tables_is_not_used(
+    tmp_path,
+):
+    """Palace never leaves this: the final result and iteration1 both record pass 1, and iteration2 is there."""
+    results = _results(tmp_path)
+    _electrostatic(results / "iteration1", 1)
+    _electrostatic(results / "iteration2", 2)
+    _electrostatic(results, 1, norm=0.1)
+    check = _check(tmp_path, _INDICATOR)
+    assert check.passes[0].identity_problem == (
+        "pass 1 is recorded by iteration1 and the final result, whose tables differ: ['error-indicators.csv']"
+    )
+    assert not check.passes[0].holds
+    assert ">1?</td>" in pass_table_html(check)
+    assert [item.pass_number for item in _snapshots(tmp_path).passes] == [2]
 
 
 # ---- The family of round 2 under this rule ------------------------------------------------------------------

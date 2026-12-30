@@ -294,10 +294,11 @@ def test_a_run_started_again_does_not_stop_the_trust_report_of_a_killed_one(
 ):
     """The script removes what the killed run wrote, right after the report has seen that ``palace.json`` is there.
 
-    The report reads it for the pass, for its cost and for the solve that the run began last.
+    The report reads it for the pass, for its cost and for the solve that the run began last.  The run was killed after
+    its last solve, before its receipt was written.
     """
-    run = prepared_run(tmp_path, declare=False, fail_after=6)
-    assert run_script(run) == 2
+    run = prepared_run(tmp_path, declare=False)
+    assert run_script(run) == 0, run.log
     (run.root / RETURNED_RECEIPT).unlink()
     results = run.root / OUTPUT_DIR
     readings = []

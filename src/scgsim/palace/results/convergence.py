@@ -226,6 +226,13 @@ def check_recorded_passes(
         return
     read = recorded_check(check, read_in)["passes"]
     recorded = decision.checked["passes"]
+    # Up to SCGSim 5.3 the runner took the tables of a solve that was not recorded yet for a second reading of the pass
+    # before, and used neither.  Now that pass is read from its folder.
+    twice = {
+        entry["number"] for entry in recorded if entry["identity_problem"] is not None
+    } - {entry["number"] for entry in read if entry["identity_problem"] is not None}
+    recorded = [entry for entry in recorded if entry["number"] not in twice]
+    read = [entry for entry in read if entry["number"] not in twice]
     if receipt.get("ending") in TOLD_TO_END:
         settled = _settled_passes(recorded) & _settled_passes(read)
         recorded = [entry for entry in recorded if entry["number"] in settled]

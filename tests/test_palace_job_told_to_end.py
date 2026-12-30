@@ -156,11 +156,11 @@ def test_what_palace_writes_after_the_receipt_does_not_cost_the_passes_before(
 
 
 _PASS_3_IS_WHOLE = (
-    "cp {pass_3}/palace.json results/palace/ && "
+    'sed \'s/"Iteration": 3/"Iteration": 2/\' {pass_3}/palace.json >results/palace/palace.json && '
     "echo 'Adaptive mesh refinement (AMR) iteration 3:' >>{log} && "
     "mkdir results/palace/iteration3"
 )
-"""Palace writes the number of pass 3 and what it took after its tables, says so, and begins to move it."""
+"""Palace writes what pass 3 took after its tables, says so, and begins to move it."""
 _RECORDER = "--execution-stage solver"
 _RUNNER = "run_palace_until_converged.py"
 
@@ -187,7 +187,8 @@ def test_what_the_runner_saw_in_the_middle_of_a_write_is_not_compared(
         _just_before(run, _RECORDER, commands)
     ended_by_slurm(run, TIME_LIMIT)
     seen = read_json(run.root / CONVERGENCE_DECISION)["passes"]
-    assert [bool(item["identity_problem"]) for item in seen] == [False, True]
+    assert [item["number"] for item in seen] == [1, 2]
+    assert [item["identity_problem"] for item in seen] == [None, None]
     if not before_the_receipt:
         shutil.copy(tmp_path / "solve/pass3/palace.json", run.root / OUTPUT_DIR)
     _assert_finished(run, tmp_path, 3 if before_the_receipt else 2)
@@ -197,7 +198,8 @@ def test_what_the_runner_saw_in_the_middle_of_a_write_is_not_compared(
 def test_a_pass_that_palace_moved_after_the_runner_had_seen_it_is_read(
     tmp_path, being_moved
 ):
-    """The runner saw pass 3 at the top level, or on its way to the folder of its own that the receipt has it in."""
+    """The runner saw pass 2 as the last one, with pass 3 at the top level or on its way to the folder of its own that
+    the receipt has it in: Palace had not written its number."""
     run = run_that_archives_pass_3(tmp_path)
     _just_before(run, _RECORDER, PASS_3_IS_MOVED)
     process = started_until_pass_3_is_whole(run)
@@ -205,20 +207,24 @@ def test_a_pass_that_palace_moved_after_the_runner_had_seen_it_is_read(
         begin_to_move_pass_3(run, "error-indicators.csv")
     assert slurm_ends(run, process, TIME_LIMIT) != 0
     seen = read_json(run.root / CONVERGENCE_DECISION)["passes"]
-    assert Path(seen[-1]["folder"]).name == ("iteration3" if being_moved else "palace")
+    assert [Path(item["folder"]).name for item in seen] == ["iteration1", "iteration2"]
     _assert_finished(run, tmp_path, 3)
 
 
-@pytest.mark.parametrize("declare", [False, True])
+@pytest.mark.parametrize(
+    ("declare", "numbers_first"), [(False, False), (True, False), (True, True)]
+)
 @pytest.mark.parametrize(
     ("first", "last"),
     [("error-indicators.csv", "terminal-C.csv"), ("terminal-C.csv", "surface-Q.csv")],
 )
-def test_the_report_does_not_choose_a_pass_that_was_being_moved(
-    tmp_path, first, last, declare
+def test_the_report_does_not_choose_a_pass_that_was_being_moved(  # noqa: PLR0913 -- one case each
+    tmp_path, first, last, declare, numbers_first
 ):
     """The receipt was written while Palace moved pass 3; its ``last`` table followed, and then that of pass 4."""
-    run = run_that_archives_pass_3(tmp_path, declare=declare)
+    run = run_that_archives_pass_3(
+        tmp_path, declare=declare, numbers_first=numbers_first
+    )
     process = started_until_pass_3_is_whole(run)
     begin_to_move_pass_3(run, first)
     assert slurm_ends(run, process, TIME_LIMIT) != 0
@@ -233,9 +239,11 @@ def test_the_report_does_not_choose_a_pass_that_was_being_moved(
     assert selection.integrity == "receipt_bound"
     summary = summary_of(run, tmp_path)
     assert summary["last_finished_pass"]["number"] == 2
-    # The convergence record has the pass that was solved after it, with what its folder holds.
-    assert [item["number"] for item in summary["convergence"]["passes"]] == [1, 2, 3]
-    assert summary["convergence"]["passes"][2]["mesh_elements"] is not None
+    # Palace 0.18.1 had copied the number of the pass that was solved after it, and the convergence record has that one
+    # too, with what its folder holds.
+    passes = summary["convergence"]["passes"]
+    assert [item["number"] for item in passes] == [1, 2, 3][: 3 if numbers_first else 2]
+    assert passes[-1]["mesh_elements"] is not None
 
 
 def test_the_report_checks_no_pass_that_it_could_not_collect(tmp_path):
@@ -374,8 +382,8 @@ def test_a_table_of_the_next_solve_is_not_taken_for_one_that_was_moved(tmp_path)
     assert inspect_run_trustworthiness(run.root).selection.selected_pass_index == 0
 
 
-def test_a_killed_job_shows_the_pass_that_was_being_moved_as_before(tmp_path):
-    """Without a receipt the report shows the folder as it is, unchecked, with the pass Palace was moving."""
+def test_a_killed_job_does_not_show_the_pass_that_was_being_moved(tmp_path):
+    """Without a receipt the report shows the folder as it is, unchecked: the number of the pass was not there yet."""
     run = run_that_archives_pass_3(tmp_path)
     process = started_until_pass_3_is_whole(run)
     begin_to_move_pass_3(run, "error-indicators.csv")
@@ -384,7 +392,7 @@ def test_a_killed_job_shows_the_pass_that_was_being_moved_as_before(tmp_path):
     end_left_over(read_pids(run.pids_path))
     assert not (run.root / RETURNED_RECEIPT).exists()
     selection = inspect_run_trustworthiness(run.root).selection
-    assert selection.selected_source == "iteration3"
+    assert selection.selected_source == "iteration2"
     assert selection.integrity == "observed_unsealed"
 
 
@@ -519,7 +527,7 @@ def test_the_report_takes_no_pass_from_a_mix_of_two_solves(  # noqa: PLR0913 -- 
     # Without a receipt nothing says that the run was cut off, and the folder is shown as it is.
     (run.root / RETURNED_RECEIPT).unlink()
     as_it_is = inspect_run_trustworthiness(run.root).selection
-    assert as_it_is.selected_source == ("iteration1" if found else "final")
+    assert as_it_is.selected_source == (f"iteration{found}" if found else "final")
     assert as_it_is.integrity == "observed_unsealed"
 
 

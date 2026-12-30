@@ -9,7 +9,7 @@ that was going on.  It is a finished pass only when Palace had written all of it
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -67,7 +67,14 @@ class FinishedPass:
             if in_folder == folder and is_read(name) and entry["present"] is True:
                 recorded = FileHash(entry["bytes"], entry["sha256"])
                 recorded_bytes(self.run_dir, entry["path"], recorded)
-        return read_result_folder(self.run_dir, self.records, self.convergence)
+        run = read_result_folder(self.run_dir, self.records, self.convergence)
+        # Of a pass that Palace had not moved, palace.json can still have the number of the one before.
+        native = run.provenance.palace_json
+        numbered = {
+            **native,
+            "Problem": {**(native.get("Problem") or {}), "Iteration": self.number},
+        }
+        return replace(run, provenance=replace(run.provenance, palace_json=numbered))
 
 
 def read_finished_passes(run: UnfinishedRunData) -> tuple[FinishedPass, ...]:

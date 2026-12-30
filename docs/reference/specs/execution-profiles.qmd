@@ -241,7 +241,8 @@ before it is written. The passes that Palace had finished by then are not lost:
 
 - SCGSim reads the passes in folders of their own, `results/palace/iteration<k>/`.
   Palace writes a pass at the top level of `results/palace/` first: its tables, then
-  its number, and then the time and the memory it took. The pass there is finished
+  the time and the memory it took, and its number once it has moved the pass into its
+  folder. The pass there is finished
   when the log shows that Palace had written all of it, or when Palace was moving it
   into its folder. Before that SCGSim leaves it out, because its `palace.json` can still
   have the time of the pass before. It is left out too when a file there has changed.

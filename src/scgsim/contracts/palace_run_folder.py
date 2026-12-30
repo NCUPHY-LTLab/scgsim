@@ -932,9 +932,10 @@ class WrittenPass(NamedTuple):
 def last_written_pass(log: bytes) -> WrittenPass | None:
     """The last pass that the ``log`` of a run says Palace had written before it refined the mesh again.
 
-    Palace 0.18.1 writes the tables of a pass, its number into ``palace.json``, and then what it took.  Then it prints
-    this line, and only after that it begins to move the pass into ``iteration<k>/`` (``SolveEstimateMarkRefine`` in
+    Palace writes the tables of a pass and then what it took into ``palace.json``.  Then it prints this line, and only
+    after that it begins to move the pass into ``iteration<k>/`` (``SolveEstimateMarkRefine`` in
     ``palace/drivers/basesolver.cpp``).  So the line is there for a pass only when ``palace.json`` has its own costs.
+    The number of the pass is in ``palace.json`` before the line up to 0.18.1, and from 0.20.0 only once it was moved.
     """
     printed = palace_output(log_of_the_run(log))
     written = [*_WRITTEN_PASS.finditer(printed)]

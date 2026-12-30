@@ -16,11 +16,13 @@ from test_palace_unfinished_run import slurm_run
 from scgsim.contracts.palace_run_folder import OUTPUT_DIR, RETURNED_RECEIPT, read_json
 
 PASS_3_IS_MOVED = """cd results/palace && mkdir -p iteration3 && cp palace.json iteration3/
-for table in *.csv; do [ -L "$table" ] || { mv "$table" iteration3/ && ln -s "iteration3/$table" .; }; done"""
-"""Palace moves pass 3 into a folder of its own and refines again."""
+for table in *.csv; do [ -L "$table" ] || { mv "$table" iteration3/ && ln -s "iteration3/$table" .; }; done
+for folder in iteration3 .; do sed -i 's/"Iteration": 2/"Iteration": 3/' $folder/palace.json; done"""
+"""Palace moves pass 3 into a folder of its own, writes its number there and then at the top level, and refines again."""
 PASS_3_IS_BEING_MOVED = """cd results/palace && mkdir iteration3 && cp palace.json iteration3/
 mv {table} iteration3/ && ln -s iteration3/{table} ."""
-"""Palace has moved the first ``table`` of pass 3, in the order in which the folder gives them."""
+"""Palace has moved the first ``table`` of pass 3, in the order in which the folder gives them.  Its number is not there
+yet; Palace 0.18.1 had written it before (``numbers_first`` of the stand-in)."""
 
 
 def wait_for_pass_3(log: Path) -> None:
@@ -62,24 +64,39 @@ def begin_to_move_pass_3(run: SimpleNamespace, table: str) -> None:
 
 
 def run_that_archives_pass_3(
-    tmp_path: Path, *, declare: bool = True, **options
+    tmp_path: Path, *, declare: bool = True, numbers_first: bool = False, **options
 ) -> SimpleNamespace:
-    """A run whose Palace waits between the solve of pass 3 and moving it into a folder of its own; ``options`` are
-    ``slurm_run``'s.
+    """A run whose Palace waits between the solve of pass 3 and moving it into a folder of its own.
+
+    With ``numbers_first`` it numbers a pass before it moves it, as Palace 0.18.1; ``options`` are ``slurm_run``'s.
     """
     run = slurm_run(tmp_path, declare=declare, refine_s=None, **options)
-    rewrite_json(
-        tmp_path / "bin" / "palace.json",
-        lambda schedule: schedule["passes"][2].update(archive_s=LONG_S),
-    )
+
+    def change(schedule: dict) -> None:
+        schedule["passes"][2]["archive_s"] = LONG_S
+        schedule["numbers_first"] = numbers_first
+
+    rewrite_json(tmp_path / "bin" / "palace.json", change)
     return run
 
 
+def number_pass_3(run: SimpleNamespace) -> None:
+    """Write its number where Palace does once it has moved all of pass 3, before the next solve."""
+    for folder in ("iteration3", "."):
+        metadata = run.root / OUTPUT_DIR / folder / "palace.json"
+        before = metadata.read_text(encoding="utf-8")
+        metadata.write_text(
+            before.replace('"Iteration": 2', '"Iteration": 3'), encoding="utf-8"
+        )
+
+
 def run_that_converges_at_pass_3(
-    tmp_path: Path, *, declare: bool = True
+    tmp_path: Path, *, declare: bool = True, numbers_first: bool = False
 ) -> SimpleNamespace:
     """That run with the matrix of pass 1 in passes 2 and 3, so that the criteria hold twice in a row at pass 3."""
-    run = run_that_archives_pass_3(tmp_path, declare=declare)
+    run = run_that_archives_pass_3(
+        tmp_path, declare=declare, numbers_first=numbers_first
+    )
     passes = read_json(tmp_path / "bin" / "palace.json")["passes"]
     for later in passes[1:3]:
         shutil.copy(Path(passes[0]["tables"]) / "terminal-C.csv", later["tables"])

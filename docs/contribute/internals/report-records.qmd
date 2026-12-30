@@ -22,18 +22,24 @@ Which folder of `results/palace` holds which pass is decided by what its files
 are, once, for the trust report and the convergence check alike:
 
 - `iteration<k>/` is pass $k$ when its own `palace.json` records
-  `Problem.Iteration` $k$ and its tables are regular files. Palace 0.18.1 moves
-  the tables of solve $k$ there before it refines again.
+  `Problem.Iteration` $k$ and its tables are regular files. Palace moves the
+  tables of solve $k$ there before it refines again. From 0.20.0 on it writes the
+  number $k$ last, when everything has moved: there first, and then at the top
+  level. Palace 0.18.1 wrote it before it moved anything.
 - The top level is a pass of its own only when its `palace.json` and every table
   are regular files with data rows; its number is the iteration it records. This
   is the last solve of a run that ended by itself.
+- A top level that records the number of the last `iteration<k>/` is a copy of it
+  when its tables are the same. With other tables it is the solve after pass $k$:
+  Palace had not written that it was finished. It is set aside, and pass $k$ is
+  read from its folder.
 - A top level whose tables are links into `iteration<k>/` holds pass $k$'s
   files, not a solve of its own: a run stopped right after pass $k$. One that
   mixes links with new files, or holds a table with its header only, is a
   solve under way and is no pass.
-- Two folders that record the same pass are one pass when they hold the same
-  tables, byte for byte (a stopped run copied by a tool that follows links).
-  Otherwise their readings conflict and that pass is not read.
+- Any other two folders that record the same pass are one pass when they hold the
+  same tables, byte for byte. Otherwise their readings conflict and that pass is
+  not read.
 - A folder whose own record is missing, unreadable or names another pass is no
   pass. No number is ever taken from a folder's place in the listing.
 - A table that cannot be read (no permission, or bytes that are not text) does
@@ -397,9 +403,10 @@ run. A pass is finished when:
 
 - it has its own `iteration<k>/`, which Palace writes when it goes on to refine
   the mesh; or it is the solve at the top level, whose `palace.json` has a number
-  of its own ([when that is enough](#palace-solved-every-pass)). A top level with
-  the number of the pass before is the solve under way, also with every table of that
-  solve; the pass before is then read from its own folder;
+  of its own ([when that is enough](#palace-solved-every-pass)), or which the log
+  shows to be whole (below). Any other top level with the number of the pass before
+  is the solve under way, also with every table of that solve; the pass before is
+  then read from its own folder;
 - all its tables are there, complete and in the receipt.
 
 The passes are bound to the prepared model by the receipt's `changed_inputs`:
@@ -429,7 +436,9 @@ ending `job_terminated` or `runner_terminated` (`receipt_of_what_stayed`):
   no longer as recorded.
 - Palace may have moved the pass that was there into its `iteration<k>/`. When that
   folder has every file that the receipt records at the top level, `palace.json`
-  included, with the same size and SHA-256, they count as recorded there. The receipt
+  included, with the same size and SHA-256, they count as recorded there. The number
+  $k$ that Palace writes into that `palace.json` last is no difference
+  (`_was_numbered`). The receipt
   also has to show that Palace had written all of that pass (`_was_written`, as below),
   since such files can be of an earlier run of the same handoff. One table
   alone is no evidence, since it can be of the next solve; and until the last file has
@@ -471,15 +480,16 @@ meanwhile. The reader then leaves the top level out, and the passes are in their
 folders `iteration<k>/`, which Palace writes once.
 
 Of a failed run, the solve at the top level is a finished pass only when Palace had
-written all of it (`_leave_out_a_cut_off_solve`). Palace 0.18.1
-writes the number of a pass into `palace.json` after its tables, and then, in three more
-writes, the time and the memory it took. In between, `palace.json` has the number of
-this pass and the time of the pass before. After the last of them Palace makes
-`iteration<k>/` and moves the pass there. Right before that it prints
-`Adaptive mesh refinement (AMR) iteration <k>:`.
+written all of it (`_leave_out_a_cut_off_solve`). Palace writes the tables of a pass,
+and then the time and the memory it took into `palace.json`. Then it prints
+`Adaptive mesh refinement (AMR) iteration <k>:`, makes `iteration<k>/` and moves the
+pass there. From 0.20.0 on it writes the number of the pass only after that, so until
+then `palace.json` has the number of the pass before, and in the first solve none.
+Palace 0.18.1 wrote the number right after the tables. The rule holds for both, and
+the readers put the number that the log gives into their copy.
 
 The recorder reads the log before the files, so when that line is there for the number
-at the top level, the recorded pass is complete (`last_written_pass`). It does not count
+at the top level or the one after it, the recorded pass is complete (`last_written_pass`). It does not count
 when the receipt has files in the folder of that pass: the next solve can then have
 written over the tables. In a run that keeps no earlier pass there is no such folder. There
 the mesh tells: a solve writes the number of its elements into `palace.json` before it

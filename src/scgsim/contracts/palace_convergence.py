@@ -409,13 +409,14 @@ class PassFolder:
 
 # ---- The passes of a returned results folder ---------------------------------------------------------------
 #
-# Palace 0.18.1 writes the tables of the solve under way at the top of ``results/palace``.  After solve k,
-# when it refines again with ``SaveAdaptIterations``, it moves those tables into ``iteration<k>/`` (zero-padded
-# to the width of ``MaxIts``), leaves a symbolic link to each at the top level, and writes a new ``palace.json``
-# there; ``iteration<k>/palace.json`` records ``Problem.Iteration = k``.  The next solve replaces the links one
-# by one, starting some tables with their header only.  The last solve of a run that ends by itself stays at
-# the top level as regular files, and its ``palace.json`` records its own iteration.  So which pass a folder
-# holds is decided by what its files are, never by its place in a listing.
+# Palace writes the tables of the solve under way at the top of ``results/palace``.  After solve k, when it refines
+# again with ``SaveAdaptIterations``, it moves those tables into ``iteration<k>/`` (zero-padded to the width of
+# ``MaxIts``), leaves a symbolic link to each at the top level, and copies ``palace.json``.  From 0.20.0 it writes
+# ``Problem.Iteration = k`` only then, there and after that at the top level; 0.18.1 wrote it before the move.  The next
+# solve replaces the links one by one, starting some tables with their header only.  The last solve of a run that ends
+# by itself stays at the top level as regular files, and its ``palace.json`` records its own iteration.  So which pass a
+# folder holds is decided by what its files are, never by its place in a listing, and the top level can have every
+# table of solve k + 1 beside the number k.
 
 
 @dataclass(frozen=True)
@@ -431,10 +432,10 @@ class ReturnedPasses:
     """The passes a ``results/palace`` folder holds, in order of their numbers, and what it holds besides.
 
     ``final`` says what the top level is: ``pass`` (a solve of its own), ``copy`` (regular files equal to the
-    iteration of the pass it records, as a tool that follows links leaves a stopped run), ``linked`` (links
-    into an iteration, so no solve of its own), ``unfinished`` (a solve under way: links and new files mixed,
-    or a table with its header only), ``missing`` (no table) or ``set_aside`` (a number not established, or
-    a table that cannot be read).
+    last iteration, as a tool that follows links leaves a stopped run), ``linked`` (links into an iteration, so no
+    solve of its own), ``unfinished`` (a solve under way: links and new files mixed, a table with its header only, or
+    other tables than the last iteration, whose number it still records), ``missing`` (no table) or ``set_aside`` (a
+    number not established, or a table that cannot be read).
     """
 
     passes: tuple[PassFolder, ...]
@@ -456,6 +457,9 @@ def returned_passes(results: Path) -> ReturnedPasses:
       with data rows; its number is the iteration it records.  Tables that are links into ``iteration<k>/``
       are that iteration's files.  Links mixed with regular files, or a table with only its header, are a
       solve under way.
+    * A top level that records the pass of the last ``iteration<k>/`` or an earlier one is no new pass.  With
+      the tables of that last one it is a copy of it.  With others, and the number k, it is the solve after it:
+      Palace had not said yet that it was finished, so it is set aside, and pass k is read from its folder.
     * Two folders that record the same pass are one pass when they hold the same tables, byte for byte;
       otherwise the pass is kept with an ``identity_problem`` and none of its readings is used.
 
@@ -502,16 +506,16 @@ def _returned_passes(results: Path) -> ReturnedPasses:
             f"the final result cannot be read ({error.strerror or error})",
             None,
         )
+    if final == "pass" and recorded is not None and candidates:
+        final, final_reason = _beside_the_last_iteration(
+            results, recorded, max(candidates)
+        )
     if final == "pass" and recorded is not None:
         candidates.append((recorded, results))
     elif final in ("unfinished", "set_aside") and final_reason is not None:
         set_aside.append(SetAside(results, final_reason))
-    passes, copied = _merge(candidates)
     return ReturnedPasses(
-        tuple(passes),
-        tuple(set_aside),
-        "copy" if final == "pass" and copied else final,
-        final_reason,
+        tuple(_merge(candidates)), tuple(set_aside), final, final_reason
     )
 
 
@@ -612,6 +616,28 @@ def _top_level(
     return "pass", None, recorded
 
 
+def _beside_the_last_iteration(
+    results: Path, recorded: int, last: tuple[int, Path]
+) -> tuple[Literal["pass", "copy", "unfinished"], str | None]:
+    """What a top level of regular tables that records the pass ``recorded`` is, beside the ``last`` iteration."""
+    number, folder = last
+    if recorded > number:
+        return "pass", None
+    try:
+        differing, unreadable = _differing_tables([folder, results])
+    except OSError:
+        return "pass", None  # ``_merge`` says what cannot be read.
+    if not differing and not unreadable:
+        return "copy", None
+    if recorded < number or unreadable:
+        return "pass", None
+    return (
+        "unfinished",
+        f"the final result is a solve after pass {number} that Palace did not record as finished: its {_METADATA} "
+        f"still records pass {number}, and these tables are not those of {folder.name}: {differing}",
+    )
+
+
 def _link_iteration(results: Path, link: Path) -> int | None:
     """The ``N`` of the ``iteration<N>/`` a top-level link resolves into, None when it points elsewhere."""
     try:
@@ -635,10 +661,9 @@ def _data_rows(table: bytes) -> int:
     return max(sum(1 for line in table.splitlines() if line.strip()) - 1, 0)
 
 
-def _merge(candidates: list[tuple[int, Path]]) -> tuple[list[PassFolder], bool]:
-    """One pass per recorded number; whether the top level was a copy of an iteration it repeats."""
+def _merge(candidates: list[tuple[int, Path]]) -> list[PassFolder]:
+    """One pass per recorded number."""
     passes: list[PassFolder] = []
-    copied = False
     for number in sorted({n for n, _ in candidates}):
         # Iteration folders first: a copied top level's palace.json describes the solve after it.
         folders = sorted(
@@ -668,10 +693,7 @@ def _merge(candidates: list[tuple[int, Path]]) -> tuple[list[PassFolder], bool]:
             )
         else:
             passes.append(PassFolder(number, folders[0]))
-            copied = copied or any(
-                _folder_iteration(path.name) is None for path in folders
-            )
-    return passes, copied
+    return passes
 
 
 def _source_name(folder: Path) -> str:

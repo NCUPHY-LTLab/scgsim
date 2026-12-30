@@ -1,13 +1,16 @@
 """A stand-in for Palace's adaptive loop, for the tests that run the real run script, runner and recorder.
 
-It does what Palace 0.18.1 was recorded doing in the stop experiments of issue 248 (E1), for both problems:
+It does what Palace 0.18.1 was recorded doing in the stop experiments of issue 248 (E1), for both problems, and numbers
+a pass when Palace 0.20.0 does (``palace/drivers/basesolver.cpp``):
 
-* each solve writes its tables at the top of ``results/palace`` as regular files and its ``palace.json``
-  recording ``Problem.Iteration`` k; an Eigenmode solve after the first starts ``eig.csv`` and
-  ``port-EPR.csv`` with their header only;
+* each solve writes its tables at the top of ``results/palace`` as regular files and its counts into ``palace.json``,
+  which has the ``Problem.Iteration`` of the pass before, and none in the first solve; an Eigenmode solve after the
+  first starts ``eig.csv`` and ``port-EPR.csv`` with their header only;
 * after solve k, when another pass follows, it prints ``Adaptive mesh refinement (AMR) iteration k:``,
-  makes ``iteration<k>/``, moves the tables into it, writes ``iteration<k>/palace.json``, leaves a link to
-  each table at the top level and rewrites the top-level ``palace.json`` for the next mesh;
+  makes ``iteration<k>/``, moves the tables into it, leaves a link to each table at the top level and copies
+  ``palace.json``.  Then it writes the number k, first there and then at the top level, whose ``palace.json`` it rewrites
+  for the next mesh.  After the last solve it writes the number before it says that it has ended;
+* with ``numbers_first`` in the schedule it writes the number k with the tables of solve k, as Palace 0.18.1 did;
 * then it pauses for "refinement", prints the table of the next mesh, as it does before the first solve, and
   ``Proceeding with solve/estimate iteration k+1...``;
 * as a solve starts it prints the pass's ``log`` text, if its schedule gives one: a Driven sweep's adaptive
@@ -97,6 +100,15 @@ def pause(seconds):
         time.sleep(min(left, 0.05))
 
 
+def write_number(folder, number):
+    # What Palace writes last of a pass; the first solve has no number before.
+    record = json.loads((folder / "palace.json").read_text())
+    record["Problem"].pop("Iteration", None)
+    if number:
+        record["Problem"]["Iteration"] = number
+    (folder / "palace.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+
+
 def main(arguments):
     arguments = [a for a in arguments if a != "-serial"]
     if arguments[:1] == ["--version"]:
@@ -174,6 +186,8 @@ def main(arguments):
                 target.unlink()
             shutil.copyfile(table, target)
         shutil.copyfile(source / "palace.json", results / "palace.json")
+        if not SCHEDULE.get("numbers_first"):
+            write_number(results, number - 1)
         if (source / "paraview").is_dir():
             shutil.rmtree(results / "paraview", ignore_errors=True)
             shutil.copytree(source / "paraview", results / "paraview")
@@ -182,6 +196,7 @@ def main(arguments):
         # Palace compares the DOFs of the pass it has just solved, before it refines again.
         last = number == len(passes) or 0 < max_size < mesh.get("DegreesOfFreedom", 0)
         if last and not fails:
+            write_number(results, number)
             print(f"Completed {number - 1} iterations of adaptive mesh refinement (AMR):", flush=True)
             pause(entry.get("last_writes_s", 0))
             print(SCHEDULE.get("last_lines", LAST_LINES), flush=True)
@@ -195,6 +210,7 @@ def main(arguments):
         if fails and (not keeps_passes or number == len(passes)):
             break
         if not keeps_passes:
+            write_number(results, number)
             pause(entry["refine_s"])
             continue
         # A test waits for iteration<k>/palace.json and then ends the solver: that finds the whole pass archived.
@@ -209,6 +225,8 @@ def main(arguments):
             os.replace(results / "paraview", folder / "paraview")
         for table in tables:
             os.symlink(f"iteration{number}/{table.name}", table)
+        write_number(folder, number)
+        write_number(results, number)
         metadata = json.loads((results / "palace.json").read_text())
         metadata["Problem"]["DegreesOfFreedom"] *= 4
         (results / "palace.json").write_text(json.dumps(metadata))

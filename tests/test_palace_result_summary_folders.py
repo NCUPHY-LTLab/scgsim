@@ -234,24 +234,33 @@ def test_a_file_replaced_by_a_link_never_hides_a_pass(
         assert result.write_summary(after).read_bytes() == before
 
 
-def test_a_link_that_hides_the_last_pass_of_a_failed_run_is_refused(tmp_path):
-    """Passes 5 and 6 have the same matrix.  Palace leaves such links during a solve; the runner recorded pass 6.
+@pytest.mark.parametrize("numbers_first", [False, True])
+def test_a_link_never_hides_the_last_pass_of_a_failed_run(tmp_path, numbers_first):
+    """Passes 5 and 6 have the same matrix.  Palace leaves such links during a solve, but said that it had written pass 6
+    and failed before it moved it, so the run finished that one too.
 
-    Palace said that it had written pass 6 and failed before it moved it, so the run finished that one too.
+    Palace 0.18.1 had numbered pass 6, so the runner recorded it, and the folder shows another one now.
     """
     run = prepared_run(tmp_path, fail_after=6)
+    rewrite_json(
+        tmp_path / "bin" / "palace.json",
+        lambda schedule: schedule.update(numbers_first=numbers_first),
+    )
     assert run_script(run) == 2
-    assert len(summary_of(run, tmp_path)["convergence"]["passes"]) == 6
+    passes = summary_of(run, tmp_path)["convergence"]["passes"]
+    assert len(passes) == 6
     table = run.root / output_table("terminal-C")
     same = table.parent / "iteration5" / table.name
     assert table.read_bytes() == same.read_bytes()
     table.unlink()
     table.symlink_to(same.relative_to(table.parent))
-    with pytest.raises(ValueError, match="recorded .*pass 6, read .*pass 5"):
-        write_result_summary(
-            run.root, tmp_path / "after.json", expected_handoff_id=run.handoff_id
-        )
-    assert not (tmp_path / "after.json").exists()
+    (tmp_path / "summary.json").unlink()
+    if numbers_first:
+        with pytest.raises(ValueError, match="recorded .*pass 6, read .*pass 5"):
+            summary_of(run, tmp_path)
+        assert not (tmp_path / "summary.json").exists()
+    else:
+        assert summary_of(run, tmp_path)["convergence"]["passes"] == passes
 
 
 def test_a_table_added_to_a_returned_pass_is_not_read(tmp_path):

@@ -8,6 +8,7 @@ found and read there, by the code that reads a run folder.  That nothing changes
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import tempfile
@@ -40,6 +41,7 @@ from scgsim.palace.results.artifacts import (
 )
 from scgsim.palace.results.convergence import check_passes, check_recorded_passes
 from scgsim.palace.results.inspection import PalaceProgress
+from scgsim.refusal import found_text
 
 
 @dataclass(frozen=True)
@@ -183,19 +185,32 @@ def check_in(root: Path, check: ConvergenceCheck, copy: Path) -> ConvergenceChec
 def _leave_out_a_cut_off_solve(copy: Path, progress: PalaceProgress) -> None:
     """Remove the top level of the temporary ``copy`` of a failed run, unless it is a finished pass.
 
-    Palace writes the tables of a pass there, then its number into ``palace.json``, and then what it took.  Only after
-    that does it say so in the log and move the pass into a folder of its own, or end.  So the solve at the top level
-    is a finished pass when Palace had finished, was moving it, or had said so and not begun to move it.
+    Palace writes the tables of a pass there, and then what it took into ``palace.json``.  Only after that does it say so
+    in the log and move the pass into a folder of its own, or end.  So the solve at the top level is a finished pass
+    when Palace had finished, was moving it, or had said so and not begun to move it.  Then it gets its number here:
+    ``palace.json`` can still have the one of the pass before, since Palace writes it last from 0.20.0 on.
     """
-    if (
-        progress.finished
-        or _put_back_a_pass_being_moved(copy)
-        or _is_written_and_not_moved(copy, progress.written_pass)
-    ):
+    if progress.finished:
+        return
+    if _put_back_a_pass_being_moved(copy):
+        return
+    if _is_written_and_not_moved(copy, progress.written_pass):
+        _make_a_pass_of_its_own(copy / OUTPUT_DIR, progress.written_pass)
         return
     for path in [*(copy / OUTPUT_DIR).glob("*")]:
         if not path.is_dir():
             path.unlink()
+
+
+def _make_a_pass_of_its_own(results: Path, number: int) -> None:
+    """Let the top level ``results`` of the temporary copy be pass ``number``: its files, no links, and its number."""
+    for name, content in _contents(results).items():
+        (results / name).unlink()
+        (results / name).write_bytes(content)
+    metadata = results / NATIVE_METADATA_NAME
+    record = read_json(metadata)
+    record["Problem"]["Iteration"] = number
+    metadata.write_text(json.dumps(record), encoding="utf-8")
 
 
 def _is_written_and_not_moved(copy: Path, written_pass: int | None) -> bool:
@@ -205,30 +220,48 @@ def _is_written_and_not_moved(copy: Path, written_pass: int | None) -> bool:
     earlier run of the same handoff, whatever is in it.  When the receipt has files in that folder, the next solve is at
     the top level.
     """
+    if written_pass is None:
+        return False
     try:
-        number = read_json(copy / NATIVE_METADATA)["Problem"]["Iteration"]
+        number = _recorded_number(copy / NATIVE_METADATA)
     except (FileNotFoundError, KeyError, TypeError, ValueError):
         return False
     folders = (copy / OUTPUT_DIR).glob(f"{ITERATION_PREFIX}*")
-    return number == written_pass and all(
-        iteration_number(folder.name) != number for folder in folders
+    return number in (written_pass, written_pass - 1) and all(
+        iteration_number(folder.name) != written_pass for folder in folders
     )
 
 
+def _recorded_number(metadata: Path) -> Any:
+    """The pass a ``palace.json`` records, 0 when it records none, as in the first solve.
+
+    Raises:
+        FileNotFoundError, KeyError, TypeError, ValueError: there is none, or it is no whole one.
+    """
+    problem = read_json(metadata)["Problem"]
+    if not isinstance(problem, dict):
+        raise TypeError(found_text(problem, "a JSON object"))
+    return problem.get("Iteration", 0)
+
+
 def _put_back_a_pass_being_moved(copy: Path) -> bool:
-    """Leave a pass that Palace was moving into its ``iteration<k>/`` at the top level of the temporary ``copy``, whole.
+    """Leave a pass that Palace was moving into its ``iteration<k>/`` at the top level of the temporary ``copy`` alone.
 
     Palace moves its files one by one, leaves a link to each, and writes to the top level again only after the last.  So
     while the folder has a part of what is at the top level, and nothing else, the top level still has the whole pass.
+    A run that ended after a table was moved and before its link was there has the pass in no folder whole: it is left
+    out, for a pass is read from one folder.
     Returns whether there was such a folder.
     """
     results = copy / OUTPUT_DIR
     whole = _contents(results)
     for folder in results.glob(f"{ITERATION_PREFIX}*"):
-        if folder.is_dir() and _is_a_part(_contents(folder), whole):
-            for name, content in whole.items():
-                (results / name).unlink()
-                (results / name).write_bytes(content)
+        number = iteration_number(folder.name)
+        if number is None or not folder.is_dir():
+            continue
+        moved = _contents(folder)
+        if _is_being_moved(folder, number, moved, whole):
+            _make_a_pass_of_its_own(results, number)
             shutil.rmtree(folder)
             return True
     return False
@@ -243,17 +276,27 @@ def _contents(folder: Path) -> dict[str, bytes]:
     }
 
 
-def _is_a_part(moved: dict[str, bytes], whole: dict[str, bytes]) -> bool:
-    """Whether the files ``moved`` are a part of the ``whole`` pass; of ``palace.json``, which is copied, it can be a half."""
-    return (
-        NATIVE_METADATA_NAME in whole
-        and moved != whole
-        and all(
-            whole.get(name, b"").startswith(content)
-            if name == NATIVE_METADATA_NAME
-            else whole.get(name) == content
-            for name, content in moved.items()
-        )
+def _is_being_moved(
+    folder: Path, number: int, moved: dict[str, bytes], whole: dict[str, bytes]
+) -> bool:
+    """Whether the files ``moved`` into the ``folder`` of pass ``number`` are of the pass at the top level, ``whole``.
+
+    Of ``palace.json``, which is copied, the folder can have a half.  With every file moved the pass still lacks its
+    number from 0.20.0 on, and once it has that, it is read from the folder.
+    """
+    if NATIVE_METADATA_NAME not in whole:
+        return False
+    if moved.keys() == whole.keys():
+        try:
+            if _recorded_number(folder / NATIVE_METADATA_NAME) == number:
+                return False
+        except (KeyError, TypeError, ValueError):
+            pass  # A half of it, or none of Palace's.
+    return all(
+        whole.get(name, b"").startswith(content)
+        if name == NATIVE_METADATA_NAME
+        else whole.get(name) == content
+        for name, content in moved.items()
     )
 
 
