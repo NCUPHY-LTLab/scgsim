@@ -243,24 +243,32 @@ def _resource_record_problem(root: Path) -> str | None:
 # ---- The ParMETIS column ordering ---------------------------------------------------------------------
 
 _PARMETIS_REPLACED = re.compile(
-    r"^((?: *\d+: )?(?:\[\d+,\d+\]<stdout>: ?)?)(?:\x1b\[[\d;]*m)?--> Warning!(?:\x1b\[[\d;]*m)?\n"
+    r"^((?: *0: )?(?:\[1,0\]<stdout>: ?)?)(?:\x1b\[[\d;]*m)?--> Warning!(?:\x1b\[[\d;]*m)?\n"
     r"\1ParMETIS column ordering requested but Palace was not built with ParMETIS support, using METIS instead!$",
     re.MULTILINE,
 )
 """The warning a Palace built without ParMETIS (possible from 0.20) prints as it reads a config that asks for it.
 
 It is two whole lines, Palace's heading, in colour, and the message.  A launcher may put the same label before both:
-``0: `` of ``srun --label``, ``[1,0]<stdout>:`` of ``mpirun --tag-output``, or the two in this order, each once.
+``0: `` of ``srun --label``, ``[1,0]<stdout>:`` of ``mpirun --tag-output``, or the two in this order, each once.  The
+number is 0, because only Palace's first process prints; ``srun`` puts spaces before it when the job has more than ten
+tasks, and Open MPI 5 one after its colon.
 Palace then goes on with METIS.  SCGSim repeats this warning and concludes nothing when it is missing or not whole.
 """
 
 
 def _says_metis_replaces_parmetis(output: str, config: Path) -> bool:
-    """Whether the ``config`` asks for ParMETIS and Palace says in its ``output`` that it uses METIS instead."""
+    """Whether the ``config`` asks for ParMETIS and Palace says in its ``output`` that it uses METIS instead.
+
+    A config that cannot be read, or has no such setting where Palace reads it, does not ask for it.
+    """
     if _PARMETIS_REPLACED.search(output) is None:
         return False
-    linear = read_json(config).get("Solver", {}).get("Linear", {})
-    return linear.get("ColumnOrdering") == "ParMETIS"
+    try:
+        ordering = read_json(config)["Solver"]["Linear"]["ColumnOrdering"]
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+    return ordering == "ParMETIS"
 
 
 class ColumnOrdering(TypedDict):
@@ -569,8 +577,10 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> _Receipt:
     if "node_check" in handoff.metadata:
         receipt["node_check"] = _node_check_summary(root, handoff.metadata)
     log = request.log if request.solver_invoked else None
-    if log is not None and _says_metis_replaces_parmetis(
-        log_of_the_run(log), root / CONFIG
+    if (
+        log is not None
+        and CONFIG not in changed_inputs
+        and _says_metis_replaces_parmetis(log_of_the_run(log), root / CONFIG)
     ):
         receipt["column_ordering"] = {"requested": "ParMETIS", "used": "METIS"}
     return receipt
@@ -1510,7 +1520,7 @@ def _dry_run(probe: _ProbeRequest, root: Path) -> _DryRun:
     before = record_for_path(root, probe.config_path)
     output = _run_probe(probe.command("--dry-run", probe.config_path))
     after = record_for_path(root, probe.config_path)
-    replaces_parmetis = after["present"] is True and _says_metis_replaces_parmetis(
+    replaces_parmetis = _says_metis_replaces_parmetis(
         output.text, confined_path(root, probe.config_path)
     )
     accepted = output.exit_code == 0 and after["present"] is True and after == before

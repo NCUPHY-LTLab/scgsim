@@ -39,7 +39,17 @@ REPORTED_MESSAGE = (
 )
 QUOTED_WARNINGS = {
     start: f"Expected output:\n{start}--> Warning!\n{start}{MESSAGE}"
-    for start in ("expected: ", "    ", "[1] ", "> ", "0: 1: ", "[1,0]<stdout>:1: ")
+    for start in (
+        "expected: ",
+        "    ",
+        "[1] ",
+        "> ",
+        "1: ",
+        "0: 1: ",
+        "0: 0: ",
+        "[1,2]<stdout>:",
+        "[1,0]<stdout>:0: ",
+    )
 }
 NOT_THE_WARNING = [
     pytest.param("ParMETIS", None, id="no warning"),
@@ -155,12 +165,21 @@ def test_the_receipt_says_that_the_solve_used_metis(launched, tmp_path, declare)
 @pytest.mark.parametrize(
     "through",
     [
+        "sed 's/^/0: /'",
         "sed 's/^/ 0: /'",
         "sed 's/^/[1,0]<stdout>:/'",
-        "sed 's/^/0: [1,0]<stdout>:/'",
+        "sed 's/^/[1,0]<stdout>: /'",
+        "sed 's/^/0: [1,0]<stdout>: /'",
         "sed 's/^/0: /' | sed -n '1,/using METIS instead/p'",
     ],
-    ids=["srun", "mpirun", "mpirun below srun", "the log ends with the warning"],
+    ids=[
+        "srun",
+        "srun with more than ten tasks",
+        "mpirun of Open MPI 4",
+        "mpirun of Open MPI 5",
+        "mpirun below srun",
+        "the log ends with the warning",
+    ],
 )
 def test_the_warning_is_found_behind_the_label_of_a_launcher(launched, through):
     """``srun --label`` and ``mpirun --tag-output`` put one before each line; what Palace prints later is not needed."""
@@ -191,3 +210,25 @@ def test_without_the_whole_warning_the_receipt_says_nothing(
     assert run_script(job) == 0, job.log
     assert "column_ordering" not in read_json(job.root / RETURNED_RECEIPT)
     assert REPLACED not in job.log
+
+
+EDIT_THE_CONFIG = """{ cat; python3 -c '
+import json, pathlib
+config = pathlib.Path("config.json")
+record = json.loads(config.read_text())
+record["Solver"]["Linear"] = None
+config.write_text(json.dumps(record))
+'; }"""
+
+
+@needs_proc
+def test_a_config_edited_during_the_solve_gives_a_failed_receipt_without_the_field(
+    launched,
+):
+    """The config that Palace read is gone, so nothing is said of what it asked for; the receipt names the edit."""
+    job = launched(through=EDIT_THE_CONFIG)
+    assert run_script(job) != 0, job.log
+    receipt = read_json(job.root / RETURNED_RECEIPT)
+    assert receipt["status"] == "failed"
+    assert receipt["changed_inputs"] == ["config.json"]
+    assert "column_ordering" not in receipt

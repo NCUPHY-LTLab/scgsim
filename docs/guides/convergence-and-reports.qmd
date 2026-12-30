@@ -240,9 +240,10 @@ simulation, with the maximum added:
 sim.set_numerical(order=2, amr_max_passes=6, amr_max_dofs=2_000_000)
 ```
 
-**When Palace compares.** After each pass, Palace compares the DOFs of the pass
-it has just solved with `amr_max_dofs`. If there are more, it stops; if not, it
-refines and solves again, however large the next pass turns out. The first mesh, and
+**When Palace compares.** Palace compares after each pass that `amr_max_passes`
+lets another one follow, unless the maximum is 0, which means no limit. It takes the
+DOFs of the pass it has just solved. If they are above the maximum, it stops; if not,
+it refines and solves again, however large the next pass turns out. The first mesh, and
 the pass after one that is not above the maximum, therefore still have to fit. So do
 not give the largest size you can solve. Divide that size by how much a pass grows:
 
