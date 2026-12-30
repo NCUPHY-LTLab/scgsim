@@ -173,7 +173,7 @@ NUMERICAL: dict[str, object] = {
     "output_paraview": True,
     "output_grid_function": True,
 }
-"""Another value of each numerical control; two are set in another way (``SETTINGS``)."""
+"""Another value of each numerical control; three are set in another way (``SETTINGS``)."""
 for _settings in SETTINGS.values():
     _settings |= {
         **{name: set_numerical(**{name: value}) for name, value in NUMERICAL.items()},
@@ -281,7 +281,7 @@ def test_a_file_of_another_package_is_refused_or_accepted_for_a_reason(
 
 def test_every_numerical_control_is_changed_in_a_case():
     """A control that is added needs a case here; without a convergence the tolerance ends the refinement."""
-    changed = {*NUMERICAL, "amr_nonconformal", "amr_tolerance"}
+    changed = {*NUMERICAL, "amr_nonconformal", "amr_tolerance", "column_ordering"}
     assert changed == {control.name for control in fields(NumericalControls)}
 
 
