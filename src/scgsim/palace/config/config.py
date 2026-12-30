@@ -420,6 +420,8 @@ def _lumped_ports(groups: Groups, ports: Sequence[LayoutPortBinding]) -> LumpedP
     rows: list[dict[str, Any]] = []
     information: list[dict[str, Any]] = []
     entries: list[PortEntry] = []
+    for port in ports:
+        port.validate()
     numbers = [port.index for port in ports]
     if len(set(numbers)) != len(numbers):
         raise ValueError(internal(f"two ports have one number: {numbers}"))
