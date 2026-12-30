@@ -522,11 +522,14 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> _Receipt:
     root = request.root
     compatibility_schema = _compatibility_schema(handoff.metadata)
     runtime_compatibility = _runtime_compatibility(root, compatibility_schema)
-    config = read_json(root / CONFIG)
+    changed_inputs = _changed_inputs(root, handoff.input_hashes)
+    # A config that somebody changed can be anything, and does not say what Palace was asked to write.
+    config = (
+        {"Boundaries": {}} if CONFIG in changed_inputs else read_json(root / CONFIG)
+    )
     ended = _how_it_ended(request, handoff)
     if _records_fields(request, config, ended):
         _write_field_manifest(request, handoff)
-    changed_inputs = _changed_inputs(root, handoff.input_hashes)
     log = request.log_record()
     output_files = _output_records(
         root,

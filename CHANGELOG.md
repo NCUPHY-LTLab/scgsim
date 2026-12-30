@@ -16,6 +16,19 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 5.3.1
+
+### Fixed
+
+- Palace: a run whose `config.json` was cut short, broken or removed while Palace was
+  solving leaves its returned receipt again: `failed`, with `config.json` in
+  `changed_inputs`, and exit code 3. The run script ended with a Python error and left no
+  receipt. For any changed `config.json`, the receipt's `output_files` no longer has the
+  files that only the config says Palace writes, such as the port tables and the adapted
+  meshes. Every other receipt is as before. The program that every run folder carries for
+  this, `metadata/record_palace_return.py`, has changed.
+  ([#479](https://github.com/NCUPHY-LTLab/scgsim/issues/479))
+
 ## 5.3.0
 
 ### Added
