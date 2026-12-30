@@ -662,7 +662,7 @@ alone, for example to show it to the person who approves a job:
 | `problem` | `Electrostatic`, `Eigenmode` or `Driven` |
 | `route` | `A` or `B`, how the conductors are modelled |
 | `scgsim_version` | the SCGSim that wrote the package |
-| `config_schema` | the version of Palace's config format, `1-7-0` |
+| `config_schema` | the version of Palace's config format, `6-0-0` |
 | `size.mesh_bytes` | the size of the mesh file in bytes |
 | `size.mesh_nodes` | the nodes in the mesh file, `null` for a mesh Palace refined |
 | `size.mesh_tetrahedra` | the tetrahedra in the mesh file. The triangles on its surfaces are not counted |

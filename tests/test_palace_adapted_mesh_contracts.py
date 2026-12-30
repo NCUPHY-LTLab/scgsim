@@ -1,11 +1,14 @@
-"""File-only Palace0.18.1 output contracts; no native mesh/solver validation."""
+"""File-only output contracts of the adapted mesh; no native mesh/solver validation."""
 
 import hashlib
 import json
 
 import pytest
 
-from scgsim.contracts.palace_run_folder import CONFIG_SCHEMA
+from scgsim.contracts.palace_run_folder import (
+    CONFIG_SCHEMA,
+    collects_adapted_meshes,
+)
 from scgsim.palace.results.runtime_contract import (
     validate_palace_identity,
     validate_runtime_compatibility,
@@ -29,9 +32,11 @@ def metadata(directory, *, adapted=True):
     (directory / "palace.json").write_text(json.dumps(payload))
 
 
-def test_new_schema_label():
-    """New schema label."""
-    assert CONFIG_SCHEMA == "1-7-0"
+def test_the_saved_meshes_of_the_runs_of_both_schemas_are_read():
+    """The one of Palace 0.20.0, which is written, and that of 0.18.1, which the runs of SCGSim 5 have."""
+    assert CONFIG_SCHEMA == "6-0-0"
+    for schema, read in (("6-0-0", True), ("1-7-0", True), ("0-1-0", False)):
+        assert collects_adapted_meshes({"config_schema": schema}) is read
 
 
 def test_disabled_save_has_no_fabricated_artifact_requirement(tmp_path):
@@ -129,8 +134,8 @@ def test_two_compression_variants_do_not_silently_choose_one(tmp_path):
         adapted_mesh_output_paths(tmp_path, config())
 
 
-@pytest.mark.parametrize("label", ["v0.16.0", "1-7-0"])
-@pytest.mark.parametrize("observed_schema", [None, "1-7-0"])
+@pytest.mark.parametrize("label", ["v0.16.0", "1-7-0", "6-0-0"])
+@pytest.mark.parametrize("observed_schema", [None, "6-0-0"])
 def test_historical_and_new_labels_remain_bound_without_runtime_version_gate(
     tmp_path, label, observed_schema
 ):

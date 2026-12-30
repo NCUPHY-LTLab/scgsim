@@ -112,8 +112,8 @@ def write_number(folder, number):
 def main(arguments):
     arguments = [a for a in arguments if a != "-serial"]
     if arguments[:1] == ["--version"]:
-        print("Palace version: " + SCHEDULE.get("version", "0.18.1"))
-        print("Schema version: 1-7-0")
+        print("Palace version: " + SCHEDULE.get("version", "v0.20.0"))
+        print("Schema version: 6-0-0")
         return 0
     if arguments[:1] == ["--dry-run"] and SCHEDULE.get("without_parmetis"):
         linear = json.loads(Path(arguments[1]).read_text())["Solver"]["Linear"]

@@ -62,7 +62,7 @@ _FAKE_PALACE = """#!/usr/bin/env bash
 # A stand-in for Palace: it reports the supported release, accepts the dry run, and copies the pass folders
 # of a solve into the output folder.
 if [ "$1" = "--version" ]; then
-  printf 'Palace version: 0.18.1\\nSchema version: 1-7-0\\n'
+  printf 'Palace version: v0.20.0\\nSchema version: 6-0-0\\n'
   exit 0
 fi
 if [ "$1" = "--dry-run" ]; then

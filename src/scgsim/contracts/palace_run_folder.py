@@ -147,7 +147,7 @@ ITERATION_PREFIX = "iteration"
 """Palace names the output folder of adaptive pass ``N`` ``iteration<N>`` (``iteration_number`` reads it)."""
 
 ADAPTED_MESH_SUFFIXES = (".meshgz", ".mesh")
-"""The suffixes of the adapted mesh Palace 0.18.1 saves: the ``Model.Mesh`` stem plus ``.meshgz`` when it was built
+"""The suffixes of the adapted mesh Palace saves: the ``Model.Mesh`` stem plus ``.meshgz`` when it was built
 with zlib, ``.mesh`` otherwise."""
 
 SEALED_WHEN_PRESENT = (
@@ -255,8 +255,11 @@ def iteration_number(directory_name: str) -> int | None:
 
 # ---- Schemas ------------------------------------------------------------------------------------------
 
-CONFIG_SCHEMA = "1-7-0"
-"""The Palace config schema ``config.json`` is written for, recorded as ``palace_identity.config_schema``."""
+CONFIG_SCHEMA = "6-0-0"
+"""The Palace config schema ``config.json`` is written for, the one Palace 0.20.0 ships, recorded as
+``palace_identity.config_schema``."""
+_ADAPTED_MESH_SCHEMAS = ("1-7-0", CONFIG_SCHEMA)
+"""The schemas whose ``SaveAdaptMesh`` SCGSim reads: that of Palace 0.18.1, for the runs SCGSim 5 prepared, and this."""
 MANIFEST_SCHEMA_VERSION = 2
 INDEX_MAP_SCHEMA_VERSION = 6
 """The ``schema_version`` of ``palace_index_map.json``.  6: the SA bands beside every lumped sheet, a port's or an
@@ -304,12 +307,11 @@ def collects_adapted_meshes(palace_identity: Any) -> bool:
 
     ``palace_identity`` is the ``palace_identity`` the handoff recorded; its ``config_schema`` names the
     config schema the run was written for.  The recorder lists adapted meshes and ``resolve`` requires
-    them only for a run written for ``CONFIG_SCHEMA``, the schema whose ``SaveAdaptMesh`` they read, so
-    raising the schema here moves both readers with the writer.
+    them only for a run written for one of ``_ADAPTED_MESH_SCHEMAS``.
     """
     return (
         isinstance(palace_identity, dict)
-        and palace_identity.get("config_schema") == CONFIG_SCHEMA
+        and palace_identity.get("config_schema") in _ADAPTED_MESH_SCHEMAS
     )
 
 
@@ -565,7 +567,7 @@ ProblemName = Literal["Electrostatic", "Eigenmode", "Driven"]
 class PortTable:
     """A table Palace writes from a run's lumped ports, and which ports have a column in it.
 
-    Palace 0.18.1 decides each port table by the ports' circuits, not by whether ports exist
+    Palace decides each port table by the ports' circuits, not by whether ports exist
     (``palace/models/postoperatorcsv.cpp``: ``InitializePortVI``, ``InitializeEigPortEPR``,
     ``InitializeEigPortQ``): every lumped port has a column in ``port-I`` and ``port-V``, only a port with a
     nonzero ``L`` in ``port-EPR`` (its inductive participation), and only one with a nonzero ``R`` in
@@ -672,7 +674,7 @@ ELECTROSTATIC = PalaceProblem(
     snapshot_tables=("terminal-C", "surface-Q", "error-indicators"),
     fem_space="H1",
     # The participation-weighted capacitance matrices of the domain energy and Surface-EPR rows, which a Palace
-    # with upstream pull request 1123 writes when those rows are configured; Palace 0.18.1 writes neither.
+    # with upstream pull request 1123 writes when those rows are configured; Palace up to 0.20.0 writes neither.
     optional_families=("domain-Cp", "surface-Cp"),
 )
 EIGENMODE = PalaceProblem(
@@ -706,7 +708,7 @@ PORT_S_MAGNITUDE_COLUMN = "|S[{o}][{e}]| (dB)"
 PORT_S_PHASE_COLUMN = "arg(S[{o}][{e}]) (deg.)"
 """Palace Driven port-S column template for the phase of output o under excitation e."""
 PORT_S_ZERO_MAGNITUDE = "-inf"
-"""How Palace 0.18.1 prints |S| in dB of an amplitude of exactly zero, an output the excitation does not reach.
+"""How Palace prints |S| in dB of an amplitude of exactly zero, an output the excitation does not reach.
 
 It writes 20 log10 |S| (``Measurement::Magnitude``) with fmt's ``{:+.12e}`` (``Column::format_row``), which
 prints negative infinity as ``-inf``.  No other text is that value: a magnitude of ``-Inf`` or ``-infinity``
@@ -901,7 +903,7 @@ def _of_any_rank(label: str) -> str:
 def palace_finished(log: bytes) -> bool:
     """Whether the ``log`` of a run says that its Palace solved every pass it was going to solve.
 
-    Palace 0.18.1 writes this line once, after its last solve and that solve's files, for every problem and also
+    Palace writes this line once, after its last solve and that solve's files, for every problem and also
     without refinement.  An exit code of 0 does not say it: a launcher can exit with 0 when it is told to end.  Nor do
     the tables: with ``SaveAdaptIterations`` false each solve writes over those of the one before.
     """
@@ -911,7 +913,7 @@ def palace_finished(log: bytes) -> bool:
 def palace_wrote_everything(log: bytes) -> bool:
     """Whether the ``log`` of a run says that its Palace has written its last file.
 
-    After its closing line (``palace_finished``) Palace 0.18.1 prints what the run took, writes that into the last
+    After its closing line (``palace_finished``) Palace prints what the run took, writes that into the last
     solve's ``palace.json``, and then prints the empty line that follows the table of the peak memory
     (``palace/driver.cpp``).  A run that was told to end can end between the two.
     """

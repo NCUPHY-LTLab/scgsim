@@ -1,6 +1,6 @@
 """The field manifest: the ParaView field files a Palace run saved, by output folder, collection and cycle.
 
-Palace 0.18.1 writes the fields of each solve its config saves (``Solver.<Problem>.Save``, with
+Palace writes the fields of each solve its config saves (``Solver.<Problem>.Save``, with
 ``Problem.OutputFormats.Paraview`` on, Palace's default) under ``paraview/`` of the output folder, in MFEM's
 ParaView layout (``PostOperator::WriteParaviewFields``, ``CeedParaViewDataCollection::Save``)::
 

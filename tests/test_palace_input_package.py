@@ -115,7 +115,7 @@ def test_a_package_holds_exactly_the_files_of_its_problem(
         "problem": problem,
         "route": "B",
         "scgsim_version": version("scgsim"),
-        "config_schema": "1-7-0",
+        "config_schema": "6-0-0",
         "size": {
             "mesh_bytes": len(files["palace.msh"]),
             "mesh_nodes": 1050,

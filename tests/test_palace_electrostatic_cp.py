@@ -117,7 +117,7 @@ def returned(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def without_cp(tmp_path_factory):
-    """The same run with no Cp table, as Palace 0.18.1 writes it, and its detached result."""
+    """The same run with no Cp table, as Palace 0.20.0 writes it, and its detached result."""
     result = _run(tmp_path_factory.mktemp("no_cp"), with_cp=False)
     return result, result.electrostatic_result()
 
@@ -367,7 +367,7 @@ def test_a_run_without_cp_tables_reads_as_absent(without_cp):
     """The Maxwell matrix and the regions are read; the status names the Palace and the tables it did not write."""
     _, es = without_cp
     assert es.cp_status == (
-        "absent: Palace v0.18.1 wrote no domain-Cp.csv or surface-Cp.csv in results/palace"
+        "absent: Palace v0.20.0 wrote no domain-Cp.csv or surface-Cp.csv in results/palace"
     )
     assert es.region_capacitances == ()
     assert es.regions
@@ -381,9 +381,9 @@ def test_a_run_without_cp_tables_reads_as_absent(without_cp):
 def test_absent_cp_is_refused_rather_than_estimated(without_cp):
     """``region_capacitance`` and ``energies`` say why there is no Cp; nothing is filled with zeros."""
     _, es = without_cp
-    with pytest.raises(ValueError, match="Cp.*absent: Palace v0.18.1 wrote no"):
+    with pytest.raises(ValueError, match="Cp.*absent: Palace v0.20.0 wrote no"):
         es.region_capacitance(es.regions[0])
-    with pytest.raises(ValueError, match="Cp.*absent: Palace v0.18.1 wrote no"):
+    with pytest.raises(ValueError, match="Cp.*absent: Palace v0.20.0 wrote no"):
         es.energies({"pad": 1.0, "plane": 0.0})
 
 
@@ -450,7 +450,7 @@ def test_one_cp_table_without_the_other_reads_as_absent(returned, tmp_path):
     )
     es = copy.electrostatic_result()
     assert es.cp_status == (
-        "absent: Palace v0.18.1 wrote no surface-Cp.csv in results/palace, beside its domain-Cp.csv"
+        "absent: Palace v0.20.0 wrote no surface-Cp.csv in results/palace, beside its domain-Cp.csv"
     )
     assert es.region_capacitances == ()
 

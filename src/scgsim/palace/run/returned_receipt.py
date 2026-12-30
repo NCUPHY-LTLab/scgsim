@@ -978,7 +978,7 @@ def _iteration_directories(root: Path) -> list[Path]:
 def adapted_mesh_output_paths(root: Path, config: dict[str, Any]) -> list[str]:
     """The adapted meshes Palace declares it saved, each after the ``palace.json`` that declares it.
 
-    Palace 0.18.1 writes the ``Model.Mesh`` stem plus ``.meshgz`` (zlib) or ``.mesh`` next to
+    Palace writes the ``Model.Mesh`` stem plus ``.meshgz`` (zlib) or ``.mesh`` next to
     ``palace.json``, in the output folder and in each ``iteration<N>`` folder (``SaveAdaptIterations`` can
     leave confined links there).  Without a ``SaveAdaptMesh`` request no adapted mesh is expected, and the
     sealed input mesh is never among the paths.  A ``palace.json`` that is no whole JSON declares none.
@@ -1166,17 +1166,10 @@ def _record_status(
 
 # ---- The dry run before the solve ---------------------------------------------------------------------
 
-_SUPPORTED_PALACE_RELEASE = "0.18.1"
-_SUPPORTED_PALACE_COMMIT = "0dc74cdf8c36c58b69b21c4a06e816048ec0b83f"
-_SUPPORTED_PALACE_TAGS = frozenset(
-    {
-        _SUPPORTED_PALACE_RELEASE,
-        "v" + _SUPPORTED_PALACE_RELEASE,
-        # A build from a git checkout prints its commit, abbreviated to at least git's 7 hex digits.
-        *(_SUPPORTED_PALACE_COMMIT[:length] for length in range(7, 41)),
-    }
-)
-"""The ``Palace version`` lines of the supported upstream release; recognising one attests no build."""
+_SUPPORTED_PALACE_RELEASES = {
+    "0.20.0": "517fb78665f824d9603a1efd0a5f2f494685f924",
+}
+"""The Palace releases SCGSim supports, each with the commit of its tag; recognising one attests no build."""
 CONFIG_REFUSED_EXIT_CODE = 78
 """The exit code of ``verify-config``, and of the run script, when Palace does not accept the config as it is."""
 _PARMETIS_REPLACED = "ParMETIS column ordering requested but Palace was not built with"
@@ -1371,14 +1364,14 @@ def _observed_identity(
 ) -> ObservedIdentity:
     """The release and schema Palace printed for ``--version``, the executable's content, and the binary's."""
     native_git_tag = _single_line_value("Palace version", version.text)
-    supported = version.exit_code == 0 and native_git_tag in _SUPPORTED_PALACE_TAGS
+    release = _supported_release(native_git_tag) if version.exit_code == 0 else None
     nothing = _PalaceFile()
     configured, announced = (
         (binary, nothing) if command_style == "binary" else (nothing, binary)
     )
     return {
         "native_git_tag": native_git_tag,
-        "supported_upstream_release": _SUPPORTED_PALACE_RELEASE if supported else None,
+        "supported_upstream_release": release,
         "native_schema_version": _single_line_value("Schema version", version.text),
         "version_probe_exit_code": version.exit_code,
         "runtime_binary_identity": configured.name,
@@ -1387,6 +1380,20 @@ def _observed_identity(
         "announced_binary_identity": announced.name,
         "announced_binary_sha256": announced.sha256,
     }
+
+
+def _supported_release(printed: str | None) -> str | None:
+    """The supported release that Palace's ``Palace version`` line names, None for any other version.
+
+    A build from a git checkout prints its tag, or its commit, abbreviated to at least git's 7 hex digits.
+    """
+    for release, commit in _SUPPORTED_PALACE_RELEASES.items():
+        if printed is not None and (
+            printed in (release, f"v{release}")
+            or (len(printed) >= 7 and commit.startswith(printed))
+        ):
+            return release
+    return None
 
 
 def _pin_check(
@@ -1431,7 +1438,7 @@ def _announced_binary(text: str, folder: Path | None) -> _PalaceFile:
 
     The announcement is the wrapper's own statement of the command it runs next, as Palace's wrapper prints it;
     SCGSim does not watch the process.  ``folder`` is the wrapper's own, given for a pinned handoff: Palace's
-    wrapper (0.16 to 0.18.1) starts the one ``palace-*.bin`` there, stops when there are several, and looks for
+    wrapper (0.16 to 0.20.0) starts the one ``palace-*.bin`` there, stops when there are several, and looks for
     it before it looks at how many processes to start, so the binary of this one-process call is the binary of
     the solve.  A wrapper that runs a binary from elsewhere chose it by another rule, which may give another one
     for the solve.

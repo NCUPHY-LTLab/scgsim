@@ -588,7 +588,7 @@ def test_a_launcher_no_job_could_start_is_refused_before_anything_is_written(
         ("binary", {"binary_sha256": "a" * 63}, "64 lowercase hex digits"),
         ("binary", {"binary_sha256": "a" * 64 + "\n"}, "64 lowercase hex digits"),
         ("binary", {"binary_sha256": None}, "64 lowercase hex digits"),
-        ("binary", {"binary_sha256": "a" * 64, "version": "0.18.1"}, "unknown keys"),
+        ("binary", {"binary_sha256": "a" * 64, "version": "0.20.0"}, "unknown keys"),
         ("binary", "a" * 64, "must be a mapping"),
     ],
 )
@@ -626,7 +626,7 @@ def test_a_path_with_a_folder_is_not_looked_up_on_path(tmp_path, monkeypatch):
                 "metadata/found.json",
                 "config.json",
                 "--config-schema",
-                "1-7-0",
+                "6-0-0",
             ]
         )
         found = read_json(here / "metadata/found.json")["observed_identity"]

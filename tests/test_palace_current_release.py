@@ -14,14 +14,14 @@ from scgsim.palace.run import returned_receipt
 from scgsim.palace.run.handoff import write_handoff
 from scgsim.palace.run.settings import execution_settings
 
-OFFICIAL_COMMIT = "0dc74cdf8c36c58b69b21c4a06e816048ec0b83f"
+OFFICIAL_COMMIT = "517fb78665f824d9603a1efd0a5f2f494685f924"
 
 
 def _preflight(  # noqa: PLR0913 -- controls cover independent native probe outcomes
     monkeypatch,
     tmp_path,
     *,
-    tag="0.18.1",
+    tag="0.20.0",
     version_rc=0,
     dry_run_rc=0,
     mutate_config=False,
@@ -50,7 +50,7 @@ def _preflight(  # noqa: PLR0913 -- controls cover independent native probe outc
             return subprocess.CompletedProcess(
                 command,
                 version_rc,
-                f"{announced}Palace version: {tag}\nSchema version: 1-7-0\n",
+                f"{announced}Palace version: {tag}\nSchema version: 6-0-0\n",
             )
         assert command == [*probe, "--dry-run", "config.json"]
         if mutate_config:
@@ -67,7 +67,7 @@ def _preflight(  # noqa: PLR0913 -- controls cover independent native probe outc
             "metadata/compatibility.json",
             "config.json",
             "--config-schema",
-            "1-7-0",
+            "6-0-0",
         ]
     )
     payload = json.loads((tmp_path / "metadata/compatibility.json").read_text())
@@ -79,7 +79,7 @@ def _preflight(  # noqa: PLR0913 -- controls cover independent native probe outc
 
 
 @pytest.mark.parametrize(
-    "tag", ("0.18.1", "v0.18.1", OFFICIAL_COMMIT[:7], OFFICIAL_COMMIT)
+    "tag", ("0.20.0", "v0.20.0", OFFICIAL_COMMIT[:7], OFFICIAL_COMMIT)
 )
 def test_supported_upstream_identity_requires_and_records_native_dry_run(
     monkeypatch, tmp_path, tag
@@ -94,7 +94,7 @@ def test_supported_upstream_identity_requires_and_records_native_dry_run(
     }
     identity = payload["observed_identity"]
     assert identity["native_git_tag"] == tag
-    assert identity["supported_upstream_release"] == "0.18.1"
+    assert identity["supported_upstream_release"] == "0.20.0"
     assert identity["version_probe_exit_code"] == 0
     assert payload["config"]["sha256"]
 
@@ -103,9 +103,10 @@ def test_supported_upstream_identity_requires_and_records_native_dry_run(
     "tag",
     (
         "0.16.0",
-        "0.18.1-dirty",
-        "0dc74cd-dirty",
-        "0dc74cd-1-gabcdef0",
+        "0.18.1",
+        "0.20.0-dirty",
+        "517fb78-dirty",
+        "517fb78-1-gabcdef0",
         "abcdef0",
         OFFICIAL_COMMIT[:6],
         OFFICIAL_COMMIT + "0",
@@ -229,7 +230,7 @@ def _file(path, text):
 
 
 _IDENTITY = {
-    "config_schema": "1-7-0",
+    "config_schema": "6-0-0",
     "config_compatibility_probe": "native_dry_run",
     "config_compatibility_semantics": "required_before_solve",
     "runtime_identity_semantics": "observed_provenance_only",

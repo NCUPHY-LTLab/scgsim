@@ -103,7 +103,7 @@ def test_a_child_run_solves_the_saved_mesh_of_pass_2_with_its_own_inductance(
     assert source["handoff_id"] == parent.handoff.handoff_id
     assert (source["pass"], source["mesh_elements"]) == (2, CELLS[2])
     assert source["mesh"]["path"] == "results/palace/iteration2/palace.meshgz"
-    assert source["palace"] == {"git_tag": "v0.18.1", "release": "0.18.1"}
+    assert source["palace"] == {"git_tag": "v0.20.0", "release": "0.20.0"}
     assert record["changed_values"] == [
         {"element": PORT, "index": 1, "key": "L", "unit": "H", "from": 1e-9, "to": 2e-9}
     ]

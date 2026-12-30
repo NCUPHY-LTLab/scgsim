@@ -444,7 +444,7 @@ def set_palace(**stated: object) -> Callable[[Any], None]:
     [
         *(set_before(value) for value in ("1e-9", -1e-9, 0.0, True, [1e-9])),
         set_palace(git_tag=18),
-        set_palace(release=["0.18.1"]),
+        set_palace(release=["0.20.0"]),
         lambda record: record["source"].pop("palace"),
         lambda record: record["source"].update(handoff_id="none"),
         lambda record: record["source"].pop("handoff_id"),

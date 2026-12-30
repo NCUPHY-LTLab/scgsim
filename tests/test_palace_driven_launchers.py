@@ -198,7 +198,7 @@ _TOUCHSTONE_ORDER = {1: ((0, 0),), 2: ((0, 0), (1, 0), (0, 1), (1, 1))}
 _STAND_IN_PALACE = """#!/usr/bin/env bash
 # A stand-in for Palace: it reports the supported release, accepts the dry run, and returns a fixture run's outputs.
 if [ "$1" = "--version" ]; then
-  printf 'Palace version: 0.18.1\\nSchema version: 1-7-0\\n'
+  printf 'Palace version: v0.20.0\\nSchema version: 6-0-0\\n'
   exit 0
 fi
 if [ "$1" = "--dry-run" ]; then

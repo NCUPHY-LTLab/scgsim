@@ -334,7 +334,7 @@ handoff = package.prepare_handoff(output_dir, profile=..., executable=..., resou
 | `problem` | `Electrostatic`、`Eigenmode` 或 `Driven` |
 | `route` | `A` 或 `B`，導體如何建模 |
 | `scgsim_version` | 寫出套件的 SCGSim |
-| `config_schema` | Palace config 格式的版本，`1-7-0` |
+| `config_schema` | Palace config 格式的版本，`6-0-0` |
 | `size.mesh_bytes` | 網格檔的大小，單位是位元組 |
 | `size.mesh_nodes` | 網格檔裡的節點數；Palace 細化過的網格為 `null` |
 | `size.mesh_tetrahedra` | 網格檔裡的四面體數。表面上的三角形不計入 |

@@ -31,7 +31,7 @@ _FAKE_PALACE = """#!/usr/bin/env bash
 # Eigenmode config with no lumped ports and no Surface-EPR rows.  Each call is noted in $FAKE_PALACE_CALLS when set.
 if [ -n "${FAKE_PALACE_CALLS:-}" ]; then echo "$*" >> "$FAKE_PALACE_CALLS"; fi
 if [ "$1" = "--version" ]; then
-  printf 'Palace version: 0.18.1\\nSchema version: 1-7-0\\n'
+  printf 'Palace version: v0.20.0\\nSchema version: 6-0-0\\n'
   exit 0
 fi
 if [ "$1" = "--dry-run" ]; then
@@ -40,7 +40,7 @@ fi
 for family in eig domain-E error-indicators; do
   printf 'm,value\\n1,1\\n' > "results/palace/$family.csv"
 done
-echo '{"GitTag": "v0.18.1"}' > results/palace/palace.json
+echo '{"GitTag": "v0.20.0"}' > results/palace/palace.json
 echo 'Completed 0 iterations of adaptive mesh refinement (AMR):'
 """
 
