@@ -566,21 +566,29 @@ def _match_configured_row(
         )
 
 
+_CRACKING = "CrackInternalBoundaryElements"
+
+
 def _validate_internal_boundary_cracking(
     model: dict[str, Any], entries: tuple[dict[str, Any], ...]
 ) -> None:
-    """``CrackInternalBoundaryElements`` is set exactly when a row integrates a two-sided sheet face."""
-    needed = any(
+    """``CrackInternalBoundaryElements`` is not there, or true in a run of SCGSim 5 with a row of a sheet face.
+
+    SCGSim up to 5 wrote it for such a row, whose two sides Palace 0.18.1 kept apart only when it cut the mesh open.
+    """
+    if _CRACKING not in model:
+        return
+    of_a_sheet = any(
         row["shared_face_group"] is not None
         for entry in entries
         for row in entry_rows(entry)
     )
-    if (model.get("CrackInternalBoundaryElements") is True) != needed:
+    if model[_CRACKING] is not True or not of_a_sheet:
         raise ValueError(
             Declared(
                 "config Model.CrackInternalBoundaryElements disagrees with the shared-face rows",
                 RETURNED_RUN_FOLDER,
-            ).refusal(found_text(model.get("CrackInternalBoundaryElements"), needed))
+            ).refusal(found_text(model[_CRACKING], of_a_sheet))
         )
 
 

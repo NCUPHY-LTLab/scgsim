@@ -205,7 +205,7 @@ are in the [GeometryPlan reference](../reference/specs/geometry-plan.qmd).
 
 To compare a capacitance with an Eigenmode result, or with another capacitance
 run, solve both on one mesh: what differs is then the calculation, not the mesh.
-Reuse a pass after the first for this ([why](#cells-palace-adds)).
+Reuse the pass whose results you compare with ([what is solved](#cells-palace-adds)).
 `reuse_mesh(result, pass_number=...)` takes the place of `mesh()`. `result` is a
 completed Eigenmode or Electrostatic run, read with `resolve_palace_result`, and
 the mesh is the one it solved at that pass. Here `plan` is the plan of that run:
@@ -243,28 +243,15 @@ sim.write_config()
   keeps only the mesh of its last pass all the same. Pass 1 needs neither: its mesh
   is in the run folder already.
 - **The new run does not refine the mesh**, so `amr_max_passes=0` is required.
-- []{#cells-palace-adds}**To compare with modes, reuse a mesh that Palace refined**,
-  which every pass after the first has. The new run then solves on exactly the cells
-  of the run it takes the mesh from. On `palace.msh`, the mesh that `mesh()` built
-  and pass 1 of such a run solved, the two can differ, and the capacitance moves
-  slightly. Palace can add a few cells as it reads that file, only when metal is
-  modelled as sheets (Route A) and where a grounded conductor is about one cell
-  wide; in an Eigenmode run every conductor counts as grounded. So the new run has
-  more cells if such a conductor is a ground in it and was a terminal in the first
-  run, and fewer the other way round.
-- **On Route A, keep the terminals of an Electrostatic run terminals when you reuse
-  a mesh it refined.** `write_config()` refuses one that is a ground now, and names
-  the conductor. To ground it all the same, give the first run
-  `amr_nonconformal=True`, or reuse its `palace.msh`, or call `mesh()` for the new
-  run. The reason is that Palace cuts the mesh open at each grounded sheet: at a new
-  one it would cut again and could add cells. Only a mesh of conforming refinement,
-  the default of Electrostatic, is cut again, also when a run that reused such a mesh
-  has it as its pass 1. `palace.msh`, a mesh of nonconforming refinement and the mesh
-  of an Eigenmode run take any terminals and grounds, and a ground can always become
-  a terminal.
+- []{#cells-palace-adds}**The new run solves on exactly the cells of the mesh it
+  reuses.** Any conductor can be a terminal or a ground in it, whatever it was in the
+  first run. One case differs: Palace 0.18.1 could add a few cells to `palace.msh` as
+  it read it, where metal is modelled as sheets (Route A) and a grounded conductor is
+  about one cell wide. So when the first run was made with 0.18.1, reuse a pass after
+  its first one to compare with it.
 
-To see whether the cells of pass 1 differ, compare the cells the new run solved on with those of
-the pass it reuses. The result of the new run has both:
+To check it, compare the cells the new run solved on with those of the pass it
+reuses. The result of the new run has both:
 
 ```python
 new = resolve_palace_result(new_run_dir, expected_handoff_id=new_handoff_id)

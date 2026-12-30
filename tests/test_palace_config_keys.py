@@ -133,10 +133,7 @@ def test_the_table_has_the_keys_the_builders_write_and_no_other(
             written.add(
                 tuple("*" if isinstance(step, int) else step for step in value.position)
             )
-    # The one key no Driven config here has: ``Run`` builds sheets for the other two problems, by the same code.
-    sheets_only = {("Model", "CrackInternalBoundaryElements")}
-    expected = sheets_only if problem == "Driven" else set()
-    assert places(config_form(problem)) - written == expected
+    assert places(config_form(problem)) == written
 
 
 def test_a_key_without_a_place_is_refused_before_the_config_is_written(

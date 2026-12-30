@@ -57,7 +57,6 @@ from scgsim.refusal import found_text
 
 from .problems import Problems, differences, require_equal
 
-_CRACKING = "CrackInternalBoundaryElements"
 _VACUUM = {"material_id": VACUUM_MATERIAL_ID, "kind": VACUUM_MATERIAL["kind"]}
 """The material of the automatic vacuum region, as the index map names it."""
 _SPEC_FIELDS_OF_THE_ROWS = ("film_thickness_m", "model_l0_m", "schema_version")
@@ -153,20 +152,16 @@ def _require_solve_sections(
     controls: NumericalControls,
 ) -> None:
     """The config has the sections ``write_config()`` writes with these ``controls``."""
-    model = dict(config["Model"])
-    # Written, as true, only for the rows of a conductor sheet; results.surface_contract compares it with them.
-    if model.get(_CRACKING) is True:
-        del model[_CRACKING]
     expected = solve_sections(
         controls,
         problem,
         config["Solver"][problem],
-        mesh=model["Mesh"],
+        mesh=config["Model"]["Mesh"],
         convergence_declared=plan is not None,
     )
     found = {
         "Problem": config["Problem"],
-        "Model": model,
+        "Model": config["Model"],
         "Solver": config["Solver"],
     }
     _require_as_written(found, expected)

@@ -460,20 +460,28 @@ def test_a_margin_must_bind_its_whole_surface_and_bands(run):
             )
 
 
-def test_internal_boundary_cracking_follows_the_shared_face_rows(tmp_path):
-    """Route A sheets share a face between their MA and MS rows, so the config must crack it; Route B must not."""
-    sheets = Run("A", "Electrostatic", tmp_path / "a")
-    assert sheets.config["Model"]["CrackInternalBoundaryElements"] is True
-    del sheets.config["Model"]["CrackInternalBoundaryElements"]
-    with pytest.raises(ValueError, match="CrackInternalBoundaryElements"):
+@pytest.mark.parametrize("route", ["A", "B"])
+def test_the_cracking_key_of_an_earlier_scgsim_is_read_where_it_wrote_it(
+    tmp_path, route
+):
+    """SCGSim 5 wrote it, as true, with the rows of a Route A sheet, for Palace 0.18.1; now no config has it."""
+    run = Run(route, "Electrostatic", tmp_path)
+    key = "CrackInternalBoundaryElements"
+    assert key not in run.config["Model"]
+
+    def check():
         validate_config_index_correspondence(
-            sheets.config,
-            sheets.index,
-            count_index_entries(sheets.index),
-            "Electrostatic",
+            run.config, run.index, count_index_entries(run.index), run.problem
         )
-    plain = Run("B", "Electrostatic", tmp_path / "b")
-    assert "CrackInternalBoundaryElements" not in plain.config["Model"]
+
+    check()
+    for value in (True, False):
+        run.config["Model"][key] = value
+        if value and route == "A":
+            check()
+        else:
+            with pytest.raises(ValueError, match=key):
+                check()
 
 
 @pytest.fixture(params=["A", "B"])

@@ -188,7 +188,5 @@ def test_a_package_with_conductor_sheets_is_taken(problem, tmp_path, monkeypatch
     sim = meshed_by_gmsh(problem, tmp_path / "model", monkeypatch, route="A")
     sim.set_numerical(amr_max_passes=0)
     sim.write_config()
-    config = read_json(sim.output_dir / CONFIG)
-    assert config["Model"]["CrackInternalBoundaryElements"] is True
     package = packed(sim, tmp_path / "input.tar.gz").check()
     assert (package.route, package.problem) == ("A", problem)

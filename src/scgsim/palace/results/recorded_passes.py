@@ -194,8 +194,9 @@ def _leave_out_a_cut_off_solve(copy: Path, progress: PalaceProgress) -> None:
         return
     if _put_back_a_pass_being_moved(copy):
         return
-    if _is_written_and_not_moved(copy, progress.written_pass):
-        _make_a_pass_of_its_own(copy / OUTPUT_DIR, progress.written_pass)
+    written = progress.written_pass
+    if written is not None and _is_written_and_not_moved(copy, written):
+        _make_a_pass_of_its_own(copy / OUTPUT_DIR, written)
         return
     for path in [*(copy / OUTPUT_DIR).glob("*")]:
         if not path.is_dir():
@@ -213,15 +214,13 @@ def _make_a_pass_of_its_own(results: Path, number: int) -> None:
     metadata.write_text(json.dumps(record), encoding="utf-8")
 
 
-def _is_written_and_not_moved(copy: Path, written_pass: int | None) -> bool:
+def _is_written_and_not_moved(copy: Path, written_pass: int) -> bool:
     """Whether the top level of ``copy`` has a pass that Palace had written whole and had not begun to move.
 
     Only the recorded log says so (``written_pass``).  An ``iteration<k>/`` that the receipt does not record can be of an
     earlier run of the same handoff, whatever is in it.  When the receipt has files in that folder, the next solve is at
     the top level.
     """
-    if written_pass is None:
-        return False
     try:
         number = _recorded_number(copy / NATIVE_METADATA)
     except (FileNotFoundError, KeyError, TypeError, ValueError):

@@ -11,9 +11,6 @@ meshing the geometry.  It runs four checks, then starts the run folder on the ch
    having none;
 4. the new config reads the mesh in the unit the returned run wrote it in (``Model.L0``).
 
-A fifth needs the roles of the conductors, which ``write_config()`` knows: ``input_package.reused_grounds`` refuses a
-ground at which a mesh of conforming refinement is not cut open yet, as the mesh itself shows.
-
 The run folder then holds the returned run's mesh stage and the chosen mesh (``mesh.reuse``), with a record of
 the returned run, its pass, the mesh's SHA-256, the Palace that wrote it and each lumped value that
 changed.

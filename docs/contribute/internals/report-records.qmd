@@ -321,12 +321,6 @@ old values stay allowed.
 `write_config()` and the check share the rules of what may be written.
 `check_controls_fit` in `palace/config/controls_fit.py` holds the ones between
 the numerical settings, a declared convergence and a reused mesh.
-`require_grounds_cut` in `palace/input_package/reused_grounds.py` refuses a ground
-at which Palace would cut a reused mesh again. It reads the terminals from the
-config and everything else from the mesh: in one of conforming refinement, a
-triangle of a conductor that Palace cut the mesh open at has an element on one
-side only, and a triangle of any other has one on both. So no record states the
-grounds of an earlier run.
 `config_settings.py` applies to the config the rules of the settings that no
 other file states; the builders themselves refuse the rest. A new precondition of
 `write_config()` goes into a function both call.
@@ -704,9 +698,9 @@ planes, Route B) gives two different meshes under the two versions:
 The two quality reports name different recipe versions, so the different mesh
 comes from the sizing rules, not from anything else in the run.
 
-### Index map rows, sides and cracked sheets {#index-map-rows}
+### Index map rows, sides and sheets {#index-map-rows}
 
-::: {.callout-note collapse="true" title="Rows, sides and cracked sheets"}
+::: {.callout-note collapse="true" title="Rows, sides and sheets"}
 The index map (schema v4) records, for each surface row, its `row` and `group`,
 `interface_type`, `face_kind`, `sidewall_edge`, `band`, `side`, `face_sides`,
 `entities`, `net` and `attributes`, and the lineage membership as attribution
@@ -714,11 +708,14 @@ only: lineage weights nothing. `sidewall_edge` is `gap` or `no_gap` on the
 metal-air side-wall rows of a conductor with a banded face, whose faces lie on
 a gap edge or on none, and `null` on every other row; the rows of one entry
 share it. A one-sided row maps `above` or `below` to Palace's postprocessing side.
-A Route A sheet with vacuum on both sides is one face integrated from both sides,
-which needs Palace's internal-boundary cracking; SCGSim writes
-`Model.CrackInternalBoundaryElements` exactly when a configured row has a
-`shared_face_group`, so a run that configures no `MA` or `MS` film on a sheet
-keeps Palace's default. A sheet over vacuum and dielectric in different places gives
+A Route A sheet is one face with elements on both sides. Palace chooses the side it
+integrates by the film's `Type`, vacuum for `MA` and dielectric for `MS`, and adds
+the two when both are of that kind. Palace 0.18.1 kept the sides apart only when it
+cut the mesh open there, so SCGSim up to 5.3 wrote
+`Model.CrackInternalBoundaryElements` when a configured row had a
+`shared_face_group`. Later Palace needs no cut and has announced to remove the key.
+It is no longer written, and a returned run that has it can still be read.
+A sheet over vacuum and dielectric in different places gives
 separate `MA` and `MS` rows on different attributes.
 :::
 

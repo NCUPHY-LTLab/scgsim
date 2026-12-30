@@ -121,9 +121,8 @@ def surface_epr_rows(
       ``None`` for every other row;
     * ``side`` -- for a sheet row, the common ``face_sides`` value, or ``mixed`` when the faces
       disagree; ``None`` for every other row;
-    * ``shared_face_group`` -- the sheet group for a sheet row, else ``None``.  A consumer that treats
-      an internal two-sided face (cracking it, or counting the face once) decides from this field and
-      ``face_sides``;
+    * ``shared_face_group`` -- the sheet group for a sheet row, else ``None``.  A consumer that has to
+      tell the two sides of a face apart, or count the face once, decides from this field and ``face_sides``;
     * ``band`` -- the band index, or ``None`` for an unbanded group (the row's Entities are its group's);
     * ``banded_surface`` -- for a band row, the surface it is a band of, named as the row would be without its
       band (``MA::pad__top`` for ``MA::pad__top::band=2``, ``MA::pad__sheet`` for ``MA::pad__sheet::band=2``):

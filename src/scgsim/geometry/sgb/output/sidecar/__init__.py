@@ -107,9 +107,8 @@ Emitted -- the shapes that entered the model
     ``MA::pad__sheet::band=2`` when a face of it has vacuum on some side and ``MS::pad__sheet::band=2``
     when a face has a dielectric on some side; a sheet with vacuum on both sides has no ``MS`` row.  A sheet
     row has ``shared_face_group`` (the sheet group), ``face_sides`` (face id -> ``above``, ``below`` or
-    ``both``, only the faces that have that neighbour) and ``side`` (their common value, or ``mixed``), so
-    the consumer decides internal-boundary cracking from the row alone; every other row has ``None``
-    for the three.
+    ``both``, only the faces that have that neighbour) and ``side`` (their common value, or ``mixed``); every other
+    row has ``None`` for the three.
 ``mesh_feature``
     facts about the geometry for the mesher, never a size: ``film_sidewall`` (the sidewall outline of a
     finite body, with its ``thickness_um``), ``sheet_outline`` (the outline of a Route A conductor sheet, with

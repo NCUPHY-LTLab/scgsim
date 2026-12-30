@@ -88,7 +88,6 @@ def config_form(problem: str) -> Form:
                 "SaveAdaptMesh": VALUE,
                 "UpdateFraction": VALUE,
             },
-            "CrackInternalBoundaryElements": VALUE,
         },
         "Solver": {
             "Linear": {

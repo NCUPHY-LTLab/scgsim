@@ -54,7 +54,7 @@ config_path = sim.write_config()
 | 資料夾 | 輸出資料夾不是空的，或它就是、包含或位於已返回的執行資料夾之中（路徑在解析連結後比較） |
 | 加密 | `write_config()` 拒絕不為 0 的 `amr_max_passes`：重用的網格不加密 |
 
-新的執行在它所重用那一輪的元素上求解。在 Route A，Palace 前處理 `palace.msh` 時，可能在只有約一個元素寬的導體處加上幾個元素，所以第 1 輪求解的元素可能比該檔案多；已返回的執行與新的執行都是如此。在 Electrostatic 中，元素數則可能與 Eigenmode 執行不同（[重用已返回的網格](palace-electrostatic-sgb.qmd#reuse-mesh)）。
+新的執行在它所重用的網格檔的元素上求解。Palace 0.18.1 在 Route A 讀入 `palace.msh` 時，可能在只有約一個元素寬的導體處加上幾個元素，所以用 0.18.1 求解的執行，第 1 輪的元素可能比該檔案多。
 
 [`ElectrostaticSim.reuse_mesh`](palace-electrostatic-sgb.qmd#reuse-mesh) 在 Eigenmode 執行的網格上求解電容矩陣。
 

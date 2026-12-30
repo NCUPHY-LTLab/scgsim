@@ -6,8 +6,7 @@ layouts of one study that share every name still differ here.  It also states th
 which are counted again (``mesh_statistics``).  A mesh Palace refined from that ``palace.msh`` has its attributes and,
 before the refinement the file states, as many elements in each.  In both, each surface has a node at every vertex the
 geometry sidecar gives it, no node lies outside the geometry, and the elements are of the order ``mesh()`` was asked
-for.  The reused-mesh record names this file and the one it was copied from, and Palace would not cut the mesh again
-at a ground of the config (``reused_grounds``).
+for.  The reused-mesh record names this file and the one it was copied from.
 """
 
 from __future__ import annotations
@@ -41,7 +40,6 @@ from .contents import PackagedFile, is_sha256
 from .mesh_file import Box, MeshContents, MeshGroup, MeshSurfaces
 from .meshing_record import require_fields, require_meshing_record
 from .problems import Problems, differences, require_equal
-from .reused_grounds import require_grounds_cut
 
 _REUSED_MESH = ("changed_values", "mesh", "schema", "source")
 _RETURNED_RUN = ("handoff_id", "mesh", "mesh_elements", "palace", "pass", "problem")
@@ -82,13 +80,11 @@ def note_mesh_records(
         if reused is not None:
             require_fields("the record", reused, _REUSED_MESH)
             require_equal("mesh", reused["mesh"], dict(file))
-            source, config = reused["source"], records[CONFIG]
-            _require_problem_of_source(source, config)
+            source = reused["source"]
+            _require_problem_of_source(source, records[CONFIG])
             _require_returned_run(source)
             _require_copied_mesh(source, file)
             _require_pass_of_mesh(source, contents)
-            if groups is not None:
-                require_grounds_cut(config, contents, groups)
 
 
 def _require_returned_run(source: Mapping[str, Any]) -> None:

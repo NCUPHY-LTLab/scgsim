@@ -306,9 +306,6 @@ def test_the_model_and_surface_epr_rows_are_the_ones_eigenmode_writes(
     assert dielectric == eigenmode["Boundaries"]["Postprocessing"]["Dielectric"]
     assert driven["Boundaries"]["PEC"] == eigenmode["Boundaries"]["PEC"]
     assert driven["Domains"] == eigenmode["Domains"]
-    assert driven["Model"].get("CrackInternalBoundaryElements") == eigenmode[
-        "Model"
-    ].get("CrackInternalBoundaryElements")
     # Eigenmode writes the same port as its impedance, not excited, on the same sheet.
     (driven_port,) = driven["Boundaries"]["LumpedPort"]
     (eigenmode_port,) = eigenmode["Boundaries"]["LumpedPort"]

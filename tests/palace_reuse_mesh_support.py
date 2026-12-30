@@ -138,17 +138,12 @@ def write_pass(folder: Path, number: int, counts, run_dir, *, cells=None) -> Non
 
 
 def _sheets(run_dir: Path, manifest: dict) -> dict[int, bool]:
-    """The conductor sheets of the run by attribute, and whether Palace cuts the mesh open there: at all but a terminal.
-
-    Without sheets, on Route B, there are none.
-    """
+    """The conductor sheets of the run by attribute, at none of which Palace cuts the mesh open; on Route B none."""
     if manifest["route"] != "A":
         return {}
     sidecar = read_sidecar(run_dir / manifest["source"]["sidecar"]["path"])
-    terminals = read_json(run_dir / CONFIG)["Boundaries"].get("Terminal", ())
-    not_cut = {found for terminal in terminals for found in terminal["Attributes"]}
     return {
-        attribute: attribute not in not_cut
+        attribute: False
         for conductor in groups_from_sidecar(sidecar)["pec_surfaces"].values()
         for attribute in conductor["attributes"]
     }

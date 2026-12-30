@@ -318,8 +318,11 @@ def test_route_a_attributes_split_where_the_row_signature_changes(route_a):
     for record in left_bands:
         (part,) = record["parts"]
         assert {r["side"] for r in part["rows"]} == {"above", "below"}
-    config = config_of(route_a, "A", SPECS).config
-    assert config["Model"]["CrackInternalBoundaryElements"] is True
+    assert set(config_of(route_a, "A", SPECS).config["Model"]) == {
+        "Mesh",
+        "L0",
+        "Refinement",
+    }
 
 
 def test_attribute_elements_match_the_group_faces_in_the_mesh(route_b):

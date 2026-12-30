@@ -333,7 +333,7 @@ gmsh.model.mesh.generate(3)
 | volume 的材料 | `material` 與 `kind`（`vacuum`、`dielectric`；Route C 另有 `conductor`） |
 | port 的屬性 | `port[*]` 的 `port_index`、`source_name`、`source_layer`、`target_layer` 與 `direction` |
 | Route A sheet 的 MA 與 MS | sheet group 是一個 primary group；`surface_epr_row` 中它有 `MA::<entity>__sheet[::band=k]` 與 `MS::<entity>__sheet[::band=k]` 兩個 row，`group` 都指向它，所以兩個 row 共用一個 physical tag |
-| 是否 crack internal boundary | row 的 `shared_face_group` 不是 `null`（Route A 的 sheet row）時，同一個 face 兩側各積分一次，config 因此設定 `Model.CrackInternalBoundaryElements` |
+| 同一個 face 的兩側 | row 的 `shared_face_group` 不是 `null`（Route A 的 sheet row）時，同一個 face 兩側各積分一次；Palace 依膜層的 `Type` 選擇側別，config 不需要另外設定 |
 | 要重新 embed 的 face | `volume[*].embedded_faces`（`views.embedded_faces` 給出 `(face, host volume)`），mesher 以 `apply_sidecar_embeds` 套用；port 位於 support plane 時沒有項目 |
 | mesh 尺寸要解析的 edge | `mesh_feature`：`band_boundary`、`film_sidewall`、`sheet_outline`、`arc`、`port_edge` 與各自的幾何事實；沒有尺寸，數值由 mesher 決定 |
 | band | `band_family[*]`（support、`margins_um`、`bands`）與 `surface_epr_row` 的 `band`、`banded_surface`；Palace 以 `banded_surface` 為同一個表面的 band 命名 index entry，不從 row id 切出名稱。被 band 取代的 support 沒有「整個表面」的 group，總量是所有 band 的聯集 |

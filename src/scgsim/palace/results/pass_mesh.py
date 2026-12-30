@@ -8,11 +8,9 @@ top of ``results/palace``.  A saved mesh is the mesh of pass k only when the ``p
 of the mesh manifest, and the receipt binds both files.  A solve that fails after the mesh is written leaves a
 mesh one pass ahead of the tables; that run is not completed, and its pass does not record the mesh's cells.
 
-Palace prepares ``palace.msh`` as it reads it, and on Route A can cut cells at a narrow conductor sheet that is a
-ground of the run: every conductor in Eigenmode, and no terminal in Electrostatic.  So two runs on one ``palace.msh``
-can solve on a few cells more or fewer.  A mesh Palace refined is solved on as it is (``input_package.reused_grounds``
-says when, and what ``write_config()`` refuses for it).  So a run on one that reports other cells than the mesh has did
-not solve on that file, and is no source.
+A run on a reused mesh solves on the cells of the file.  One that reports other cells than the mesh has did not solve on
+that file, and is no source.  Palace 0.18.1 cut ``palace.msh`` open at the conductor sheets that are grounds as it read
+it, and could halve cells of a narrow one, so a pass 1 of it can have a few cells more than its ``palace.msh``.
 
 ``pass_mesh`` reads only; ``reuse_mesh()`` copies what it finds into a new run folder.
 """

@@ -205,13 +205,10 @@ def test_domain_materials_come_from_the_volume_materials(case):
 
 
 @pytest.mark.parametrize(
-    ("films", "shared_rows_on_route_a"),
-    [({}, False), ({"SA": None}, False), ({"MA": None, "MS": None}, True)],
+    "films", [{}, {"SA": None}, {"MA": None, "MS": None}], ids=["none", "SA", "MA, MS"]
 )
-def test_cracking_is_written_exactly_for_configured_shared_rows(
-    case, films, shared_rows_on_route_a
-):
-    """Only a configured row on a Route A sheet cracks internal boundaries; the run's own check agrees."""
+def test_the_check_of_a_run_takes_the_rows_of_any_films(case, films):
+    """Palace tells the two sides of a Route A sheet apart by the type of the row, so no other setting goes with them."""
     route, groups = case
     first, second = NETS[route]
     result = electrostatic(
@@ -220,11 +217,7 @@ def test_cracking_is_written_exactly_for_configured_shared_rows(
         ground_net_ids=[second],
         surface_epr_specs=surface_epr_spec_records(**films),
     )
-    model = result.config["Model"]
-    if route == "A" and shared_rows_on_route_a:
-        assert model["CrackInternalBoundaryElements"] is True
-    else:
-        assert "CrackInternalBoundaryElements" not in model
+    assert set(result.config["Model"]) == {"Mesh", "L0", "Refinement"}
     entries = [
         entry.to_payload()
         for entry in result.index_entries

@@ -82,8 +82,7 @@ class MeshContents(NamedTuple):
 
     ``statistics`` are what a report shows of ``palace.msh`` (``mesh_statistics``), empty for a mesh Palace saved,
     of which a report shows nothing.  ``box`` is where all its nodes are.  ``cut`` is whether the elements are the
-    parts conforming refinement cut the first ones into, which the file does not hold.  In such a mesh ``uncut`` are
-    the attributes of the surfaces Palace has not cut it open at: they have a triangle between two elements.
+    parts conforming refinement cut the first ones into, which the file does not hold.
     """
 
     nodes: int | None
@@ -94,7 +93,6 @@ class MeshContents(NamedTuple):
     statistics: Mapping[str, Any] = MappingProxyType({})
     box: Box = Box()
     cut: bool = False
-    uncut: frozenset[int] = frozenset()
 
 
 def mesh_contents(name: str, blocks: Iterator[bytes]) -> MeshContents:
@@ -394,7 +392,6 @@ def _mesh_of_cut_elements(lines: _Lines, head: re.Match[bytes]) -> MeshContents:
         now,
         box=box,
         cut=True,
-        uncut=mesh.inner_surfaces,
     )
 
 

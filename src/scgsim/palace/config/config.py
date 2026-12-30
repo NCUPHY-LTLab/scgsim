@@ -227,7 +227,7 @@ def _config(
     """The config every problem writes, in Palace's section order, with the problem's solver ``settings``."""
     if epr.rows:
         boundaries["Postprocessing"] = {"Dielectric": epr.rows}
-    config: dict[str, Any] = {
+    return {
         **solve_sections(
             common.numerical,
             common.problem,
@@ -241,9 +241,6 @@ def _config(
             "Postprocessing": {"Energy": domains.energy.rows, "Probe": []},
         },
     }
-    if _requires_internal_boundary_cracking(epr.entries):
-        config["Model"]["CrackInternalBoundaryElements"] = True
-    return config
 
 
 def solve_sections(
@@ -257,8 +254,7 @@ def solve_sections(
     """The ``Problem``, ``Model`` and ``Solver`` of a config: what the numerical controls decide, for any model.
 
     ``settings`` is the problem's own block of ``Solver``, and ``mesh`` the name of the mesh to solve.  An
-    Electrostatic run that saves its fields writes ParaView files.  ``Model.CrackInternalBoundaryElements`` comes from
-    the Surface-EPR rows and is not here.
+    Electrostatic run that saves its fields writes ParaView files.
 
     The config builders write these sections, and the check of an input package writes them again to compare them with
     the config it finds.
@@ -353,22 +349,6 @@ def _refuse_port_sheets_as_loss_groups(
                 _WHERE_PORTS_ON_LOSS,
             ).refusal(found_text(sorted(epr_attributes.intersection(port_attributes))))
         )
-
-
-def _requires_internal_boundary_cracking(
-    epr_entries: Sequence[SurfaceEprEntry],
-) -> bool:
-    """Whether a configured Surface-EPR row integrates one two-sided face from both sides.
-
-    A row has a ``shared_face_group`` exactly when it belongs to a Route A conductor sheet, an internal face
-    whose MA and MS rows integrate the same face once per side.  Palace keeps the two sides apart only when it
-    cracks internal boundary elements (``Model.CrackInternalBoundaryElements``, which then duplicates the
-    nodes of the sheet), so the key is written exactly when a configured row integrates such a face and left
-    at Palace's default otherwise.  Sidecar rows no spec selects integrate nothing and do not count.
-    """
-    return any(
-        row.shared_face_group is not None for entry in epr_entries for row in entry.rows
-    )
 
 
 def _domain_energy_rows(

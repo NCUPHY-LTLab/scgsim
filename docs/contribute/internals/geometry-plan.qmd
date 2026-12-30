@@ -316,8 +316,9 @@ Route B keeps finite geometry and records local top, bottom, and sidewall
 material-side evidence. Geometry adjacency remains a set, whereas the additive
 contribution ledger preserves semantic multiplicity. Two same-kind MA sides
 on one Route-A child share one native surface and one aggregate Palace row;
-they are not duplicated or multiplied. That aggregate requires Palace's
-internal-boundary cracking and does not imply side-resolved numeric output.
+they are not duplicated or multiplied. Palace
+adds both sides of such a face, on which the vacuum is on each side, and gives no
+numbers of one side alone.
 AEDT reads its Surface-EPR rows from the sidecar of the same SGB model.
 
 ## Identity requirements {#identity-requirements}
