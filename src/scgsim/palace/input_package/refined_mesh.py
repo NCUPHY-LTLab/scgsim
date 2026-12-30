@@ -134,6 +134,11 @@ class RefinedMesh:
         return int(np.count_nonzero(self._solved))
 
     @property
+    def first_tetrahedra(self) -> int:
+        """How many elements the mesh had before Palace refined it."""
+        return int(np.count_nonzero(self._roots))
+
+    @property
     def corner_nodes(self) -> int:
         """How many nodes are a corner of an element; MFEM writes the coordinates of these first."""
         return len(self._first_nodes) + len(self._between)

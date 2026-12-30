@@ -19,7 +19,9 @@ from palace_saved_mesh_support import (
     SAVED_END,
     SPOILED,
     SPOILED_FIRST,
+    by_processes,
     compressed,
+    compressed_by,
     exchanged,
     member,
     refined_mesh,
@@ -32,6 +34,7 @@ from scgsim.palace.input_package.mesh_file import (
     MeshSurfaces,
     mesh_contents,
 )
+from scgsim.palace.input_package.packed_mesh import unpacked
 
 
 def counted(contents: MeshContents) -> tuple:
@@ -417,6 +420,24 @@ def test_a_saved_mesh_counts_the_elements_that_are_solved(tetrahedra, size):
 
 
 @pytest.mark.parametrize("order", [1, 2])
+@pytest.mark.parametrize("tetrahedra", [2, 9, 16, 100])
+def test_the_mesh_the_processes_of_palace_write_holds_the_same(tetrahedra, order):
+    """From 0.20.0 Palace writes the file, and up to 0.18.1 MFEM did.  The mesh is the same, also when nothing was
+    refined and in however many parts it is compressed."""
+    text = refined_mesh(tetrahedra, TWO, order=order)
+    expected = whole(mesh_contents("palace.mesh", blocks(text, 1 << 20)))
+    other = by_processes(text)
+    assert other != text
+    for size in (100, 1 << 20):
+        found = mesh_contents("palace.mesh", blocks(other, size))
+        assert whole(found) == expected
+    for processes in (1, 8, 64):
+        packed = compressed_by(processes, other)
+        found = mesh_contents("palace.meshgz", blocks(packed, 1000))
+        assert whole(found) == expected
+
+
+@pytest.mark.parametrize("order", [1, 2])
 def test_a_saved_mesh_can_number_its_nodes_in_any_way(order):
     """A few nodes with numbers near the largest there can be take no more memory than the first few numbers."""
     regions = [
@@ -529,6 +550,50 @@ def test_a_saved_mesh_that_could_be_read_otherwise_is_refused(old, new):
     require_refused(REFINED.replace(old, new, 1))
 
 
+BY_PROCESSES = by_processes(refined_mesh(16, TWO))
+"""Two elements in the form of Palace 0.20.0; both are refined."""
+MIXED = "one release of Palace"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        # Neither MFEM nor Palace writes a file that is partly in the form of the other.
+        (b"\n0 1 4 7 2 ", b"\n-1 1 4 7 2 ", MIXED),
+        (b"\n# root element orientation\nroot_state\n2\n0\n0\n", b"", MIXED),
+        (b"\n# root element", b"\n# by someone", MIXED),
+        # One orientation for each first element, and of a tetrahedron it is 0.
+        (b"root_state\n2\n0\n0\n", b"root_state\n1\n0\n", "orientation of 1 el"),
+        (b"root_state\n2\n0\n0\n", b"root_state\n3\n0\n0\n0\n", "orientation of 3 el"),
+        (b"root_state\n2\n0\n0\n", b"root_state\n2\n0\n", "the orientation 0"),
+        (b"root_state\n2\n0\n0\n", b"root_state\n2\n0\n5\n", "the orientation 0"),
+        (b"root_state\n2\n0\n0\n", b"root_state\n2\n0\n00\n", "the orientation 0"),
+    ],
+)
+def test_a_mesh_of_two_writers_is_refused(old, new, reason):
+    """The marks, the orientations and the count of the nodes between two others are all of one release or the other."""
+    assert mesh_contents("palace.mesh", blocks(BY_PROCESSES, 1 << 20)).tetrahedra == 16
+    changed = BY_PROCESSES.replace(old, new, 1)
+    assert changed != BY_PROCESSES
+    for size in (50, 1 << 20):
+        with pytest.raises(ValueError, match=reason):
+            mesh_contents("palace.mesh", blocks(changed, size))
+
+
+def test_a_mesh_without_nodes_between_two_others_says_so_in_one_form_only():
+    """Palace states that there are none, and MFEM leaves the section out."""
+    none = b"\n# vert_id p1 p2\nvertex_parents\n0\n"
+    of_mfem = refined_mesh(2, TWO)
+    of_palace = by_processes(of_mfem)
+    nodes = b"\n# mesh curvature"
+    for changed in (
+        of_mfem.replace(nodes, none + nodes),
+        of_palace.replace(none, b""),
+    ):
+        with pytest.raises(ValueError, match=MIXED):
+            mesh_contents("palace.mesh", blocks(changed, 1 << 20))
+
+
 def require_refused(changed: bytes) -> None:
     """The mesh ``changed`` is refused with a reason, whatever blocks it comes in."""
     for size in (50, 1 << 20):
@@ -542,6 +607,7 @@ def require_refused(changed: bytes) -> None:
 def test_nothing_in_a_saved_mesh_is_passed_over(spoil):
     """Text MFEM does not write, and numbers that do not fit the elements, which it reads without a word."""
     require_refused(spoil(REFINED))
+    require_refused(spoil(by_processes(REFINED)))
 
 
 @pytest.mark.parametrize("order", [1, 2])
@@ -641,15 +707,23 @@ def test_a_compressed_mesh_is_read_to_the_end_of_its_compression():
         # Something follows the mesh.
         whole + b"x",
         whole + one,
-        whole + member(b"") * 16,
         b"",
         REFINED,
     ):
         for size in (len(whole), 40, 1 << 20):
-            with pytest.raises(ValueError, match=r"^(does not|ends|is not a|is comp)"):
+            with pytest.raises(ValueError, match=r"^(does not|ends|is not a)"):
                 mesh_contents("palace.meshgz", blocks(data, size))
     with pytest.raises(ValueError, match="does not start as a mesh Palace refined"):
         mesh_contents("palace.mesh", blocks(whole + b"\n", 1 << 20))
+
+
+def test_the_text_of_a_compressed_mesh_is_limited_and_not_its_parts():
+    """A small file can hold a text without an end, in one part or in many; parts without text add nothing."""
+    zeros = member(bytes(1000))
+    for packed in (zeros * 5, member(bytes(5000)), (zeros + member(b"") * 100) * 5):
+        assert b"".join(unpacked(blocks(packed, 100), 5000)) == bytes(5000)
+        with pytest.raises(ValueError, match="more than the 4,999 bytes"):
+            list(unpacked(blocks(packed, 100), 4999))
 
 
 @pytest.mark.parametrize("head", OTHER_HEADS.values(), ids=OTHER_HEADS)
@@ -684,6 +758,7 @@ def test_a_compressed_mesh_comes_in_any_blocks(size):
         pytest.param("palace.msh", BUILT.encode(), id="built"),
         pytest.param("palace.msh", second_order(), id="built, order 2"),
         pytest.param("palace.mesh", REFINED, id="saved"),
+        pytest.param("palace.mesh", BY_PROCESSES, id="saved by processes"),
     ],
 )
 def test_no_line_of_a_mesh_can_be_left_out_or_be_there_twice(name, text):

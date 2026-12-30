@@ -1,7 +1,7 @@
 """Meshes as Palace saves them after refinement: ``palace.meshgz``, or ``palace.mesh`` without compression.
 
 ``refined_mesh`` refines the elements a mesh manifest states as MFEM does and writes them in the layout of the files
-Palace 0.18.1 wrote; ``cut_mesh`` halves them, as conforming refinement does.  Before that they are the pairs of
+Palace 0.18.1 wrote, and ``by_processes`` makes of that the one of 0.20.0; ``cut_mesh`` halves them, as conforming refinement does.  Before that they are the pairs of
 ``palace_mesh_file_support``, so nothing could solve the model on them; no test here starts Palace.  ``cut_mesh`` puts
 a conductor sheet between elements when it is told whether Palace cut the mesh open there.  ``SPOILED`` is the ways
 such a file is spoiled in the tests, and ``SPOILED_FIRST`` the ways an element that was not refined is.  MFEM stops
@@ -495,6 +495,37 @@ def compressed(mesh: bytes) -> bytes:
     return b"".join(map(member, (text, end, b"") if end else (text, b"")))
 
 
+def by_processes(mesh: bytes) -> bytes:
+    """``mesh``, which ``refined_mesh`` wrote, as Palace writes it from 0.20.0 on (``utils/ncmeshio.cpp``).
+
+    A refined element is marked 0 and not -1, the nodes between two others have a head also without a row, and each
+    of the first elements has the orientation 0.
+    """
+    first = _refined_from(mesh)
+    head, nodes, places = mesh.partition(b"\n# mesh curvature")
+    head = re.sub(rb"^-1 ", b"0 ", head, flags=re.MULTILINE)
+    if b"vertex_parents" not in head:
+        head += b"\n# vert_id p1 p2\nvertex_parents\n0\n"
+    states = b"\n# root element orientation\nroot_state\n%d\n" % first + b"0\n" * first
+    return head + states + nodes + places
+
+
+def _refined_from(mesh: bytes) -> int:
+    """How many elements of ``mesh`` are no part of another one."""
+    rows = mesh[mesh.index(b"\nelements\n") : mesh.index(b"\n# attr geom")].split(b"\n")
+    return len(rows) - 4 - 8 * sum(b" 4 7 " in row for row in rows)
+
+
+def compressed_by(processes: int, mesh: bytes) -> bytes:
+    """``mesh`` as so many ``processes`` compress it: each writes its rows of each section, and the first the heads."""
+    parts = []
+    for section in re.split(rb"(?=\n\n)", mesh):
+        rows = section.splitlines(keepends=True)
+        size = -(-len(rows) // processes)
+        parts += [rows[start : start + size] for start in range(0, len(rows), size)]
+    return b"".join(member(b"".join(part)) for part in parts)
+
+
 def member(text: bytes, head: bytes = MEMBER_HEAD) -> bytes:
     """``text`` as one gzip member; its ``head`` is the one zlib writes for Palace on Linux unless another is given."""
     packed = zlib.compressobj(wbits=-zlib.MAX_WBITS)
@@ -652,7 +683,7 @@ def exchanged(mesh: bytes) -> bytes:
     """
 
     def change(rows: list[bytes]) -> None:
-        assert all(row.startswith(b"-1 ") for row in rows[:2])
+        assert all(b" 4 7 " in row for row in rows[:2])
         rows[:2] = reversed(rows[:2])
 
     return _with_rows(b"elements", change)(mesh)
@@ -669,7 +700,9 @@ __all__ = [
     "SPOILED",
     "SPOILED_ANYWHERE",
     "SPOILED_FIRST",
+    "by_processes",
     "compressed",
+    "compressed_by",
     "cut_mesh",
     "exchanged",
     "member",

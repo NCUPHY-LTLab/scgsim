@@ -3,9 +3,13 @@
 The nodes, the tetrahedra and the physical groups are read in the file itself, in blocks, so what an approver is
 shown does not depend on a record beside it, and the records can be compared with it (``mesh_records``).
 ``palace.msh`` is MSH 2.2 text, as ``mesh()`` writes it.  A mesh Palace saved is MFEM text, gzip-compressed when its
-name ends in ``.meshgz``, in one of two formats.  The one of nonconforming refinement lists the refined elements
-together with the ones they came from, so only the elements that are solved are counted.  The one of conforming
-refinement lists the solved elements alone and does not say what they were cut from.
+name ends in ``.meshgz`` (``packed_mesh``), in one of two formats.  The one of nonconforming refinement lists the
+refined elements together with the ones they came from, so only the elements that are solved are counted.  The one of
+conforming refinement lists the solved elements alone and does not say what they were cut from.
+
+Two programs write the first format.  MFEM does up to Palace 0.18.1, and marks a refined element with -1.  From 0.20.0
+each process of Palace writes its part, which marks it with 0 and always states the orientations (``_STATES_HEAD``)
+and the number of the nodes between two others.  A file is taken when it is wholly of one of them.
 
 A file is read to its end, and nothing in it is passed over: a line is one that Gmsh or MFEM writes, in its place, and
 what it says is taken into ``MeshContents`` or compared with the rest of the file (``closed_mesh``, and
@@ -18,7 +22,6 @@ Palace saved, and the numbers Gmsh gives the elements, which Palace does not use
 from __future__ import annotations
 
 import re
-import zlib
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from math import comb
@@ -31,6 +34,7 @@ from scgsim.contracts.palace_run_folder import MESH
 
 from .closed_mesh import ClosedMesh, require_different_nodes
 from .mesh_statistics import CornerEdges, element_type
+from .packed_mesh import unpacked
 from .refined_mesh import ElementRows, RefinedMesh
 
 _LONGEST_LINE = 1 << 20
@@ -101,7 +105,7 @@ def mesh_contents(name: str, blocks: Iterator[bytes]) -> MeshContents:
     """
     if name == MESH:
         return _built_mesh(_whole_lines(blocks))
-    text = _unpacked(blocks) if name.endswith(".meshgz") else blocks
+    text = unpacked(blocks) if name.endswith(".meshgz") else blocks
     return _saved_mesh(_Lines(_whole_lines(text)))
 
 
@@ -118,46 +122,6 @@ def _whole_lines(blocks: Iterator[bytes]) -> Iterator[bytes]:
             yield text[:end]
     if rest:
         raise ValueError("ends in the middle of a line")
-
-
-_MEMBER_HEAD = re.compile(rb"\x1f\x8b\x08\x00{6}[\x03\x13]")
-"""The ten bytes at the start of a gzip member as zlib writes them for Palace: no file name, comment, extra field or
-time, and the system, 3 for Unix and 19 for macOS."""
-_MEMBER_HEAD_BYTES = 10
-_MOST_MEMBERS = 16
-
-
-def _unpacked(blocks: Iterator[bytes]) -> Iterator[bytes]:
-    """The content of the gzip file ``blocks`` in small pieces, checked to the end of the last member.
-
-    MFEM starts another member each time it flushes the file, so a whole mesh is in three: the text, its last line
-    and nothing.
-    """
-    member, members, rest = None, 0, b""
-    for block in blocks:
-        packed, rest = rest + block, b""
-        while packed:
-            if member is None:
-                if len(packed) < _MEMBER_HEAD_BYTES:
-                    rest = packed
-                    break
-                if _MEMBER_HEAD.match(packed) is None:
-                    raise ValueError(
-                        "is not a gzip file as Palace writes one, which has no file name, time or comment in the "
-                        "header of any of its parts"
-                    )
-                member, members = zlib.decompressobj(zlib.MAX_WBITS | 16), members + 1
-                if members > _MOST_MEMBERS:
-                    raise ValueError("is compressed in more pieces than a mesh is")
-            try:
-                yield member.decompress(packed, _BLOCK)
-            except zlib.error as error:
-                raise ValueError(f"is not a gzip file: {error}") from error
-            packed = member.unused_data if member.eof else member.unconsumed_tail
-            if member.eof:
-                member = None
-    if rest or member is not None or not members:
-        raise ValueError("ends before its compressed mesh does")
 
 
 _REAL = rb"[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?"
@@ -221,7 +185,10 @@ elements
 """
 )
 _BOUNDARY_HEAD = _head(b"\n# attr geom nodes\nboundary\n?\n")
-_PARENTS_HEAD = _head(b"\n# vert_id p1 p2\nvertex_parents\n?\n")
+_PARENTS_HEAD = _head(b"\n# vert_id p1 p2\nvertex_parents\n?\n", rb"0|" + _NUMBER)
+_STATES_HEAD = _head(b"\n# root element orientation\nroot_state\n?\n")
+"""How the first elements are turned along the curve MFEM orders them by.  It turns squares and cubes only
+(``NCMesh::InitRootState``), so of tetrahedra each is 0; MFEM then leaves the section out, and Palace writes it."""
 _NODES_TEXT = b"""nodes
 FiniteElementSpace
 FiniteElementCollection: H1_3D_P?
@@ -271,7 +238,7 @@ memory, about 200 bytes each, and a made-up file could state any number."""
 # of a tetrahedron), with those.  Its second number is its attribute.
 _ELEMENT_ROW = re.compile(
     rb"^(?:0 " + _NUMBER + rb" 4 0(?: [0-9]{1,10}){4}"
-    rb"|-1 " + _NUMBER + rb" 4 7(?: [0-9]{1,10}){8})$",
+    rb"|(?:-1|0) " + _NUMBER + rb" 4 7(?: [0-9]{1,10}){8})$",
     re.MULTILINE,
 )
 _SOLVED_COLUMNS, _REFINED_COLUMNS = 8, 12
@@ -280,6 +247,7 @@ _CUT_ELEMENT_ROW = re.compile(
 )
 _BOUNDARY_ROW = re.compile(rb"^" + _NUMBER + rb" 2(?: [0-9]{1,10}){3}$", re.MULTILINE)
 _PARENTS_ROW = re.compile(rb"^[0-9]{1,10}(?: [0-9]{1,10}){2}$", re.MULTILINE)
+_STATE_ROW = re.compile(rb"^0$", re.MULTILINE)
 _PLACE_ROW = re.compile(rb"^" + _REAL + rb"(?: " + _REAL + rb"){2}$", re.MULTILINE)
 
 
@@ -357,7 +325,8 @@ def _saved_mesh(lines: _Lines) -> MeshContents:
 
 def _mesh_with_its_first_elements(lines: _Lines, head: re.Match[bytes]) -> MeshContents:
     """The mesh of nonconforming refinement whose sections follow ``head``."""
-    mesh = RefinedMesh(_elements(lines, int(head[1])))
+    elements, marks = _elements(lines, int(head[1]))
+    mesh = RefinedMesh(elements)
     boundary = lines.take(_BOUNDARY_HEAD)
     if boundary is None:
         raise ValueError(
@@ -369,6 +338,7 @@ def _mesh_with_its_first_elements(lines: _Lines, head: re.Match[bytes]) -> MeshC
     surfaces = mesh.surfaces(np.delete(triangles, 1, axis=1))
     parents = lines.take(_PARENTS_HEAD)
     _require_hanging_nodes(lines, 0 if parents is None else int(parents[1]), mesh)
+    _require_one_writer(lines, marks, parents, mesh)
     order, places, box = _order_and_places(
         lines, _NODES_HEAD, mesh, lines.rows_to_an_empty_line
     )
@@ -452,6 +422,34 @@ def _require_hanging_nodes(lines: _Lines, stated: int, mesh: RefinedMesh) -> Non
     )
 
 
+def _require_one_writer(
+    lines: _Lines,
+    marks: bytes,
+    parents: re.Match[bytes] | None,
+    mesh: RefinedMesh,
+) -> None:
+    """The orientations of the first elements of ``mesh`` follow when Palace wrote the file, and not when MFEM did.
+
+    ``marks`` are the first characters of the refined elements, and ``parents`` is the head of the nodes between two others, which
+    MFEM leaves out when there are none.
+    """
+    states = lines.take(_STATES_HEAD)
+    if states is None:
+        mark, none_stated = b"-", parents is not None and parents[1] == b"0"
+    else:
+        mark, none_stated = b"0", parents is None
+        if int(states[1]) != mesh.first_tetrahedra:
+            raise ValueError(
+                f"states the orientation of {int(states[1])} elements, and {mesh.first_tetrahedra} were there before "
+                "refinement"
+            )
+        _rows(lines, _STATE_ROW, int(states[1]), "the orientation 0 of a tetrahedron")
+    if marks.strip(mark) or none_stated:
+        raise ValueError(
+            "does not mark its refined elements and end its elements as one release of Palace does"
+        )
+
+
 def _order_and_places(
     lines: _Lines,
     nodes_head: re.Pattern[bytes],
@@ -498,18 +496,22 @@ def _box(places: np.ndarray) -> Box:
     return Box(places.min(axis=0), places.max(axis=0))
 
 
-def _elements(lines: _Lines, stated: int) -> ElementRows:
-    """The element section, of ``stated`` rows."""
+def _elements(lines: _Lines, stated: int) -> tuple[ElementRows, bytes]:
+    """The element section, of ``stated`` rows, and the first characters of its refined elements."""
     if stated > _MOST_ELEMENTS:
         raise ValueError(
             f"states {stated} elements, and at most {_MOST_ELEMENTS} can be read"
         )
     pieces, first = [], 0
+    marks = b""
     for rows in lines.rows(stated):
         numbers = _whole_numbers(rows, _ELEMENT_ROW, "a tetrahedron")
         text = np.frombuffer(rows, dtype=np.uint8)
         ends = np.flatnonzero(text == ord("\n"))
-        refined = text[np.concatenate([[0], ends[:-1] + 1])] == ord("-")
+        begins = np.concatenate([[0], ends[:-1] + 1])
+        spaces = np.add.reduceat(text == ord(" "), begins, dtype=np.int64)
+        refined = spaces == _REFINED_COLUMNS - 1
+        marks += np.unique(text[begins[refined]]).tobytes()
         columns = np.where(refined, _REFINED_COLUMNS, _SOLVED_COLUMNS)
         starts = np.cumsum(columns) - columns
         corners = np.zeros((len(ends), 4), dtype=np.int32)
@@ -519,7 +521,7 @@ def _elements(lines: _Lines, stated: int) -> ElementRows:
             (numbers[starts + 1], corners, first + np.flatnonzero(refined), children)
         )
         first += len(ends)
-    return ElementRows(*map(np.concatenate, zip(*pieces, strict=True)))
+    return ElementRows(*map(np.concatenate, zip(*pieces, strict=True))), marks
 
 
 def _rows(

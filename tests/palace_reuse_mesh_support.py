@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from palace_convergence_support import write_eigenmode_pass, write_electrostatic_pass
 from palace_input_package_support import Packed, packed
 from palace_mesh_file_support import vertices_of, without_gmsh
-from palace_saved_mesh_support import compressed, cut_mesh, refined_mesh
+from palace_saved_mesh_support import by_processes, compressed, cut_mesh, refined_mesh
 from palace_sgb_support import MATERIALS
 from palace_stop_support import isolated_python
 from test_simulation_drc import LAYER_STACK, two_pads
@@ -131,7 +131,7 @@ def write_pass(folder: Path, number: int, counts, run_dir, *, cells=None) -> Non
     regions = manifest["meshing"]["statistics"]["physical_regions"]
     model = {"regions": regions, "vertices": vertices_of(run_dir)}
     if read_json(run_dir / CONFIG)["Model"]["Refinement"]["Nonconformal"]:
-        mesh = refined_mesh(CELLS[number], **model)
+        mesh = by_processes(refined_mesh(CELLS[number], **model))
     else:
         mesh = cut_mesh(CELLS[number], **model, sheets=_sheets(run_dir, manifest))
     (folder / "palace.meshgz").write_bytes(compressed(mesh))
