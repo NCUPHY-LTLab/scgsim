@@ -37,13 +37,19 @@ QUOTED_MESSAGE = f'looked for "{MESSAGE}" and did not find it'
 REPORTED_MESSAGE = (
     f"nothing found\n--> Warning! (expected heading, no match)\n{MESSAGE}"
 )
-QUOTED_WARNING = f"nothing found\nexpected: --> Warning!\nexpected: {MESSAGE}"
+QUOTED_WARNINGS = {
+    start: f"Expected output:\n{start}--> Warning!\n{start}{MESSAGE}"
+    for start in ("expected: ", "    ", "[1] ", "> ")
+}
 NOT_THE_WARNING = [
     pytest.param("ParMETIS", None, id="no warning"),
     pytest.param("ParMETIS", CUT_MESSAGE, id="cut"),
     pytest.param("ParMETIS", QUOTED_MESSAGE, id="quoted"),
     pytest.param("ParMETIS", REPORTED_MESSAGE, id="below another heading"),
-    pytest.param("ParMETIS", QUOTED_WARNING, id="both lines quoted"),
+    *(
+        pytest.param("ParMETIS", warning, id=f"both lines quoted behind {start!r}")
+        for start, warning in QUOTED_WARNINGS.items()
+    ),
     pytest.param("METIS", MESSAGE, id="METIS asked for"),
 ]
 """The ordering the config asks for and what Palace warns of, where Palace does not replace ParMETIS as far as it says."""
