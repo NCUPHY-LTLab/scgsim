@@ -288,17 +288,17 @@ the entries of its matrix, and whoever builds Palace decides how far it can coun
 Palace is built by default, it uses 32-bit numbers; `PALACE_WITH_64BIT_INT=ON` gives it
 64-bit ones. With 32-bit numbers, SuperLU's own ordering and second-order elements, a
 run is [estimated](https://github.com/NCUPHY-LTLab/scgsim/issues/390) to reach the end
-at about 144 million DOFs. For such a run:
+at about 144 million DOFs. For such a run, add one of these to the `set_numerical`
+call that you already have, since a second call returns some settings to their defaults:
 
-1. **If your Palace was built with STRUMPACK**, another direct solver, use it:
-   `set_numerical(solver_type="STRUMPACK")`. In a
-   [public comparison](https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/releases/tag/data-2026.12.24-r2)
+1. **`solver_type="STRUMPACK"`, if your Palace was built with STRUMPACK**, another
+   direct solver. In a [public comparison](https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/releases/tag/data-2026.12.24-r2)
    of two qubit layouts, at 39 and 63 million DOFs, it gave the same results as SuperLU
    with 60 to 71 % less memory, and was not slower. That was one run per setting, with
    a Palace newer than 0.18.1. Palace's default build has no STRUMPACK, and Palace
    0.18.1 takes SuperLU when it has both, so name the solver.
-2. **If it has only SuperLU**, `set_numerical(column_ordering="ParMETIS")` makes SuperLU
-   order the matrix in another way
+2. **`column_ordering="ParMETIS"`, if it has only SuperLU.** SuperLU then orders the
+   matrix in another way
    ([Column ordering](../reference/specs/palace-eigenmode.qmd#column-ordering)).
    That has a limit of its own, which depends on the number of processes.
 

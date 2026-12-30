@@ -144,7 +144,10 @@ name a direct solver as well, such as `solver_type="SuperLU"`; without one,
 
 Palace 0.18.1 always has ParMETIS. Later releases can be built without it and would
 then use METIS in place of `"ParMETIS"`. With such a Palace, the run script stops
-before the solve and says so.
+before the solve and says so. The script checks the Palace that it finds itself. Where a
+launcher such as `srun` may find another one under the same name, give `executable` as a
+full path or accept one Palace only with
+[`expected_palace`](execution-profiles.qmd#expected-palace).
 
 ## Convergence on Eigenmode {#eigenmode-convergence}
 
