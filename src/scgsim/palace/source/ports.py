@@ -30,6 +30,9 @@ from scgsim.refusal import Declared
 _WHERE_BINDING = "the call that makes the LayoutPortBinding"
 _WHERE_LAYOUT = "the layout"
 
+CIRCUIT_UNITS = {"R": "ohm", "L": "H", "C": "F"}
+"""The circuit keys of a Palace ``LumpedPort`` row, each with its unit."""
+
 
 @dataclass(frozen=True)
 class RequestedPort:
@@ -56,7 +59,8 @@ class LayoutPortBinding:
 
     Raises:
         ValueError: the port is excited without a resistance, the reference impedance of its S-parameters, or
-            reversed without being excited, or a circuit value is not a finite number above 0.
+            reversed without being excited, a circuit key is not R, L or C, or its value is not a
+            finite number above 0.
     """
 
     index: int
@@ -71,6 +75,14 @@ class LayoutPortBinding:
     def __post_init__(self) -> None:
         """Refuse a port that contradicts itself: its row would miss, or say something else than the binding."""
         port = Declared(f"P{self.index} {self.name!r}", _WHERE_BINDING)
+        unknown = sorted(set(self.circuit) - set(CIRCUIT_UNITS))
+        if unknown:
+            raise ValueError(
+                port.refusal(
+                    f"has the circuit keys {unknown}, and a circuit has only {list(CIRCUIT_UNITS)}: every other key of "
+                    "the row is written from the port itself"
+                )
+            )
         for key, value in self.circuit.items():
             if not (math.isfinite(value) and value > 0):
                 raise ValueError(

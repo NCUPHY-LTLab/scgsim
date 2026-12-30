@@ -15,10 +15,15 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, overload
 
 from scgsim.contracts.palace_run_folder import (
+    HANDOFF_METADATA,
+    MESH,
+    MESH_INPUTS,
     RETURNED_RECEIPT,
     RUN_RECORD_SCHEMA_VERSION,
+    SEALED_WHEN_PRESENT,
     confined_path,
     read_json,
+    sealed_inputs,
     sha256,
 )
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
@@ -71,6 +76,57 @@ def extract_hash_map(
             sha_value = expect_scalar(entry, "sha256", str)
         result[path] = FileHash(bytes_value, sha_value)
     return result
+
+
+def handed_off_inputs(root: Path, handoff: Mapping[str, Any]) -> dict[str, FileHash]:
+    """The size and SHA-256 of each input in the ``handoff`` metadata of the run folder ``root``.
+
+    It is what a run folder is compared with, and without a receipt nothing vouches for it in turn: it is trusted.  So
+    it has to record every input the handoff always seals, and each that it seals when there is one and that is there.
+    """
+    entries = handoff.get("hashes")
+    subject = Declared(f"{HANDOFF_METADATA} hashes in {root}", RETURNED_RUN_FOLDER)
+    if not isinstance(entries, list):
+        raise TypeError(subject.expected("hashes", "a list", entries))
+    recorded = extract_hash_map(entries)
+    mesh = next((path for path in MESH_INPUTS if path in recorded), MESH)
+    there = (path for path in SEALED_WHEN_PRESENT if (root / path).is_file())
+    without = [path for path in (*sealed_inputs(mesh), *there) if path not in recorded]
+    if without:
+        raise ValueError(
+            subject.refusal(
+                f"do not record {without}, so nothing says that these are the files this run was handed off with"
+            )
+        )
+    return recorded
+
+
+def read_handed_off_record(
+    root: Path, relative: str, inputs: Mapping[str, FileHash]
+) -> dict[str, Any] | None:
+    """The JSON record at ``relative``, None when it is not there: what is compared with ``inputs`` is what is read.
+
+    ``inputs`` are those of :func:`handed_off_inputs`.
+    """
+    try:
+        content = (root / relative).read_bytes()
+    except FileNotFoundError:
+        return None
+    observed = FileHash(len(content), hashlib.sha256(content).hexdigest())
+    require_as_handed_off(root, relative, observed, inputs)
+    return json.loads(content)
+
+
+def require_as_handed_off(
+    root: Path, relative: str, observed: FileHash, inputs: Mapping[str, FileHash]
+) -> None:
+    """Refuse the file at ``relative`` when what was ``observed`` of it is not what the handoff recorded."""
+    if observed != inputs.get(relative):
+        raise ValueError(
+            Declared(f"{relative} in {root}", RETURNED_RUN_FOLDER).refusal(
+                f"is not the one this run was handed off with: its SHA-256 is not the one {HANDOFF_METADATA} records"
+            )
+        )
 
 
 def require_receipt_file(root: Path, relative: str) -> None:

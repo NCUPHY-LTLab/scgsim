@@ -45,7 +45,10 @@ from scgsim.palace.reports.views import (
     SimulationBenchmarkReport,
 )
 from scgsim.palace.results.artifacts import (
+    FileHash,
     as_int,
+    handed_off_inputs,
+    read_handed_off_record,
     read_optional_json,
 )
 from scgsim.palace.results.convergence import (
@@ -367,7 +370,8 @@ class _InspectedRun:
                 )
             )
         handoff = read_json(handoff_path)
-        mesh_manifest = _read_mesh_manifest(root, handoff)
+        inputs = handed_off_inputs(root, handoff)
+        mesh_manifest = _read_mesh_manifest(root, handoff, inputs)
         problem = str(handoff.get("problem") or (resolved.problem if resolved else ""))
         route = str(handoff.get("route") or (resolved.route if resolved else ""))
         profile = str(handoff.get("profile") or "")
@@ -378,7 +382,7 @@ class _InspectedRun:
                     RETURNED_RUN_FOLDER,
                 ).refusal(f"is not one SCGSim writes: {sorted(PROBLEMS)}")
             )
-        config = read_optional_json(root / CONFIG)
+        config = read_handed_off_record(root, CONFIG, inputs)
         receipt = receipt_of_what_stayed(
             root,
             read_optional_json(root / RETURNED_RECEIPT) if ended else None,
@@ -388,7 +392,7 @@ class _InspectedRun:
         index_map = (
             resolved.provenance.index_map
             if resolved is not None
-            else read_optional_json(root / INDEX_MAP)
+            else read_handed_off_record(root, INDEX_MAP, inputs)
         )
         if index_map is not None:
             require_index_map_schema(index_map)
@@ -515,9 +519,11 @@ def _up_to_the_last_whole_one(
     return ()
 
 
-def _read_mesh_manifest(root: Path, handoff: dict[str, Any]) -> dict[str, Any] | None:
+def _read_mesh_manifest(
+    root: Path, handoff: dict[str, Any], inputs: Mapping[str, FileHash]
+) -> dict[str, Any] | None:
     """The run's mesh manifest, if it is there, with the Route-A thin-film identity the handoff records."""
-    mesh_manifest = read_optional_json(root / MESH_MANIFEST)
+    mesh_manifest = read_handed_off_record(root, MESH_MANIFEST, inputs)
     if mesh_manifest is None:
         return None
     require_manifest_schema(mesh_manifest)

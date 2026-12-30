@@ -79,7 +79,7 @@ heading decides which number of the version rises:
 
 - Palace: `inspect_run_trustworthiness` refuses a folder without a receipt when
   its `config.json`, index map or another prepared record is not the one the run
-  was handed off with. Before, it compared these files only when the receipt was
+  was handed off with, or the handoff metadata does not list it. Before, it compared these files only when the receipt was
   there, and could report the results with the records of another run. A folder of
   Route A whose mesh manifest has not come back yet is now reported; it was
   refused.

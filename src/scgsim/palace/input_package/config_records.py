@@ -49,8 +49,8 @@ from scgsim.palace.config.index import IndexEntry
 from scgsim.palace.config.numerical import PROBLEM_DEFAULTS, NumericalControls
 from scgsim.palace.mesh.physical_groups import Groups
 from scgsim.palace.results.surface_contract import entry_rows, surface_epr_entries
-from scgsim.palace.source.lumped_elements import CIRCUIT_UNITS, PALACE_CIRCUIT_KEYS
-from scgsim.palace.source.ports import LayoutPortBinding
+from scgsim.palace.source.lumped_elements import PALACE_CIRCUIT_KEYS
+from scgsim.palace.source.ports import CIRCUIT_UNITS, LayoutPortBinding
 from scgsim.palace.source.surface_epr import SurfaceEprSpecs
 from scgsim.palace.source.transforms import validate_positive_number
 from scgsim.refusal import found_text

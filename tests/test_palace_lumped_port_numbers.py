@@ -474,6 +474,8 @@ def test_a_driven_config_refuses_an_open_binding(driven):
         ({"circuit": {}, "reverses_direction": True}, "is not excited"),
         ({"circuit": {"L": 0.0}}, "a finite number above 0"),
         ({"circuit": {"L": float("nan")}}, "a finite number above 0"),
+        ({"circuit": {"L": VALUE, "Index": 2}}, r"the circuit keys \['Index'\]"),
+        ({"circuit": {"L": VALUE, "Ls": VALUE}}, r"the circuit keys \['Ls'\]"),
     ],
 )
 def test_a_binding_that_contradicts_itself_is_refused(states, message):

@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
 
 from scgsim.contracts.palace_run_folder import (
-    HANDOFF_METADATA,
     MESH_INPUTS,
     NATIVE_METADATA,
     NO_SLURM_JOB,
@@ -31,8 +30,10 @@ from scgsim.palace.results.artifacts import (
     compute_hash_entry,
     compute_log_hash_entry,
     extract_hash_map,
+    handed_off_inputs,
     read_run_record,
     recorded_bytes,
+    require_as_handed_off,
     require_receipt_file,
 )
 from scgsim.palace.results.convergence import recorded_decision
@@ -60,34 +61,19 @@ def validate_inspection_receipt(
     an input may not be there yet, and the mesh is not compared: it can be gigabytes, and a report does not read it.
     With one, every input it records has to be there, the mesh too.
     """
-    sealed = _sealed_inputs(handoff)
-    if receipt is None:
-        there = {
-            path: recorded
-            for path, recorded in sealed.items()
-            if path not in MESH_INPUTS and confined_path(root, path).is_file()
-        }
-        _require_as_handed_off(root, there)
-        return frozenset()
-    require_current_receipt(receipt)
-    _validate_inspection_identity(handoff, receipt)
-    _require_receipt_of_handoff(receipt, sealed)
-    for path in sealed:
-        require_receipt_file(root, path)
-    _require_as_handed_off(root, sealed)
-    return _verified_receipt_files(root, receipt)
-
-
-def _sealed_inputs(handoff: dict[str, Any]) -> dict[str, FileHash]:
-    """The size and SHA-256 of each input the handoff metadata records."""
-    entries = handoff.get("hashes")
-    if not isinstance(entries, list):
-        raise TypeError(
-            Declared(f"{HANDOFF_METADATA} hashes", RETURNED_RUN_FOLDER).refusal(
-                "must be a list, one entry per input: " + found_text(entries)
-            )
-        )
-    return extract_hash_map(entries)
+    inputs = handed_off_inputs(root, handoff)
+    if receipt is not None:
+        require_current_receipt(receipt)
+        _validate_inspection_identity(handoff, receipt)
+        _require_receipt_of_handoff(receipt, inputs)
+    for path in inputs:
+        if receipt is not None:
+            require_receipt_file(root, path)
+        elif path in MESH_INPUTS or not confined_path(root, path).is_file():
+            continue
+        observed = compute_hash_entry(confined_path(root, path))
+        require_as_handed_off(root, path, observed, inputs)
+    return frozenset() if receipt is None else _verified_receipt_files(root, receipt)
 
 
 def _require_receipt_of_handoff(
@@ -109,18 +95,6 @@ def _require_receipt_of_handoff(
                 RETURNED_RUN_FOLDER,
             ).refusal(found_text(recorded, sealed))
         )
-
-
-def _require_as_handed_off(root: Path, inputs: dict[str, FileHash]) -> None:
-    """Each of ``inputs`` in the run folder has the size and the SHA-256 the handoff recorded."""
-    for path, recorded in inputs.items():
-        if compute_hash_entry(confined_path(root, path)) != recorded:
-            raise ValueError(
-                Declared(f"{path} in {root}", RETURNED_RUN_FOLDER).refusal(
-                    f"is not the one this run was handed off with: its SHA-256 is not the one {HANDOFF_METADATA} "
-                    "records"
-                )
-            )
 
 
 def _verified_receipt_files(root: Path, receipt: dict[str, Any]) -> frozenset[str]:

@@ -485,7 +485,7 @@ def test_a_run_without_a_declaration_is_not_declared_and_refuses_an_added_plan(
     handoff = read_json(run.root / HANDOFF_METADATA)
     assert CONVERGENCE_PLAN not in [entry["path"] for entry in handoff["hashes"]]
     (run.root / CONVERGENCE_PLAN).write_text("{}", encoding="utf-8")
-    with pytest.raises(ValueError, match="is not among the inputs"):
+    with pytest.raises(ValueError, match=rf"do not record \['{CONVERGENCE_PLAN}'\]"):
         read_plan(run.root, handoff, "Electrostatic")
 
 
