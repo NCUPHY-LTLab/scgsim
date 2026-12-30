@@ -248,6 +248,10 @@ def _pinned_executable_lines(pin: PalacePin | None) -> list[str]:
     ]
 
 
+_KILL_AFTER_S = 10
+"""How long a launcher that was told to end at the limit of the dry run may take before it is killed."""
+
+
 def _compatibility_probe(
     execution: ExecutionSettings, *, through_launcher: bool
 ) -> str:
@@ -258,9 +262,10 @@ def _compatibility_probe(
     one, starts the dry run, with the limit of the node check: each of its words is an option of its own.
     """
     launcher = execution.launcher() if through_launcher else []
+    limit = ["timeout", f"--kill-after={_KILL_AFTER_S}", str(LAUNCH_TIMEOUT_S)]
     launched = "".join(
         " " + shlex.quote(f"--dry-run-launcher={word}")
-        for word in (["timeout", str(LAUNCH_TIMEOUT_S), *launcher] if launcher else [])
+        for word in ([*limit, *launcher] if launcher else [])
     )
     pin = execution.expected_palace
     pinned = (

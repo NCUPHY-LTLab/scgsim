@@ -22,9 +22,9 @@ heading decides which number of the version rises:
 
 - Palace: `set_numerical(amr_max_dofs=...)` limits how large a run gets. Palace
   refines no further after a pass it solved had more degrees of freedom (DOFs) than
-  that. The run ends as a completed one and its passes can be read. The first mesh,
-  and the pass after one below the maximum, still have to fit, so choose the number
-  from how much a pass grows. It is `Model.Refinement.MaxSize` of `config.json`;
+  that. The run ends as a completed one and its saved passes can be read. The first
+  mesh, and the pass after one at or below the maximum, still have to fit, so choose
+  the number from how much a pass grows. It is `Model.Refinement.MaxSize` of `config.json`;
   left out, nothing is written, as before.
   [Limit how large a run gets](https://ncuphy-ltlab.github.io/scgsim/v5.3.0/docs/guides/convergence-and-reports.html#size-limit)
   ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
@@ -44,10 +44,15 @@ heading decides which number of the version rises:
   either setting.
   ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
 - `metadata/record_palace_return.py`, a program that every run folder carries, has
-  changed: it now ends a run before the solve, with exit code 78, when the config asks
-  for ParMETIS and Palace was built without it (possible from Palace 0.20) and would
-  use METIS instead. For such a config on a Slurm profile, the run script starts
-  Palace's dry run with the launcher.
+  changed for a config that asks for ParMETIS. It ends the run before the solve, with
+  exit code 78, when Palace was built without ParMETIS (possible from Palace 0.20) and
+  would use METIS instead, or when the output of Palace's dry run does not show
+  whether it was. On a Slurm profile the run script starts that dry run with the
+  launcher.
+  ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
+- The returned receipt of such a run has a new field, `column_ordering`: `requested`
+  is `"ParMETIS"`, and `used` is `"ParMETIS"`, `"METIS"` or `"unknown"`, read from the
+  log of the solve. Every other receipt is as before.
   ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
 
 ## 5.2.0

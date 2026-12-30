@@ -153,9 +153,8 @@ class _HandoffPaths:
 
     @property
     def asks_for_parmetis(self) -> bool:
-        """Whether the config names the ParMETIS column ordering, which not every Palace is built with."""
-        solver = read_json(self.run_dir / CONFIG).get("Solver", {})
-        return solver.get("Linear", {}).get("ColumnOrdering") == "ParMETIS"
+        """Whether the config names the ParMETIS column ordering, by the rule of the run folder's own recorder."""
+        return returned_receipt.asks_for_parmetis(read_json(self.run_dir / CONFIG))
 
     def relative(self, path: Path) -> str:
         """``path`` as a POSIX path relative to the run folder."""

@@ -194,7 +194,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 | `cause` | 發生了什麼 | `exit_code` |
 |---|---|---|
 | `node_check` | 有節點沒有通過[求解前的檢查](../../guides/run-elsewhere.qmd#node-check) | 3 |
-| `config_compatibility` | Palace 拒絕了設定、沒有設定指定的 ParMETIS 排序、啟動器無法執行這項檢查，或它不是這次計算指定的 Palace | 78；不是指定的 Palace 時是 4 |
+| `config_compatibility` | Palace 拒絕了設定、沒有顯示它有設定指定的 ParMETIS 排序、啟動器無法執行這項檢查，或它不是這次計算指定的 Palace | 78；不是指定的 Palace 時是 4 |
 | `out_of_memory` | Slurm 回報作業用完了記憶體 | Palace 的代碼 |
 | `time_limit` | Palace 求解時，Slurm 作業到達時限 | Palace 的代碼 |
 | `cancelled` | 在時限之前，計算就被 `scancel` 或叢集要求結束 | Palace 的代碼 |

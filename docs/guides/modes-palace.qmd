@@ -240,7 +240,7 @@ one, and its loss tangent is 3.6 times higher.
   again: each call sets all of its settings.
 - **A limit on the size.** With `amr_max_dofs=...` added to the `set_numerical`
   call of the script, Palace refines no further after a pass that had more degrees of
-  freedom (DOFs) than that. The first mesh, and the pass after one below the maximum,
+  freedom (DOFs) than that. The first mesh, and the pass after one at or below the maximum,
   still have to fit, so take the number from how much a pass grows
   ([Limit how large a run gets](convergence-and-reports.qmd#size-limit)).
 - **The outer boundary.** The faces of the vacuum region get no boundary

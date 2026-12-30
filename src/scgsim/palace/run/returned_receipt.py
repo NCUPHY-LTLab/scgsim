@@ -38,7 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, get_args
+from typing import Any, Literal, NamedTuple, TypedDict, get_args
 
 from scgsim.contracts.palace_convergence import (
     ConvergenceDecision,
@@ -86,9 +86,12 @@ from scgsim.contracts.palace_run_folder import (
     collects_adapted_meshes,
     confined_path,
     iteration_number,
+    last_written_pass,
+    log_of_the_run,
     node_check_outputs,
     output_table,
     palace_finished,
+    palace_output,
     palace_problem,
     read_json,
     record_for_path,
@@ -240,6 +243,47 @@ def _resource_record_problem(root: Path) -> str | None:
     return None
 
 
+# ---- The ParMETIS column ordering ---------------------------------------------------------------------
+
+_PARMETIS_REPLACED = "ParMETIS column ordering requested but Palace was not built with"
+"""What a Palace built without ParMETIS (possible from 0.20) prints as it reads the config, and goes on with METIS."""
+
+
+class ColumnOrdering(TypedDict):
+    """The receipt's ``column_ordering``: what the config asks for and what the log of the solve says was used."""
+
+    requested: Literal["ParMETIS"]
+    used: Literal["ParMETIS", "METIS", "unknown"]
+
+
+class _Receipt(ReturnedReceipt, total=False):
+    """The receipt with the field that only a run whose config asks for ParMETIS has."""
+
+    column_ordering: ColumnOrdering
+
+
+def asks_for_parmetis(config: dict[str, Any]) -> bool:
+    """Whether ``config`` names the ParMETIS column ordering, which not every Palace is built with."""
+    linear = config.get("Solver", {}).get("Linear", {})
+    return linear.get("ColumnOrdering") == "ParMETIS"
+
+
+def _column_ordering(request: _ReturnRequest) -> ColumnOrdering:
+    """Which ordering the solve used, from Palace's own output in the log of this run.
+
+    Palace prints the warning before its first pass.  So a log without it says ParMETIS only when it has a line that
+    Palace prints after a pass: the closing line, or, of a solve that was stopped, that of a pass it had written.
+    """
+    log = request.log if request.solver_invoked else None
+    used: Literal["ParMETIS", "METIS", "unknown"] = "unknown"
+    if log is not None:
+        if _PARMETIS_REPLACED in palace_output(log_of_the_run(log)):
+            used = "METIS"
+        elif request.palace_finished or last_written_pass(log) is not None:
+            used = "ParMETIS"
+    return {"requested": "ParMETIS", "used": used}
+
+
 # ---- The returned-run receipt -------------------------------------------------------------------------
 
 
@@ -332,6 +376,11 @@ def _record_return(request: _ReturnRequest) -> int:
     for path in (RESOURCE_RECORD, RUN_METADATA):
         _record_status(request, handoff, receipt, path)
     write_json_atomic(confined_path(request.root, request.receipt_path), receipt)
+    if receipt.get("column_ordering", {}).get("used") == "METIS":
+        print(
+            "Palace solved with the METIS column ordering, not with ParMETIS as the config asks, because it was built "
+            f"without ParMETIS: {request.receipt_path} records it. The ordering does not change the result."
+        )
     if receipt["status"] == "completed" or request.diagnostic_after_the_fact:
         return 0
     return request.exit_code if request.exit_code != 0 else 3
@@ -464,7 +513,7 @@ def _diagnostic_handoff_id(
     )
 
 
-def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
+def _receipt(request: _ReturnRequest, handoff: _Handoff) -> _Receipt:
     """Observe the run's outputs and inputs, judge its status, and assemble its receipt."""
     root = request.root
     compatibility_schema = _compatibility_schema(handoff.metadata)
@@ -491,7 +540,7 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
             root, compatibility_schema, runtime_compatibility
         ),
     )
-    receipt: ReturnedReceipt = {
+    receipt: _Receipt = {
         "schema": RETURNED_RECEIPT_SCHEMA,
         "schema_version": RETURNED_RECEIPT_SCHEMA_VERSION,
         "handoff_id": handoff.handoff_id,
@@ -523,6 +572,8 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> ReturnedReceipt:
         receipt["route_a_thin_film"] = handoff.metadata["route_a_thin_film"]
     if "node_check" in handoff.metadata:
         receipt["node_check"] = _node_check_summary(root, handoff.metadata)
+    if asks_for_parmetis(config):
+        receipt["column_ordering"] = _column_ordering(request)
     return receipt
 
 
@@ -1179,8 +1230,8 @@ _SUPPORTED_PALACE_TAGS = frozenset(
 """The ``Palace version`` lines of the supported upstream release; recognising one attests no build."""
 CONFIG_REFUSED_EXIT_CODE = 78
 """The exit code of ``verify-config``, and of the run script, when Palace does not accept the config as it is."""
-_PARMETIS_REPLACED = "ParMETIS column ordering requested but Palace was not built with"
-"""What a Palace built without ParMETIS (possible from 0.20) prints as it reads the config, and goes on with METIS."""
+_CONFIG_ACCEPTED = "Dry-run: No errors detected in configuration file"
+"""What Palace prints at the end of a dry run that found no error, after any warning about the config."""
 OTHER_PALACE_EXIT_CODE = 4
 """The exit code of ``verify-config``, and of the run script, when the Palace found is not the one the handoff pins."""
 
@@ -1469,32 +1520,43 @@ def _dry_run(probe: _ProbeRequest, root: Path) -> _DryRun:
     before = record_for_path(root, probe.config_path)
     output = _run_probe(probe.dry_run_command())
     after = record_for_path(root, probe.config_path)
-    replaces_parmetis = _PARMETIS_REPLACED in output.text
-    verified = (
-        output.exit_code == 0
-        and after["present"] is True
-        and after == before
-        and not replaces_parmetis
-    )
+    accepted = output.exit_code == 0 and after["present"] is True and after == before
+    problem = None
     if probe.launcher and output.exit_code != 0:
         problem = _launch_problem(probe, output)
-    elif replaces_parmetis:
-        problem = (
+    elif accepted and asks_for_parmetis(read_json(root / probe.config_path)):
+        problem = _parmetis_problem(output.text)
+    return _DryRun(output.exit_code, after, accepted and problem is None, problem)
+
+
+def _parmetis_problem(output: str) -> str | None:
+    """Why the ``output`` of a dry run that exited 0 does not show that Palace has ParMETIS, None when it does.
+
+    Palace says only that it lacks ParMETIS.  Its silence counts when its last line shows that the output arrived.
+    """
+    if _PARMETIS_REPLACED in output:
+        return (
             "This Palace was built without ParMETIS and would use METIS instead, so nothing was solved: "
             "leave column_ordering out or give another one, or use a Palace built with ParMETIS."
         )
-    else:
-        problem = None
-    return _DryRun(output.exit_code, after, verified, problem)
+    if _CONFIG_ACCEPTED not in output:
+        return (
+            "The output of Palace's dry run did not reach the run script, which cannot tell whether this Palace has "
+            f"ParMETIS, so nothing was solved: the line {_CONFIG_ACCEPTED!r} is missing. Let the launcher leave the "
+            "output of Palace where it is, or leave column_ordering out or give another one."
+        )
+    return None
 
 
 def _launch_problem(probe: _ProbeRequest, output: _ProbeOutput) -> str:
     """Why a dry run behind the launcher failed: only its output tells a broken launcher from a refused config."""
-    ended = (
-        "could not be started"
-        if output.exit_code is None
-        else f"ended with exit code {output.exit_code}"
-    )
+    if output.exit_code is None:
+        ended = "could not be started"
+    elif output.exit_code < 0:
+        # ``timeout`` ends itself too when it has to kill the launcher.
+        ended = f"was ended by signal {-output.exit_code}"
+    else:
+        ended = f"ended with exit code {output.exit_code}"
     return (
         f"Palace's dry run {ended}, so nothing was solved. It was started with the launcher, as the solve would be: "
         f"{shlex.join(probe.dry_run_command())}\nIt printed:\n{output.text.strip() or '(nothing)'}"

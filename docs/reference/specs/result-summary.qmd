@@ -239,7 +239,7 @@ run that had ended. The error names both causes.
 | `cause` | What happened | `exit_code` |
 |---|---|---|
 | `node_check` | A node failed the [check before the solve](../../guides/run-elsewhere.qmd#node-check) | 3 |
-| `config_compatibility` | Palace refused the configuration or lacks the ParMETIS ordering it asks for, the launcher failed to run that check, or it was not the Palace the run was prepared for | 78, or 4 for another Palace |
+| `config_compatibility` | Palace refused the configuration or did not show that it has the ParMETIS ordering it asks for, the launcher failed to run that check, or it was not the Palace the run was prepared for | 78, or 4 for another Palace |
 | `out_of_memory` | Slurm reported that the job ran out of memory | Palace's |
 | `time_limit` | The Slurm job reached its time limit while Palace was solving | Palace's |
 | `cancelled` | The run was told to end before that, by `scancel` or by the cluster | Palace's |

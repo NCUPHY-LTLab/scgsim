@@ -32,8 +32,8 @@ tells when it ends.  Like an MPI rank, the rank ends by itself shortly after its
 no signal on, as Palace's own ``palace`` wrapper does with ``prterun`` (issue 248, the stop check with real
 Palace): a signal to the solver's first process then reaches the wrapper only.  A schedule (JSON beside the
 script) sets the pass tables, the pauses, a failure after a pass, and whether it ignores SIGTERM.  A test can add
-``version``, what it prints as its version, ``without_parmetis``, for the warning of Palace 0.20 built so in a dry
-run of a config that asks for ParMETIS, ``finishes_anyway``, to go on after SIGTERM until its solves are done, ``cut_short``, the files of the results folder that SIGTERM leaves half written,
+``version``, what it prints as its version, ``without_parmetis``, for the warning that Palace 0.20
+built so prints when the config asks for ParMETIS, in a dry run and in a solve, ``finishes_anyway``, to go on after SIGTERM until its solves are done, ``cut_short``, the files of the results folder that SIGTERM leaves half written,
 ``next_tables``, the folder of the solve whose tables SIGTERM finds written at the top level without their
 ``palace.json``, ``last_words``, what it prints then, and ``told_to_end_exit``, what it exits with then, as a launcher
 of the user's own may exit with 0.  A pass with ``archive_s`` stays at the top level that long after it was solved.
@@ -103,11 +103,12 @@ def main(arguments):
         print("Palace version: " + SCHEDULE.get("version", "0.18.1"))
         print("Schema version: 1-7-0")
         return 0
-    if arguments[:1] == ["--dry-run"] and SCHEDULE.get("without_parmetis"):
-        linear = json.loads(Path(arguments[1]).read_text())["Solver"]["Linear"]
-        if linear.get("ColumnOrdering") == "ParMETIS":
-            print("\n--> Warning!\nParMETIS column ordering requested but Palace was not built with "
-                  "ParMETIS support, using METIS instead!\n")
+    linear = json.loads(Path(arguments[-1]).read_text()).get("Solver", {}).get("Linear", {})
+    if SCHEDULE.get("without_parmetis") and linear.get("ColumnOrdering") == "ParMETIS":
+        print("\n--> Warning!\nParMETIS column ordering requested but Palace was not built with "
+              "ParMETIS support, using METIS instead!\n", flush=True)
+    if arguments[:1] == ["--dry-run"]:
+        print(f'Dry-run: No errors detected in configuration file "{arguments[-1]}"\n')
     if arguments[:1] == ["--dry-run"]:
         return 0
     rank = subprocess.Popen([sys.executable, "-I", "-c", RANK], process_group=0)

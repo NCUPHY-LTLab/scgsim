@@ -58,7 +58,9 @@ Palace 報告讀取與外觀介面及已解析執行相同的獨立 `mesh_summar
 
 使用 [`expected_palace`](../../reference/specs/execution-profiles.qmd#expected-palace) 時，交接 metadata 與執行身分記有兩個 SHA-256 值（`PalacePin`），腳本先以 `find-executable` 找到的路徑取代執行檔的名稱，讓比對的檔案就是之後每一行啟動的檔案，再把它們交給 `verify-config`：它先計算執行檔的雜湊，才為任何目的執行它；接著計算包裝器說出的 binary；兩者都相符才進行 dry run。不符時以 4 結束（`OTHER_PALACE_EXIT_CODE`），憑證與前置檢查失敗時相同。相容性紀錄多出 `expected_palace`（`PalacePinCheck`）：預期與觀察的值、`matched` 與 `problem`。沒有指定 Palace 的交接不寫出這些欄位，所以它的紀錄與以前相同。
 
-設定要求 ParMETIS 矩陣排序時，dry run 還要說明 Palace 有沒有它：建置時沒有包含它的 Palace 只在 rank 0 印出一行警告，並以 0 結束。`verify-config` 找到這段文字時就拒絕這份設定。在 Slurm 設定檔上，腳本把啟動器交給它，每個字一個 `--dry-run-launcher`；它執行 `<launcher> <executable> --dry-run config.json`，取代直接執行的 dry run。相容性紀錄裡的版本與雜湊仍取自執行腳本的地方，所以可能屬於另一份 Palace，而不是啟動器之後的那一份。
+設定要求 ParMETIS 矩陣排序時，dry run 還要顯示 Palace 有它。建置時沒有包含它的 Palace 只在 rank 0 印出一行警告，並以 0 結束；有它的 Palace 什麼都不說。所以輸出裡有這行警告時，`verify-config` 拒絕這份設定；輸出裡沒有 `Dry-run: No errors detected in configuration file` 這一行時也拒絕，因為那表示輸出沒有傳到。在 Slurm 設定檔上，腳本把啟動器交給它，每個字一個 `--dry-run-launcher`；它在 `timeout --kill-after=10 120` 之後執行 `<launcher> <executable> --dry-run config.json`，取代直接執行的 dry run。相容性紀錄裡的版本與雜湊仍取自執行腳本的地方，所以可能屬於另一份 Palace，而不是啟動器之後的那一份。
+
+求解之後，記錄器在日誌中屬於這次執行的部分尋找同一行警告，並把 `column_ordering` 寫進憑證（記錄器中的 `ColumnOrdering`）。有警告就是 `METIS`。沒有警告，而且有 Palace 在回合之後印出的一行，就是 `ParMETIS`：結束時的那一行，或收斂時停止的執行的 `Adaptive mesh refinement (AMR) iteration <k>:`。其他情況是 `unknown`。這個欄位不改變狀態；設定沒有要求 ParMETIS 時，憑證沒有它。它是新增的欄位，沒有讀取程式需要它，所以憑證的版本不變。
 
 若此前置檢查失敗，回傳憑證記錄 `execution_stage="config_compatibility"`、`solver_invoked=false`、分開的前置檢查與管線結束碼，以及 `solver_exit_code=null`。只有實際呼叫求解器命令之後，憑證才使用 `execution_stage="solver"`。
 

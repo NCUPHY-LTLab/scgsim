@@ -93,7 +93,17 @@ config_path = sim.write_config()
 
 `set_numerical` 會拒絕其他名稱：Palace 會不加說明地改用別的排序，或是一般建置的 Palace 無法使用它（`"Scotch"`、`"PTScotch"`）。與 `preconditioner="AMS"` 或 `"BoomerAMG"` 一起給也會被拒絕，因為它們沒有排序。Electrostatic 的預設求解器是 BoomerAMG，所以要同時指定直接求解器，例如 `solver_type="SuperLU"`；沒有指定時，`write_config()` 會拒絕這個排序。
 
-Palace 0.18.1 一定包含 ParMETIS。之後的版本可以在建置時不包含它，這時選 `"ParMETIS"`，Palace 會改用 METIS。結果不會因此改變，但非常大的計算可能因此失敗。所以執行腳本會在求解之前先問 Palace；遇到這樣的 Palace，就停在那裡，並說明原因。在 Slurm 設定檔上，這次 [dry run](execution-profiles.qmd#dry-run) 透過啟動器執行，所以問的是啟動器為求解所啟動的那份 Palace。
+Palace 0.18.1 一定包含 ParMETIS。之後的版本可以在建置時不包含它，這時選 `"ParMETIS"`，Palace 會改用 METIS。結果不會因此改變，但非常大的計算可能因此失敗。所以 SCGSim 檢查兩次：
+
+- **求解之前，** 執行腳本先問 Palace。只有 Palace 的回答顯示它有 ParMETIS，才會求解；否則就停下並說明原因，沒有收到回答時也一樣。在 Slurm 設定檔上，這次 [dry run](execution-profiles.qmd#dry-run) 透過啟動器執行，所以問的是啟動器為求解所啟動的那份 Palace。
+- **求解之後，** 收據會依求解的記錄檔，寫出 Palace 實際用了哪一種排序。這是 `metadata/palace_returned_run_receipt.json` 的 `column_ordering` 欄位，只有要求 ParMETIS 的計算才有：
+
+| 欄位 | 值 |
+|---|---|
+| `requested` | `"ParMETIS"` |
+| `used` | Palace 在記錄檔中說改用 METIS 時，是 `"METIS"`；沒有這樣說，而且記錄檔顯示它解完了某個回合時，是 `"ParMETIS"`；其他情況是 `"unknown"`，沒有開始求解時也是 |
+
+計算不會因為用了 METIS 而算失敗，因為結果是正確的。
 
 ## Eigenmode 的收斂 {#eigenmode-convergence}
 
