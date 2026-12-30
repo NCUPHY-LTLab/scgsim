@@ -37,11 +37,13 @@ QUOTED_MESSAGE = f'looked for "{MESSAGE}" and did not find it'
 REPORTED_MESSAGE = (
     f"nothing found\n--> Warning! (expected heading, no match)\n{MESSAGE}"
 )
+QUOTED_WARNING = f"nothing found\nexpected: --> Warning!\nexpected: {MESSAGE}"
 NOT_THE_WARNING = [
     pytest.param("ParMETIS", None, id="no warning"),
     pytest.param("ParMETIS", CUT_MESSAGE, id="cut"),
     pytest.param("ParMETIS", QUOTED_MESSAGE, id="quoted"),
     pytest.param("ParMETIS", REPORTED_MESSAGE, id="below another heading"),
+    pytest.param("ParMETIS", QUOTED_WARNING, id="both lines quoted"),
     pytest.param("METIS", MESSAGE, id="METIS asked for"),
 ]
 """The ordering the config asks for and what Palace warns of, where Palace does not replace ParMETIS as far as it says."""
@@ -147,13 +149,15 @@ def test_the_receipt_says_that_the_solve_used_metis(launched, tmp_path, declare)
 @pytest.mark.parametrize(
     "through",
     [
-        "sed 's/^/0: /'",
+        "sed 's/^/ 0: /'",
+        "sed 's/^/[1,0]<stdout>:/'",
+        "sed 's/^/0: [1,0]<stdout>:/'",
         "sed 's/^/0: /' | sed -n '1,/using METIS instead/p'",
     ],
-    ids=["whole log", "the log ends with the warning"],
+    ids=["srun", "mpirun", "mpirun below srun", "the log ends with the warning"],
 )
 def test_the_warning_is_found_behind_the_label_of_a_launcher(launched, through):
-    """``srun --label`` numbers every line; the warning is found by itself, also when Palace printed nothing after it."""
+    """``srun --label`` and ``mpirun --tag-output`` put one before each line; what Palace prints later is not needed."""
     job = launched(through=through)
     run_script(job)
     receipt = read_json(job.root / RETURNED_RECEIPT)

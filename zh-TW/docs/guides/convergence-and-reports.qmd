@@ -200,7 +200,7 @@ Eigenmode 與 Driven，以及使用其他求解器或[矩陣排序](../reference
 
 **結果。** 計算的狀態是 `completed`，結果取最後一個回合。上限與收斂無關：有宣告收斂時，除非你的條件已經成立，否則判定是 `not_converged`；沒有宣告時，判定是 `not_declared`。
 
-在[結果摘要](../reference/specs/result-summary.qmd#stop-reasons)中，如果還有回合沒算，`stop_reason` 是 `ended_before_pass_limit`；如果超過上限的回合剛好也是 `amr_max_passes` 允許的最後一個回合，則是 `pass_limit_reached`。Palace 自己的誤差容許值（`amr_tolerance`）也可能讓計算在回合數上限之前結束。請比較最後一個回合的 DOFs 與你的上限：如果超過，那麼不論誤差多大，Palace 都不會再細化。
+在[結果摘要](../reference/specs/result-summary.qmd#stop-reasons)中，如果還有回合沒算，`stop_reason` 是 `ended_before_pass_limit`；如果超過上限的回合剛好也是 `amr_max_passes` 允許的最後一個回合，則是 `pass_limit_reached`。Palace 自己的誤差容許值（`amr_tolerance`）也可能讓計算在回合數上限之前結束。如果你的上限不是 0（0 代表沒有上限），請比較最後一個回合的 DOFs 與這個上限：超過的話，不論誤差多大，Palace 都不會再細化。
 
 []{#large-matrix}**非常大的計算。** 即使記憶體足夠，計算也可能失敗。Palace 求解 Eigenmode 與 Driven 時通常使用直接求解器 SuperLU，它要計算矩陣元素的個數，能數到多少由建置 Palace 的人決定：Palace 預設的建置使用 32 位元整數，建置時設 `PALACE_WITH_64BIT_INT=ON` 才會改用 64 位元。使用 32 位元整數、SuperLU 自己的排序與二階元素時，[估計](https://github.com/NCUPHY-LTLab/scgsim/issues/390)大約到 1.44 億個 DOFs 就會到頂。遇到這類計算時，請在原本的 `set_numerical` 呼叫中加上其中一項；另外再呼叫一次，會讓部分設定回到預設值：
 

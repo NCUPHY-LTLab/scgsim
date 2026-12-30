@@ -283,8 +283,9 @@ In the [result summary](../reference/specs/result-summary.qmd#stop-reasons) the
 `stop_reason` is `ended_before_pass_limit` when there were passes left. If the pass
 above the maximum was also the last one that `amr_max_passes` allows, it is
 `pass_limit_reached`. Palace's own error tolerance (`amr_tolerance`) can end a run
-before the pass limit too. Compare the DOFs of the last pass with your maximum: if
-there are more, Palace would not have refined further whatever the error was.
+before the pass limit too. If your maximum is not 0, which sets no limit, compare the
+DOFs of the last pass with it: if there are more, Palace would not have refined further
+whatever the error was.
 
 []{#large-matrix}**Very large runs.** A run can fail even when there is memory left.
 SuperLU, the direct solver that Palace normally uses for Eigenmode and Driven, counts

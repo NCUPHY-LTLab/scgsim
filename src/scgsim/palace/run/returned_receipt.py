@@ -243,13 +243,14 @@ def _resource_record_problem(root: Path) -> str | None:
 # ---- The ParMETIS column ordering ---------------------------------------------------------------------
 
 _PARMETIS_REPLACED = re.compile(
-    r"^(.*?)(?:\x1b\[[\d;]*m)?--> Warning!(?:\x1b\[[\d;]*m)?\n"
+    r"^((?:[ \d,:\[\]]|<stdout>)*)(?:\x1b\[[\d;]*m)?--> Warning!(?:\x1b\[[\d;]*m)?\n"
     r"\1ParMETIS column ordering requested but Palace was not built with ParMETIS support, using METIS instead!$",
     re.MULTILINE,
 )
 """The warning a Palace built without ParMETIS (possible from 0.20) prints as it reads a config that asks for it.
 
-It is two whole lines, Palace's heading, in colour, and the message; a launcher may put the same label before both.
+It is two whole lines, Palace's heading, in colour, and the message.  A launcher may put the same label before both: the
+rank's number, as ``srun --label`` does, and the stream's name, as ``mpirun --tag-output`` does, never another word.
 Palace then goes on with METIS.  SCGSim repeats this warning and concludes nothing when it is missing or not whole.
 """
 
