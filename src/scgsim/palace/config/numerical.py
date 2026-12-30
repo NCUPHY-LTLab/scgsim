@@ -33,6 +33,18 @@ _WHERE_SAVED_FIELDS = "the calls to set_electrostatic and set_numerical"
 _KSP_TYPES = {"Default", "CG", "MINRES", "GMRES", "FGMRES", "BiCGSTAB"}
 _SOLVER_TYPES = {"Default", "SuperLU", "STRUMPACK", "MUMPS"}
 _PRECONDITIONERS = {"Default", "AMS", "BoomerAMG"}
+# The orderings each direct solver uses as named, in Palace 0.18.1 (``linalg/superlu.cpp``, ``strumpack.cpp``,
+# ``mumps.cpp``).  Palace replaces any other one without a word: SuperLU with its own default, for example.  Scotch and
+# PTScotch are left out: Palace's build makes no solver with them, and STRUMPACK then aborts.  ``Default`` is the first
+# of the three the build has, so it takes what all three take.
+_COLUMN_ORDERINGS = {
+    "Default": ("AMD", "METIS", "ParMETIS"),
+    "SuperLU": ("AMD", "METIS", "ParMETIS"),
+    "STRUMPACK": ("AMD", "METIS", "ParMETIS", "RCM"),
+    "MUMPS": ("AMD", "METIS", "PORD", "ParMETIS"),
+}
+# Palace holds ``MaxSize`` in a 32-bit integer, where a larger number would turn negative and mean no limit.
+_LARGEST_MAX_SIZE = 2**31 - 1
 # The problems whose AMR tolerance and update fraction have no SCGSim default: enabling AMR needs both stated.
 _STATED_AMR_PROBLEMS = (EIGENMODE.name, DRIVEN.name)
 # The controls whose default is the problem's (``ProblemDefaults``), each a field of both records.
@@ -44,6 +56,7 @@ _KEPT_WHEN_OMITTED = (
     "amr_max_passes",
     "amr_nonconformal",
     "amr_nc_levels",
+    "amr_max_unknowns",
     "amr_tolerance",
     "amr_update_fraction",
 )
@@ -107,7 +120,10 @@ class NumericalControls:
     ``amr_max_passes`` is Palace ``Model.Refinement.MaxIts`` (0 disables AMR; None: not chosen yet, which
     ``write_config()`` refuses).  ``amr_nonconformal`` is ``Model.Refinement.Nonconformal``, always written so
     a config does not inherit Palace's ``true`` default.  ``amr_nc_levels`` sets ``MaxNCLevels``; 0 means no
-    limit.  ``ksp_type`` None keeps SCGSim's problem-specific Krylov default; ``"Default"`` selects Palace's.
+    limit.  ``amr_max_unknowns`` is ``Model.Refinement.MaxSize``: Palace refines no further once a pass it solved
+    had more unknowns; 0 means no limit.  ``column_ordering`` is ``Solver.Linear.ColumnOrdering``, how the direct
+    solver orders the matrix; None leaves it to the solver.  ``ksp_type`` None keeps SCGSim's problem-specific
+    Krylov default; ``"Default"`` selects Palace's.
     Every other None leaves its Palace key out.  With the MUMPS direct solver ``max_iterations`` is held as 1.
     ``order``, ``amr_max_passes``, ``amr_nonconformal`` and ``amr_tolerance`` default to ``PROBLEM_DEFAULT``:
     the simulation fills them with its ``ProblemDefaults``.
@@ -120,9 +136,11 @@ class NumericalControls:
     preconditioner: str = "Default"
     device: str = "CPU"
     ksp_type: str | None = None
+    column_ordering: str | None = None
     amr_max_passes: int | None | ProblemDefault = PROBLEM_DEFAULT
     amr_nonconformal: bool | ProblemDefault = PROBLEM_DEFAULT
     amr_nc_levels: int | None = None
+    amr_max_unknowns: int | None = None
     amr_tolerance: float | None | ProblemDefault = PROBLEM_DEFAULT
     amr_update_fraction: float | None = None
     save_adapt_iterations: bool | None = None
@@ -158,7 +176,7 @@ class NumericalControls:
         )
 
     def with_given(self, **given: Any) -> NumericalControls:
-        """The controls one ``set_numerical`` call gives, an omitted Krylov, AMR or NC-level control keeping its value here.
+        """The controls one ``set_numerical`` call gives, an omitted Krylov or AMR control keeping its value here.
 
         ``given`` holds every keyword of the call.  A None for a control of ``_KEPT_WHEN_OMITTED`` means it was
         omitted, so its value in these controls is kept; every other control is taken as given, and None leaves
@@ -182,16 +200,25 @@ class NumericalControls:
         *,
         convergence_declared: bool = False,
     ) -> None:
-        """Refuse controls ``problem``'s config cannot be written from: AMR settings still left open.
+        """Refuse controls ``problem``'s config cannot be written from: AMR settings left open, an ordering without a use.
 
         With ``convergence_declared`` the declared criteria, not ``amr_tolerance``, end the run, so Eigenmode
         AMR then needs only its update fraction.
 
         Raises:
             ValueError: ``amr_max_passes`` was never chosen, or Eigenmode or Driven AMR is enabled without its
-                tolerance (unless convergence is declared) and update fraction.
+                tolerance (unless convergence is declared) and update fraction, or ``column_ordering`` is set for
+                Electrostatic's default solver, which is not a direct one.
         """
         _refuse_problem_defaults(self)
+        if self.column_ordering is not None and _uses_boomeramg(self, problem):
+            raise ValueError(
+                Declared("column_ordering", _WHERE_NUMERICAL).refusal(
+                    f"is {self.column_ordering!r}, and the default solver of {problem} is BoomerAMG, which has no "
+                    "column ordering: call set_numerical() without column_ordering, or name a direct solver, such "
+                    "as solver_type='SuperLU'"
+                )
+            )
         if self.amr_max_passes is None:
             raise ValueError(
                 Declared(f"{problem}", _WHERE_NUMERICAL).refusal(
@@ -257,6 +284,10 @@ class NumericalControls:
             payload["ksp_type"] = self.ksp_type
         if self.amr_nc_levels is not None:
             payload["amr_nc_levels"] = self.amr_nc_levels
+        if self.amr_max_unknowns is not None:
+            payload["amr_max_unknowns"] = self.amr_max_unknowns
+        if self.column_ordering is not None:
+            payload["column_ordering"] = self.column_ordering
         if self.save_adapt_mesh is not None:
             payload["save_adapt_mesh"] = self.save_adapt_mesh
         return payload
@@ -286,7 +317,7 @@ def _positive_finite(value: Any) -> bool:
 
 
 def _check_solver_controls(controls: NumericalControls) -> None:
-    """Refuse an invalid FEM order, linear tolerance, iteration limit, solver, preconditioner or device."""
+    """Refuse an invalid FEM order, linear tolerance, iteration limit, solver, preconditioner, device or ordering."""
     order = controls.order
     if order is not PROBLEM_DEFAULT and (
         not isinstance(order, int) or isinstance(order, bool) or not 1 <= order <= 4
@@ -334,6 +365,31 @@ def _check_solver_controls(controls: NumericalControls) -> None:
                 )
             )
         )
+    _check_column_ordering(controls)
+
+
+def _check_column_ordering(controls: NumericalControls) -> None:
+    """Refuse an ordering the solver would not use: Palace does not say so, and solves with another one."""
+    ordering, solver = controls.column_ordering, controls.solver_type
+    if ordering is None:
+        return
+    if controls.preconditioner != "Default":
+        raise ValueError(
+            Declared("column_ordering", _WHERE_NUMERICAL).refusal(
+                f"is for a direct solver, and preconditioner={controls.preconditioner!r} is not one: call "
+                "set_numerical() without column_ordering, or without preconditioner"
+            )
+        )
+    if ordering not in _COLUMN_ORDERINGS[solver]:
+        raise ValueError(
+            Declared(
+                f"unsupported column_ordering for solver_type={solver!r}",
+                _WHERE_NUMERICAL,
+            ).refusal(
+                f"call set_numerical(column_ordering=...) with one of {list(_COLUMN_ORDERINGS[solver])}, or "
+                f"without it for the solver's own; {found_text(ordering)}"
+            )
+        )
 
 
 def _check_choice(
@@ -351,7 +407,7 @@ def _check_choice(
 
 
 def _check_amr_controls(controls: NumericalControls) -> None:
-    """Refuse an invalid AMR pass limit, conformity, tolerance, NC level, update fraction or output switch."""
+    """Refuse an invalid AMR pass or size limit, conformity, tolerance, NC level, update fraction or output switch."""
     max_passes = controls.amr_max_passes
     if max_passes is not None and max_passes is not PROBLEM_DEFAULT:
         if not isinstance(max_passes, int) or isinstance(max_passes, bool):
@@ -386,7 +442,16 @@ def _check_amr_controls(controls: NumericalControls) -> None:
                 _WHERE_NUMERICAL,
             ).refusal(found_text(controls.amr_tolerance))
         )
-    _check_nc_levels(controls.amr_nc_levels)
+    _check_amr_limit("amr_nc_levels", controls.amr_nc_levels)
+    _check_amr_limit("amr_max_unknowns", controls.amr_max_unknowns)
+    if (controls.amr_max_unknowns or 0) > _LARGEST_MAX_SIZE:
+        raise ValueError(
+            Declared(
+                f"amr_max_unknowns must be at most {_LARGEST_MAX_SIZE}, the largest number Palace reads: call "
+                "set_numerical(amr_max_unknowns=...)",
+                _WHERE_NUMERICAL,
+            ).refusal(found_text(controls.amr_max_unknowns))
+        )
     _check_update_fraction(controls.amr_update_fraction)
     for name in (
         "save_adapt_iterations",
@@ -404,20 +469,21 @@ def _check_amr_controls(controls: NumericalControls) -> None:
             )
 
 
-def _check_nc_levels(value: int | None) -> None:
+def _check_amr_limit(name: str, value: int | None) -> None:
+    """Refuse a limit that is no whole number of at least 0."""
     if value is None:
         return
     if not isinstance(value, int) or isinstance(value, bool):
         raise TypeError(
             Declared(
-                "amr_nc_levels must be an integer or None: call set_numerical(amr_nc_levels=...)",
+                f"{name} must be an integer or None: call set_numerical({name}=...)",
                 _WHERE_NUMERICAL,
             ).refusal(found_text(value))
         )
     if value < 0:
         raise ValueError(
             Declared(
-                "amr_nc_levels must be >= 0; zero selects no native limit: call set_numerical(amr_nc_levels=...)",
+                f"{name} must be >= 0; zero selects no native limit: call set_numerical({name}=...)",
                 _WHERE_NUMERICAL,
             ).refusal(found_text(value))
         )
@@ -444,6 +510,15 @@ def _check_update_fraction(value: float | None) -> None:
         )
 
 
+def _uses_boomeramg(numerical: NumericalControls, problem: str | None) -> bool:
+    """Whether ``problem`` is Electrostatic with no solver named, which SCGSim solves with BoomerAMG."""
+    return (
+        problem == ELECTROSTATIC.name
+        and numerical.solver_type == "Default"
+        and numerical.preconditioner == "Default"
+    )
+
+
 def linear_solver(
     numerical: NumericalControls, *, problem: str | None = None
 ) -> dict[str, Any]:
@@ -453,11 +528,7 @@ def linear_solver(
     Explicit solver/preconditioner paths and other problems retain GMRES.
     Explicit ``ksp_type="Default"`` delegates Krylov selection to Palace.
     """
-    use_electrostatic_defaults = (
-        problem == ELECTROSTATIC.name
-        and numerical.solver_type == "Default"
-        and numerical.preconditioner == "Default"
-    )
+    use_electrostatic_defaults = _uses_boomeramg(numerical, problem)
     default_ksp = "CG" if use_electrostatic_defaults else "GMRES"
     linear: dict[str, Any] = {
         "Type": numerical.solver_type,
@@ -480,6 +551,8 @@ def linear_solver(
         linear["Type"] = "BoomerAMG"
     if numerical.estimator_mg is not None:
         linear["EstimatorMG"] = numerical.estimator_mg
+    if numerical.column_ordering is not None:
+        linear["ColumnOrdering"] = numerical.column_ordering
     return linear
 
 
@@ -488,8 +561,9 @@ def build_refinement(
 ) -> dict[str, Any]:
     """Translate AMR controls into Palace's ``Model.Refinement`` block.
 
-    With ``convergence_declared`` the block carries ``DECLARED_CONVERGENCE_TOL``, so only the pass limit ends
-    the run, and ``SaveAdaptIterations: true``, so every pass the declaration is checked on is kept.
+    With ``convergence_declared`` the block carries ``DECLARED_CONVERGENCE_TOL``, so only the pass limit
+    and ``amr_max_unknowns`` end the run, and ``SaveAdaptIterations: true``, so every pass the declaration is
+    checked on is kept.
 
     Raises:
         ValueError: ``amr_max_passes`` was never chosen (``NumericalControls.check_ready_for`` says so first).
@@ -510,6 +584,8 @@ def build_refinement(
     }
     if numerical.amr_nc_levels is not None:
         refinement["MaxNCLevels"] = numerical.amr_nc_levels
+    if numerical.amr_max_unknowns is not None:
+        refinement["MaxSize"] = numerical.amr_max_unknowns
     if convergence_declared:
         refinement["Tol"] = DECLARED_CONVERGENCE_TOL
         refinement["SaveAdaptIterations"] = True

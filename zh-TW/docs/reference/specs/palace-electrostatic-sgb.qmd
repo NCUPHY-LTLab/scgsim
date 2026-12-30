@@ -207,7 +207,7 @@ sim.set_convergence(
 
 ### 寫出什麼 {#what-is-written-and-how-it-relates-to-the-amr-controls}
 
-有宣告時，你的條件取代 Palace 自己的容差：`write_config()` 讓只有 `amr_max_passes` 能結束 Palace，並讓 Palace 把每個回合保存在 `results/palace/iteration<k>`。條件寫到 `metadata/palace_convergence_plan.json`，並與交接一起封存，所以計畫被改過的回傳計算會被拒絕。沒有宣告時，設定就是 AMR 控制本身給出的。這份記錄的內容見[內部實作](../../contribute/internals/report-records.qmd#convergence-plan-record)。
+有宣告時，你的條件取代 Palace 自己的容差：`write_config()` 讓只有 `amr_max_passes`，以及你有設定時的 [`amr_max_unknowns`](../../guides/convergence-and-reports.qmd#size-limit)，能結束 Palace，並讓 Palace 把每個回合保存在 `results/palace/iteration<k>`。條件寫到 `metadata/palace_convergence_plan.json`，並與交接一起封存，所以計畫被改過的回傳計算會被拒絕。沒有宣告時，設定就是 AMR 控制本身給出的。這份記錄的內容見[內部實作](../../contribute/internals/report-records.qmd#convergence-plan-record)。
 
 ### 收斂時停止 {#convergence-stop}
 

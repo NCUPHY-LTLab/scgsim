@@ -149,9 +149,11 @@ class ElectrostaticSim(PalaceSimulation):
         preconditioner: str = "Default",
         device: str = "CPU",
         ksp_type: str | None = None,
+        column_ordering: str | None = None,
         amr_max_passes: int = 0,
         amr_nonconformal: bool = False,
         amr_nc_levels: int | None = None,
+        amr_max_unknowns: int | None = None,
         amr_tolerance: float | None | ProblemDefault = PROBLEM_DEFAULT,
         amr_update_fraction: float | None = None,
         save_adapt_iterations: bool | None = None,
@@ -166,12 +168,15 @@ class ElectrostaticSim(PalaceSimulation):
         ``Model.Refinement.Nonconformal`` and defaults to ``False``. Set
         ``True`` only to opt into nonconformal AMR.
         ``amr_nc_levels`` sets native ``MaxNCLevels``; zero means no limit.
+        ``amr_max_unknowns`` sets native ``MaxSize``: no further refinement once a solved pass had more
+        unknowns; zero means no limit.  ``column_ordering`` sets how the direct solver orders the matrix, in
+        Palace's spelling (``"METIS"``, ``"ParMETIS"``, ``"AMD"``); omitted, the solver's own.
         Omitted Krylov and nonconformal-level controls retain current choices.
         Explicit ``ksp_type="Default"`` uses Palace's problem-specific default.
 
         How it differs from ``EigenmodeSim.set_numerical``: here an omitted ``amr_max_passes``,
-        ``amr_nonconformal``, ``amr_tolerance`` or ``amr_update_fraction`` takes its default (0, False, 0.01,
-        None); there each keeps its current value.  With ``set_convergence`` the declared criteria end the
+        ``amr_nonconformal``, ``amr_max_unknowns``, ``amr_tolerance`` or ``amr_update_fraction`` takes its default
+        (0, False, None, 0.01, None); there each keeps its current value.  With ``set_convergence`` the declared criteria end the
         run: leave ``amr_tolerance`` out, and its default is set aside.
 
         Raises:
@@ -188,11 +193,13 @@ class ElectrostaticSim(PalaceSimulation):
                 preconditioner=preconditioner,
                 device=device,
                 ksp_type=current.ksp_type if ksp_type is None else ksp_type,
+                column_ordering=column_ordering,
                 amr_max_passes=amr_max_passes,
                 amr_nonconformal=amr_nonconformal,
                 amr_nc_levels=current.amr_nc_levels
                 if amr_nc_levels is None
                 else amr_nc_levels,
+                amr_max_unknowns=amr_max_unknowns,
                 amr_tolerance=amr_tolerance,
                 amr_update_fraction=amr_update_fraction,
                 save_adapt_iterations=save_adapt_iterations,

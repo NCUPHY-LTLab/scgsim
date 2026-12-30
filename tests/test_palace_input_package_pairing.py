@@ -165,6 +165,7 @@ NUMERICAL: dict[str, object] = {
     "ksp_type": "FGMRES",
     "amr_max_passes": 5,
     "amr_nc_levels": 2,
+    "amr_max_unknowns": 1000,
     "amr_update_fraction": 0.5,
     "save_adapt_iterations": True,
     "save_adapt_mesh": True,
@@ -177,6 +178,7 @@ for _settings in SETTINGS.values():
     _settings |= {
         **{name: set_numerical(**{name: value}) for name, value in NUMERICAL.items()},
         "amr_nonconformal": change_conformity,
+        "column_ordering": set_numerical(solver_type="MUMPS", column_ordering="PORD"),
         "no convergence": drop_convergence,
         "convergence limit": set_convergence(scale=0.5),
         "converged passes": set_convergence(passes=1),

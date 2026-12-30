@@ -38,6 +38,9 @@ from scgsim.palace import EigenmodeSim, InputPackageError, Linear, Log, Points
 from scgsim.palace.config.config_keys import Form, config_form
 
 EVERY_CONTROL = {
+    "solver_type": "SuperLU",
+    "column_ordering": "ParMETIS",
+    "amr_max_unknowns": 65_000_000,
     "amr_max_passes": 2,
     "amr_nc_levels": 1,
     "amr_tolerance": 0.02,

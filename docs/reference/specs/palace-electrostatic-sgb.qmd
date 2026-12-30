@@ -326,7 +326,8 @@ mesh and discards the configuration and handoff, as `set_numerical` does.
 ### What is written {#what-is-written-and-how-it-relates-to-the-amr-controls}
 
 With a declaration, your criteria take the place of Palace's own tolerance:
-`write_config()` sets it so that only `amr_max_passes` ends Palace, and has
+`write_config()` sets it so that only `amr_max_passes` and, if you set it,
+[`amr_max_unknowns`](../../guides/convergence-and-reports.qmd#size-limit) end Palace, and has
 Palace keep every pass in `results/palace/iteration<k>`. The criteria are
 written to `metadata/palace_convergence_plan.json` and sealed with the
 handoff, so a returned run whose plan changed is refused. Without a

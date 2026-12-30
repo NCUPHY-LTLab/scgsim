@@ -227,6 +227,59 @@ raised the peak memory
 The layout of each view, card by card, is in the
 [report model](../reference/specs/report-model.qmd#declared-convergence).
 
+## Limit how large a run gets {#size-limit}
+
+Each refinement adds unknowns (degrees of freedom), and a run can reach a pass that
+the computer has no memory for, or that is too large for Palace's solver. It then
+fails. To end it before that, give a maximum:
+
+```python
+sim.set_numerical(order=2, amr_max_passes=6, amr_max_unknowns=2_000_000)
+```
+
+**When Palace compares.** After each pass, Palace compares the unknowns of the pass
+it has just solved with `amr_max_unknowns`. If there are more, it stops; if not, it
+refines and solves again, however large the next pass turns out. So do not give the
+largest size you can solve. Divide that size by how much a pass grows:
+
+$$
+\text{amr\_max\_unknowns} = \frac{\text{largest size you can solve}}{\text{growth from one pass to the next}}.
+$$
+
+**An example.** Say that this computer can solve 5 million unknowns. In
+[the table above](#benchmark-view), pass 4 has 2,285,940 unknowns and pass 3 has
+928,764, so the last growth was a factor 2.46, and 5 million / 2.46 is about
+2 million.
+
+- With `amr_max_unknowns=2_000_000`, pass 3 is below the maximum, so Palace refines
+  and solves pass 4. Pass 4 is above it, so Palace stops there.
+- With `amr_max_unknowns=5_000_000`, pass 4 is below the maximum too. Palace would go
+  on to pass 5, which at the same growth has about 5.6 million unknowns: too many.
+
+Take the growth from the *DOFs* that the report gives for each pass of a smaller run
+of the same layout. It depends on the layout and on `amr_update_fraction`, and is
+often larger in the first passes. If you are not sure, take the larger factor. The
+price is that a run may stop one pass early: the next pass may have grown less than
+you assumed, and would have fitted.
+
+**The result.** The run is `completed`, and its result is that of the last pass. It
+has not converged unless the criteria you declared held; the verdict says so. If
+you declared a convergence, `show_run_trustworthiness(show_details=True)` says that
+Palace ended by itself after that pass. In the
+[result summary](../reference/specs/result-summary.qmd#stop-reasons) the
+`stop_reason` is `ended_before_pass_limit`. Palace's own error tolerance
+(`amr_tolerance`) ends a run in the same way. If the last pass has more unknowns than
+your maximum, no further pass would have been solved whatever the error was.
+
+[]{#large-matrix}**Very large runs.** A run can fail even when there is memory left.
+SuperLU, the direct solver that Palace normally uses for Eigenmode and Driven, counts
+with 32-bit numbers in most builds. With its own ordering and second-order elements,
+that is [estimated](https://github.com/NCUPHY-LTLab/scgsim/issues/390) to end at
+about 144 million unknowns. `set_numerical(column_ordering="ParMETIS")` makes it order
+the matrix in another way. That has a limit of its own, which depends on the number
+of processes, so keep a maximum for such a run too. The names you can give are in
+[Column ordering](../reference/specs/palace-eigenmode.qmd#column-ordering).
+
 ## Read the numbers in a script {#numbers-in-a-script}
 
 Step 6 of the script reads the matrix the way

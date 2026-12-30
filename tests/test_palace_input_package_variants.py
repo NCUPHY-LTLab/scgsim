@@ -273,6 +273,14 @@ SETTINGS: dict[str, dict[str, Callable[[Any], object]]] = {
 NUMERICAL: dict[str, list[dict[str, Any]]] = {
     "solver": [
         *({"solver_type": name} for name in ("SuperLU", "STRUMPACK", "MUMPS")),
+        *(
+            {"solver_type": solver, "column_ordering": ordering}
+            for solver, ordering in (
+                ("SuperLU", "ParMETIS"),
+                ("STRUMPACK", "RCM"),
+                ("MUMPS", "PORD"),
+            )
+        ),
         # Palace takes a preconditioner of its own only with its default solver.
         *({"preconditioner": name} for name in ("Default", "AMS", "BoomerAMG")),
     ],
@@ -299,6 +307,8 @@ NUMERICAL: dict[str, list[dict[str, Any]]] = {
             {},
             {"amr_nonconformal": True, "amr_nc_levels": 0},
             {"amr_nonconformal": False},
+            {"amr_max_unknowns": 65_000_000},
+            {"amr_max_unknowns": 0},
             {"save_adapt_iterations": True, "save_adapt_mesh": True},
             {"save_adapt_iterations": False, "save_adapt_mesh": False},
         )

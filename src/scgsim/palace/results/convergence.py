@@ -202,7 +202,8 @@ def passes_allowed(config: dict[str, Any] | None) -> int | None:
 def ended_at_pass_limit(end: SolverEnd, last_pass: int | None) -> bool | None:
     """Whether a solver that ended by itself had solved every pass its limit allows; ``last_pass`` is its last.
 
-    False when it ended before its limit, as Palace does once its own error tolerance is met.  None when the
+    False when it ended before its limit, as Palace does once its own error tolerance is met or a pass had more
+    unknowns than ``amr_max_unknowns``.  None when the
     solver was ended by something else, or the limit or the last pass is not known.
     """
     if end.ending != "solver_ended" or end.passes_allowed is None or last_pass is None:

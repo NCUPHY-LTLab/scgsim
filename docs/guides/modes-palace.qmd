@@ -238,6 +238,9 @@ one, and its loss tangent is 3.6 times higher.
 - **More modes.** `set_eigenmode(num_modes=2, target=3e9)` asks for two modes
   above 3 GHz; `ModeFrequency(modes=[1, 2])` then checks both. Give the target
   again: each call sets all of its settings.
+- **A limit on the size.** `set_numerical(..., amr_max_unknowns=...)` ends the
+  refinement before a pass gets too large to solve
+  ([Limit how large a run gets](convergence-and-reports.qmd#size-limit)).
 - **The outer boundary.** The faces of the vacuum region get no boundary
   condition, which in Palace's Eigenmode solver is a perfect magnetic
   conductor (PMC). HFSS's Perfect H on the faces of its Region is the same

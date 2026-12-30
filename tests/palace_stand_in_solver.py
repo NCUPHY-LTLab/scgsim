@@ -16,6 +16,8 @@ It does what Palace 0.18.1 was recorded doing in the stop experiments of issue 2
   the tables of the one before, after it has written the counts of its own mesh into ``palace.json``;
 * the last solve stays at the top level, and it prints ``Completed N iterations of adaptive mesh refinement`` and, after
   ``last_writes_s``, the tables of time and memory with the empty line that ends them;
+* with a ``MaxSize`` in ``config.json``, the first pass with more unknowns than that is the last solve, whatever the
+  schedule still has;
 * a pass whose tables folder has a ``paraview`` folder writes it with the tables, and it moves into
   ``iteration<k>/`` with them, as Palace's ``SaveAdaptIterations`` moves the saved fields.
 
@@ -136,6 +138,7 @@ def main(arguments):
     results = Path("results/palace")
     passes = SCHEDULE["passes"]
     refinement = json.loads(Path("config.json").read_text())["Model"].get("Refinement", {})
+    max_size = refinement.get("MaxSize", 0)
     keeps_passes = refinement.get("SaveAdaptIterations", True)
     for number, entry in enumerate(passes, start=1):
         mesh = json.loads(Path(entry["tables"], "palace.json").read_text())["Problem"]
@@ -170,7 +173,9 @@ def main(arguments):
             shutil.copytree(source / "paraview", results / "paraview")
         print(f" Indicator norm = {entry['norm']:.3e}", flush=True)
         fails = SCHEDULE["fail_after"] == number
-        if number == len(passes) and not fails:
+        # Palace compares the unknowns of the pass it has just solved, before it refines again.
+        last = number == len(passes) or 0 < max_size < mesh.get("DegreesOfFreedom", 0)
+        if last and not fails:
             print(f"Completed {number - 1} iterations of adaptive mesh refinement (AMR):", flush=True)
             pause(entry.get("last_writes_s", 0))
             print(SCHEDULE.get("last_lines", LAST_LINES), flush=True)
