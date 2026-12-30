@@ -39,25 +39,16 @@ def _preflight(  # noqa: PLR0913 -- controls cover independent native probe outc
 
     def synthetic_subprocess(command, **kwargs):
         commands.append(command)
-        assert kwargs == {
-            "check": False,
-            "stdout": subprocess.PIPE,
-            "stderr": subprocess.STDOUT,
-            "text": True,
-            "errors": "replace",
-        }
+        output = kwargs.pop("stdout")
+        assert kwargs == {"check": False, "stderr": subprocess.STDOUT}
         if command == [*probe, "--version"]:
-            return subprocess.CompletedProcess(
-                command,
-                version_rc,
-                f"{announced}Palace version: {tag}\nSchema version: 1-7-0\n",
-            )
+            output.write(f"{announced}Palace version: {tag}\nSchema version: 1-7-0\n")
+            return subprocess.CompletedProcess(command, version_rc)
         assert command == [*probe, "--dry-run", "config.json"]
         if mutate_config:
             config.write_text('{"changed":true}\n')
-        return subprocess.CompletedProcess(
-            command, dry_run_rc, "synthetic dry-run output"
-        )
+        output.write("synthetic dry-run output")
+        return subprocess.CompletedProcess(command, dry_run_rc)
 
     monkeypatch.setattr(returned_receipt.subprocess, "run", synthetic_subprocess)
     rc = returned_receipt._verify_config(  # noqa: SLF001 -- probe native dry-run CLI directly

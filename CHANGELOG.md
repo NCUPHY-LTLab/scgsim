@@ -45,10 +45,9 @@ heading decides which number of the version rises:
   ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
 - `metadata/record_palace_return.py`, a program that every run folder carries, has
   changed for a config that asks for ParMETIS. It ends the run before the solve, with
-  exit code 78, when Palace was built without ParMETIS (possible from Palace 0.20) and
-  would use METIS instead, or when the output of Palace's dry run does not show
-  whether it was. On a Slurm profile the run script starts that dry run with the
-  launcher.
+  exit code 78, unless `palace --version` shows that the Palace that will solve has
+  ParMETIS: from Palace 0.20 on it can be built without and would use METIS instead. On
+  a Slurm profile the launcher starts that command.
   ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
 - The returned receipt of such a run has a new field, `column_ordering`: `requested`
   is `"ParMETIS"`, and `used` is `"ParMETIS"`, `"METIS"` or `"unknown"`, read from the

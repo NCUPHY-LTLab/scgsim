@@ -189,24 +189,27 @@ compatibility record gains `expected_palace` (`PalacePinCheck`): the expected
 and observed values, `matched` and `problem`. A handoff without a pin writes
 none of these fields, so its records are the ones of before.
 
-When the config asks for the ParMETIS column ordering, the dry run also has to show
-that Palace has it. A Palace built without it prints a warning, on rank 0 only, and
-exits 0; one that has it says nothing. So `verify-config` refuses the config when the
-output has that warning, and also when it lacks the line
-`Dry-run: No errors detected in configuration file`, without which the output did not
-arrive. On a Slurm profile the script gives it the launcher, one `--dry-run-launcher`
-for each word, and it runs `<launcher> <executable> --dry-run config.json` in place of
-the direct dry run, behind `timeout --kill-after=10 120`. The version and the hashes in
-the compatibility record are still taken where the script runs, so they can be those of
-another Palace than the one behind the launcher.
+When the config asks for the ParMETIS column ordering, `verify-config` also needs
+positive evidence that the Palace that will solve has it, because a Palace without it
+accepts the config and exits 0. It reads the output of `--version`: from Palace 0.19 on
+it lists the libraries, and a line `ParMETIS: <version>` is the evidence. 0.18.1 lists
+none and cannot be built without ParMETIS, so its release is evidence too. Anything else
+refuses the config, and the message says whether the answer did not name ParMETIS, did
+not arrive, or the command failed. On a Slurm profile the script gives `verify-config`
+the launcher, one `--launcher` for each word, and it asks a second time through it,
+behind `timeout --kill-after=10 120`. The version and the hashes in the compatibility
+record are still those of the Palace found where the script runs. Palace's resolved
+configuration is no evidence: it says ParMETIS also when METIS is used.
 
-After the solve the recorder looks for the same warning in this run's part of the log
-and writes `column_ordering` into the receipt (`ColumnOrdering` in the recorder). The
-warning means `METIS`. Without it, a line that Palace prints after a pass means
-`ParMETIS`: the closing line, or `Adaptive mesh refinement (AMR) iteration <k>:` for a
-run stopped at convergence. Anything else is `unknown`. The field changes no status, and
-a receipt whose config does not ask for ParMETIS does not have it. It is an added field
-that no reader requires, so the receipt's version stays.
+After the solve the recorder reads this run's part of the log and writes
+`column_ordering` into the receipt (`ColumnOrdering` in the recorder). Palace's warning
+that it uses METIS instead means `METIS`. Palace prints it before the line
+`Running with <n> MPI processes`, so `ParMETIS` needs that line, no warning, and a line
+that Palace prints after a pass: the closing line, or
+`Adaptive mesh refinement (AMR) iteration <k>:` for a run stopped at convergence.
+Anything else is `unknown`. The field changes no status, and a receipt whose config does
+not ask for ParMETIS does not have it. It is an added field that no reader requires, so
+the receipt's version stays.
 
 If this preflight fails, the returned receipt records
 `execution_stage="config_compatibility"`, `solver_invoked=false`, its separate

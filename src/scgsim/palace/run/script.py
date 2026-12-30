@@ -61,7 +61,7 @@ def render_script(
     no PETSc option of this computer (``_NO_PETSC_OPTIONS``).
 
     ``asks_for_parmetis`` is whether the config names that column ordering, which a Palace can lack.  Only the Palace
-    that solves can tell, so under Slurm the dry run then goes through the launcher.
+    that solves can tell, so under Slurm the recorder then asks it through the launcher.
     """
     directives = _slurm_directives(execution)
     command = _solver_command(execution)
@@ -118,7 +118,9 @@ def render_script(
     lines.extend(
         _compatibility_lines(
             profile=execution.profile,
-            probe=_compatibility_probe(execution, through_launcher=asks_for_parmetis),
+            probe=_compatibility_probe(
+                execution, ask_through_launcher=asks_for_parmetis
+            ),
             receipt_command=_receipt_command(
                 "--execution-stage config_compatibility "
                 '--preflight-exit-code "$COMPATIBILITY_VERIFY_EXIT" '
@@ -249,22 +251,22 @@ def _pinned_executable_lines(pin: PalacePin | None) -> list[str]:
 
 
 _KILL_AFTER_S = 10
-"""How long a launcher that was told to end at the limit of the dry run may take before it is killed."""
+"""How long a launcher that was told to end at its limit, when it asks Palace for its version, may take before it is killed."""
 
 
 def _compatibility_probe(
-    execution: ExecutionSettings, *, through_launcher: bool
+    execution: ExecutionSettings, *, ask_through_launcher: bool
 ) -> str:
     """The recorder call that dry-runs Palace on the sealed config before the solve.
 
     For a pinned handoff it first compares the Palace it finds with the pin and starts none that differs; the
-    record keeps the executable's name as the handoff gives it.  With ``through_launcher`` the launcher, if there is
-    one, starts the dry run, with the limit of the node check: each of its words is an option of its own.
+    record keeps the executable's name as the handoff gives it.  With ``ask_through_launcher`` it also gets the
+    launcher, if there is one, with the limit of the node check: each of its words is an option of its own.
     """
-    launcher = execution.launcher() if through_launcher else []
+    launcher = execution.launcher() if ask_through_launcher else []
     limit = ["timeout", f"--kill-after={_KILL_AFTER_S}", str(LAUNCH_TIMEOUT_S)]
     launched = "".join(
-        " " + shlex.quote(f"--dry-run-launcher={word}")
+        " " + shlex.quote(f"--launcher={word}")
         for word in ([*limit, *launcher] if launcher else [])
     )
     pin = execution.expected_palace

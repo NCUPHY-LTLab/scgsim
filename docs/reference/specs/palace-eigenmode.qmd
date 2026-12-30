@@ -142,14 +142,14 @@ without saying so, or cannot use it as Palace is normally built (`"Scotch"`,
 name a direct solver as well, such as `solver_type="SuperLU"`; without one,
 `write_config()` refuses the ordering.
 
-Palace 0.18.1 always has ParMETIS. Later releases can be built without it and would
-then use METIS in place of `"ParMETIS"`. That does not change the result, but a very
-large run may then fail. So SCGSim checks twice:
+Palace 0.18.1 always has ParMETIS. From 0.20 on, Palace can be built without it and
+would then use METIS in place of `"ParMETIS"`. That does not change the result, but a
+very large run may then fail. So SCGSim checks twice:
 
-- **Before the solve,** the run script asks Palace. It solves only when Palace's answer
-  shows that ParMETIS is there; otherwise, also when no answer arrives, it stops and
-  says so. On the Slurm profiles this [dry run](execution-profiles.qmd#dry-run) goes
-  through the launcher, so it asks the Palace that the launcher starts for the solve.
+- **Before the solve,** the run script asks the Palace that will solve for its version
+  (`palace --version`), which from 0.19 on lists the libraries it was built with. It
+  solves only when ParMETIS is in that list or the version is 0.18.1; otherwise, also
+  when no answer arrives, it stops and says why.
 - **After the solve,** the receipt says which ordering Palace used, as the log of the
   solve shows it. It is the field `column_ordering` of
   `metadata/palace_returned_run_receipt.json`, which only a run that asks for ParMETIS has:
@@ -157,7 +157,7 @@ large run may then fail. So SCGSim checks twice:
 | Field | Value |
 |---|---|
 | `requested` | `"ParMETIS"` |
-| `used` | `"METIS"` when Palace says in the log that it uses METIS instead; `"ParMETIS"` when it does not and the log shows that it solved a pass; otherwise `"unknown"`, also when the solve did not start |
+| `used` | `"METIS"` when Palace says in the log that it uses METIS instead; `"ParMETIS"` when it does not and the log has the start of the solve and a solved pass; otherwise `"unknown"`, also when the solve did not start |
 
 Having used METIS does not make a run fail, since its result is right.
 
