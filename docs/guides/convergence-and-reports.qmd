@@ -185,8 +185,9 @@ A third figure plots Palace's error estimate for each pass. With
 > pass was read after it. SCGSim stopped Palace after pass 4: 3 of the 7 passes
 > its limit allows were not run.
 
-A run that does not converge solves every pass its limit allows, and the
-sentence names each criterion that still fails, by how much.
+A run that does not converge solves every pass its limit allows, or ends after the
+first pass above the [maximum size](#size-limit) you gave, and the sentence names
+each criterion that still fails, by how much.
 
 ### What are the numbers? {#physics-view}
 
@@ -264,6 +265,9 @@ their defaults
   and solves pass 4. Pass 4 is above it, so Palace stops there.
 - With `amr_max_dofs=5_000_000`, pass 4 is below the maximum too. Palace would go
   on to pass 5, which at the same growth has about 5.6 million DOFs: too many.
+
+This assumes that the run has not converged by then: once it has, SCGSim stops it,
+whatever the maximum.
 
 Take the growth from the *DOFs* that the report gives for each pass of a smaller run
 of the same layout. It depends on the layout and on `amr_update_fraction`, and is

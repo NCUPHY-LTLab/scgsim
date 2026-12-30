@@ -381,7 +381,8 @@ def _check_column_ordering(controls: NumericalControls) -> None:
                 "set_numerical() without column_ordering, or without preconditioner"
             )
         )
-    if ordering not in _COLUMN_ORDERINGS[solver]:
+    # An array of one name is equal to that name, so it would pass as one and fail only when it is written.
+    if not isinstance(ordering, str) or ordering not in _COLUMN_ORDERINGS[solver]:
         raise ValueError(
             Declared(
                 f"unsupported column_ordering for solver_type={solver!r}",

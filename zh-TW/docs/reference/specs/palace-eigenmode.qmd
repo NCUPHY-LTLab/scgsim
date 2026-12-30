@@ -93,7 +93,7 @@ config_path = sim.write_config()
 
 `set_numerical` 會拒絕其他名稱：Palace 會不加說明地改用別的排序，或是一般建置的 Palace 無法使用它（`"Scotch"`、`"PTScotch"`）。與 `preconditioner="AMS"` 或 `"BoomerAMG"` 一起給也會被拒絕，因為它們沒有排序。Electrostatic 的預設求解器是 BoomerAMG，所以要同時指定直接求解器，例如 `solver_type="SuperLU"`；沒有指定時，`write_config()` 會拒絕這個排序。
 
-Palace 0.18.1 一定包含 ParMETIS。之後的版本可以在建置時不包含它，這時選 `"ParMETIS"`，Palace 會改用 METIS。遇到這樣的 Palace，執行腳本會在求解之前停止，並說明原因。腳本檢查的是它自己找到的 Palace；如果 `srun` 之類的啟動程式可能以同一個名稱找到另一份，請把 `executable` 寫成完整路徑，或用 [`expected_palace`](execution-profiles.qmd#expected-palace) 只接受一份 Palace。
+Palace 0.18.1 一定包含 ParMETIS。之後的版本可以在建置時不包含它，這時選 `"ParMETIS"`，Palace 會改用 METIS。遇到這樣的 Palace，執行腳本會在求解之前停止，並說明原因。它檢查的是 `executable` 指名的 Palace；如果你自己的腳本在求解時啟動另一份，它不會發現。
 
 ## Eigenmode 的收斂 {#eigenmode-convergence}
 

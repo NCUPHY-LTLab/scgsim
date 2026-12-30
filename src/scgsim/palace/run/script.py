@@ -8,6 +8,7 @@ from pathlib import Path
 
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
+    CONFIG_SCHEMA,
     CONVERGENCE_DECISION,
     CONVERGENCE_RUNNER,
     FIELD_MANIFEST,
@@ -25,7 +26,6 @@ from scgsim.contracts.palace_run_folder import (
     RUN_METADATA,
     RUN_START_LINE,
     RUNTIME_COMPATIBILITY,
-    PalacePin,
     solver_log,
 )
 
@@ -40,12 +40,12 @@ from .settings import (
 def render_script(
     execution: ExecutionSettings,
     *,
-    config_schema: str,
     convergence_declared: bool,
     from_input_package: bool,
+    asks_for_parmetis: bool,
     mesh: str,
 ) -> str:
-    """Render a dependency-free script for a manual Palace handoff whose config has ``config_schema``.
+    """Render a dependency-free script for a manual Palace handoff whose config has ``CONFIG_SCHEMA``.
 
     ``mesh`` is the run folder's mesh input (``palace.msh``, or the mesh a reused-mesh run copied), which the
     script requires beside the config before anything else.
@@ -58,6 +58,8 @@ def render_script(
 
     ``from_input_package`` is whether the run folder was prepared from an input package: its script gives Palace
     no PETSc option of this computer (``_NO_PETSC_OPTIONS``).
+    ``asks_for_parmetis`` is whether the config names that column ordering, which the dry run finds missing from a
+    Palace: as with a pin, the Palace it looks at then has to be the one that solves (``_ONE_EXECUTABLE``).
     """
     directives = _slurm_directives(execution)
     command = _solver_command(execution)
@@ -68,7 +70,6 @@ def render_script(
         # a function or a hashed path of a setup command, a word of its own such as time, or a path with = as a
         # variable.  --foreground leaves the solve in the script's process group, where Ctrl-C reaches it.
         command = f"timeout --foreground 0 {command}"
-    config_schema = single_line(str(config_schema), "palace_identity.config_schema")
     mesh = single_line(mesh, "mesh input")
     lines = _script_start_lines(
         directives,
@@ -94,7 +95,9 @@ def render_script(
     lines.extend(_OPEN_RUN_LOCK)
     # After the setup commands, which may put a newer ``python3`` on ``PATH``; still before Palace starts.
     lines.append(_RUN_FOLDER_CHECK)
-    lines.extend(_pinned_executable_lines(execution.expected_palace))
+    one_executable = execution.expected_palace is not None or asks_for_parmetis
+    if one_executable:
+        lines.append(_ONE_EXECUTABLE)
     lines.extend(
         _cleanup_lines(
             execution.profile,
@@ -115,7 +118,7 @@ def render_script(
     lines.extend(
         _compatibility_lines(
             profile=execution.profile,
-            probe=_compatibility_probe(config_schema, execution),
+            probe=_compatibility_probe(execution, one_executable=one_executable),
             receipt_command=_receipt_command(
                 "--execution-stage config_compatibility "
                 '--preflight-exit-code "$COMPATIBILITY_VERIFY_EXIT" '
@@ -233,37 +236,36 @@ Palace starts it, so the script stops when one of them is there.
 """
 
 
-def _pinned_executable_lines(pin: PalacePin | None) -> list[str]:
-    """With ``pin``, replace the executable's name by the one file the check compares and the solve starts.
+_ONE_EXECUTABLE = f'PALACE_EXECUTABLE="$(python3 {RECORDER} find-executable "$PALACE_EXECUTABLE")" || exit 2'
+"""Replace the executable's name by the one file that the check before the solve looks at and the solve starts.
 
-    The solve's launcher may have another ``PATH`` than the check, so a name could give it another Palace.
-    """
-    if pin is None:
-        return []
-    return [
-        f'PALACE_EXECUTABLE="$(python3 {RECORDER} find-executable "$PALACE_EXECUTABLE")" || exit 2'
-    ]
+The solve's launcher may have another ``PATH`` than the check, so a name could give it another Palace.
+"""
 
 
-def _compatibility_probe(config_schema: str, execution: ExecutionSettings) -> str:
+def _compatibility_probe(execution: ExecutionSettings, *, one_executable: bool) -> str:
     """The recorder call that dry-runs Palace on the sealed config before the solve.
 
-    For a pinned handoff it first compares the Palace it finds with the pin and starts none that differs; the
-    record keeps the executable's name as the handoff gives it.
+    For a pinned handoff it first compares the Palace it finds with the pin and starts none that differs.  With
+    ``one_executable`` the script gives the path it found, and the record keeps the name the handoff gives.
     """
     pin = execution.expected_palace
+    named = (
+        f" --executable-name {shlex.quote(Path(execution.executable).name)}"
+        if one_executable
+        else ""
+    )
     pinned = (
         ""
         if pin is None
-        else f" --executable-name {shlex.quote(Path(execution.executable).name)}"
-        f" --expected-executable-sha256 {pin['executable_sha256']}"
+        else f" --expected-executable-sha256 {pin['executable_sha256']}"
         f" --expected-binary-sha256 {pin['binary_sha256']}"
     )
     return (
         f"python3 {RECORDER} verify-config "
         '"$PALACE_EXECUTABLE" "$PALACE_COMMAND_STYLE" '
         '"$PALACE_RUNTIME_COMPATIBILITY" "$PALACE_CONFIG" '
-        f"--config-schema {shlex.quote(config_schema)}{pinned}"
+        f"--config-schema {shlex.quote(CONFIG_SCHEMA)}{named}{pinned}"
     )
 
 

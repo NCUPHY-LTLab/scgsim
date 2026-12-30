@@ -7,8 +7,8 @@ starts when another run of the folder is going on, or unless the folder holds it
 inputs the handoff sealed;
 ``verify-config`` before the solve, which records Palace's dry run of ``config.json``; and then with the solver's
 exit codes, which writes the returned-run receipt and the run's status into that resource record and the run
-metadata.  For a handoff that pins its Palace,
-``find-executable`` gives the script the one file that ``verify-config`` compares with the pin and the solve
+metadata.  For a handoff that pins its Palace or asks for ParMETIS,
+``find-executable`` gives the script the one file that ``verify-config`` checks and the solve
 starts.  When a check before the solve fails (the
 node check or the dry run), the receipt is written after it instead, and the solver is not started.  The receipt
 summarizes the node check from the handoff's setting and the check's record.  For a run with
@@ -1239,8 +1239,9 @@ class _PalaceFile:
 def _print_executable(argv: list[str]) -> int:
     """Print the absolute path of the file the executable's name starts here, or the name when there is none.
 
-    A pinned handoff's script asks for it once, after its setup commands, and gives that path to
-    ``verify-config`` and to the solve: a launcher with another ``PATH`` then starts the file that was compared.
+    The script of a handoff that pins its Palace or asks for ParMETIS asks for it once, after its setup
+    commands, and gives that path to ``verify-config`` and to the solve: a launcher with another ``PATH`` then
+    starts the file that was checked.
     """
     parser = argparse.ArgumentParser(
         description="Print the absolute path of the Palace executable."

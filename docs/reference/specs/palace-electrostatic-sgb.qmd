@@ -288,7 +288,7 @@ its whole-surface row, so the two are never added.
 A change criterion says that a quantity moved little between two passes, not
 how far it is from its limit. On the layouts SCGSim has measured, whole-surface
 participation grew at every pass and no change criterion on it held, so such a
-run goes to its pass limit. Participation beyond a margin (`margin_um=`)
+run goes to its pass or size limit. Participation beyond a margin (`margin_um=`)
 settled, though not steadily from pass to pass, which is what
 `minimum_converged_passes` is for. Put Surface-EPR criteria on a margin. The
 measurements are recorded

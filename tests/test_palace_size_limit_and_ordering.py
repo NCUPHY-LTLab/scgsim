@@ -10,15 +10,17 @@ from __future__ import annotations
 import json
 import sys
 
+import numpy as np
 import pytest
 from palace_convergence_support import driven, eigenmode, electrostatic
 from palace_result_summary_support import summary_of
-from palace_stop_support import NEVER_SETTLES, prepared_run, run_script
+from palace_stop_support import NEVER_SETTLES, prepared_run, run_of, run_script
 
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     NUMERICAL_CONTROLS,
     RETURNED_RECEIPT,
+    RUNTIME_COMPATIBILITY,
     read_json,
 )
 from scgsim.palace import (
@@ -159,6 +161,19 @@ def test_each_solver_takes_the_orderings_palace_gives_it_as_named(solver, taken)
         assert all(repr(name) in str(refusal.value) for name in taken)
 
 
+@pytest.mark.parametrize("ordering", [np.array(["METIS"]), ["METIS"], ("METIS",)])
+def test_an_ordering_that_is_no_text_changes_nothing(tmp_path, ordering):
+    """An array of one name is equal to the name; it is refused at the setter, and the config written before stays."""
+    sim = eigenmode(tmp_path)
+    sim.set_numerical(amr_max_passes=0, column_ordering="AMD")
+    config = sim.write_config()
+    before = config.read_bytes()
+    with pytest.raises(ValueError, match="unsupported column_ordering"):
+        sim.set_numerical(column_ordering=ordering)
+    assert sim.numerical.column_ordering == "AMD"
+    assert config.read_bytes() == before
+
+
 def test_an_ordering_without_a_direct_solver_is_refused(tmp_path):
     """AMS and BoomerAMG order nothing, and BoomerAMG is what Electrostatic uses when no solver is named."""
     with pytest.raises(ValueError, match="without column_ordering, or without precond"):
@@ -253,3 +268,40 @@ def test_a_palace_that_would_replace_the_ordering_solves_nothing(
         stage,
         not refused,
     )
+
+
+@needs_proc
+@pytest.mark.parametrize(
+    ("ordering", "exit_code"), [("ParMETIS", 0), ("METIS", 9), (None, 9)]
+)
+def test_the_palace_checked_for_parmetis_is_the_one_that_solves(
+    tmp_path, ordering, exit_code
+):
+    """A launcher with another ``PATH`` would find another ``palace``, which the check has not seen.
+
+    A run that does not ask for ParMETIS has no such check, so its launcher finds the other one, which exits with 9.
+    """
+    run = prepared_run(tmp_path, problem="Eigenmode", column_ordering=ordering)
+    other = tmp_path / "other" / "palace"
+    other.parent.mkdir()
+    other.write_text("#!/bin/sh\nexit 9\n")
+    srun = tmp_path / "bin" / "srun"
+    srun.write_text(f'#!/bin/sh\nPATH="{other.parent}:$PATH" exec env "$@"\n')
+    for file in (other, srun):
+        file.chmod(0o755)
+    plan = run.sim.prepare_handoff(
+        profile="slurm-single-node",
+        executable="palace",
+        resources={"nodes": 1, "ntasks": 1, "cpus_per_task": 1},
+        node_check=False,
+    )
+    job = run_of(run, plan)
+    code = run_script(job)
+    receipt = read_json(job.root / RETURNED_RECEIPT)
+    assert (receipt["execution_stage"], receipt["solver_exit_code"]) == (
+        "solver",
+        exit_code,
+    )
+    assert (code == 0) is (exit_code == 0), job.log
+    record = read_json(job.root / RUNTIME_COMPATIBILITY)
+    assert record["command"]["executable_identity"] == "palace"

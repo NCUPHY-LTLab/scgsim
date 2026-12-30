@@ -96,16 +96,17 @@ it reads, for example:
 > pass was read after it. SCGSim stopped Palace after pass 4: 2 of the 6 passes
 > its limit allows were not run.
 
-A run that did not converge says which criterion fails at the last pass read,
-its worst number, the threshold and how many times the threshold that is, and
-ends: "Palace ended by itself at its limit of 6 passes." A stopped run has no
-final solve of its own: its result, benchmark and cost are those of its last
-pass. A stop that did not complete is a failed run, with the failure category
+A run that did not converge says which criterion fails at the last pass read, its
+worst number, the threshold and how many times the threshold that is, and ends:
+"Palace ended by itself at its limit of 6 passes.", or "Palace ended by itself
+after pass 3." when `amr_max_dofs` ended it earlier. A stopped run has no final
+solve of its own: its result, benchmark and cost are those of its last pass. A
+stop that did not complete is a failed run, with the failure category
 `convergence_stop`. A run that was told to end while Palace was solving has the
-category `time_limit` or `cancelled`. For a Slurm job this comes from the line that
-Slurm writes about the job into its log; when the log that the receipt records does
-not have that whole line, the category is `unknown`. `ResolvedPalaceResult.convergence`
-holds the same verdict for a program.
+category `time_limit` or `cancelled`. For a Slurm job this comes from the line
+that Slurm writes about the job into its log; when the log that the receipt
+records does not have that whole line, the category is `unknown`.
+`ResolvedPalaceResult.convergence` holds the same verdict for a program.
 
 For a run that came back in part, `inspect_run_trustworthiness()` shows the
 same table for the passes the folder holds, and the verdict counts the passes
