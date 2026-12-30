@@ -44,14 +44,12 @@ heading decides which number of the version rises:
   either setting.
   ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
 - `metadata/record_palace_return.py`, a program that every run folder carries, has
-  changed for a config that asks for ParMETIS. It ends the run before the solve, with
-  exit code 78, unless `palace --version` shows that the Palace that will solve has
-  ParMETIS: from Palace 0.20 on it can be built without and would use METIS instead. On
-  a Slurm profile the launcher starts that command.
-  ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
-- The returned receipt of such a run has a new field, `column_ordering`: `requested`
-  is `"ParMETIS"`, and `used` is `"ParMETIS"`, `"METIS"` or `"unknown"`, read from the
-  log of the solve. Every other receipt is as before.
+  changed. From Palace 0.20 on, a Palace built without ParMETIS says that it uses METIS
+  in place of `column_ordering="ParMETIS"`. When it says so in the dry run, the run ends
+  before the solve, with exit code 78. When it says so in the log of the solve, the
+  returned receipt has a new field, `column_ordering`, with `requested` `"ParMETIS"` and
+  `used` `"METIS"`. Every other receipt is as before.
+  [What this check covers](https://ncuphy-ltlab.github.io/scgsim/v5.3.0/docs/reference/specs/palace-eigenmode.html#column-ordering)
   ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
 
 ## 5.2.0

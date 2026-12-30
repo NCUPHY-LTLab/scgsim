@@ -151,11 +151,6 @@ class _HandoffPaths:
         """Whether the run folder was prepared from an input package, which its record names."""
         return (self.run_dir / SOURCE_INPUT_RECORD).is_file()
 
-    @property
-    def asks_for_parmetis(self) -> bool:
-        """Whether the config names the ParMETIS column ordering, by the rule of the run folder's own recorder."""
-        return returned_receipt.asks_for_parmetis(read_json(self.run_dir / CONFIG))
-
     def relative(self, path: Path) -> str:
         """``path`` as a POSIX path relative to the run folder."""
         return path.relative_to(self.run_dir).as_posix()
@@ -310,9 +305,9 @@ def _prepare_artifacts(
     paths.script.write_text(
         render_script(
             execution,
+            config_schema=CONFIG_SCHEMA,
             convergence_declared=paths.convergence_declared,
             from_input_package=paths.from_input_package,
-            asks_for_parmetis=paths.asks_for_parmetis,
             mesh=paths.mesh.name,
         )
         + "\n",

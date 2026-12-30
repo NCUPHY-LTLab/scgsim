@@ -33,7 +33,7 @@ no signal on, as Palace's own ``palace`` wrapper does with ``prterun`` (issue 24
 Palace): a signal to the solver's first process then reaches the wrapper only.  A schedule (JSON beside the
 script) sets the pass tables, the pauses, a failure after a pass, and whether it ignores SIGTERM.  A test can add
 ``version``, what it prints as its version, ``without_parmetis``, for a Palace built so (0.20
-or later): its version output does not list ParMETIS, and it warns when the config asks for it, ``finishes_anyway``, to go on after SIGTERM until its solves are done, ``cut_short``, the files of the results folder that SIGTERM leaves half written,
+or later): it warns when the config asks for it, in a dry run and in a solve, ``finishes_anyway``, to go on after SIGTERM until its solves are done, ``cut_short``, the files of the results folder that SIGTERM leaves half written,
 ``next_tables``, the folder of the solve whose tables SIGTERM finds written at the top level without their
 ``palace.json``, ``last_words``, what it prints then, and ``told_to_end_exit``, what it exits with then, as a launcher
 of the user's own may exit with 0.  A pass with ``archive_s`` stays at the top level that long after it was solved.
@@ -102,10 +102,6 @@ def main(arguments):
     if arguments[:1] == ["--version"]:
         print("Palace version: " + SCHEDULE.get("version", "0.18.1"))
         print("Schema version: 1-7-0")
-        if SCHEDULE.get("version", "0.18.1") != "0.18.1":
-            print("Dependencies:\n  METIS: 5.1.0")
-            if not SCHEDULE.get("without_parmetis"):
-                print("  ParMETIS: 4.0.3")
         return 0
     linear = json.loads(Path(arguments[-1]).read_text()).get("Solver", {}).get("Linear", {})
     if SCHEDULE.get("without_parmetis") and linear.get("ColumnOrdering") == "ParMETIS":
@@ -113,7 +109,6 @@ def main(arguments):
               "ParMETIS support, using METIS instead!\n", flush=True)
     if arguments[:1] == ["--dry-run"]:
         return 0
-    print("Git changeset ID: stand-in\nRunning with 1 MPI process, 1 OpenMP thread", flush=True)
     rank = subprocess.Popen([sys.executable, "-I", "-c", RANK], process_group=0)
     pids = {"solver": os.getpid(), "runner": os.getppid(), "rank": rank.pid}
     if SCHEDULE["behind_wrapper"]:

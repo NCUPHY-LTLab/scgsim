@@ -29,11 +29,9 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -87,7 +85,6 @@ from scgsim.contracts.palace_run_folder import (
     collects_adapted_meshes,
     confined_path,
     iteration_number,
-    last_written_pass,
     log_of_the_run,
     node_check_outputs,
     output_table,
@@ -247,47 +244,23 @@ def _resource_record_problem(root: Path) -> str | None:
 # ---- The ParMETIS column ordering ---------------------------------------------------------------------
 
 _PARMETIS_REPLACED = "ParMETIS column ordering requested but Palace was not built with"
-"""What a Palace built without ParMETIS (possible from 0.20) prints as it reads the config, and goes on with METIS."""
-_SOLVE_STARTS = re.compile(r"Running with \d+ MPI process")
-"""What every Palace prints once it has read the config, so after ``_PARMETIS_REPLACED``."""
+"""What a Palace built without ParMETIS (possible from 0.20) prints as it reads a config that asks for it.
+
+It then goes on with METIS.  SCGSim repeats this message and concludes nothing when it is missing.
+"""
 
 
 class ColumnOrdering(TypedDict):
-    """The receipt's ``column_ordering``: what the config asks for and what the log of the solve says was used."""
+    """The receipt's ``column_ordering``: what the config asks for and what Palace says it used instead."""
 
     requested: Literal["ParMETIS"]
-    used: Literal["ParMETIS", "METIS", "unknown"]
+    used: Literal["METIS"]
 
 
 class _Receipt(ReturnedReceipt, total=False):
-    """The receipt with the field that only a run whose config asks for ParMETIS has."""
+    """The receipt with the field that only a run has whose log has ``_PARMETIS_REPLACED``."""
 
     column_ordering: ColumnOrdering
-
-
-def asks_for_parmetis(config: dict[str, Any]) -> bool:
-    """Whether ``config`` names the ParMETIS column ordering, which not every Palace is built with."""
-    linear = config.get("Solver", {}).get("Linear", {})
-    return linear.get("ColumnOrdering") == "ParMETIS"
-
-
-def _column_ordering(request: _ReturnRequest) -> ColumnOrdering:
-    """Which ordering the solve used, from Palace's own output in the log of this run.
-
-    Without the warning it is ParMETIS only when the log has the start of the solve, where the warning would be, and
-    a pass was solved: the closing line says so, or, of a solve that was stopped, the line of a pass it had written.
-    """
-    log = request.log if request.solver_invoked else None
-    used: Literal["ParMETIS", "METIS", "unknown"] = "unknown"
-    if log is not None:
-        printed = palace_output(log_of_the_run(log))
-        if _PARMETIS_REPLACED in printed:
-            used = "METIS"
-        elif _SOLVE_STARTS.search(printed) and (
-            request.palace_finished or last_written_pass(log) is not None
-        ):
-            used = "ParMETIS"
-    return {"requested": "ParMETIS", "used": used}
 
 
 # ---- The returned-run receipt -------------------------------------------------------------------------
@@ -382,7 +355,7 @@ def _record_return(request: _ReturnRequest) -> int:
     for path in (RESOURCE_RECORD, RUN_METADATA):
         _record_status(request, handoff, receipt, path)
     write_json_atomic(confined_path(request.root, request.receipt_path), receipt)
-    if receipt.get("column_ordering", {}).get("used") == "METIS":
+    if "column_ordering" in receipt:
         print(
             "Palace solved with the METIS column ordering, not with ParMETIS as the config asks, because it was built "
             f"without ParMETIS: {request.receipt_path} records it. The ordering does not change the result."
@@ -578,8 +551,9 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> _Receipt:
         receipt["route_a_thin_film"] = handoff.metadata["route_a_thin_film"]
     if "node_check" in handoff.metadata:
         receipt["node_check"] = _node_check_summary(root, handoff.metadata)
-    if asks_for_parmetis(config):
-        receipt["column_ordering"] = _column_ordering(request)
+    log = request.log if request.solver_invoked else None
+    if log is not None and _PARMETIS_REPLACED in palace_output(log_of_the_run(log)):
+        receipt["column_ordering"] = {"requested": "ParMETIS", "used": "METIS"}
     return receipt
 
 
@@ -1245,8 +1219,7 @@ class _ProbeRequest:
     """The ``verify-config`` call: the Palace command, the config to dry-run and where to record it.
 
     ``executable_name`` is the name the handoff gave the executable, and ``pin`` the Palace the handoff expects,
-    None when it expects none.  ``launcher`` is the command that starts the solve's Palace, which is asked
-    whether it has ParMETIS; without words that is the Palace started here.
+    None when it expects none.
     """
 
     executable: str
@@ -1256,7 +1229,6 @@ class _ProbeRequest:
     config_path: str
     config_schema: str
     pin: PalacePin | None
-    launcher: tuple[str, ...]
 
     def command(self, *arguments: str) -> list[str]:
         """The Palace command with ``arguments``; the wrapper runs one process with ``-serial``."""
@@ -1276,13 +1248,13 @@ class _ProbeOutput:
 class _DryRun:
     """Palace's dry run of the config: its exit code, the config's record, and whether it passed unchanged.
 
-    ``problem`` says why a Palace that accepts the config is still not known to have the ParMETIS it asks for.
+    ``replaces_parmetis`` is whether Palace said that it would use METIS in place of the ParMETIS the config asks for.
     """
 
     exit_code: int | None
     config: FileRecord
     verified: bool
-    problem: str | None = None
+    replaces_parmetis: bool = False
 
 
 @dataclass(frozen=True)
@@ -1313,7 +1285,7 @@ def _verify_config(argv: list[str]) -> int:
     """Dry-run Palace on the sealed config and record what it met.
 
     The exit code is 0 for an accepted config and ``CONFIG_REFUSED_EXIT_CODE`` for one Palace does not accept
-    or whose ParMETIS column ordering Palace is not known to have.
+    or says it would solve with METIS in place of ParMETIS.
     When the handoff pins its Palace, the files are compared with the pin before Palace is given the config: an
     executable that differs is not run at all, a wrapper only for its version, and the exit code is
     ``OTHER_PALACE_EXIT_CODE``.
@@ -1337,7 +1309,7 @@ def _verify_config(argv: list[str]) -> int:
     observed = _observed_identity(probe.command_style, version, executable, binary)
     pin_check = None if probe.pin is None else _pin_check(probe.pin, executable, binary)
     allowed = pin_check is None or pin_check["matched"]
-    dry_run = _dry_run(probe, root, version) if allowed else _no_dry_run(probe, root)
+    dry_run = _dry_run(probe, root) if allowed else _no_dry_run(probe, root)
     write_json_atomic(
         confined_path(root, probe.output_path),
         _compatibility_record(probe, observed, dry_run, pin_check),
@@ -1356,8 +1328,11 @@ def _verify_config(argv: list[str]) -> int:
         f"compatible={str(dry_run.verified).lower()} native_git_tag={observed_label} "
         f"binary_sha_recorded={str(binary.sha256 is not None).lower()}"
     )
-    if dry_run.problem is not None:
-        print(dry_run.problem)
+    if dry_run.replaces_parmetis:
+        print(
+            "This Palace was built without ParMETIS and would use METIS instead, so nothing was solved: "
+            "use a Palace built with ParMETIS, or leave column_ordering out or give another one."
+        )
     return 0 if dry_run.verified else CONFIG_REFUSED_EXIT_CODE
 
 
@@ -1372,7 +1347,6 @@ def _probe_request(argv: list[str]) -> _ProbeRequest:
     parser.add_argument("config_path")
     parser.add_argument("--config-schema", required=True)
     parser.add_argument("--executable-name", default=None)
-    parser.add_argument("--launcher", action="append", default=[])
     parser.add_argument("--expected-executable-sha256", default=None)
     parser.add_argument("--expected-binary-sha256", default=None)
     args = parser.parse_args(argv)
@@ -1392,7 +1366,6 @@ def _probe_request(argv: list[str]) -> _ProbeRequest:
         output_path=args.output_path,
         config_path=args.config_path,
         config_schema=args.config_schema,
-        launcher=tuple(args.launcher),
         pin=None
         if given[0] is None
         else {"executable_sha256": given[0], "binary_sha256": given[1]},
@@ -1513,45 +1486,18 @@ def _single_line_value(label: str, text: str) -> str | None:
     return matches[0] if len(matches) == 1 else None
 
 
-def _dry_run(probe: _ProbeRequest, root: Path, version: _ProbeOutput) -> _DryRun:
-    """Palace's ``--dry-run`` of the config; it passes only when Palace accepts it and leaves it unchanged.
-
-    A config that asks for ParMETIS also needs a Palace that has it, by its ``version`` output.
-    """
+def _dry_run(probe: _ProbeRequest, root: Path) -> _DryRun:
+    """Palace's ``--dry-run`` of the config; it passes only when Palace accepts it as it is and leaves it unchanged."""
     before = record_for_path(root, probe.config_path)
-    exit_code = _run_probe(probe.command("--dry-run", probe.config_path)).exit_code
+    output = _run_probe(probe.command("--dry-run", probe.config_path))
     after = record_for_path(root, probe.config_path)
-    verified = exit_code == 0 and after["present"] is True and after == before
-    problem = None
-    if verified and asks_for_parmetis(read_json(root / probe.config_path)):
-        problem = _parmetis_problem(probe, version)
-    return _DryRun(exit_code, after, verified and problem is None, problem)
-
-
-def _parmetis_problem(probe: _ProbeRequest, version: _ProbeOutput) -> str | None:
-    """Why the Palace that will solve is not known to have ParMETIS, None when it is.
-
-    From 0.19 on ``--version`` lists the libraries Palace was built with.  0.18.1 lists none and always has ParMETIS.
-    """
-    command = [*probe.launcher, *probe.command("--version")]
-    if probe.launcher:
-        version = _run_probe(command)
-    # A launcher can put the number of the rank before each line.
-    releases = set(re.findall(r"(?m)\bPalace version: (\S+)\s*$", version.text))
-    if version.exit_code != 0:
-        problem = f"the command failed (exit code {version.exit_code})"
-    elif not releases:
-        problem = "its answer did not reach the run script"
-    elif releases <= _SUPPORTED_PALACE_TAGS or re.search(
-        r"\bParMETIS: \d", version.text
-    ):
-        return None
-    else:
-        problem = "its answer does not name ParMETIS"
-    return (
-        "The config asks for the ParMETIS column ordering, and the Palace that would solve is not known to have it: "
-        f"{problem}. So nothing was solved. Use a Palace built with ParMETIS, or leave column_ordering out or give "
-        f"another one.\nThe command was: {shlex.join(command)}\nIt printed:\n{version.text.strip() or '(nothing)'}"
+    replaces_parmetis = _PARMETIS_REPLACED in output.text
+    accepted = output.exit_code == 0 and after["present"] is True and after == before
+    return _DryRun(
+        exit_code=output.exit_code,
+        config=after,
+        verified=accepted and not replaces_parmetis,
+        replaces_parmetis=replaces_parmetis,
     )
 
 
@@ -1592,19 +1538,18 @@ def _compatibility_record(
 
 
 def _run_probe(command: list[str]) -> _ProbeOutput:
-    """Run one Palace probe and keep its exit code and combined output; a command that cannot start gives None.
-
-    The output goes to a file: a pipe would also wait for a process that the command left behind.
-    """
-    with tempfile.TemporaryFile("w+", errors="replace") as output:
-        try:
-            completed = subprocess.run(
-                command, check=False, stdout=output, stderr=subprocess.STDOUT
-            )
-        except OSError:
-            return _ProbeOutput(exit_code=None, text="")
-        output.seek(0)
-        return _ProbeOutput(exit_code=completed.returncode, text=output.read())
+    """Run one Palace probe and keep its exit code and combined output; a command that cannot start gives None."""
+    try:
+        completed = subprocess.run(
+            command,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+    except OSError:
+        return _ProbeOutput(exit_code=None, text="")
+    return _ProbeOutput(exit_code=completed.returncode, text=completed.stdout)
 
 
 def _resolved_executable(executable: str) -> Path | None:

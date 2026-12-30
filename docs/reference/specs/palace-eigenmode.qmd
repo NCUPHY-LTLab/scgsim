@@ -142,24 +142,21 @@ without saying so, or cannot use it as Palace is normally built (`"Scotch"`,
 name a direct solver as well, such as `solver_type="SuperLU"`; without one,
 `write_config()` refuses the ordering.
 
-Palace 0.18.1 always has ParMETIS. From 0.20 on, Palace can be built without it and
-would then use METIS in place of `"ParMETIS"`. That does not change the result, but a
-very large run may then fail. So SCGSim checks twice:
+Palace 0.18.1 always has ParMETIS. From 0.20 on, Palace can be built without it. It then
+prints a message and uses METIS in place of `"ParMETIS"`. That does not change the
+result, but a very large run may then fail. SCGSim passes on what Palace says, twice:
 
-- **Before the solve,** the run script asks the Palace that will solve for its version
-  (`palace --version`), which from 0.19 on lists the libraries it was built with. It
-  solves only when ParMETIS is in that list or the version is 0.18.1; otherwise, also
-  when no answer arrives, it stops and says why.
-- **After the solve,** the receipt says which ordering Palace used, as the log of the
-  solve shows it. It is the field `column_ordering` of
-  `metadata/palace_returned_run_receipt.json`, which only a run that asks for ParMETIS has:
+- **Before the solve,** in the dry run that every run script makes. With that message
+  the run ends there, with [exit code 78](execution-profiles.qmd#exit-codes).
+- **After the solve,** in the log. With that message
+  `metadata/palace_returned_run_receipt.json` has the field
+  `column_ordering: {"requested": "ParMETIS", "used": "METIS"}`. The run does not fail
+  for it, since its result is right.
 
-| Field | Value |
-|---|---|
-| `requested` | `"ParMETIS"` |
-| `used` | `"METIS"` when Palace says in the log that it uses METIS instead; `"ParMETIS"` when it does not and the log has the start of the solve and a solved pass; otherwise `"unknown"`, also when the solve did not start |
-
-Having used METIS does not make a run fail, since its result is right.
+The dry run checks the Palace that the run script finds. A launcher that enters a
+container or has another `PATH` can start another one for the solve; then only the
+receipt says so, if the message is in the log. Without the field, the log has no such
+message; that alone does not show that ParMETIS was used.
 
 ## Convergence on Eigenmode {#eigenmode-convergence}
 

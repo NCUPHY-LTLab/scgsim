@@ -8,7 +8,6 @@ from pathlib import Path
 
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
-    CONFIG_SCHEMA,
     CONVERGENCE_DECISION,
     CONVERGENCE_RUNNER,
     FIELD_MANIFEST,
@@ -41,12 +40,12 @@ from .settings import (
 def render_script(
     execution: ExecutionSettings,
     *,
+    config_schema: str,
     convergence_declared: bool,
     from_input_package: bool,
-    asks_for_parmetis: bool,
     mesh: str,
 ) -> str:
-    """Render a dependency-free script for a manual Palace handoff whose config has ``CONFIG_SCHEMA``.
+    """Render a dependency-free script for a manual Palace handoff whose config has ``config_schema``.
 
     ``mesh`` is the run folder's mesh input (``palace.msh``, or the mesh a reused-mesh run copied), which the
     script requires beside the config before anything else.
@@ -59,9 +58,6 @@ def render_script(
 
     ``from_input_package`` is whether the run folder was prepared from an input package: its script gives Palace
     no PETSc option of this computer (``_NO_PETSC_OPTIONS``).
-
-    ``asks_for_parmetis`` is whether the config names that column ordering, which a Palace can lack.  Only the Palace
-    that solves can tell, so under Slurm the recorder then asks it through the launcher.
     """
     directives = _slurm_directives(execution)
     command = _solver_command(execution)
@@ -72,6 +68,7 @@ def render_script(
         # a function or a hashed path of a setup command, a word of its own such as time, or a path with = as a
         # variable.  --foreground leaves the solve in the script's process group, where Ctrl-C reaches it.
         command = f"timeout --foreground 0 {command}"
+    config_schema = single_line(str(config_schema), "palace_identity.config_schema")
     mesh = single_line(mesh, "mesh input")
     lines = _script_start_lines(
         directives,
@@ -118,9 +115,7 @@ def render_script(
     lines.extend(
         _compatibility_lines(
             profile=execution.profile,
-            probe=_compatibility_probe(
-                execution, ask_through_launcher=asks_for_parmetis
-            ),
+            probe=_compatibility_probe(config_schema, execution),
             receipt_command=_receipt_command(
                 "--execution-stage config_compatibility "
                 '--preflight-exit-code "$COMPATIBILITY_VERIFY_EXIT" '
@@ -250,25 +245,12 @@ def _pinned_executable_lines(pin: PalacePin | None) -> list[str]:
     ]
 
 
-_KILL_AFTER_S = 10
-"""How long a launcher that was told to end at its limit, when it asks Palace for its version, may take before it is killed."""
-
-
-def _compatibility_probe(
-    execution: ExecutionSettings, *, ask_through_launcher: bool
-) -> str:
+def _compatibility_probe(config_schema: str, execution: ExecutionSettings) -> str:
     """The recorder call that dry-runs Palace on the sealed config before the solve.
 
     For a pinned handoff it first compares the Palace it finds with the pin and starts none that differs; the
-    record keeps the executable's name as the handoff gives it.  With ``ask_through_launcher`` it also gets the
-    launcher, if there is one, with the limit of the node check: each of its words is an option of its own.
+    record keeps the executable's name as the handoff gives it.
     """
-    launcher = execution.launcher() if ask_through_launcher else []
-    limit = ["timeout", f"--kill-after={_KILL_AFTER_S}", str(LAUNCH_TIMEOUT_S)]
-    launched = "".join(
-        " " + shlex.quote(f"--launcher={word}")
-        for word in ([*limit, *launcher] if launcher else [])
-    )
     pin = execution.expected_palace
     pinned = (
         ""
@@ -281,7 +263,7 @@ def _compatibility_probe(
         f"python3 {RECORDER} verify-config "
         '"$PALACE_EXECUTABLE" "$PALACE_COMMAND_STYLE" '
         '"$PALACE_RUNTIME_COMPATIBILITY" "$PALACE_CONFIG" '
-        f"--config-schema {shlex.quote(CONFIG_SCHEMA)}{pinned}{launched}"
+        f"--config-schema {shlex.quote(config_schema)}{pinned}"
     )
 
 

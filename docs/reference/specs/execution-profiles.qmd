@@ -148,12 +148,6 @@ Before the solve, each script runs Palace with `--dry-run` on the copied
 why ([details](palace-electrostatic-sgb.qmd#electrostatic-calls)). On
 the Slurm profiles the node check runs first.
 
-When the config asks for the ParMETIS
-[column ordering](palace-eigenmode.qmd#column-ordering), the script then asks the Palace
-that will solve whether it has ParMETIS: on a Slurm profile the launcher starts
-`palace --version`, with a limit of 120 s. Only one process answers for all, so every
-node needs the same Palace.
-
 []{#palace-identity}The script also records which Palace it met, as facts no
 check requires: the version tag Palace prints for `--version`, and the
 SHA-256 of the executable it was given. For `command_style="binary"` that
@@ -201,7 +195,7 @@ only one run is going on.
 | 3 | The [node check](#node-check) failed. Palace was not started. | `execution_stage="node_check"` |
 | 3 | Palace ended without an error, but the run is not complete: an output file is missing, an input changed while Palace ran, or the log lacks the line that Palace writes [after its last solve](#palace-finished). | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |
-| 78 | Palace did not accept `config.json` in its dry run, or is not known to have the ParMETIS [column ordering](palace-eigenmode.qmd#column-ordering) it asks for. Nothing was solved. | `execution_stage="config_compatibility"` |
+| 78 | Palace did not accept `config.json` in its dry run, or said there that it would use METIS in place of the ParMETIS [column ordering](palace-eigenmode.qmd#column-ordering). Nothing was solved. | `execution_stage="config_compatibility"` |
 | another | The solve failed, or [the job ended before it was complete](#ended-early). The log and the receipt's `solver_exit_code` say more. | `execution_stage="solver"` |
 
 Every receipt of a code other than 0 has `status="failed"`, and one written
