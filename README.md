@@ -48,7 +48,8 @@ extras and what Palace and AEDT need on the computer that runs them.
 
 [First simulation](docs/start/first-simulation.qmd) runs one script that
 computes the capacitance of a 200 µm square pad in a 20 µm gap with Palace,
-on your own computer and without an AEDT licence. It ends by printing:
+on your own computer and without an AEDT licence. It ends by printing (here with
+Palace 0.18.1):
 
 ```text
 Capacitance matrix (fF): pad

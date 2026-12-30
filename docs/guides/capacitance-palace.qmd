@@ -124,7 +124,8 @@ uv run pad_capacitance.py
 
 With 4 MPI processes it took about a minute and a half on a workstation. The
 script prints the Palace log, then the lines at the top of this page.
-The numbers on this page are from runs with Palace 0.18.1. Those of a newer Palace differ a little.
+The numbers on this page are from runs with Palace 0.18.1. Those of a newer Palace
+differ a little.
 
 ## Read the result {#read-the-result}
 

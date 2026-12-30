@@ -19,8 +19,7 @@ channel's contribution to the mode's loss, $1/Q$.
 For example, in a recorded Palace run of the
 [First simulation](../start/first-simulation.qmd) pad with a 10 nH junction
 ([run record](https://github.com/NCUPHY-LTLab/scgsim/issues/84#issuecomment-6789403273);
-Palace 0.18.1,
-Route B, at most two refinement passes, not a converged result), the metal–substrate
+Palace 0.18.1, Route B, at most two refinement passes, not a converged result), the metal–substrate
 interface under the 200 µm pad held $p = 7.741675\times10^{-5}$ of mode 1's
 energy at 5.135702 GHz. With the PDK's literature-central loss tangent for that
 interface, $\tan\delta = 4.698936\times10^{-4}$, that is

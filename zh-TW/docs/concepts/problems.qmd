@@ -15,6 +15,8 @@ scgsim-id: "docs/concepts/problems"
 | 共振模態 | 版圖在哪些頻率共振，能量在哪裡 | 每個模態的頻率與 $Q$；要求時另有能量參與率 | Palace Eigenmode、HFSS Eigenmode | 間隙上接 10 nH 接面時，模態 1 為 5.135702 GHz（[Palace 執行紀錄](https://github.com/NCUPHY-LTLab/scgsim/issues/84#issuecomment-6789403273)；最多兩次細化） |
 | 驅動響應 | 版圖在每個頻率下，對埠上訊號如何響應 | 隨頻率變化的複數 S 參數，附 Touchstone 檔 | Palace Driven、HFSS Driven Terminal | 2 到 10 GHz 間 \|S21\| 高於 −0.006 dB、\|S11\| 低於 −29.8 dB（[以 Palace 計算 S 參數](../guides/s-parameters-palace.qmd)；二階元素） |
 
+表中的例子來自 Palace 0.18.1；較新的 Palace 算出的數字會略有不同。
+
 第四種計算 Q2D，給出傳輸線截面的每單位長度性質；見[下文](#finite-extraction-versus-a-cross-section)。
 
 ## 電容 {#capacitance-charge-response-to-conductor-voltage}

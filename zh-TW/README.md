@@ -31,7 +31,7 @@ uv add 'scgsim[palace] @ git+https://github.com/NCUPHY-LTLab/scgsim.git@v6.0.0' 
 
 ## 從這裡開始
 
-[第一個模擬](docs/start/first-simulation.qmd)只用一支腳本，以 Palace 計算一個 200 µm 方形焊盤（周圍間隙 20 µm）的電容；在你自己的電腦上就能執行，不需要 AEDT 授權。腳本最後會印出：
+[第一個模擬](docs/start/first-simulation.qmd)只用一支腳本，以 Palace 計算一個 200 µm 方形焊盤（周圍間隙 20 µm）的電容；在你自己的電腦上就能執行，不需要 AEDT 授權。腳本最後會印出（以下是 Palace 0.18.1 的結果）：
 
 ```text
 Capacitance matrix (fF): pad

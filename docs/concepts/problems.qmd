@@ -20,6 +20,8 @@ coplanar waveguide.
 | Resonant modes | At which frequencies the layout rings, and where the energy sits | Frequency and $Q$ of each mode; on request, energy participation | Palace Eigenmode, HFSS Eigenmode | Mode 1 at 5.135702 GHz with a 10 nH junction across the gap ([recorded Palace run](https://github.com/NCUPHY-LTLab/scgsim/issues/84#issuecomment-6789403273); at most two refinement passes) |
 | Driven response | How the layout responds to a signal at its ports, frequency by frequency | Complex S-parameters versus frequency, with a Touchstone file | Palace Driven, HFSS Driven Terminal | \|S21\| above −0.006 dB and \|S11\| below −29.8 dB from 2 to 10 GHz ([S-parameters with Palace](../guides/s-parameters-palace.qmd); second-order elements) |
 
+The examples are from Palace 0.18.1; a newer Palace gives slightly different numbers.
+
 A fourth calculation, Q2D, gives per-unit-length properties of a line's
 cross-section; [below](#finite-extraction-versus-a-cross-section).
 

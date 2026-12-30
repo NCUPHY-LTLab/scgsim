@@ -126,8 +126,7 @@ AEDT request states its modeling; there is no default.
 
 For one layout, the two routes have been compared: in a recorded Palace run of
 the SimplePad with a 10 nH junction ([run record](https://github.com/NCUPHY-LTLab/scgsim/issues/84#issuecomment-6789403273);
-Palace 0.18.1,
-at most two refinement passes, not a converged result), mode 1 came out at
+Palace 0.18.1, at most two refinement passes, not a converged result), mode 1 came out at
 5.135702 GHz on Route B and 5.135740 GHz on Route A (`thin_film`), and the
 metal–substrate participation under the pad at 7.741675 × 10⁻⁵ and
 7.883729 × 10⁻⁵. That is one pad on coarse meshes, not a rule for other

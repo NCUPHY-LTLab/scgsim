@@ -159,7 +159,8 @@ uv run pad_modes.py
 ```
 
 With 4 MPI processes it took a little over two minutes on a workstation.
-The numbers on this page are from runs with Palace 0.18.1. Those of a newer Palace differ a little.
+The numbers on this page are from runs with Palace 0.18.1. Those of a newer Palace
+differ a little.
 
 ## Read the result {#read-the-result}
 
