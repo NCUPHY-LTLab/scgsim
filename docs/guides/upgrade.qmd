@@ -29,6 +29,28 @@ again; the section of that version below says what to do.
 [Releases](https://github.com/NCUPHY-LTLab/scgsim/releases) lists every change
 of every version.
 
+## 6.0.0 {#to-6-0-0}
+
+Code written for 5.x runs unchanged, and 6.0.0 reads the results of runs made with 5.x and
+Palace 0.18.1. What changes is the Palace that you run.
+
+- **Install Palace 0.20.0 or later** on every computer that solves
+  ([Install Palace](../start/install.qmd#palace)). Palace 0.18.1 is no longer supported.
+- **Prepare again** what you prepared with 5.x and have not run yet. An input package made
+  with 5.x is refused.
+- **Choose the thresholds of Palace's error estimate again**, in
+  `ErrorIndicator().below(...)` and `amr_tolerance`. On the same mesh the estimate is
+  smaller than with 0.18.1, 11 to 45 % on the meshes we compared, so the old number is met
+  earlier.
+- **Solve again a run whose 1/Q_ext you rely on**, the coupling loss of a port with a
+  resistance. With Palace 0.18.1 it could be far off
+  ([the `external` group](../reference/specs/palace-eigenmode.qmd#results-and-offline-analysis)).
+- **Expect a factor of 2 if you compare a mode's energies.** `field(m).energy_j()` keeps its
+  number, and `palace_electric_energy_j[m]` is now half of it
+  ([why](../reference/specs/palace-electrostatic-sgb.qmd#field-comparison)).
+- **Do not mix the two Palaces in one comparison.** Refined meshes differ, so other results
+  differ a little too.
+
 ## 5.0.0 {#to-5-0-0}
 
 Code written for 4.x runs unchanged, with one exception, and 5.0.0 reads the

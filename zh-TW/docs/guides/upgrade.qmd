@@ -17,6 +17,17 @@ aliases:
 
 版本號告訴你會發生什麼。右邊那碼升了，表示這個版本修正了問題；中間那碼升了，表示它新增了功能。這兩種情況下，你的程式與檔案都照常可用。左邊那碼升了，表示你的程式要改，或是舊版本寫出的檔案（準備好的模型、執行資料夾、存下的結果）會被拒絕，必須重新準備、執行或儲存；下面該版本的段落會說明怎麼做。每個版本的所有變更列在 [Releases](https://github.com/NCUPHY-LTLab/scgsim/releases)。
 
+## 6.0.0 {#to-6-0-0}
+
+為 5.x 寫的程式不必修改；用 5.x 與 Palace 0.18.1 算出的結果，6.0.0 都能讀取。改變的是你執行的 Palace。
+
+- **在每一台求解的電腦上安裝 Palace 0.20.0 或更新的版本**（[安裝 Palace](../start/install.qmd#palace)）。Palace 0.18.1 不再支援。
+- **重新準備**用 5.x 準備好、還沒有執行的模型。用 5.x 寫出的輸入套件會被拒絕。
+- **重新選擇 Palace 誤差估計的門檻**，也就是 `ErrorIndicator().below(...)` 與 `amr_tolerance`。同一個網格上，估計值比 0.18.1 小，在我們比較過的網格上小 11 到 45 %，所以原本的數字會更早達到。
+- **如果你要依據某次計算的 1/Q_ext，請重新求解。** 它是帶電阻的埠的耦合損耗，Palace 0.18.1 算出的值可能差很多（[`external` 群組](../reference/specs/palace-eigenmode.qmd#results-and-offline-analysis)）。
+- **比較模態的能量時，會有 2 倍的差別。** `field(m).energy_j()` 的數字不變，`palace_electric_energy_j[m]` 現在是它的一半（[原因](../reference/specs/palace-electrostatic-sgb.qmd#field-comparison)）。
+- **不要在同一個比較裡混用兩種 Palace。** 細化後的網格不同，所以其他結果也會略有不同。
+
 ## 5.0.0 {#to-5-0-0}
 
 為 4.x 寫的程式不必修改，只有一個例外；用 4.x 準備或存下的模型、執行資料夾與結果，5.0.0 都能讀取。例外是 `resources` 裡含有 `B:` 的 `signal`，例如 `"B:TERM@60"`，現在會被拒絕。請把它拿掉，因為 Slurm 結束作業時，執行腳本現在會自己寫出收據（[原因](../reference/specs/execution-profiles.qmd#ended-early)）。

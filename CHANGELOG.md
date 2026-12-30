@@ -16,6 +16,61 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 6.0.0
+
+### Breaking
+
+- Palace: SCGSim now runs with stock Palace 0.20.0 and later, and Palace 0.18.1 is no
+  longer supported. Install a newer Palace before you run a model prepared with this
+  version. Results of runs made with 0.18.1 can still be read.
+  [What to do](https://ncuphy-ltlab.github.io/scgsim/v6.0.0/docs/guides/upgrade.html#to-6-0-0)
+  ([#472](https://github.com/NCUPHY-LTLab/scgsim/issues/472))
+- An input package made with SCGSim 5 is refused, with `unsupported_version`, because its
+  `config_schema` is `1-7-0`: write it again.
+  ([#472](https://github.com/NCUPHY-LTLab/scgsim/issues/472))
+- For a program that reads the files itself: `config_schema`, in the `palace_identity` of
+  the handoff and in an input package, is `6-0-0` instead of `1-7-0`.
+  `config.json` no longer has `Model.CrackInternalBoundaryElements`: Palace takes
+  the right side of a metal sheet by itself.
+  In the receipt, `supported_upstream_release` is `0.20.0` for that release and `null`
+  for 0.18.1; the result summary's `upstream_release` is taken from it.
+  No exit code has changed.
+  ([#472](https://github.com/NCUPHY-LTLab/scgsim/issues/472))
+- Three programs that every run folder carries have changed:
+  `metadata/record_palace_return.py`, `metadata/run_palace_until_converged.py` and
+  `metadata/node_check.py`. A project that compares their SHA-256 needs the new ones.
+  ([#472](https://github.com/NCUPHY-LTLab/scgsim/issues/472))
+- Palace itself computes three quantities in another way from 0.20.0 on, so do not compare
+  them with those of 0.18.1. The coupling loss 1/Q_ext of a port with a resistance
+  (`external`, `inverse_q`) could be far off in 0.18.1: solve again a run where you rely
+  on it. The error indicator is smaller on the same mesh: choose the threshold of
+  `ErrorIndicator().below(...)` and `amr_tolerance` again. And Palace's electric energy
+  of a mode, `palace_electric_energy_j`, is the time average, half of what it was;
+  `field(m).energy_j()` keeps its value and is now twice that.
+  ([#472](https://github.com/NCUPHY-LTLab/scgsim/issues/472))
+
+### Added
+
+- `ElectrostaticSim.reuse_mesh(...)` takes any terminals and grounds. The rule that a
+  conductor sheet had to be ground, or not, as in the first run is gone, because Palace
+  solves exactly the cells of the mesh file.
+  ([#472](https://github.com/NCUPHY-LTLab/scgsim/issues/472))
+
+### Fixed
+
+- The refined meshes that Palace 0.20.0 saves can be reused. SCGSim refused them,
+  because Palace writes them in another form.
+  ([#472](https://github.com/NCUPHY-LTLab/scgsim/issues/472))
+- A pass that Palace had finished is read also when the run ended before Palace 0.20.0
+  had written the number of the pass, which it now does last.
+  ([#472](https://github.com/NCUPHY-LTLab/scgsim/issues/472))
+- When fewer modes converged than you asked for, the message says how many did, and to
+  ask for fewer modes or raise `max_iterations`, instead of to fetch the folder again.
+  ([#472](https://github.com/NCUPHY-LTLab/scgsim/issues/472))
+- The cost of a pass counts the phases that newer Palace times apart: `MPIStartup` in
+  `initialization`, `InitialGuess` and `SubdomainSolve` in `linear_solve`.
+  ([#472](https://github.com/NCUPHY-LTLab/scgsim/issues/472))
+
 ## 5.3.0
 
 ### Added
