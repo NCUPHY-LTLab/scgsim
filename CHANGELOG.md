@@ -45,8 +45,9 @@ heading decides which number of the version rises:
   ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
 - `metadata/record_palace_return.py`, a program that every run folder carries, has
   changed: it now ends a run before the solve, with exit code 78, when the config asks
-  for ParMETIS and the Palace that the run script finds was built without it (possible
-  from Palace 0.20) and would use METIS instead.
+  for ParMETIS and Palace was built without it (possible from Palace 0.20) and would
+  use METIS instead. For such a config on a Slurm profile, the run script starts
+  Palace's dry run with the launcher.
   ([#390](https://github.com/NCUPHY-LTLab/scgsim/issues/390))
 
 ## 5.2.0

@@ -44,6 +44,7 @@ def _preflight(  # noqa: PLR0913 -- controls cover independent native probe outc
             "stdout": subprocess.PIPE,
             "stderr": subprocess.STDOUT,
             "text": True,
+            "errors": "replace",
         }
         if command == [*probe, "--version"]:
             return subprocess.CompletedProcess(

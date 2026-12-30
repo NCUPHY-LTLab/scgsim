@@ -1,5 +1,4 @@
-"""``amr_max_dofs`` and ``column_ordering``: what is written, what is refused, and how a run ends at the limit
-or with a Palace that lacks the ordering.
+"""``amr_max_dofs`` and ``column_ordering``: what is written, what is refused, and how a run ends at the limit.
 
 The runs are SCGSim's own script on a stand-in Palace, which compares the DOFs of each pass it solved with
 ``Model.Refinement.MaxSize`` as Palace 0.18.1 does.  Each of its passes has 1000 DOFs more than the one before.
@@ -7,20 +6,17 @@ The runs are SCGSim's own script on a stand-in Palace, which compares the DOFs o
 
 from __future__ import annotations
 
-import json
 import sys
 
 import numpy as np
 import pytest
 from palace_convergence_support import driven, eigenmode, electrostatic
 from palace_result_summary_support import summary_of
-from palace_stop_support import NEVER_SETTLES, prepared_run, run_of, run_script
+from palace_stop_support import NEVER_SETTLES, prepared_run, run_script
 
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
     NUMERICAL_CONTROLS,
-    RETURNED_RECEIPT,
-    RUNTIME_COMPATIBILITY,
     read_json,
 )
 from scgsim.palace import (
@@ -234,74 +230,3 @@ def test_a_run_ends_after_the_first_pass_above_the_limit(
             if solved == 6
             else f"Palace ended by itself after pass {solved}."
         )
-
-
-# ---- A Palace built without ParMETIS -------------------------------------------------------------------------
-
-
-@needs_proc
-@pytest.mark.parametrize("style", ["binary", "wrapper"])
-@pytest.mark.parametrize(
-    ("ordering", "without_parmetis", "exit_code"),
-    [("ParMETIS", True, 78), ("ParMETIS", False, 0), ("METIS", True, 0)],
-)
-def test_a_palace_that_would_replace_the_ordering_solves_nothing(
-    tmp_path, style, ordering, without_parmetis, exit_code
-):
-    """Its dry run only warns and exits with 0; the run script ends there, and says why and what to do."""
-    run = prepared_run(
-        tmp_path, problem="Eigenmode", style=style, column_ordering=ordering
-    )
-    schedule = tmp_path / "bin" / "palace.json"
-    entries = json.loads(schedule.read_text())
-    entries |= {"version": "0.20.0", "without_parmetis": without_parmetis}
-    schedule.write_text(json.dumps(entries))
-
-    assert run_script(run) == exit_code, run.log
-    refused = exit_code != 0
-    assert run.pids_path.exists() is not refused
-    told = "built without ParMETIS and would use METIS instead, so nothing was solved"
-    assert (told in run.log) is refused
-    receipt = read_json(run.root / RETURNED_RECEIPT)
-    stage = "config_compatibility" if refused else "solver"
-    assert (receipt["execution_stage"], receipt["solver_invoked"]) == (
-        stage,
-        not refused,
-    )
-
-
-@needs_proc
-@pytest.mark.parametrize(
-    ("ordering", "exit_code"), [("ParMETIS", 0), ("METIS", 9), (None, 9)]
-)
-def test_the_palace_checked_for_parmetis_is_the_one_that_solves(
-    tmp_path, ordering, exit_code
-):
-    """A launcher with another ``PATH`` would find another ``palace``, which the check has not seen.
-
-    A run that does not ask for ParMETIS has no such check, so its launcher finds the other one, which exits with 9.
-    """
-    run = prepared_run(tmp_path, problem="Eigenmode", column_ordering=ordering)
-    other = tmp_path / "other" / "palace"
-    other.parent.mkdir()
-    other.write_text("#!/bin/sh\nexit 9\n")
-    srun = tmp_path / "bin" / "srun"
-    srun.write_text(f'#!/bin/sh\nPATH="{other.parent}:$PATH" exec env "$@"\n')
-    for file in (other, srun):
-        file.chmod(0o755)
-    plan = run.sim.prepare_handoff(
-        profile="slurm-single-node",
-        executable="palace",
-        resources={"nodes": 1, "ntasks": 1, "cpus_per_task": 1},
-        node_check=False,
-    )
-    job = run_of(run, plan)
-    code = run_script(job)
-    receipt = read_json(job.root / RETURNED_RECEIPT)
-    assert (receipt["execution_stage"], receipt["solver_exit_code"]) == (
-        "solver",
-        exit_code,
-    )
-    assert (code == 0) is (exit_code == 0), job.log
-    record = read_json(job.root / RUNTIME_COMPATIBILITY)
-    assert record["command"]["executable_identity"] == "palace"

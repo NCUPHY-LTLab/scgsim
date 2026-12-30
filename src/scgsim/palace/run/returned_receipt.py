@@ -7,8 +7,8 @@ starts when another run of the folder is going on, or unless the folder holds it
 inputs the handoff sealed;
 ``verify-config`` before the solve, which records Palace's dry run of ``config.json``; and then with the solver's
 exit codes, which writes the returned-run receipt and the run's status into that resource record and the run
-metadata.  For a handoff that pins its Palace or asks for ParMETIS,
-``find-executable`` gives the script the one file that ``verify-config`` checks and the solve
+metadata.  For a handoff that pins its Palace,
+``find-executable`` gives the script the one file that ``verify-config`` compares with the pin and the solve
 starts.  When a check before the solve fails (the
 node check or the dry run), the receipt is written after it instead, and the solver is not started.  The receipt
 summarizes the node check from the handoff's setting and the check's record.  For a run with
@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1189,7 +1190,8 @@ class _ProbeRequest:
     """The ``verify-config`` call: the Palace command, the config to dry-run and where to record it.
 
     ``executable_name`` is the name the handoff gave the executable, and ``pin`` the Palace the handoff expects,
-    None when it expects none.
+    None when it expects none.  ``launcher`` is the command that starts the dry run, as the solver's
+    launcher starts the solve; without words Palace is started directly.
     """
 
     executable: str
@@ -1199,11 +1201,18 @@ class _ProbeRequest:
     config_path: str
     config_schema: str
     pin: PalacePin | None
+    launcher: tuple[str, ...]
 
     def command(self, *arguments: str) -> list[str]:
         """The Palace command with ``arguments``; the wrapper runs one process with ``-serial``."""
         serial = ["-serial"] if self.command_style == "wrapper" else []
         return [self.executable, *serial, *arguments]
+
+    def dry_run_command(self) -> list[str]:
+        """The command of the dry run: behind the launcher it is the solve's, with ``--dry-run``."""
+        if not self.launcher:
+            return self.command("--dry-run", self.config_path)
+        return [*self.launcher, self.executable, "--dry-run", self.config_path]
 
 
 @dataclass(frozen=True)
@@ -1218,13 +1227,13 @@ class _ProbeOutput:
 class _DryRun:
     """Palace's dry run of the config: its exit code, the config's record, and whether it passed unchanged.
 
-    ``replaces_parmetis`` says that Palace would solve with another column ordering than the config's.
+    ``problem`` is what to tell the user when Palace's own output does not reach the log or says too little.
     """
 
     exit_code: int | None
     config: FileRecord
     verified: bool
-    replaces_parmetis: bool = False
+    problem: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1239,9 +1248,8 @@ class _PalaceFile:
 def _print_executable(argv: list[str]) -> int:
     """Print the absolute path of the file the executable's name starts here, or the name when there is none.
 
-    The script of a handoff that pins its Palace or asks for ParMETIS asks for it once, after its setup
-    commands, and gives that path to ``verify-config`` and to the solve: a launcher with another ``PATH`` then
-    starts the file that was checked.
+    A pinned handoff's script asks for it once, after its setup commands, and gives that path to
+    ``verify-config`` and to the solve: a launcher with another ``PATH`` then starts the file that was compared.
     """
     parser = argparse.ArgumentParser(
         description="Print the absolute path of the Palace executable."
@@ -1299,11 +1307,8 @@ def _verify_config(argv: list[str]) -> int:
         f"compatible={str(dry_run.verified).lower()} native_git_tag={observed_label} "
         f"binary_sha_recorded={str(binary.sha256 is not None).lower()}"
     )
-    if dry_run.replaces_parmetis:
-        print(
-            "This Palace was built without ParMETIS and would use METIS instead, so nothing was solved: "
-            "leave column_ordering out or give another one, or use a Palace built with ParMETIS."
-        )
+    if dry_run.problem is not None:
+        print(dry_run.problem)
     return 0 if dry_run.verified else CONFIG_REFUSED_EXIT_CODE
 
 
@@ -1318,6 +1323,7 @@ def _probe_request(argv: list[str]) -> _ProbeRequest:
     parser.add_argument("config_path")
     parser.add_argument("--config-schema", required=True)
     parser.add_argument("--executable-name", default=None)
+    parser.add_argument("--dry-run-launcher", action="append", default=[])
     parser.add_argument("--expected-executable-sha256", default=None)
     parser.add_argument("--expected-binary-sha256", default=None)
     args = parser.parse_args(argv)
@@ -1337,6 +1343,7 @@ def _probe_request(argv: list[str]) -> _ProbeRequest:
         output_path=args.output_path,
         config_path=args.config_path,
         config_schema=args.config_schema,
+        launcher=tuple(args.dry_run_launcher),
         pin=None
         if given[0] is None
         else {"executable_sha256": given[0], "binary_sha256": given[1]},
@@ -1460,7 +1467,7 @@ def _single_line_value(label: str, text: str) -> str | None:
 def _dry_run(probe: _ProbeRequest, root: Path) -> _DryRun:
     """Palace's ``--dry-run`` of the config; it passes only when Palace accepts it as it is and leaves it unchanged."""
     before = record_for_path(root, probe.config_path)
-    output = _run_probe(probe.command("--dry-run", probe.config_path))
+    output = _run_probe(probe.dry_run_command())
     after = record_for_path(root, probe.config_path)
     replaces_parmetis = _PARMETIS_REPLACED in output.text
     verified = (
@@ -1469,7 +1476,29 @@ def _dry_run(probe: _ProbeRequest, root: Path) -> _DryRun:
         and after == before
         and not replaces_parmetis
     )
-    return _DryRun(output.exit_code, after, verified, replaces_parmetis)
+    if probe.launcher and output.exit_code != 0:
+        problem = _launch_problem(probe, output)
+    elif replaces_parmetis:
+        problem = (
+            "This Palace was built without ParMETIS and would use METIS instead, so nothing was solved: "
+            "leave column_ordering out or give another one, or use a Palace built with ParMETIS."
+        )
+    else:
+        problem = None
+    return _DryRun(output.exit_code, after, verified, problem)
+
+
+def _launch_problem(probe: _ProbeRequest, output: _ProbeOutput) -> str:
+    """Why a dry run behind the launcher failed: only its output tells a broken launcher from a refused config."""
+    ended = (
+        "could not be started"
+        if output.exit_code is None
+        else f"ended with exit code {output.exit_code}"
+    )
+    return (
+        f"Palace's dry run {ended}, so nothing was solved. It was started with the launcher, as the solve would be: "
+        f"{shlex.join(probe.dry_run_command())}\nIt printed:\n{output.text.strip() or '(nothing)'}"
+    )
 
 
 def _no_dry_run(probe: _ProbeRequest, root: Path) -> _DryRun:
@@ -1517,6 +1546,7 @@ def _run_probe(command: list[str]) -> _ProbeOutput:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            errors="replace",
         )
     except OSError:
         return _ProbeOutput(exit_code=None, text="")

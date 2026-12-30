@@ -187,9 +187,15 @@ announces, and only then makes the dry run. A mismatch exits 4
 (`OTHER_PALACE_EXIT_CODE`) with the receipt of a failed preflight. The
 compatibility record gains `expected_palace` (`PalacePinCheck`): the expected
 and observed values, `matched` and `problem`. A handoff without a pin writes
-none of these fields, so its records are the ones of before. A handoff whose config asks
-for the ParMETIS column ordering uses `find-executable` too, with or without a pin:
-its dry run says whether that Palace has ParMETIS, so the same file has to solve.
+none of these fields, so its records are the ones of before.
+
+When the config asks for the ParMETIS column ordering, the dry run also has to say
+whether Palace has it: a Palace built without it prints a warning, on rank 0 only, and
+exits 0. `verify-config` refuses the config when it finds that text. On a Slurm profile
+the script gives it the launcher, one `--dry-run-launcher` for each word, and it runs
+`<launcher> <executable> --dry-run config.json` in place of the direct dry run. The
+version and the hashes in the compatibility record are still taken where the script
+runs, so they can be those of another Palace than the one behind the launcher.
 
 If this preflight fails, the returned receipt records
 `execution_stage="config_compatibility"`, `solver_invoked=false`, its separate

@@ -143,10 +143,17 @@ list for one with options, such as `"launcher": ["srun", "--mpi=pmix"]`.
 launcher and setup commands must suit the target host; SCGSim does not guess an
 MPI setup.
 
-Before the solve, each script runs Palace with `--dry-run` on the copied
+[]{#dry-run}Before the solve, each script runs Palace with `--dry-run` on the copied
 `config.json`; if Palace refuses it, nothing is solved and the receipt records
 why ([details](palace-electrostatic-sgb.qmd#electrostatic-calls)). On
 the Slurm profiles the node check runs first.
+
+The script starts this dry run itself, as one process. Only when the config asks for
+the ParMETIS [column ordering](palace-eigenmode.qmd#column-ordering) on a Slurm profile
+does the launcher start it, as it later starts the solve, with a limit of 120 s:
+whether ParMETIS is there depends on the Palace that solves. Only the first process
+answers, so give every node the same Palace. If the launcher fails, nothing is solved,
+and the log has the command and what it printed.
 
 []{#palace-identity}The script also records which Palace it met, as facts no
 check requires: the version tag Palace prints for `--version`, and the
@@ -195,7 +202,7 @@ only one run is going on.
 | 3 | The [node check](#node-check) failed. Palace was not started. | `execution_stage="node_check"` |
 | 3 | Palace ended without an error, but the run is not complete: an output file is missing, an input changed while Palace ran, or the log lacks the line that Palace writes [after its last solve](#palace-finished). | `execution_stage="solver"` |
 | 4 | The Palace found is not the one [`expected_palace`](#expected-palace) names. Nothing was solved. | `execution_stage="config_compatibility"` |
-| 78 | Palace did not accept `config.json` in its dry run, or was built without the ParMETIS [column ordering](palace-eigenmode.qmd#column-ordering) it asks for. Nothing was solved. | `execution_stage="config_compatibility"` |
+| 78 | Palace did not accept `config.json` in its dry run, or was built without the ParMETIS [column ordering](palace-eigenmode.qmd#column-ordering) it asks for, or the launcher failed to run [that dry run](#dry-run). Nothing was solved. | `execution_stage="config_compatibility"` |
 | another | The solve failed, or [the job ended before it was complete](#ended-early). The log and the receipt's `solver_exit_code` say more. | `execution_stage="solver"` |
 
 Every receipt of a code other than 0 has `status="failed"`, and one written

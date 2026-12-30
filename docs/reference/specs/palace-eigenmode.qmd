@@ -144,13 +144,10 @@ name a direct solver as well, such as `solver_type="SuperLU"`; without one,
 
 Palace 0.18.1 always has ParMETIS. Later releases can be built without it and would
 then use METIS in place of `"ParMETIS"`. That does not change the result, but a very
-large run may then fail. When the Palace that the run script finds is such a one, the
-script stops before the solve and says so.
-
-As for [`expected_palace`](execution-profiles.qmd#expected-palace), this check is made
-where the script runs. On another node of a Slurm job, or inside a container that your
-`launcher` enters, the same path may be another Palace, which the check does not see.
-Palace itself then writes to the log of the run that it is `using METIS instead`.
+large run may then fail. So the run script asks Palace before the solve, and with such
+a Palace it stops there and says so. On the Slurm profiles this
+[dry run](execution-profiles.qmd#dry-run) goes through the launcher, so it asks the
+Palace that the launcher starts for the solve.
 
 ## Convergence on Eigenmode {#eigenmode-convergence}
 
