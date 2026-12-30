@@ -303,8 +303,8 @@ class PalaceSimulation(ABC):
         ``amr_tolerance``, ``save_adapt_iterations=False``, and an ``amr_max_passes`` too small for the
         declaration to hold.
         The run script stops Palace once the run has converged.  Until then Palace solves every pass that
-        ``amr_max_passes`` allows, or up to the first one with more DOFs than ``amr_max_dofs``.  Result reading
-        and the trust report say at which pass the run had converged.
+        ``amr_max_passes`` allows, or up to the first one with more DOFs than ``amr_max_dofs`` when that is not
+        0.  Result reading and the trust report say at which pass the run had converged.
 
         Raises:
             ValueError: no criterion is given, ``None`` comes with criteria, an argument is not a criterion,

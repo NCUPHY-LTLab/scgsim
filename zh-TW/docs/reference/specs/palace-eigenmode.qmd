@@ -96,7 +96,7 @@ config_path = sim.write_config()
 Palace 0.18.1 一定包含 ParMETIS。從 0.20 起，Palace 可以在建置時不包含它；這時選 `"ParMETIS"`，Palace 會印出一則訊息，並改用 METIS。結果不會因此改變，但非常大的計算可能因此失敗。SCGSim 會在兩個時候轉達 Palace 說的話：
 
 - **求解之前，** 在每個執行腳本都會做的 dry run。出現這則訊息時，執行就此停下，[結束代碼是 78](execution-profiles.qmd#exit-codes)。
-- **求解之後，** 在記錄檔。出現這則訊息，而且 `config.json` 在執行期間沒有被改過時，`metadata/palace_returned_run_receipt.json` 會有 `column_ordering: {"requested": "ParMETIS", "used": "METIS"}` 這個欄位。計算不會因此算失敗，因為改用 METIS 不會改變結果。Palace 是在讀取設定時說的，所以 `used` 是它選用的排序；計算後來失敗時，收據裡也是如此。
+- **求解之後，** 在記錄檔。出現這則訊息，而且 `config.json` 要求的是 ParMETIS、在執行期間也沒有被改過時，`metadata/palace_returned_run_receipt.json` 會有 `column_ordering: {"requested": "ParMETIS", "used": "METIS"}` 這個欄位。計算不會因此算失敗，因為改用 METIS 不會改變結果。Palace 是在讀取設定時說的，所以 `used` 是它選用的排序；計算後來失敗時，收據裡也是如此。
 
 Dry run 檢查的是執行腳本找到的 Palace。啟動器如果進入容器，或使用別的 `PATH`，求解時啟動的可能是另一份 Palace；這時只有收據會說明，而且記錄檔裡要有這則訊息。沒有這個欄位，表示 SCGSim 在這次執行寫入記錄檔的內容裡沒有找到這則訊息，或是 `config.json` 在執行期間被改過。所以不能單憑沒有這個欄位，就認定用了 ParMETIS。
 
