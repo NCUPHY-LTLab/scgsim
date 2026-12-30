@@ -106,9 +106,8 @@ def _folder_of_this_call(run_dir: Path) -> Iterator[Path]:
             shutil.rmtree(stage, ignore_errors=True)
     except BaseException:
         if created:
-            with suppress(
-                OSError
-            ):  # It is not empty: another call has written into it.
+            # Refused, and rightly left, when another call has written into it.
+            with suppress(OSError):
                 run_dir.rmdir()
         raise
 
