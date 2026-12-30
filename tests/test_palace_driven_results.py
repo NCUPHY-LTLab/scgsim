@@ -124,13 +124,13 @@ def _swap_rows(first: int, second: int):
         pytest.param(
             "port-S",
             _drop_columns(lambda name: name == "arg(S[2][1]) (deg.)"),
-            r"are not the 9 columns stock Palace 0\.18\.1 writes .* column 5",
+            r"are not the 9 columns stock Palace writes .* column 5",
             id="a missing column",
         ),
         pytest.param(
             "surface-Q",
             _drop_columns(lambda name: name.endswith("][2]")),
-            r"are not the 29 columns stock Palace 0\.18\.1 writes for this Driven run \(15 found\)",
+            r"are not the 29 columns stock Palace writes for this Driven run \(15 found\)",
             id="a missing excitation block",
         ),
         pytest.param(
@@ -170,7 +170,7 @@ def _swap_rows(first: int, second: int):
         pytest.param(
             "port-S",
             _set_cell(1, 3, "-Inf"),
-            r"port-S\.csv row 1 '\|S\[2\]\[1\]\| \(dB\)': holds '-Inf', and stock Palace 0\.18\.1 writes "
+            r"port-S\.csv row 1 '\|S\[2\]\[1\]\| \(dB\)': holds '-Inf', and stock Palace writes "
             r"the magnitude of an amplitude of exactly zero as '-inf'",
             id="a zero |S| not spelled as Palace prints it",
         ),

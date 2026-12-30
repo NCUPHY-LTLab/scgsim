@@ -133,7 +133,8 @@ def test_the_table_has_the_keys_the_builders_write_and_no_other(
             written.add(
                 tuple("*" if isinstance(step, int) else step for step in value.position)
             )
-    assert places(config_form(problem)) == written
+    # The config as a whole is a value too, at the empty position, which is no key.
+    assert places(config_form(problem)) == written - {()}
 
 
 def test_a_key_without_a_place_is_refused_before_the_config_is_written(
