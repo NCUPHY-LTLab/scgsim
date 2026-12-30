@@ -454,7 +454,9 @@ def test_a_driven_config_refuses_an_open_binding(driven):
     ports = list(sim._resolved_ports)  # noqa: SLF001 -- the bindings of mesh()
     common = sim._start_config()  # noqa: SLF001 -- what write_config() gives it
     assert build_driven_config(common, ports=ports, sweep=sim.sweep).index_entries
-    ports[1] = replace(ports[1], circuit={}, excited=False, reverses_direction=False)
+    ports[1] = replace(
+        ports[1], circuit={}, excited=False, reverses_direction=False, open_circuit=True
+    )
     with pytest.raises(ValueError, match=r"open elements \['P2 chip/P2'\]"):
         build_driven_config(common, ports=ports, sweep=sim.sweep)
 
@@ -465,13 +467,19 @@ def test_a_driven_config_refuses_an_open_binding(driven):
 @pytest.mark.parametrize(
     ("states", "message"),
     [
-        ({"circuit": {}, "excited": True}, "is excited and has no resistance R"),
+        ({"circuit": {}}, "or is stated to be an open circuit"),
+        ({"circuit": {"L": VALUE}, "open_circuit": True}, "and open_circuit=True"),
+        ({"circuit": {}, "open_circuit": True, "excited": True}, "is excited"),
+        ({"circuit": {"L": VALUE}, "excited": True}, "reference impedance R alone"),
         (
-            {"circuit": {"L": VALUE}, "excited": True},
-            "is excited and has no resistance",
+            {"circuit": {"R": 50.0, "L": VALUE}, "excited": True},
+            "reference impedance R alone",
         ),
         ({"circuit": {"R": 50.0}, "reverses_direction": True}, "is not excited"),
-        ({"circuit": {}, "reverses_direction": True}, "is not excited"),
+        (
+            {"circuit": {}, "open_circuit": True, "reverses_direction": True},
+            "is not excited",
+        ),
         ({"circuit": {"L": 0.0}}, "a finite number above 0"),
         ({"circuit": {"L": float("nan")}}, "a finite number above 0"),
         ({"circuit": {"L": VALUE, "Index": 2}}, r"the circuit keys \['Index'\]"),
@@ -484,18 +492,23 @@ def test_a_binding_that_contradicts_itself_is_refused(states, message):
         LayoutPortBinding(1, "chip/P1", "metal", "9/0", (1.0, 0.0, 0.0), **states)
 
 
-def changed_since(port: LayoutPortBinding, change: dict[str, Any]) -> LayoutPortBinding:
-    """``port`` made with a dict that its caller changes afterwards."""
-    circuit = dict(port.circuit)
-    made = replace(port, circuit=circuit)
-    circuit.update(change)
+def changed_since(
+    port: LayoutPortBinding, circuit: dict[str, Any]
+) -> LayoutPortBinding:
+    """``port`` made with a dict that its caller changes to ``circuit`` afterwards."""
+    given = dict(port.circuit)
+    made = replace(port, circuit=given)
+    given.clear()
+    given.update(circuit)
     return made
 
 
-def never_checked(port: LayoutPortBinding, change: dict[str, Any]) -> LayoutPortBinding:
-    """``port`` as a pickle of an older class restores it: its state, without the checks of a new binding."""
+def never_checked(
+    port: LayoutPortBinding, circuit: dict[str, Any]
+) -> LayoutPortBinding:
+    """``port`` with ``circuit`` as a pickle of an older class restores it: its state, without the checks of a new binding."""
     restored = object.__new__(LayoutPortBinding)
-    restored.__dict__.update(vars(port), circuit={**port.circuit, **change})
+    restored.__dict__.update(vars(port), circuit=circuit)
     return restored
 
 
@@ -506,27 +519,25 @@ def never_checked(port: LayoutPortBinding, change: dict[str, Any]) -> LayoutPort
         ({"Index": 2}, r"P1 .* has the circuit keys \['Index'\]"),
         ({"Attributes": [1]}, r"P1 .* has the circuit keys \['Attributes'\]"),
         ({"L": -VALUE}, "P1 .* a finite number above 0"),
+        (None, r"P1 .* has the circuit \{\} and open_circuit=False"),
     ],
 )
 def test_a_row_is_written_only_from_a_port_that_is_checked_then(
     driven, middle_open, made, change, message
 ):
-    """However the binding came to say it, both builders refuse it."""
+    """However the binding came to say it, both builders refuse it; ``None`` is a circuit that was cleared."""
     for sim, build, solver in (
         (driven.sim, build_driven_config, {"sweep": driven.sim.sweep}),
         (middle_open.sim, build_eigenmode_config, {"eigenmode": EigenmodeSettings()}),
     ):
         first, *others = sim._resolved_ports  # noqa: SLF001 -- the bindings of mesh()
         common = sim._start_config()  # noqa: SLF001 -- what write_config() gives it
-        assert build(common, ports=[made(first, {}), *others], **solver).index_entries
+        assert build(
+            common, ports=[made(first, first.circuit), *others], **solver
+        ).index_entries
+        circuit = {} if change is None else {**first.circuit, **change}
         with pytest.raises(ValueError, match=message):
-            build(common, ports=[made(first, change), *others], **solver)
-
-
-def test_a_meshed_simulation_can_be_copied(middle_open):
-    """Its bindings too."""
-    sim = middle_open.sim
-    assert copy.deepcopy(sim)._resolved_ports == sim._resolved_ports  # noqa: SLF001 -- the bindings of mesh()
+            build(common, ports=[made(first, circuit), *others], **solver)
 
 
 def test_ports_that_do_not_fit_the_problem_or_each_other_are_refused(

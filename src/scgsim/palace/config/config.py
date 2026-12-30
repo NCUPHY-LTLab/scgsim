@@ -156,7 +156,7 @@ def build_driven_config(
 
 def _require_no_open_port(ports: Sequence[LayoutPortBinding]) -> None:
     """Refuse an open element, which would have no row: the plan's is refused before the mesh, a binding here."""
-    opened = [f"P{port.index} {port.name}" for port in ports if port.is_open]
+    opened = [f"P{port.index} {port.name}" for port in ports if port.open_circuit]
     if opened:
         raise ValueError(
             Declared("ports", "the call to build_driven_config").refusal(
@@ -427,7 +427,7 @@ def _lumped_ports(groups: Groups, ports: Sequence[LayoutPortBinding]) -> LumpedP
         raise ValueError(internal(f"two ports have one number: {numbers}"))
     for port in ports:
         bound = _bound_port_group(groups, port)
-        if port.is_open:
+        if port.open_circuit:
             continue
         # 0.0 - value rather than -value, so a zero component is written 0.0, not -0.0.
         direction = (

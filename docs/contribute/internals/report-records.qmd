@@ -58,6 +58,11 @@ completed run folder whose handoff, receipt, solver, and artifact hashes validat
 whose receipt says that the run did not complete, and checks it in the same way
 ([how](#unfinished-run)).
 
+Without a receipt, `inspect_run_trustworthiness()` needs the handoff metadata and, when
+the handoff sealed one, the convergence plan. A run whose plan has not come back is
+refused by the name of that file, since "not declared" would be false. Any other file
+may be missing. With a receipt, every file it records has to be there.
+
 A number that cannot be read without ambiguity (a table that repeats a column,
 or two rows with the same index) is unavailable, with the reason, and never
 holds. A plan that is present but was not sealed by the handoff, or that

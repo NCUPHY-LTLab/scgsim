@@ -110,10 +110,13 @@ def inspect_run_trustworthiness(
 
     This path is for complete or incomplete returned runs. It does not replace
     ``resolve_palace_result`` identity verification for a finished run folder.
+    A folder without a receipt needs its handoff metadata, and its convergence plan when the run declared one: without
+    the plan a report could only say "not declared", which would be false.
     ``theme`` is ``light`` (default) or ``dark`` and applies only to Plotly
     figures.
 
     Raises:
+        FileNotFoundError: one of these is missing, or with a receipt any file it records; the error names it.
         ValueError: anything in the folder of a run that has ended changed while it was read, as when Palace or a
             copy still writes to it.  A folder without a receipt is shown as it is, also while its Palace runs.
     """

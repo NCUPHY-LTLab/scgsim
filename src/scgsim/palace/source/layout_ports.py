@@ -168,6 +168,7 @@ def _resolve_plan_ports(
                 circuit=requested.circuit,
                 excited=requested.excited,
                 reverses_direction=requested.reverses_direction,
+                open_circuit=requested.open_circuit,
             )
         )
         source_records.append({**record, "port_index": len(resolved)})
