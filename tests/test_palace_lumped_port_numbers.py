@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+import pickle
 import sys
 from collections.abc import Callable
 from dataclasses import replace
@@ -35,6 +36,7 @@ from scgsim.contracts.palace_run_folder import (
 from scgsim.palace import inspect_run_trustworthiness
 from scgsim.palace.config.config import build_driven_config, build_eigenmode_config
 from scgsim.palace.config.config_records import EigenmodeSettings
+from scgsim.palace.config.index import PortEntry
 from scgsim.palace.results.index_contract import validate_lumped_ports
 from scgsim.palace.results.resolve import check_index_and_config
 from scgsim.palace.source.ports import LayoutPortBinding
@@ -482,6 +484,38 @@ def test_a_binding_that_contradicts_itself_is_refused(states, message):
     """Where it is made, so no builder and no reader gets one."""
     with pytest.raises(ValueError, match=message):
         LayoutPortBinding(1, "chip/P1", "metal", "9/0", (1.0, 0.0, 0.0), **states)
+
+
+def test_a_binding_keeps_the_circuit_it_was_made_with(middle_open):
+    """What the caller does to its dict afterwards changes no record, and the binding's own cannot be changed."""
+    sim = middle_open.sim
+    first, *others = sim._resolved_ports  # noqa: SLF001 -- the bindings of mesh()
+    circuit = {"L": VALUE}
+    port = replace(first, circuit=circuit)
+    circuit.update({"Index": 2, "Attributes": [1], "C": 1e-15})
+    built = build_eigenmode_config(
+        sim._start_config(),  # noqa: SLF001 -- what write_config() gives it
+        ports=[port, *others],
+        eigenmode=EigenmodeSettings(),
+    )
+    row = built.config["Boundaries"]["LumpedPort"][0]
+    entry = next(item for item in built.index_entries if isinstance(item, PortEntry))
+    information = built.port_information[0]
+    assert (row["Index"], entry.index, information["portnumber"]) == (1, 1, 1)
+    assert row["Attributes"] == entry.attributes == information["attributes"] != [1]
+    assert (row["L"], "C" in row) == (VALUE, False)
+    with pytest.raises(TypeError):
+        port.circuit["Index"] = 2
+
+
+def test_a_binding_and_a_meshed_simulation_can_be_copied(middle_open):
+    """A copy is equal, and its circuit is read-only too."""
+    port = middle_open.sim._resolved_ports[0]  # noqa: SLF001 -- the bindings of mesh()
+    copied = copy.deepcopy(middle_open.sim)._resolved_ports[0]  # noqa: SLF001 -- as above
+    for other in (copied, replace(port), pickle.loads(pickle.dumps(port))):
+        assert other == port
+        with pytest.raises(TypeError):
+            other.circuit["Index"] = 2
 
 
 def test_ports_that_do_not_fit_the_problem_or_each_other_are_refused(
