@@ -189,7 +189,7 @@ def cp_status(run: ResolvedRunData, regions: tuple[EnergyRegion, ...]) -> str:
     """``"available"`` when the receipt binds the Cp table of each kind of region the run has; otherwise why not.
 
     A Palace that writes Cp (upstream pull request 1123) writes ``domain-Cp`` when the run has domain regions and
-    ``surface-Cp`` when it has surface regions; Palace 0.18.1 writes neither.  A table in the result folder that
+    ``surface-Cp`` when it has surface regions; Palace up to 0.20.0 writes neither.  A table in the result folder that
     the receipt does not record is named in the reason and not read: its bytes are not the ones the receipt
     sealed.
     """

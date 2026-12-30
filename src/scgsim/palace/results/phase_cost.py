@@ -20,7 +20,7 @@ from typing import Any
 from scgsim.palace.results.inspection_records import PhaseCost, PhaseTimers
 
 PHASE_GROUPS: dict[str, tuple[str, ...]] = {
-    "initialization": ("Initialization", "MeshPreprocessing"),
+    "initialization": ("Initialization", "MPIStartup", "MeshPreprocessing"),
     "operator_construction": (
         "OperatorConstruction",
         "WavePorts",
@@ -28,7 +28,14 @@ PHASE_GROUPS: dict[str, tuple[str, ...]] = {
         "Fieldreconstruction",
         "Modepostprocessing",
     ),
-    "linear_solve": ("LinearSolve", "Setup", "Preconditioner", "CoarseSolve"),
+    "linear_solve": (
+        "LinearSolve",
+        "InitialGuess",
+        "Setup",
+        "Preconditioner",
+        "SubdomainSolve",
+        "CoarseSolve",
+    ),
     "eigenvalue_solve": ("EigenvalueSolve", "Div.-FreeProjection"),
     "error_estimation": ("Estimation", "Construction", "Solve"),
     "mesh_adaptation": ("Adaptation", "Rebalancing"),
@@ -40,7 +47,8 @@ PHASE_GROUPS: dict[str, tuple[str, ...]] = {
 A group is one of Palace's outer phases with the phases inside it (Palace's ``Setup`` is the linear solver's
 setup, ``Construction`` and ``Solve`` are the error estimator's), except that the field files (``Paraview``,
 ``Gridfunction``) are their own group, ``DiskIO`` joins post-processing and the divergence-free projection,
-which only Palace's eigenvalue solvers run, joins the eigenvalue solve.  The wave-port phases under
+which only Palace's eigenvalue solvers run, joins the eigenvalue solve.  ``MPIStartup`` and
+``InitialGuess`` are there from Palace 0.20.0 on, and ``SubdomainSolve`` in a later one.  The wave-port phases under
 ``WavePorts`` are those of the Palace builds that time them apart.  Every other phase goes to ``OTHER``.
 """
 

@@ -72,7 +72,7 @@ def _rows(root: Path, family: str) -> list[dict[str, float]]:
     return [dict(zip(header, map(float, row), strict=True)) for row in rows]
 
 
-# ---- The tables, at Palace 0.18.1's headers ----------------------------------------------------------------
+# ---- The tables, at Palace's headers ----------------------------------------------------------------
 
 
 @pytest.mark.parametrize("run", ALL_RUNS)
@@ -258,9 +258,7 @@ def test_a_run_with_one_excitation_names_no_excitation_in_its_headers(
     assert header in rows[0]
     rows[0] = [multiple if cell == header else cell for cell in rows[0]]
     _write_cells(root, family, rows)
-    with pytest.raises(
-        ValueError, match="are not the .* columns stock Palace 0.18.1 writes"
-    ):
+    with pytest.raises(ValueError, match="are not the .* columns stock Palace writes"):
         fixture_result(root)
 
 

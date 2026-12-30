@@ -2,7 +2,7 @@
 
 Palace solves an Electrostatic run one terminal at a time: that terminal at its excitation voltage V_inc, every
 other terminal and the reference at 0 V.  V_inc is not 1 V but the voltage unit of Palace's own units (about
-19.4 V in 0.18.1), which Palace writes in ``terminal-V``, and the field it saves (``save_fields="all"``) is the
+19.4 V), which Palace writes in ``terminal-V``, and the field it saves (``save_fields="all"``) is the
 field at V_inc.  The basis field of terminal i is that field divided by V_inc,i: its field per volt.  The solve
 is linear, so the field of terminal voltages v is Σ vᵢ Eᵢ / V_inc,i and its potential Σ vᵢ Vᵢ / V_inc,i
 (``ElectrostaticFieldBasis.field``).  The Gram matrix ∫ ε Eᵢ · Eⱼ dV of the per-volt fields is the Maxwell

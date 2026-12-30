@@ -102,7 +102,7 @@ class ResolvedPalaceResult(ResolvedRunData):
 
         ``fields.field(1)`` is mode 1's complex electric field on Palace's grid, at Palace's amplitude and phase;
         ``compare_fields`` aligns it with another field.  ``palace_electric_energy_j[m]`` is Palace's ``E_elec``
-        of mode m, which ``field(m).energy_j()`` compares with.  ``field_status`` says ``"available"`` or why
+        of mode m, the time average from Palace 0.20.0 on: half of ``field(m).energy_j()``.  ``field_status`` says ``"available"`` or why
         the run has none, such as a run saved with ``save=0``.  ``palace_iteration=N`` reads adaptive pass N.
         """
         return eigenmode_fields(self, palace_iteration=palace_iteration)

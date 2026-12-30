@@ -445,7 +445,7 @@ def palace_progress(
 def _has_the_mesh_of(root: Path, receipt: dict[str, Any], written: WrittenPass) -> bool:
     """Whether the ``palace.json`` that the ``receipt`` records at the top level is still that of the pass ``written``.
 
-    A solve of Palace 0.18.1 writes how many elements its mesh has into that file before it writes a table, and refining
+    A solve writes how many elements its mesh has into that file before it writes a table, and refining
     a mesh always adds elements.  The recorder reads the files after the log, all as they were at one moment.  So with
     the elements that the log gives the pass there, no table is of the next solve.
     """

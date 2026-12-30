@@ -27,7 +27,7 @@ from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import ENVIRONMENT, Declared, found_text
 
 VACUUM_PERMITTIVITY_F_PER_M = 1.0 / (1.25663706127e-6 * 299_792_458.0**2)
-"""ε0 as Palace 0.18.1 computes it, 1 / (μ0 c0²) with μ0 = 1.256 637 061 27e-6 H/m (``utils/constants.hpp``)."""
+"""ε0 as Palace computes it, 1 / (μ0 c0²) with μ0 = 1.256 637 061 27e-6 H/m (``utils/constants.hpp``)."""
 
 MICROMETRE_M = 1e-6
 """A sampling's unit, the micrometre, in metres."""

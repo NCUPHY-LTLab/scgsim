@@ -33,7 +33,7 @@ _WHERE_SAVED_FIELDS = "the calls to set_electrostatic and set_numerical"
 _KSP_TYPES = {"Default", "CG", "MINRES", "GMRES", "FGMRES", "BiCGSTAB"}
 _SOLVER_TYPES = {"Default", "SuperLU", "STRUMPACK", "MUMPS"}
 _PRECONDITIONERS = {"Default", "AMS", "BoomerAMG"}
-# The orderings each direct solver uses as named, in Palace 0.18.1 (``linalg/superlu.cpp``, ``strumpack.cpp``,
+# The orderings each direct solver uses as named, in Palace (``linalg/superlu.cpp``, ``strumpack.cpp``,
 # ``mumps.cpp``).  Palace replaces any other one without a word: SuperLU with its own default, for example.  Scotch and
 # PTScotch are left out: Palace's build makes no solver with them, and STRUMPACK then aborts.  ``Default`` is the first
 # of the three the build has, so it takes what all three take.

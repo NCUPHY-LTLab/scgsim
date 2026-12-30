@@ -1,7 +1,7 @@
 """Read the pieces of one cycle of Palace's ParaView fields into numpy arrays: the grid and its point fields.
 
 A piece (``proc<RRRRRR>.vtu``) is one MPI rank's part of one cycle (``scgsim.contracts.palace_field_manifest``).
-Palace 0.18.1 writes it as a VTK XML UnstructuredGrid in two encodings
+Palace writes it as a VTK XML UnstructuredGrid in two encodings
 (``CeedParaViewDataCollection::SaveDataVTU``): the grid, written by MFEM's ``Mesh::PrintVTU``, as inline
 ``binary`` arrays, each the base64 of its byte count followed by the base64 of its bytes; and the point fields
 as ``appended`` raw arrays after ``<AppendedData encoding="raw">`` and its ``_``, each its byte count then its
@@ -9,7 +9,7 @@ bytes.  Byte counts are UInt32 unless the file says otherwise, values little-end
 Float32 (``VTKFormat::BINARY32``).  Each cell has nodes of its own: MFEM writes no node twice into one cell and
 shares none between cells, so a field that jumps between two cells keeps each cell's value.
 
-A compressed file, an ASCII array or any other layout is refused: Palace 0.18.1 writes none of them.
+A compressed file, an ASCII array or any other layout is refused: Palace writes none of them.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ def read_piece(data: bytes, name: str) -> FieldPiece:
     """The piece in ``data``, the bytes of run-folder file ``name``, which refusals name.
 
     Raises:
-        ValueError: the file is not a piece as Palace 0.18.1 writes it: not VTK XML, compressed, with an array
+        ValueError: the file is not a piece as Palace writes it: not VTK XML, compressed, with an array
             in another encoding or of another size than it declares, or with cells naming nodes it lacks.
     """
     text, appended = _split_appended(data, name)

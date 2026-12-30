@@ -1,4 +1,4 @@
-"""Validate the native tables of a Palace Driven run: Palace 0.18.1's headers, one row per requested frequency.
+"""Validate the native tables of a Palace Driven run: Palace's headers, one row per requested frequency.
 
 ``DrivenSim`` excites each port of the plan on its own, with ``Excitation`` equal to the port's ``Index``, and
 writes the plan's other lumped elements as unexcited lumped ports (``Excitation: false``; ``driven_excitations``).
@@ -146,7 +146,7 @@ def driven_excitations(config: Mapping[str, Any]) -> tuple[int, ...]:
 def excitation_suffix(excitation: int, excitations: tuple[int, ...]) -> str:
     """What follows a port, domain or row index in a header of excitation ``excitation``: ``[e]``, or nothing.
 
-    Palace 0.18.1 writes the excitation into ``port-V``, ``port-I``, ``domain-E`` and ``surface-Q`` headers only
+    Palace writes the excitation into ``port-V``, ``port-I``, ``domain-E`` and ``surface-Q`` headers only
     when the run has more than one (``V_inc[2][2]``, ``p_surf[7][2]``); with one it writes ``V_inc[1]`` and
     ``p_surf[7]``.  ``port-S`` always writes it.
     """
@@ -290,7 +290,7 @@ _EXCITATION_COLUMNS: dict[str, _Columns] = {
 
 
 def _require_headers(table: ParsedTable, expected: tuple[str, ...]) -> None:
-    """Refuse a table whose headers are not Palace 0.18.1's, naming the first that differs."""
+    """Refuse a table whose headers are not Palace's, naming the first that differs."""
     if table.headers == expected:
         return
     first = next(
@@ -307,7 +307,7 @@ def _require_headers(table: ParsedTable, expected: tuple[str, ...]) -> None:
     wanted = expected[first] if first < len(expected) else None
     raise ValueError(
         Declared(f"{table.path} headers", RETURNED_RUN_FOLDER).refusal(
-            f"are not the {len(expected)} columns stock Palace 0.18.1 writes for this Driven run "
+            f"are not the {len(expected)} columns stock Palace writes for this Driven run "
             f"({len(table.headers)} found); column {first + 1}: "
             + found_text(found, wanted)
         )
@@ -354,7 +354,7 @@ def _require_palace_zero_text(table: ParsedTable, zeros: list[tuple[int, str]]) 
                 Declared(
                     f"{table.path} row {number} {column!r}", RETURNED_RUN_FOLDER
                 ).refusal(
-                    f"holds {text!r}, and stock Palace 0.18.1 writes the magnitude of an amplitude of exactly "
+                    f"holds {text!r}, and stock Palace writes the magnitude of an amplitude of exactly "
                     f"zero as {PORT_S_ZERO_MAGNITUDE!r}"
                 )
             )

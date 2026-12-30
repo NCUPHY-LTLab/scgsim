@@ -247,7 +247,7 @@ def _row_values(row: Mapping[str, Any], surface: int, suffix: str) -> dict[str, 
 
 # ---- The adaptive sweep in Palace's log ------------------------------------------------------------------
 
-# Palace 0.18.1 prints, for each excitation, "Adding excitation index {k} ({i}/{n}):", then once its
+# Palace prints, for each excitation, "Adding excitation index {k} ({i}/{n}):", then once its
 # reduced model is built "Adaptive sampling converged with {N} frequency samples:" or "Adaptive sampling
 # reached maximum {N} frequency samples:", then " n = .., error = {e}, tol = .., memory = ../.." and
 # " Sampled frequencies (GHz): {f}, {f}, ...".  A run with one excitation prints no "Adding excitation" line
@@ -353,7 +353,7 @@ def _result_pass(run: ResolvedRunData) -> int:
                 f"{path.relative_to(run.run_dir).as_posix()} Problem.Iteration",
                 RETURNED_RUN_FOLDER,
             ).refusal(
-                "must be the pass the result's tables are from, a whole number from 1, as Palace 0.18.1 "
+                "must be the pass the result's tables are from, a whole number from 1, as Palace "
                 "writes it; without it the log's adaptive sampling cannot be bound to them: "
                 + found_text(number)
             )

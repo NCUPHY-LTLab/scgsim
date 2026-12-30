@@ -1,7 +1,7 @@
 """The frequency sweep of a Driven solve: its ranges, the frequencies Palace solves at, and the sweep record.
 
 ``Linear``, ``Log`` and ``Points`` are the ranges ``DrivenSim.set_driven`` takes, in Hz; each writes one entry of
-Palace's ``Solver.Driven.Samples``, in GHz (``samples_entry``).  Palace 0.18.1 merges every entry into one list of
+Palace's ``Solver.Driven.Samples``, in GHz (``samples_entry``).  Palace merges every entry into one list of
 frequencies (``palace_frequencies_ghz``).  That one rule serves both ends of a run: ``DrivenSweep`` counts the
 merged list when the sweep is set, and the read-back (``scgsim.palace.results.driven_tables``) checks that Palace's
 returned rows are that list.  So that every Palace build merges the same frequencies and prints each kept one
@@ -21,13 +21,13 @@ from typing import Any, NamedTuple
 from scgsim.refusal import Declared, internal
 
 _WHERE_DRIVEN_SWEEP = "the call to set_driven"
-# Palace 0.18.1 takes samples closer than this, in the config's GHz, as one frequency: 1 Hz (``DrivenSolverData``,
+# Palace takes samples closer than this, in the config's GHz, as one frequency: 1 Hz (``DrivenSolverData``,
 # ``delta_eps``, in ``palace/utils/configfile.cpp``).
 _SAME_FREQUENCY_GHZ = 1e-9
 
-# Palace 0.18.1 starts the reduced model of each port from full solves at the lowest and the highest frequency.
+# Palace starts the reduced model of each port from full solves at the lowest and the highest frequency.
 _MODEL_ENDS = 2
-# Palace 0.18.1's cap on the full solves per port without ``AdaptiveMaxSamples`` (``Solver.Driven`` in its schema).
+# Palace's cap on the full solves per port without ``AdaptiveMaxSamples`` (``Solver.Driven`` in its schema).
 _PALACE_MAX_SAMPLES = 20
 # Palace builds round a range's frequencies differently, by a unit or two in the last place: a stock 0.18.1 build
 # fuses the multiply and the add of ``ConstructLinearRange``, so its 4.44 GHz of 4-9 GHz in 501 points is 4.44, not
@@ -36,7 +36,7 @@ _PALACE_MAX_SAMPLES = 20
 _ROUNDING_ULPS = 8
 
 PRINTED_DIGITS = 9
-"""The significant digits Palace 0.18.1 prints a frequency with, in GHz (``2.10000000e+00``)."""
+"""The significant digits Palace prints a frequency with, in GHz (``2.10000000e+00``)."""
 
 
 @dataclass(frozen=True)
@@ -257,7 +257,7 @@ class DrivenSweep:
 
 
 def palace_frequencies_ghz(entries: Iterable[Mapping[str, Any]]) -> tuple[float, ...]:
-    """The frequencies Palace 0.18.1 solves at for ``Solver.Driven.Samples`` entries as SCGSim writes them, in GHz.
+    """The frequencies Palace solves at for ``Solver.Driven.Samples`` entries as SCGSim writes them, in GHz.
 
     As ``DrivenSolverData`` does (``palace/utils/configfile.cpp``): each entry's frequencies, every entry's
     together, sorted, with each frequency within 1 Hz of the last one kept left out (``_merged``).
@@ -453,7 +453,7 @@ def _checked_ranges(where: Declared, ranges: object) -> tuple[FrequencyRange, ..
 
 def _check_adaptive_settings(where: Declared, sweep: DrivenSweep) -> None:
     """Refuse a tolerance that is not above 0, or a cap or ``full_solve`` without a tolerance; hold it as a float."""
-    # Palace 0.18.1 ignores AddToPROM on a sweep that is not adaptive, with only a warning (``DrivenSolverData``).
+    # Palace ignores AddToPROM on a sweep that is not adaptive, with only a warning (``DrivenSolverData``).
     if sweep.adaptive_tolerance is None and any(
         item.full_solve for item in sweep.ranges
     ):
@@ -491,7 +491,7 @@ def _check_adaptive_settings(where: Declared, sweep: DrivenSweep) -> None:
 def _check_model_start(
     where: Declared, sweep: DrivenSweep, frequencies_ghz: Sequence[float]
 ) -> None:
-    """Refuse an adaptive sweep Palace 0.18.1 would solve in full, or stop on, before it builds its model.
+    """Refuse an adaptive sweep Palace would solve in full, or stop on, before it builds its model.
 
     Palace starts the model of each port from full solves at the lowest and the highest frequency and at each
     ``full_solve`` one (``prom_indices``, ``DrivenSolverData`` in ``palace/utils/configfile.cpp``).  It solves a

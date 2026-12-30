@@ -11,7 +11,8 @@ meaning.  ``EigenmodeFieldSet.field(m)`` is that complex field on Palace's grid;
 The fields are read where the run's ``eig.csv`` is: the run's result, or pass N with ``palace_iteration=N``.
 Only files the run's field manifest records are read, and each is hashed again when it is opened
 (``saved_fields``).  ``palace_electric_energy_j[m]`` is Palace's own electric energy of mode m, ``E_elec`` in
-``domain-E.csv``: the same integral as ``field(m).energy_j()``, which a reader compares to check the field read.
+``domain-E.csv``.  From 0.20.0 on that is the time average, half of ``field(m).energy_j()``, which is ½ ∫ ε |E|² of the
+amplitude; up to 0.18.1 the two were equal.  A reader compares them to check the field read.
 
 ``field_status`` is ``"available"``, or ``"absent: <reason>"``: the run saved no field, wrote no ParaView file,
 was prepared before SCGSim recorded saved fields, or its manifest lacks a mode's cycle.  An absent set holds no

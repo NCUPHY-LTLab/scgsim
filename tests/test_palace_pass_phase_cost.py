@@ -208,6 +208,23 @@ def test_each_group_names_the_palace_phases_it_adds():
     assert named == set(palace_json["ElapsedTime"]["Durations"]) - {"Total"}
 
 
+def test_the_phases_that_later_palace_adds_are_not_other():
+    """0.20.0 times the start of MPI and the first guess of a solve apart, and a later one the solves of subdomains."""
+    later = {"MPIStartup": 1.0, "InitialGuess": 2.0, "SubdomainSolve": 3.0}
+    timers = recorded_phase_timers(
+        {
+            "ElapsedTime": {"Durations": later, "Counts": dict.fromkeys(later, 1)},
+            "PeakNodeMemoryGrowthMegabytes": {"Max": dict.fromkeys(later, 0.0)},
+        }
+    )
+    phases = pass_phase_costs(timers, RUN_START)
+    assert phases is not None
+    assert {group: cost.seconds for group, cost in phases.items() if cost.seconds} == {
+        "initialization": 1.0,
+        "linear_solve": 5.0,
+    }
+
+
 def test_a_pass_after_a_missing_one_has_no_time_by_phase_but_keeps_its_memory():
     """Without pass 3, pass 4's time cannot be told from pass 2's timers, and pass 5's still can."""
     passes = tuple(
