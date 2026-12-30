@@ -339,7 +339,8 @@ A result holds exactly the `num_modes` modes you asked for. Palace may report
 more converged modes; SCGSim keeps modes 1 to `num_modes` in Palace's order. A
 table with fewer rows, or whose modes are not numbered 1, 2, … in order, is
 refused. Fewer modes than you asked for means that the others did not converge.
-Palace 0.20.0 then fails; a later one ends normally and SCGSim refuses the result. Ask
+Palace 0.20.0 then ends with exit code 1 and writes no mode, so the run is a failed one. A
+build after 0.20.0 writes the modes it has and ends normally, and SCGSim refuses the result. Ask
 for fewer modes, or raise `max_iterations` when the log says that a linear solve did
 not converge.
 

@@ -180,7 +180,7 @@ sim.set_convergence(
 
 `resolve_palace_result(run_dir, expected_handoff_id=...)` 讀取完成的計算；`result.epr_result()` 以 `PalaceEprResult` 依模態給出它的數值：每個模態的頻率與 Q，以及能量參與比。腳本就用它讀取 Eigenmode 計算的數值；HTML 檢視顯示的也是同一組數字。它讀取計算停下的那一輪；`result.epr_result(palace_iteration=N)` 讀取自適應第 N 輪。可用 `to_payload()` 儲存，再以 `resolve_epr_result(path)` 讀回。`reanalyze_epr(result, surface_defaults=..., group_overrides=...)` 不重新求解就改變損耗假設，`show_epr(result, mode=...)` 把它畫出來；兩者都不啟動 Palace。兩者的用法見[不重新求解，改變損耗假設](../../guides/offline-loss.qmd)。
 
-結果恰好包含你要求的 `num_modes` 個模態。Palace 可能回報更多已收斂的模態；SCGSim 依 Palace 的順序保留模態 1 至 `num_modes`。列數較少、或模態編號不是依序 1、2、… 的表格會被拒絕。模態比要求的少，表示其餘的沒有收斂：這時 Palace 0.20.0 會失敗，更新的版本則正常結束，由 SCGSim 拒絕結果。請減少要求的模態數；如果記錄檔說某次線性求解沒有收斂，請提高 `max_iterations`。
+結果恰好包含你要求的 `num_modes` 個模態。Palace 可能回報更多已收斂的模態；SCGSim 依 Palace 的順序保留模態 1 至 `num_modes`。列數較少、或模態編號不是依序 1、2、… 的表格會被拒絕。模態比要求的少，表示其餘的沒有收斂：這時 Palace 0.20.0 以結束碼 1 結束，不寫出任何模態，所以執行是失敗的；0.20.0 之後的建置則寫出已收斂的模態並正常結束，由 SCGSim 拒絕結果。請減少要求的模態數；如果記錄檔說某次線性求解沒有收斂，請提高 `max_iterations`。
 
 `result.epr_result().rows` 的每一列是一個模態：
 

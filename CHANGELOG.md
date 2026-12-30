@@ -64,7 +64,8 @@ heading decides which number of the version rises:
 - A pass that Palace had finished is read also when the run ended before Palace 0.20.0
   had written the number of the pass, which it now does last.
   ([#472](https://github.com/NCUPHY-LTLab/scgsim/issues/472))
-- When fewer modes converged than you asked for, the message says how many did, and to
+- When fewer modes converged than you asked for and Palace still ended normally, as builds
+  after 0.20.0 do (0.20.0 itself fails), the message says how many did, and to
   ask for fewer modes or raise `max_iterations`, instead of to fetch the folder again.
   ([#472](https://github.com/NCUPHY-LTLab/scgsim/issues/472))
 - The cost of a pass counts the phases that newer Palace times apart: `MPIStartup` in

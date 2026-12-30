@@ -229,7 +229,8 @@ def _validate_terminal_voltage_table(table: ParsedTable, terminal_count: int) ->
 def _validate_eig_table(table: ParsedTable, expected_modes: int) -> None:
     """Require ordered mode rows and native frequency, Q and error observations.
 
-    Palace 0.20.0 fails when fewer modes converge than were asked for.  A later one writes those that did, and ends well.
+    When fewer modes converge than were asked for, Palace 0.20.0 ends with exit code 1 and leaves the table empty.  Only a
+    build after it writes those that did converge, and ends well.
     """
     if tuple(table.headers) != (
         "m",
