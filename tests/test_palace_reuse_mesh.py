@@ -5,6 +5,7 @@ The returned run is the one of ``palace_reuse_mesh_support``: prepared and recor
 
 from __future__ import annotations
 
+import errno
 import gzip
 import hashlib
 import json
@@ -32,6 +33,7 @@ from palace_reuse_mesh_support import (
     CELLS,
     PORT,
     eigenmode_child,
+    electrostatic_child,
     one_pass,
     returned_run,
     reuse_plan,
@@ -489,11 +491,40 @@ def test_a_mesh_replaced_once_it_was_compared_is_refused(parent, monkeypatch, tm
         path.write_bytes(original + b"changed")
         return digest
 
-    monkeypatch.setattr(pass_mesh, "sha256", compared_then_replaced)
     sim = eigenmode_child(monkeypatch, tmp_path / "child")
-    with pytest.raises(ValueError, match="changed since the run was handed off"):
-        sim.reuse_mesh(parent.result, pass_number=1)
+    with monkeypatch.context() as replaced:
+        replaced.setattr(pass_mesh, "sha256", compared_then_replaced)
+        with pytest.raises(ValueError, match="changed since the run was handed off"):
+            sim.reuse_mesh(parent.result, pass_number=1)
     mesh.write_bytes(original)
+    assert not (tmp_path / "child").exists()
+    assert sim.reuse_mesh(parent.result, pass_number=1).is_file()
+
+
+@pytest.mark.parametrize("child", [eigenmode_child, electrostatic_child])
+@pytest.mark.parametrize("empty", [True, False], ids=["empty", "absent"])
+def test_a_copy_that_fails_leaves_the_folder_as_it_was(
+    parent, monkeypatch, tmp_path, child, empty
+):
+    """Here the disk is full when the mesh is copied, after the records; the same call then works."""
+    folder = tmp_path / "child"
+    if empty:
+        folder.mkdir()
+    sim = child(monkeypatch, folder)
+
+    def copy_or_full(source: Path, target: Path) -> None:
+        target.write_bytes(source.read_bytes())
+        if target.name == "palace.meshgz":
+            assert (folder / MESH_MANIFEST).is_file()
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    with monkeypatch.context() as full:
+        full.setattr("scgsim.palace.mesh.reuse.shutil.copyfile", copy_or_full)
+        with pytest.raises(OSError, match="No space left"):
+            sim.reuse_mesh(parent.result, pass_number=2)
+    assert folder.exists() == empty
+    assert not empty or not list(folder.iterdir())
+    assert sim.reuse_mesh(parent.result, pass_number=2).is_file()
 
 
 def test_a_saved_mesh_that_is_not_the_one_the_pass_solved_is_refused(

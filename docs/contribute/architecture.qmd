@@ -120,9 +120,10 @@ new plan's `GeometryBuildRequest.identity()` equals the mesh manifest's
 same. `mesh/reuse.py` then copies the returned run's mesh stage and the mesh
 into the new folder and writes `metadata/reused_mesh.json`. The mesh result
 carries that record, so `write_config()` refuses refinement on it, and the
-handoff seals it. The record states the grounds of an Electrostatic source, so
-`write_config()` and the check of an input package refuse a new one on a mesh of
-conforming refinement by one rule, `config/reused_mesh.py`.
+handoff seals it. A mesh of conforming refinement shows at which conductors Palace
+cut it open, so `write_config()` and the check of an input package refuse a ground
+at any other by one rule, `input_package/reused_grounds.py`, which needs no record
+of an earlier run.
 
 Two problems share a mesh because `source/layout_ports.py` prepares one model
 for both: Electrostatic numbers and cuts the sheets of the lumped elements as

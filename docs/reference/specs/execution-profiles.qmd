@@ -768,7 +768,7 @@ has relative permittivity 1 and no loss, as
 package with others is refused. How the mesh was made is in its manifest alone:
 the mesh settings, the number of rounds, the worst element quality and the
 version of Gmsh. So is where a reused mesh came from in its own record: the
-returned run, its grounds, the pass, the Palace that wrote it and the element
+returned run, the pass, the Palace that wrote it and the element
 values before the change. A result shows them as stated.
 
 Such values must still fit together. A Surface-EPR film that names a material

@@ -6,7 +6,8 @@ layouts of one study that share every name still differ here.  It also states th
 which are counted again (``mesh_statistics``).  A mesh Palace refined from that ``palace.msh`` has its attributes and,
 before the refinement the file states, as many elements in each.  In both, each surface has a node at every vertex the
 geometry sidecar gives it, no node lies outside the geometry, and the elements are of the order ``mesh()`` was asked
-for.  The reused-mesh record names this file, and the one it was copied from, and the grounds of the run it is from.
+for.  The reused-mesh record names this file and the one it was copied from, and Palace would not cut the mesh again
+at a ground of the config (``reused_grounds``).
 """
 
 from __future__ import annotations
@@ -23,7 +24,6 @@ from scgsim.contracts.palace_run_folder import (
     ADAPTED_MESH_SUFFIXES,
     CONFIG,
     EIGENMODE,
-    ELECTROSTATIC,
     MESH,
     MESH_MANIFEST,
     OUTPUT_DIR,
@@ -32,7 +32,6 @@ from scgsim.contracts.palace_run_folder import (
     iteration_number,
     mesh_input,
 )
-from scgsim.palace.config.reused_mesh import conductor_attributes, require_same_cells
 from scgsim.palace.mesh.physical_groups import Groups
 from scgsim.palace.mesh.summary import mesh_summary
 from scgsim.palace.reports.plotting import card_html, mesh_summary_html
@@ -42,6 +41,7 @@ from .contents import PackagedFile, is_sha256
 from .mesh_file import Box, MeshContents, MeshGroup, MeshSurfaces
 from .meshing_record import require_fields, require_meshing_record
 from .problems import Problems, differences, require_equal
+from .reused_grounds import require_grounds_cut
 
 _REUSED_MESH = ("changed_values", "mesh", "schema", "source")
 _RETURNED_RUN = ("handoff_id", "mesh", "mesh_elements", "palace", "pass", "problem")
@@ -88,22 +88,12 @@ def note_mesh_records(
             _require_copied_mesh(source, file)
             _require_pass_of_mesh(source, contents)
             if groups is not None:
-                _require_grounds_of_source(source, groups)
-                require_same_cells(
-                    config,
-                    source,
-                    route=manifest["route"],
-                    conforming=contents.cut,
-                    groups=groups,
-                )
+                require_grounds_cut(config, contents, groups)
 
 
 def _require_returned_run(source: Mapping[str, Any]) -> None:
     """The returned run and its Palace have the form ``reuse_mesh`` states them in; None is a Palace it did not record."""
-    of_problem = (
-        ("ground_attributes",) if source["problem"] == ELECTROSTATIC.name else ()
-    )
-    require_fields("source", source, (*_RETURNED_RUN, *of_problem))
+    require_fields("source", source, _RETURNED_RUN)
     require_fields("source.palace", source["palace"], _RETURNED_PALACE)
     if not is_sha256(source["handoff_id"]):
         found = found_text(source["handoff_id"], "a SHA-256")
@@ -123,20 +113,6 @@ def _require_problem_of_source(
     if source["problem"] not in problems:
         found = found_text(source["problem"], " or ".join(problems))
         raise ValueError(f"source.problem: {found}")
-
-
-def _require_grounds_of_source(source: Mapping[str, Any], groups: Groups) -> None:
-    """The grounds of an Electrostatic run are conductors of the mesh, each once and in order."""
-    if source["problem"] != ELECTROSTATIC.name:
-        return
-    stated = source["ground_attributes"]
-    if (
-        not isinstance(stated, list)
-        or any(type(attribute) is not int for attribute in stated)
-        or stated != sorted(conductor_attributes(groups).intersection(stated))
-    ):
-        found = found_text(stated, "a sorted list of attributes of conductors")
-        raise ValueError(f"source.ground_attributes: {found}")
 
 
 def _require_copied_mesh(source: Mapping[str, Any], file: PackagedFile) -> None:

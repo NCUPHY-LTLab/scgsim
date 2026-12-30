@@ -11,12 +11,12 @@ meshing the geometry.  It runs four checks, then starts the run folder on the ch
    having none;
 4. the new config reads the mesh in the unit the returned run wrote it in (``Model.L0``).
 
-A fifth needs the roles of the conductors, which ``write_config()`` knows: ``config.reused_mesh`` refuses a new ground
-on a mesh that Palace would add cells to for it.
+A fifth needs the roles of the conductors, which ``write_config()`` knows: ``input_package.reused_grounds`` refuses a
+ground at which a mesh of conforming refinement is not cut open yet, as the mesh itself shows.
 
 The run folder then holds the returned run's mesh stage and the chosen mesh (``mesh.reuse``), with a record of
-the returned run, its pass, the mesh's SHA-256, the Palace that wrote it, the grounds of an Electrostatic run and each
-lumped value that changed.
+the returned run, its pass, the mesh's SHA-256, the Palace that wrote it and each lumped value that
+changed.
 """
 
 from __future__ import annotations
@@ -237,18 +237,8 @@ def _source_record(run: ResolvedRunData, mesh: PassMesh) -> dict[str, Any]:
     """The returned run and pass the mesh comes from, as the reused-mesh record states them.
 
     The Palace is the revision the pass's ``palace.json`` records and the release its dry run reported, None
-    where the run recorded none.  ``ground_attributes`` are the conductors that were grounds of an Electrostatic run;
-    in Eigenmode all are, and the record says nothing of them.
+    where the run recorded none.
     """
-    grounds = (
-        {
-            "ground_attributes": run.provenance.index_map["ground_boundary"][
-                "physical_attributes"
-            ]
-        }
-        if run.problem == ELECTROSTATIC.name
-        else {}
-    )
     compatibility = run.provenance.returned_receipt.get("runtime_compatibility")
     observed = (
         compatibility.get("observed_identity")
@@ -267,7 +257,6 @@ def _source_record(run: ResolvedRunData, mesh: PassMesh) -> dict[str, Any]:
             if isinstance(observed, Mapping)
             else None,
         },
-        **grounds,
     }
 
 

@@ -306,10 +306,12 @@ old values stay allowed.
 `write_config()` and the check share the rules of what may be written.
 `check_controls_fit` in `palace/config/controls_fit.py` holds the ones between
 the numerical settings, a declared convergence and a reused mesh.
-`require_same_cells` in `palace/config/reused_mesh.py` refuses a ground that
-Palace would add cells to a reused mesh for: it reads the grounds of the source
-from `reused_mesh.json` (`source.ground_attributes`), the refinement from the
-mesh file, and the grounds of the run from the config.
+`require_grounds_cut` in `palace/input_package/reused_grounds.py` refuses a ground
+at which Palace would cut a reused mesh again. It reads the terminals from the
+config and everything else from the mesh: in one of conforming refinement, a
+triangle of a conductor that Palace cut the mesh open at has an element on one
+side only, and a triangle of any other has one on both. So no record states the
+grounds of an earlier run.
 `config_settings.py` applies to the config the rules of the settings that no
 other file states; the builders themselves refuse the rest. A new precondition of
 `write_config()` goes into a function both call.

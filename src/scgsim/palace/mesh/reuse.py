@@ -11,7 +11,7 @@ returned run folder is only read, and the new folder may not be inside it or hol
 from __future__ import annotations
 
 import shutil
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -57,8 +57,8 @@ class MeshSource:
 def reuse_mesh_stage(source: MeshSource, output_dir: Path) -> MeshBuildResult:
     """Start the empty run folder ``output_dir`` on ``source``: copy its mesh stage and mesh, write the record.
 
-    The records are checked before the folder is made, so a refusal leaves none; ``pass_mesh`` has checked the mesh.
-    Each copy is checked too.
+    The records are checked before the folder is made; ``pass_mesh`` has checked the mesh.  Each copy is checked too.
+    When one fails, for whatever reason, the folder is again as it was before the call: absent, or empty.
 
     Raises:
         ValueError: ``output_dir`` is the returned run folder, lies inside it or holds it, or is not empty; or a
@@ -70,7 +70,27 @@ def reuse_mesh_stage(source: MeshSource, output_dir: Path) -> MeshBuildResult:
         _require_unchanged(source, relative)
     manifest = read_json(source.run_dir / MESH_MANIFEST)
     sidecar = _pinned_sidecar(source, manifest)
+    existed = target.exists()
     run_dir = new_run_folder(target)
+    try:
+        return _started(source, run_dir, records, manifest, sidecar)
+    except BaseException:
+        # The folder was new or empty, so everything in it is from this call.
+        for path in run_dir.iterdir():
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+        if not existed:
+            run_dir.rmdir()
+        raise
+
+
+def _started(
+    source: MeshSource,
+    run_dir: Path,
+    records: Sequence[str],
+    manifest: Mapping[str, Any],
+    sidecar: str,
+) -> MeshBuildResult:
+    """The mesh stage in the empty run folder ``run_dir``: the copies of ``records`` and the mesh, and the record."""
     for relative in records:
         _copy(source, relative, run_dir / relative, source.archived[relative])
     mesh_path = run_dir / PurePosixPath(source.mesh).name

@@ -33,8 +33,10 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
     sha256,
 )
+from scgsim.contracts.sgb_sidecar import read_sidecar
 from scgsim.geometry import GeometryPlan, LumpedElement
 from scgsim.palace import EigenmodeSim, ElectrostaticSim, resolve_palace_result
+from scgsim.palace.mesh.physical_groups import groups_from_sidecar
 from scgsim.palace.results.tables import count_index_entries
 
 PORT = "chip/P1"
@@ -127,10 +129,29 @@ def write_pass(folder: Path, number: int, counts, run_dir, *, cells=None) -> Non
     }
     metadata.write_text(json.dumps(payload), encoding="utf-8")
     regions = manifest["meshing"]["statistics"]["physical_regions"]
-    refinement = read_json(run_dir / CONFIG)["Model"]["Refinement"]
-    saved = refined_mesh if refinement["Nonconformal"] else cut_mesh
-    mesh = saved(CELLS[number], regions, vertices=vertices_of(run_dir))
+    model = {"regions": regions, "vertices": vertices_of(run_dir)}
+    if read_json(run_dir / CONFIG)["Model"]["Refinement"]["Nonconformal"]:
+        mesh = refined_mesh(CELLS[number], **model)
+    else:
+        mesh = cut_mesh(CELLS[number], **model, sheets=_sheets(run_dir, manifest))
     (folder / "palace.meshgz").write_bytes(compressed(mesh))
+
+
+def _sheets(run_dir: Path, manifest: dict) -> dict[int, bool]:
+    """The conductor sheets of the run by attribute, and whether Palace cuts the mesh open there: at all but a terminal.
+
+    Without sheets, on Route B, there are none.
+    """
+    if manifest["route"] != "A":
+        return {}
+    sidecar = read_sidecar(run_dir / manifest["source"]["sidecar"]["path"])
+    terminals = read_json(run_dir / CONFIG)["Boundaries"].get("Terminal", ())
+    not_cut = {found for terminal in terminals for found in terminal["Attributes"]}
+    return {
+        attribute: attribute not in not_cut
+        for conductor in groups_from_sidecar(sidecar)["pec_surfaces"].values()
+        for attribute in conductor["attributes"]
+    }
 
 
 def _write_port_tables(folder: Path, boundaries: dict) -> None:

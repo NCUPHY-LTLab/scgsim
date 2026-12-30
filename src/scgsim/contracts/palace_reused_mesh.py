@@ -2,9 +2,6 @@
 
 ``reuse_mesh()`` reads this table before it copies a mesh, and the check of an input package compares the record of
 a reused mesh with it.
-
-``source`` of the record states the returned run.  Of an Electrostatic run it has ``ground_attributes`` too, the sorted
-attributes of the conductors that were its grounds; in Eigenmode every conductor is one, and the key is absent.
 """
 
 from collections.abc import Mapping

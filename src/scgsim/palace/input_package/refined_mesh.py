@@ -82,7 +82,8 @@ class RefinedMesh:
     """The elements of a saved mesh, once each is found to be solved, or refined into eight that fit into it.
 
     ``first_triangles``, which ``surfaces`` finds, are the triangles in its surfaces before Palace refined it: the
-    attribute of each and its nodes, by their places among the coordinates in the file.
+    attribute of each and its nodes, by their places among the coordinates in the file.  ``inner_surfaces``, found with
+    them, are the attributes of those with an element on both sides: Palace did not cut the mesh open there.
 
     Raises:
         ValueError: they are not.
@@ -111,6 +112,7 @@ class RefinedMesh:
         require_different_nodes(self._corners)
         self._first_nodes = np.unique(self._corners[self._roots])
         self.first_triangles = np.empty((0, _CORNERS), dtype=np.int32)
+        self.inner_surfaces: frozenset[int] = frozenset()
         if np.isin(self._between[:, 0], self._first_nodes).any():
             raise ValueError(
                 "has a node of the mesh before refinement that refinement made"
@@ -183,7 +185,8 @@ class RefinedMesh:
         before.add_tetrahedra(self._corners[self._roots])
         before.require_closed()
         first = np.column_stack([attributes[element, face], nodes])
-        first = np.unique(first, axis=0)
+        first, sides = np.unique(first, axis=0, return_counts=True)
+        self.inner_surfaces = frozenset(first[sides > 1, 0].tolist())
         first[:, 1:] = np.searchsorted(self._first_nodes, first[:, 1:])
         self.first_triangles = first
         return _counted(first[:, 0])

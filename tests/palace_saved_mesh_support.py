@@ -2,9 +2,10 @@
 
 ``refined_mesh`` refines the elements a mesh manifest states as MFEM does and writes them in the layout of the files
 Palace 0.18.1 wrote; ``cut_mesh`` halves them, as conforming refinement does.  Before that they are the pairs of
-``palace_mesh_file_support``, so nothing could solve the model on them; no test here starts Palace.  ``SPOILED`` is the ways such a file is spoiled in the tests, and
-``SPOILED_FIRST`` the ways an element that was not refined is.  MFEM stops at the ones with other kinds or numbers
-of nodes and reads the rest without a word (tried with MFEM 4.10).
+``palace_mesh_file_support``, so nothing could solve the model on them; no test here starts Palace.  ``cut_mesh`` puts
+a conductor sheet between elements when it is told whether Palace cut the mesh open there.  ``SPOILED`` is the ways
+such a file is spoiled in the tests, and ``SPOILED_FIRST`` the ways an element that was not refined is.  MFEM stops
+at the ones with other kinds or numbers of nodes and reads the rest without a word (tried with MFEM 4.10).
 """
 
 from __future__ import annotations
@@ -13,10 +14,11 @@ import re
 import zlib
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from itertools import combinations, count, cycle, islice
+from types import MappingProxyType
 from typing import Any
 
 import numpy as np
-from palace_mesh_file_support import NO_VERTICES, Vertices, pairs, tips_of
+from palace_mesh_file_support import NO_VERTICES, Place, Vertices, pairs, tips_of
 
 _SAVED_HEAD = """MFEM NC mesh v1.0
 
@@ -178,46 +180,123 @@ def cut_mesh(
     *,
     vertices: Vertices = NO_VERTICES,
     order: int = 1,
+    sheets: Mapping[int, bool] = MappingProxyType({}),
 ) -> bytes:
     """The mesh of ``regions`` as Palace saves it once conforming refinement has made ``tetrahedra`` elements of it.
 
     One element more comes from halving the edge from corner 0 of an element, which no other element has, to its
     corner 1; the elements are halved in turn.  A triangle on that edge is halved too.  The file has only the parts,
     in MFEM's format of any conforming mesh.  Of ``order`` 2, the nodes of the edges are all at one place.
+
+    ``sheets`` are the attributes of the conductor sheets and whether Palace cut the mesh open at each.  The pairs at
+    their vertices, or all without ``vertices``, get elements on the other side too (``_with_sheet``).  The faces that
+    are left, which the last surface has, stay outer ones.
     """
     regions = regions or _ONE_VOLUME
     elements = _unrefined(regions)
-    built = len(elements)
-    if tetrahedra < built:
-        raise ValueError(f"{built} elements do not become {tetrahedra}")
     tips = tips_of((region.get("name", "") for region in regions), vertices)
-    places = list(pairs(built, tips).places)
-    for number in islice(cycle(range(built)), tetrahedra - built):
-        element = elements[number]
-        (own, end, *rest), across = element.corners, element.faces
-        middle = len(places)
-        ends = (places[own], places[end])
-        places.append(tuple(sum(axis) / 2 for axis in zip(*ends, strict=True)))
-        elements[number] = _Tetrahedron(
-            element.attribute, [own, middle, *rest], [0, *across[1:]]
+    places = list(pairs(len(elements), tips).places)
+    outside = elements[0].faces[1]
+    left_of = {
+        region["attribute"]: len(vertices.get(region.get("name", ""), elements)) // 2
+        for region in regions
+        if region["attribute"] in sheets
+    }
+    at_sheets, others = [], []
+    for start in range(0, len(elements), 2):
+        pair = elements[start : start + 2]
+        if left_of.get(sheet := pair[0].faces[1], 0):
+            left_of[sheet] -= 1
+            at_sheets += _with_sheet(pair, places, cut=sheets[sheet], outside=outside)
+        else:
+            others += pair
+    left = tetrahedra - len(at_sheets) - len(others)
+    if left < 0:
+        raise ValueError(f"{-left} elements too many to become {tetrahedra}")
+    for number in islice(cycle(range(len(others))), left):
+        others[number], more = _halved(
+            others[number], 0, 1, _halfway(places, *others[number].corners[:2])
         )
-        elements.append(
-            _Tetrahedron(
-                element.attribute, [middle, end, *rest], [across[0], 0, *across[2:]]
-            )
-        )
+        others.append(more)
+    elements = at_sheets + others
     rows = [f"{e.attribute} 4 {_words(e.corners)}" for e in elements]
-    surfaces = [
-        f"{attribute} 2 {_words(c for i, c in enumerate(e.corners) if i != face)}"
+    # A triangle between two elements is in the file once.
+    triangles = {
+        frozenset(e.corners) - {e.corners[face]}: attribute
         for e in elements
         for face, attribute in enumerate(e.faces)
         if attribute
-    ]
+    }
+    surfaces = [f"{found} 2 {_words(nodes)}" for nodes, found in triangles.items()]
     corners = len(places)
     if order == 2:
         edges = {frozenset(p) for e in elements for p in combinations(e.corners, 2)}
         places += [(0, 0, 0)] * len(edges)
     return _saved_cut(rows, surfaces, corners, np.array(places), order)
+
+
+def _with_sheet(
+    pair: list[_Tetrahedron], places: list[Place], *, cut: bool, outside: int
+) -> list[_Tetrahedron]:
+    """The parts of a ``pair`` whose surface is a sheet, with elements on the other side of it too.
+
+    The pair shares a face with the corners a, b and c.  The sheet is its four faces that have b, so b lies inside
+    the sheet, and the two tips, a and c lie on its edge.  Behind it four elements lie around b and one more node.  The
+    edge from the first tip to b is halved, which makes six triangles, as many as the pair had.
+
+    Where Palace ``cut`` the mesh open, the nodes inside the sheet, b and the new one, are there twice, one for the
+    elements on each side; the nodes on its edge stay one.  The other faces lie on the surface ``outside``.
+    """
+    tip, a, b, c = pair[0].corners
+    sheet, behind = pair[0].faces[1], len(places)
+    assert {*pair[0].faces[1:], *pair[1].faces[1:]} == {sheet}
+    at = np.array([places[node] for node in (a, b, c)])
+    # Beyond b, so that b lies inside the elements around it.
+    places.append(tuple((at.T @ (-1.0, 2.5, -0.5)).tolist()))
+    other_b = b
+    if cut:
+        other_b = len(places)
+        places.append(places[b])
+    parts = []
+    for element in pair:
+        end, one, _, other = element.corners
+        element.faces = [0, sheet, outside, sheet]
+        for corners, faces in (
+            ([one, end, other_b, behind], [0, 0, outside, sheet]),
+            ([behind, end, other_b, other], [sheet, 0, outside, 0]),
+        ):
+            parts.append(_Tetrahedron(element.attribute, corners, faces))
+    middles = {node: _halfway(places, tip, node) for node in {b, other_b}}
+    halves = []
+    for element in (*pair, *parts):
+        node = b if b in element.corners else other_b
+        if tip in element.corners:
+            ends = element.corners.index(tip), element.corners.index(node)
+            halves += _halved(element, *ends, middles[node])
+        else:
+            halves.append(element)
+    return halves
+
+
+def _halfway(places: list[Place], one: int, other: int) -> int:
+    """The number of a new node in the middle of two others."""
+    places.append(
+        tuple(((np.array(places[one]) + np.array(places[other])) / 2).tolist())
+    )
+    return len(places) - 1
+
+
+def _halved(
+    element: _Tetrahedron, one: int, other: int, middle: int
+) -> tuple[_Tetrahedron, _Tetrahedron]:
+    """The parts of ``element``, whose edge between its corners ``one`` and ``other`` has the node ``middle`` now."""
+
+    def part(kept: int, replaced: int) -> _Tetrahedron:
+        corners, faces = element.corners[:], element.faces[:]
+        corners[replaced], faces[kept] = middle, 0
+        return _Tetrahedron(element.attribute, corners, faces)
+
+    return part(one, other), part(other, one)
 
 
 def opened_mesh(

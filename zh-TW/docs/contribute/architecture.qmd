@@ -60,7 +60,7 @@ Palace 與 AEDT 求解的模型出自同一個建構器：
 
 在所需階段之前呼叫會被拒絕，訊息會指出要先做哪個呼叫。兩種問題的預設都是 Route B；只有 plan 帶有規格時才會計算 Surface EPR。
 
-`reuse_mesh(source, pass_number=...)` 不經建構就抵達 `MESHED`：它讓執行資料夾從一個已返回的執行解過的某一輪開始，用於只改集總 R、L、C 的 plan。`simulation/reuse.py` 依序檢查：來源是已完成的結果，且它的問題是 `contracts/palace_reused_mesh.py` 為新問題列出的（Eigenmode 只用 Eigenmode 的網格，Electrostatic 兩者都可以）；`results/pass_mesh.py` 依 Palace 自己的紀錄（`Problem.Iteration`、`SavedAdaptedMesh` 與 `Problem.MeshElements` 的比對、收據的雜湊）找出該輪的網格；新 plan 的 `GeometryBuildRequest.identity()` 等於網格清單的 `build_input`，這是 `mesh()` 每次執行都會記下的；`Model.L0` 相同。接著 `mesh/reuse.py` 把已返回執行的網格階段與網格複製到新資料夾，並寫出 `metadata/reused_mesh.json`。網格結果帶著這份紀錄，所以 `write_config()` 會拒絕在它上面加密，交接也會封存它。紀錄寫明 Electrostatic 來源的接地，所以 `write_config()` 與輸入套件的檢查都依 `config/reused_mesh.py` 的同一條規則，拒絕協調加密網格上的新接地。
+`reuse_mesh(source, pass_number=...)` 不經建構就抵達 `MESHED`：它讓執行資料夾從一個已返回的執行解過的某一輪開始，用於只改集總 R、L、C 的 plan。`simulation/reuse.py` 依序檢查：來源是已完成的結果，且它的問題是 `contracts/palace_reused_mesh.py` 為新問題列出的（Eigenmode 只用 Eigenmode 的網格，Electrostatic 兩者都可以）；`results/pass_mesh.py` 依 Palace 自己的紀錄（`Problem.Iteration`、`SavedAdaptedMesh` 與 `Problem.MeshElements` 的比對、收據的雜湊）找出該輪的網格；新 plan 的 `GeometryBuildRequest.identity()` 等於網格清單的 `build_input`，這是 `mesh()` 每次執行都會記下的；`Model.L0` 相同。接著 `mesh/reuse.py` 把已返回執行的網格階段與網格複製到新資料夾，並寫出 `metadata/reused_mesh.json`。網格結果帶著這份紀錄，所以 `write_config()` 會拒絕在它上面加密，交接也會封存它。協調加密的網格看得出 Palace 在哪些導體處把它切開，所以 `write_config()` 與輸入套件的檢查都依 `input_package/reused_grounds.py` 的同一條規則，拒絕其他導體作為接地，不需要先前執行的紀錄。
 
 兩種問題能共用網格，是因為 `source/layout_ports.py` 為兩者準備同一個模型：Electrostatic 先照 Eigenmode 的方式為集總元件的薄片編號並切割，再處理沒有元件的薄片，後者 Eigenmode 不放進模型。因此每塊薄片都有元件的 plan，在兩種問題中的 `GeometryBuildRequest.identity()` 相同。5.2.0 之前產生網格的 Electrostatic 執行，是在標記薄片所屬的導體之前就計算層疊的雜湊，所以版圖有薄片時會以無法比較為由拒絕。
 

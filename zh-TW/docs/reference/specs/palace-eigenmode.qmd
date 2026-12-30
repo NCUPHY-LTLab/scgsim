@@ -42,7 +42,7 @@ config_path = sim.write_config()
 
 `reuse_mesh(source, *, pass_number)` 取代 `mesh()`。`source` 是一個已完成的 Eigenmode 執行經 `resolve_palace_result(...)` 讀回的結果；綁定的計畫與那次執行的計畫相比，只能改集總元件的 R、L、C；把元件改成開路（`open_circuit=True`）或讓開路的元件有值，都屬於這種改變。不建幾何、不產生網格：輸出資料夾會得到已返回執行的 `geometry/` 與 `mesh/` 紀錄、它的網格清單與路線來源紀錄，以及該輪的網格。第 1 輪是已返回執行自己的網格輸入 `palace.msh`；之後的輪次是 Palace 在求解前存下的加密網格 `palace.meshgz`（Palace 未以 zlib 建置時為 `palace.mesh`）。已用 Palace 0.18.1 檢查。
 
-`metadata/reused_mesh.json` 記下網格的來源：已返回執行的 handoff id、輪次、網格的路徑與 SHA-256、它的元素數、寫出它的 Palace 版次與發行版，以及每個改變的集總 R、L、C 及其前後的值（沒有值時為 `null`，例如開路的元件）。來源是 Electrostatic 執行時，它也記下接地（[`ground_attributes`](palace-electrostatic-sgb.qmd#reuse-mesh)）。handoff 會把它與其他輸入一起封存，結果中則是 `result.provenance.reused_mesh`。新的執行回報自己的狀態、收斂與成本。加密網格的 `mesh_summary()` 為 `not_recorded`，因為網格清單描述的是它加密之前的網格。
+`metadata/reused_mesh.json` 記下網格的來源：已返回執行的 handoff id、輪次、網格的路徑與 SHA-256、它的元素數、寫出它的 Palace 版次與發行版，以及每個改變的集總 R、L、C 及其前後的值（沒有值時為 `null`，例如開路的元件）。handoff 會把它與其他輸入一起封存，結果中則是 `result.provenance.reused_mesh`。新的執行回報自己的狀態、收斂與成本。加密網格的 `mesh_summary()` 為 `not_recorded`，因為網格清單描述的是它加密之前的網格。
 
 | 檢查 | 拒絕的情況 |
 |---|---|
@@ -50,7 +50,7 @@ config_path = sim.write_config()
 | 輪次 | 執行沒有解過這一輪；沒有存下這一輪的網格（需要 `save_adapt_mesh=True`；設定 `save_adapt_iterations=False` 時只留下最後一輪）；這一輪的 `palace.json` 記下的存檔網格，元素數不等於這一輪求解的網格，或屬性與網格清單不同；或收據記錄之後，返回的檔案有了變動 |
 | 計畫 | 它建出不同的幾何：不同的路線、元件（包括 cell 名稱）、層疊或材料、Net、真空區域、集總元件薄片或其順序、近似設定檔，或 Surface-EPR 薄膜或邊距。網格清單記下幾何是由什麼建出的（`build_input`）；在 SCGSim 開始記錄它之前產生網格的執行會被拒絕 |
 | 單位 | 已返回 config 的 `Model.L0` 與新 config 寫出的 `Model.L0` 不同 |
-| 檔案 | 要從已返回執行複製的紀錄，在交接之後有了變動；這時不會建立輸出資料夾。新資料夾裡的網格在 `reuse_mesh()` 複製之後有了變動時，`prepare_handoff()` 會拒絕，並保留資料夾裡的內容 |
+| 檔案 | 要從已返回執行複製的紀錄，在交接之後有了變動。檔案因為這個或其他原因無法複製時，輸出資料夾會保持呼叫之前的樣子：不存在，或是空的。新資料夾裡的網格在 `reuse_mesh()` 複製之後有了變動時，`prepare_handoff()` 會拒絕，並保留資料夾裡的內容 |
 | 資料夾 | 輸出資料夾不是空的，或它就是、包含或位於已返回的執行資料夾之中（路徑在解析連結後比較） |
 | 加密 | `write_config()` 拒絕不為 0 的 `amr_max_passes`：重用的網格不加密 |
 

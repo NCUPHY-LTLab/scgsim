@@ -64,9 +64,7 @@ later pass is the refined mesh Palace saved before solving it, `palace.meshgz`
 run's handoff id, the pass, the mesh's path and SHA-256, the cells it has, the
 Palace revision and release that wrote it, and each lumped R, L or C that
 changed, with its value before and after (`null` where it had or has none, as an
-open element). Of an Electrostatic source it also states the grounds
-([`ground_attributes`](palace-electrostatic-sgb.qmd#reuse-mesh)). The handoff seals it with the other
-inputs, and the result holds it as `result.provenance.reused_mesh`. The new
+open element). The handoff seals it with the other inputs, and the result holds it as `result.provenance.reused_mesh`. The new
 run reports its own status, convergence and cost. Its `mesh_summary()` of a
 refined mesh is `not_recorded`, because the mesh manifest describes the mesh
 it was refined from.
@@ -77,7 +75,7 @@ it was refined from.
 | The pass | the run did not solve it; it saved no mesh of it (it needs `save_adapt_mesh=True`, and `save_adapt_iterations=False` keeps none but the last); the pass's `palace.json` does not record a saved mesh with the cells the pass solved on and the attributes of the mesh manifest; or a returned file changed since the receipt recorded it |
 | The plan | it builds other geometry: another route, component (cell names included), layer stack or materials, Nets, vacuum region, lumped-element sheets or their order, approximation profile, or Surface-EPR films or margins. The mesh manifest records what the geometry was built from (`build_input`); a run meshed before SCGSim recorded it is refused |
 | The unit | the returned config's `Model.L0` is not the `Model.L0` the new config writes |
-| The files | a record to copy from the returned run changed since it was handed off; no output folder is made then. `prepare_handoff()` refuses a mesh that changed in the new folder since `reuse_mesh()` copied it, and leaves what is in the folder |
+| The files | a record to copy from the returned run changed since it was handed off. When a file cannot be copied, for this or another reason, the output folder is left as it was before the call: absent, or empty. `prepare_handoff()` refuses a mesh that changed in the new folder since `reuse_mesh()` copied it, and leaves what is in the folder |
 | The folder | the output folder is not empty, or is, holds or lies inside the returned run folder, with paths compared after links are resolved |
 | The refinement | `write_config()` refuses `amr_max_passes` other than 0: a reused mesh is not refined |
 
