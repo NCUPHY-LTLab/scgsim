@@ -136,11 +136,9 @@ class NumericalControls:
     preconditioner: str = "Default"
     device: str = "CPU"
     ksp_type: str | None = None
-    column_ordering: str | None = None
     amr_max_passes: int | None | ProblemDefault = PROBLEM_DEFAULT
     amr_nonconformal: bool | ProblemDefault = PROBLEM_DEFAULT
     amr_nc_levels: int | None = None
-    amr_max_dofs: int | None = None
     amr_tolerance: float | None | ProblemDefault = PROBLEM_DEFAULT
     amr_update_fraction: float | None = None
     save_adapt_iterations: bool | None = None
@@ -148,6 +146,9 @@ class NumericalControls:
     estimator_mg: bool | None = None
     output_paraview: bool | None = None
     output_grid_function: bool | None = None
+    # A new control goes last: a call may give the ones above by position.
+    amr_max_dofs: int | None = None
+    column_ordering: str | None = None
 
     def __post_init__(self) -> None:
         """Refuse an invalid control, then hold the numbers in the types Palace reads."""

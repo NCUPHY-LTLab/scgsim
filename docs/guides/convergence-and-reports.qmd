@@ -231,7 +231,9 @@ The layout of each view, card by card, is in the
 
 Each refinement adds unknowns (degrees of freedom, DOFs), and a run can reach a pass
 that the computer has no memory for, or that is too large for Palace's solver. It then
-fails. To end it before that, give a maximum:
+fails. To let the refinement stop earlier, give a maximum. This is the
+`set_numerical` call of [the example above](#declare-convergence), an Electrostatic
+simulation, with the maximum added:
 
 ```python
 sim.set_numerical(order=2, amr_max_passes=6, amr_max_dofs=2_000_000)
@@ -239,12 +241,19 @@ sim.set_numerical(order=2, amr_max_passes=6, amr_max_dofs=2_000_000)
 
 **When Palace compares.** After each pass, Palace compares the DOFs of the pass
 it has just solved with `amr_max_dofs`. If there are more, it stops; if not, it
-refines and solves again, however large the next pass turns out. So do not give the
-largest size you can solve. Divide that size by how much a pass grows:
+refines and solves again, however large the next pass turns out. The first mesh, and
+the pass after one that is not above the maximum, therefore still have to fit. So do
+not give the largest size you can solve. Divide that size by how much a pass grows:
 
 $$
 \text{maximum to give} = \frac{\text{largest size you can solve}}{\text{growth from one pass to the next}}.
 $$
+
+For Eigenmode and Driven, and for a run with another solver or
+[column ordering](../reference/specs/palace-eigenmode.qmd#column-ordering), add the
+maximum to the call that already sets these. A second call returns some settings to
+their defaults
+([which ones](../reference/specs/palace-eigenmode.qmd#eigenmode-mesh-and-amr-defaults)).
 
 **An example.** Say that this computer can solve 5 million DOFs. In
 [the table above](#benchmark-view), pass 4 has 2,285,940 DOFs and pass 3 has
@@ -262,14 +271,16 @@ often larger in the first passes. If you are not sure, take the larger factor. T
 price is that a run may stop one pass early: the next pass may have grown less than
 you assumed, and would have fitted.
 
-**The result.** The run is `completed`, and its result is that of the last pass. It
-has not converged unless the criteria you declared held; the verdict says so. If
-you declared a convergence, `show_run_trustworthiness(show_details=True)` says that
-Palace ended by itself after that pass. In the
-[result summary](../reference/specs/result-summary.qmd#stop-reasons) the
-`stop_reason` is `ended_before_pass_limit`. Palace's own error tolerance
-(`amr_tolerance`) ends a run in the same way. If the last pass has more DOFs than
-your maximum, no further pass would have been solved whatever the error was.
+**The result.** The run is `completed`, and its result is that of the last pass. The
+maximum says nothing about convergence. If you declared one, the verdict is
+`not_converged` unless your criteria held; if you declared none, it is `not_declared`.
+
+In the [result summary](../reference/specs/result-summary.qmd#stop-reasons) the
+`stop_reason` is `ended_before_pass_limit` when there were passes left. If the pass
+above the maximum was also the last one that `amr_max_passes` allows, it is
+`pass_limit_reached`. Palace's own error tolerance (`amr_tolerance`) can end a run
+before the pass limit too. Compare the DOFs of the last pass with your maximum: if
+there are more, Palace would not have refined further whatever the error was.
 
 []{#large-matrix}**Very large runs.** A run can fail even when there is memory left.
 SuperLU, the direct solver that Palace normally uses for Eigenmode and Driven, counts

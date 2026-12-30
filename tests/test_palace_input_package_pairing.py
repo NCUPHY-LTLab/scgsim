@@ -178,7 +178,12 @@ for _settings in SETTINGS.values():
     _settings |= {
         **{name: set_numerical(**{name: value}) for name, value in NUMERICAL.items()},
         "amr_nonconformal": change_conformity,
-        "column_ordering": set_numerical(solver_type="MUMPS", column_ordering="PORD"),
+        "column_ordering": set_numerical(
+            solver_type="SuperLU", column_ordering="METIS"
+        ),
+        "another column_ordering": set_numerical(
+            solver_type="SuperLU", column_ordering="ParMETIS"
+        ),
         "no convergence": drop_convergence,
         "convergence limit": set_convergence(scale=0.5),
         "converged passes": set_convergence(passes=1),
@@ -220,6 +225,7 @@ CASES = [
     for route in ("B", "A")
     for change in (*MODELS, *SETTINGS[problem])
     if (problem != "Electrostatic" or change not in ELEMENT_MODELS)
+    and change != "another column_ordering"
     and (route == "B" or change in ROUTE_A_MODELS)
 ]
 
@@ -254,11 +260,26 @@ def test_a_file_of_another_package_is_refused_or_accepted_for_a_reason(
 ):
     """One approved package cannot hold a file that is valid on its own and gives the result another meaning."""
     usual, other = packages(problem, route, None), packages(problem, route, change)
+    different, accepted = exchanged(usual, other, tmp_path)
+    assert different
+    assert accepted == {path for path in different if change in ACCEPTED.get(path, {})}
+
+
+@pytest.mark.parametrize("problem", PROBLEMS)
+def test_the_ordering_alone_tells_two_packages_apart(packages, tmp_path, problem):
+    """Both name the same solver, so nothing but the ordering can refuse a file of the other."""
+    one = packages(problem, "B", "column_ordering")
+    other = packages(problem, "B", "another column_ordering")
+    different, accepted = exchanged(one, other, tmp_path)
+    assert (different, accepted) == ({CONFIG, NUMERICAL_CONTROLS}, set())
+
+
+def exchanged(usual, other, directory) -> tuple[set[str], set[str]]:
+    """The files in which two packages differ, and those of ``other`` that are accepted in ``usual``, one at a time."""
     here, there = files_of(usual), files_of(other)
     different = {
         path for path in {*here, *there} - {RECORD} if here.get(path) != there.get(path)
     }
-    assert different
     accepted = set()
     for path in sorted(different):
 
@@ -268,7 +289,7 @@ def test_a_file_of_another_package_is_refused_or_accepted_for_a_reason(
                 files[path] = there[path]
             state_contents(files)
 
-        pair = repacked(usual, tmp_path, take)
+        pair = repacked(usual, directory, take)
         try:
             pair.check()
         except ValueError as refusal:
@@ -276,7 +297,7 @@ def test_a_file_of_another_package_is_refused_or_accepted_for_a_reason(
             assert codes == {"inconsistent_records"}, path
         else:
             accepted.add(path)
-    assert accepted == {path for path in different if change in ACCEPTED.get(path, {})}
+    return different, accepted
 
 
 def test_every_numerical_control_is_changed_in_a_case():

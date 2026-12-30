@@ -140,6 +140,10 @@ without saying so, or cannot use it as Palace is normally built (`"Scotch"`,
 name a direct solver as well, such as `solver_type="SuperLU"`; without one,
 `write_config()` refuses the ordering.
 
+This holds for Palace 0.18.1, whose builds always have ParMETIS. Later releases, from
+0.20, can be built without it; for `"ParMETIS"` they then print a warning and use
+METIS, so with such a Palace look for that warning in the log.
+
 ## Convergence on Eigenmode {#eigenmode-convergence}
 
 `EigenmodeSim.set_convergence` takes `ModeFrequency`, `SurfaceEpr` and

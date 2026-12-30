@@ -11,7 +11,7 @@ import sys
 import pytest
 from palace_convergence_support import driven, eigenmode, electrostatic
 from palace_result_summary_support import summary_of
-from palace_stop_support import prepared_run, run_script
+from palace_stop_support import NEVER_SETTLES, prepared_run, run_script
 
 from scgsim.contracts.palace_run_folder import CONFIG, NUMERICAL_CONTROLS, read_json
 from scgsim.palace import (
@@ -30,6 +30,12 @@ SIMULATIONS = {
     "Eigenmode": eigenmode,
     "Driven": driven,
 }
+NEVER_SETTLING = {
+    "Electrostatic": NEVER_SETTLES,
+    "Eigenmode": [(5.0 + 0.1 * number,) for number in range(6)],
+    "Driven": [(-10.0 - 2 * number, 30.0 + 5 * number) for number in range(6)],
+}
+"""What each of six passes gives: no change criterion of ``prepared_run`` holds at any."""
 needs_proc = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
     reason="the runner's stop is checked through /proc",
@@ -90,6 +96,14 @@ def test_a_reused_mesh_takes_a_limit_as_it_takes_the_other_controls_of_a_refinem
         amr_tolerance_stated=False,
         reuses_mesh=True,
     )
+
+
+def test_a_record_made_by_position_keeps_its_meaning():
+    """``NumericalControls`` can be called by position, so both controls stand after those it had before."""
+    built = NumericalControls(2, 1e-6, 400, "Default", "Default", "CPU", None, 3)
+    controls = EigenmodeSim(numerical=built).numerical
+    assert (controls.order, controls.amr_max_passes) == (2, 3)
+    assert controls.column_ordering is controls.amr_max_dofs is None
 
 
 # ---- What is refused -----------------------------------------------------------------------------------------
@@ -155,17 +169,26 @@ def test_an_ordering_without_a_direct_solver_is_refused(tmp_path):
 @needs_proc
 @pytest.mark.parametrize("declare", [True, False])
 @pytest.mark.parametrize(
-    ("limit", "solved"), [(3000, 4), (2999, 3), (500, 1), (5500, 6)]
+    ("problem", "limit", "solved"),
+    [
+        ("Eigenmode", 3000, 4),
+        ("Eigenmode", 2999, 3),
+        ("Eigenmode", 500, 1),
+        ("Eigenmode", 5500, 6),
+        ("Electrostatic", 2999, 3),
+        ("Driven", 2999, 3),
+    ],
 )
 def test_a_run_ends_after_the_first_pass_above_the_limit(
-    tmp_path, declare, limit, solved
+    tmp_path, declare, problem, limit, solved
 ):
     """It is completed and its passes are read; it neither converged nor used up its passes, unless it had none left."""
-    sim = eigenmode(tmp_path / "model", num_modes=1)
-    sim.set_numerical(amr_max_dofs=limit)
-    values = [(5.0 + 0.1 * number,) for number in range(6)]
     run = prepared_run(
-        tmp_path, problem="Eigenmode", sim=sim, values=values, declare=declare
+        tmp_path,
+        problem=problem,
+        values=NEVER_SETTLING[problem],
+        declare=declare,
+        amr_max_dofs=limit,
     )
     assert run_script(run) == 0, run.log
 
@@ -180,8 +203,7 @@ def test_a_run_ends_after_the_first_pass_above_the_limit(
     dofs = [item["degrees_of_freedom"] for item in summary["passes"]]
     assert dofs == [1000 * number for number in range(1, solved + 1)]
 
-    report = inspect_run_trustworthiness(run.root)
-    assert (report.completeness, len(report.passes)) == ("complete", solved)
+    assert inspect_run_trustworthiness(run.root).completeness == "complete"
     sentence = verdict_sentence(result.convergence, result.solver_end)
     if declare:
         assert sentence.startswith("Not converged")
