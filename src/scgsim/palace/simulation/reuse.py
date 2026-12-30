@@ -29,8 +29,7 @@ from ..mesh.reuse import MeshSource, reuse_mesh_stage
 from ..results.pass_mesh import PassMesh, pass_mesh
 from ..results.resolved_records import ResolvedRunData
 from ..source.layout_ports import GeometryBuildRequest, LayoutGeometryRequest
-from ..source.lumped_elements import CIRCUIT_UNITS
-from ..source.ports import LayoutPortBinding
+from ..source.ports import CIRCUIT_UNITS, LayoutPortBinding
 
 _WHERE_SOURCE = "the source given to reuse_mesh: pass resolve_palace_result(...) of a completed Eigenmode run"
 _WHERE_PLAN = (

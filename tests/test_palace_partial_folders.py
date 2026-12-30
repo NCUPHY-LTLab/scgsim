@@ -7,6 +7,7 @@ there, every file it records has to be.  And a file that is there has to be the 
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -23,10 +24,12 @@ from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONVERGENCE_PLAN,
     HANDOFF_METADATA,
+    INDEX_MAP,
     MESH_INPUTS,
     MESH_MANIFEST,
     OUTPUT_DIR,
     RETURNED_RECEIPT,
+    SEALED_WHEN_PRESENT,
     read_json,
 )
 from scgsim.palace import inspect_run_trustworthiness
@@ -125,3 +128,62 @@ def test_an_input_that_is_there_has_to_be_the_one_of_the_run(root, tmp_path):
         else:
             with pytest.raises(ValueError, match=another):
                 passes(folder)
+
+
+@pytest.mark.parametrize("path", [CONFIG, MESH_MANIFEST, INDEX_MAP, CONVERGENCE_PLAN])
+def test_what_is_read_is_what_is_compared(root, tmp_path, monkeypatch, path):
+    """Another file that is there only while the report reads it is refused: before and after it is the right one."""
+    if not (root / path).is_file():
+        pytest.skip("the run declared no convergence")
+    folder = brought_back(root, tmp_path / "run")
+    record = folder / path
+    right = record.read_bytes()
+
+    def replaced_during(read):
+        def reading(self, *args, **kwargs):
+            if self != record:
+                return read(self, *args, **kwargs)
+            record.write_bytes(right + b"\n")
+            content = read(self, *args, **kwargs)
+            record.write_bytes(right)
+            return content
+
+        return reading
+
+    for name in ("read_bytes", "read_text"):
+        monkeypatch.setattr(Path, name, replaced_during(getattr(Path, name)))
+    with pytest.raises(ValueError, match=f"{path} in .* is not the one this run was"):
+        passes(folder)
+
+
+def test_the_handoff_has_to_record_every_input(root, tmp_path):
+    """One it always seals, whether the file is there or not; one that only some runs have, where it is there."""
+    handoff = read_json(root / HANDOFF_METADATA)
+    for k, path in enumerate(item["path"] for item in handoff["hashes"]):
+        hashes = [item for item in handoff["hashes"] if item["path"] != path]
+        for without in ((), (path,)):
+            folder = brought_back(
+                root,
+                tmp_path / f"{k}-{len(without)}",
+                without=(RETURNED_RECEIPT, *without),
+            )
+            (folder / HANDOFF_METADATA).write_text(
+                json.dumps({**handoff, "hashes": hashes}), encoding="utf-8"
+            )
+            if without and path in SEALED_WHEN_PRESENT:
+                assert passes(folder) == [1, 2, 3], path
+            else:
+                with pytest.raises(ValueError, match=rf"do not record \['{path}'\]"):
+                    passes(folder)
+
+
+@pytest.mark.parametrize("path", SEALED_WHEN_PRESENT)
+def test_a_record_the_handoff_did_not_seal_is_refused(root, tmp_path, path):
+    """With a receipt and without: it was put there after the handoff."""
+    if (root / path).is_file():
+        pytest.skip("the handoff sealed one")
+    for k, without in enumerate(((), (RETURNED_RECEIPT,))):
+        folder = brought_back(root, tmp_path / str(k), without=without)
+        (folder / path).write_text("{}", encoding="utf-8")
+        with pytest.raises(ValueError, match=rf"do not record \['{path}'\]"):
+            passes(folder)

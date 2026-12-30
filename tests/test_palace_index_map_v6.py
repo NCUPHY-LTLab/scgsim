@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from palace_sealed_inputs_support import sealed_input_records
 from palace_sgb_support import (
     MATERIALS,
     effective_input,
@@ -20,7 +21,13 @@ from palace_sgb_support import (
 )
 
 from scgsim.contracts.palace_convergence import ConvergenceCheck
-from scgsim.contracts.palace_run_folder import BUILD_INPUT_SCHEMA, read_json
+from scgsim.contracts.palace_run_folder import (
+    BUILD_INPUT_SCHEMA,
+    HANDOFF_METADATA,
+    INDEX_MAP,
+    MESH_MANIFEST,
+    read_json,
+)
 from scgsim.geometry.source.surface_epr_specs import normalize_surface_epr_specs
 from scgsim.geometry.surface_epr.insets import inset_requests
 from scgsim.palace import EigenmodeSim, ElectrostaticSim, resolve_palace_result
@@ -342,26 +349,28 @@ def test_old_manifests_are_rejected_naming_the_recorded_schema(tmp_path, recorde
         run.consistency(mesh_manifest=old).validate()
 
 
-def test_a_run_folder_of_older_schemas_is_not_inspected(tmp_path):
+@pytest.mark.parametrize(
+    ("path", "record", "version", "message"),
+    [
+        (INDEX_MAP, "index", 5, "palace index map schema_version 5"),
+        (MESH_MANIFEST, "manifest", 1, "mesh manifest schema_version 1"),
+    ],
+)
+def test_a_run_folder_of_older_schemas_is_not_inspected(
+    tmp_path, path, record, version, message
+):
     """The trust report reads the folder's own files and refuses a manifest or index map of an old schema."""
     run = Run("B", "Eigenmode", tmp_path)
+    old = {**getattr(run, record), "schema_version": version}
+    (run.root / path).write_text(json.dumps(old))
     handoff = {
         "problem": "Eigenmode",
         "route": "B",
         "profile": "direct-local",
-        "hashes": [],
+        "hashes": sealed_input_records(run.root),
     }
-    (run.root / "metadata/palace_handoff_metadata.json").write_text(json.dumps(handoff))
-    (run.root / "metadata/palace_index_map.json").write_text(
-        json.dumps({**run.index, "schema_version": 5})
-    )
-    with pytest.raises(ValueError, match="palace index map schema_version 5"):
-        inspect_run_trustworthiness(run.root)
-    (run.root / "metadata/palace_index_map.json").write_text(json.dumps(run.index))
-    (run.root / "metadata/mesh_manifest.json").write_text(
-        json.dumps({**run.manifest, "schema_version": 1})
-    )
-    with pytest.raises(ValueError, match="mesh manifest schema_version 1"):
+    (run.root / HANDOFF_METADATA).write_text(json.dumps(handoff))
+    with pytest.raises(ValueError, match=message):
         inspect_run_trustworthiness(run.root)
 
 

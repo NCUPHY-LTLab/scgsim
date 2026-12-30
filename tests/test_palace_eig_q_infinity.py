@@ -11,6 +11,7 @@ from pathlib import Path
 from IPython.core.interactiveshell import InteractiveShell
 from IPython.display import display
 from IPython.utils.capture import capture_output
+from palace_sealed_inputs_support import sealed_input_records
 
 from scgsim.palace import inspect_run_trustworthiness
 from scgsim.palace.results.tables import read_csv_table, validate_table
@@ -76,7 +77,7 @@ class NativeEigenmodeQInfinityTests(unittest.TestCase):
                         "route": "A",
                         "profile": "synthetic-stabilization-test-only",
                         "route_a_thin_film": None,
-                        "hashes": [],
+                        "hashes": sealed_input_records(root),
                     }
                 ),
                 encoding="utf-8",

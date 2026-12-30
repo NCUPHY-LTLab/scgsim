@@ -23,7 +23,7 @@ from scgsim.geometry.source.lumped_elements import require_no_open_element
 from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 from scgsim.refusal import Declared
 
-from .ports import RequestedPort
+from .ports import CIRCUIT_UNITS, RequestedPort
 
 PALACE_CIRCUIT_KEYS = {
     "resistance_ohm": "R",
@@ -31,8 +31,6 @@ PALACE_CIRCUIT_KEYS = {
     "capacitance_f": "C",
 }
 """Palace's ``LumpedPort`` circuit key of each ``LumpedElement`` field: one parallel circuit, in SI units."""
-CIRCUIT_UNITS = {"R": "ohm", "L": "H", "C": "F"}
-"""The unit of each circuit key."""
 
 
 def eigenmode_ports(plan: GeometryPlanSnapshot) -> list[RequestedPort]:
@@ -196,7 +194,6 @@ def _undeclared_sheets(plan: GeometryPlanSnapshot) -> list[str]:
 
 
 __all__ = [
-    "CIRCUIT_UNITS",
     "PALACE_CIRCUIT_KEYS",
     "driven_ports",
     "driven_realization",

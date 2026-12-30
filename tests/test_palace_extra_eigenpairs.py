@@ -7,7 +7,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+from palace_sealed_inputs_support import sealed_input_records
 
+from scgsim.contracts.palace_run_folder import INDEX_MAP
 from scgsim.palace import inspect_run_trustworthiness
 from scgsim.palace.results.snapshots import collect_amr_passes
 from scgsim.palace.results.tables import configured_mode_count, read_result_table
@@ -217,6 +219,7 @@ def test_an_amr_pass_without_the_requested_modes_in_order_is_unreadable(
 def test_the_trust_report_of_a_run_with_extra_modes_shows_the_requested_mode(tmp_path):
     """The public inspector reads the run's own config for the requested count."""
     _eigenmode_run(tmp_path, [1, 2, 3])
+    (tmp_path / "config.json").write_text(json.dumps(_config(1)), encoding="utf-8")
     metadata = tmp_path / "metadata"
     metadata.mkdir()
     (metadata / "palace_handoff_metadata.json").write_text(
@@ -226,11 +229,13 @@ def test_the_trust_report_of_a_run_with_extra_modes_shows_the_requested_mode(tmp
                 "route": "A",
                 "profile": "synthetic-extra-eigenpairs-test-only",
                 "route_a_thin_film": None,
-                "hashes": [],
+                "hashes": sealed_input_records(tmp_path),
             }
         ),
         encoding="utf-8",
     )
-    (tmp_path / "config.json").write_text(json.dumps(_config(1)), encoding="utf-8")
+    (
+        tmp_path / INDEX_MAP
+    ).unlink()  # Its stand-in does not have the port of the config.
     report = inspect_run_trustworthiness(tmp_path)
     assert [len(item.frequencies_ghz) for item in report.passes] == [1, 1]
