@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from palace_reuse_mesh_support import (
     eigenmode_child,
+    electrostatic_child,
     one_pass,
     returned_run,
     run_handoff,
@@ -181,26 +182,85 @@ def test_a_mesh_and_record_of_another_pass_in_their_place_are_refused(
     assert tree_hashes(tmp_path) == before
 
 
-def test_a_config_that_names_another_mesh_is_refused_at_the_handoff(
-    parent, monkeypatch, tmp_path
+def _uniform_level(config: dict) -> None:
+    config["Model"]["Refinement"]["UniformLevels"] = 1
+
+
+def _terminal_to_ground(config: dict) -> None:
+    terminal = config["Boundaries"]["Terminal"].pop()
+    ground = config["Boundaries"].setdefault("Ground", {"Attributes": []})
+    ground["Attributes"] += terminal["Attributes"]
+
+
+def _another_mesh(config: dict) -> None:
+    config["Model"]["Mesh"] = MESH
+
+
+@pytest.mark.parametrize(
+    ("change", "section"),
+    [
+        (_uniform_level, "Model"),
+        (_terminal_to_ground, "Boundaries"),
+        (_another_mesh, "Model"),
+    ],
+)
+def test_a_config_that_could_change_the_cells_of_a_reused_mesh_is_refused(
+    parent, monkeypatch, tmp_path, change, section
 ):
-    """Palace would solve that one; what an earlier handoff and run left is still there."""
+    """The record says on which cells the run solves; what an earlier handoff and run left is still there."""
     folder = tmp_path / "child"
-    sim = eigenmode_child(monkeypatch, folder)
+    sim = electrostatic_child(monkeypatch, folder)
     sim.reuse_mesh(parent.result, pass_number=2)
     child = run_handoff(sim, tmp_path, one_pass)
-    config = read_json(folder / CONFIG)
-    config["Model"]["Mesh"] = MESH
-    (folder / CONFIG).write_text(json.dumps(config), encoding="utf-8")
     shutil.copyfile(parent.handoff.run_dir / MESH, folder / MESH)
+    change_config(folder, change)
     before = tree_hashes(folder)
     assert "results/palace/palace.json" in before
     archive = sha256(child.handoff.archive_path)
-    with pytest.raises(ValueError, match=r"Model\.Mesh of config\.json") as found:
+    with pytest.raises(ValueError, match=rf"wrote in {section}, which") as found:
         CALLS["prepare_handoff"](sim, tmp_path)
-    for said in ("palace.msh", "palace.meshgz", "write_config() again"):
-        assert said in str(found.value)
+    assert "call write_config() again" in str(found.value)
     assert tree_hashes(folder) == before
     assert sha256(child.handoff.archive_path) == archive
     sim.write_config()
     CALLS["prepare_handoff"](sim, tmp_path)
+
+
+def test_a_solver_option_set_in_the_config_by_hand_is_handed_off(
+    parent, monkeypatch, tmp_path
+):
+    """It cannot change the cells, and SCGSim has no argument for each; nor does it matter how the file is laid out."""
+    folder = tmp_path / "child"
+    sim = electrostatic_child(monkeypatch, folder)
+    sim.reuse_mesh(parent.result, pass_number=2)
+    sim.write_config()
+    change_config(folder, lambda config: config["Solver"]["Linear"].update(MaxIts=7))
+    CALLS["prepare_handoff"](sim, tmp_path)
+    assert read_json(folder / CONFIG)["Solver"]["Linear"]["MaxIts"] == 7
+
+
+def test_a_config_that_names_another_mesh_is_refused_after_mesh_too(
+    parent, monkeypatch, tmp_path
+):
+    """Palace would solve that one.  Another value is the user's: such a run promises no cells."""
+    folder = tmp_path / "child"
+    sim = eigenmode_child(monkeypatch, folder)
+    sim.mesh()
+    sim.write_config()
+    change_config(folder, _uniform_level)
+    CALLS["prepare_handoff"](sim, tmp_path)
+    change_config(folder, lambda config: config["Model"].update(Mesh="other.msh"))
+    shutil.copyfile(folder / MESH, folder / "other.msh")
+    before = tree_hashes(tmp_path)
+    with pytest.raises(ValueError, match=r"Model\.Mesh of config\.json") as found:
+        CALLS["prepare_handoff"](sim, tmp_path)
+    for said in ("palace.msh", "other.msh", "write_config() again"):
+        assert said in str(found.value)
+    assert tree_hashes(tmp_path) == before
+
+
+def change_config(folder: Path, change) -> None:
+    """Make ``change`` in the config of the run folder ``folder``, as someone who edits the file does."""
+    config = read_json(folder / CONFIG)
+    change(config)
+    (folder / CONFIG).write_text(json.dumps(config, indent=1), encoding="utf-8")

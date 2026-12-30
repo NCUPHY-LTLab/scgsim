@@ -577,7 +577,10 @@ archive:
   or writes a file.
 - **The config names the mesh that is handed off.** `prepare_handoff()` refuses a
   `config.json` whose `Model.Mesh` is another file, also before it removes or writes
-  one. Call `write_config()` again.
+  one. Call `write_config()` again. On a reused mesh, all of `config.json` but
+  `Solver` must be what `write_config()` wrote, because the rest can change the
+  cells Palace solves on, for example by a refinement or a new ground. In `Solver`
+  you can set by hand what SCGSim has no argument for.
 - **The archive holds the sealed files.** `prepare_handoff()` reads the `.tar.gz`
   back after writing it and requires `palace.msh`, every sealed input and every
   member the archive manifest lists to be in it with the recorded SHA-256. A

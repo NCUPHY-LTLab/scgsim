@@ -66,7 +66,9 @@ heading decides which number of the version rises:
 - Palace: `prepare_handoff` refuses a reused mesh that changed since `reuse_mesh`
   copied it, before it removes or writes a file. Before, it handed off the changed
   mesh, and the result of the run was refused. It also refuses a `config.json` whose
-  `Model.Mesh` is not the mesh of the run folder, after `mesh()` too.
+  `Model.Mesh` is not the mesh of the run folder, after `mesh()` too, and on a
+  reused mesh one that was changed outside `Solver` since `write_config` wrote it,
+  because Palace could then solve on other cells than those of the pass.
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
 - Palace: `prepare_handoff` and `write_input_package` refuse a run folder in which
   `metadata/reused_mesh.json` is gone or not the one `reuse_mesh` wrote, and

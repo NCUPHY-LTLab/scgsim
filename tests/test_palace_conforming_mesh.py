@@ -41,6 +41,7 @@ from scgsim.contracts.palace_run_folder import (
     REUSED_MESH_RECORD,
     sha256,
 )
+from scgsim.palace.input_package import mesh_file
 from scgsim.palace.input_package.mesh_file import mesh_contents
 from scgsim.palace.results.pass_mesh import pass_mesh
 from scgsim.palace.simulation import reuse
@@ -506,6 +507,29 @@ def test_the_grounds_are_judged_in_the_mesh_that_was_copied(
         sim.write_config()
     assert "reuse the mesh again in a new one" in str(found.value)
     assert not (tmp_path / "child" / CONFIG).exists()
+
+
+@posix
+def test_only_a_mesh_whose_grounds_are_judged_has_to_be_small_enough_to_read(
+    sheets, monkeypatch, tmp_path
+):
+    """The check of a package reads every mesh; ``write_config()`` only one of conforming refinement."""
+    sims = {}
+    for conforming in (True, False):
+        folder = tmp_path / str(conforming)
+        sims[conforming] = child_with_grounds(monkeypatch, folder, "electrode")
+        source = sheets["Electrostatic", conforming].result
+        sims[conforming].reuse_mesh(source, pass_number=2)
+    sims[False].write_config()
+    package = packed(sims[False], tmp_path / "input.tar.gz")
+    package.check()
+    monkeypatch.setattr(mesh_file, "_MOST_ELEMENTS", 10)
+    assert sims[False].write_config().is_file()
+    (problem,) = package.refusal().problems
+    assert "at most 10 can be read" in problem["message"]
+    with pytest.raises(ValueError, match="at most 10 can be read") as found:
+        sims[True].write_config()
+    assert "amr_nonconformal=True" in str(found.value)
 
 
 # ---- A new ground in a package ---------------------------------------------------------------------------------

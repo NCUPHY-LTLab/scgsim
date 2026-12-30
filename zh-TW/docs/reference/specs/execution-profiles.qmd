@@ -283,7 +283,7 @@ SCGSim 自己做四項檢查，所以你不必再對網格或壓縮檔重複檢�
 
 - **config 只提到網格裡有的 group。** `write_config()` 會拒絕這樣的 config：其中某個 `Attributes` 不是 `palace.msh` 的 physical group，或維度不對。區域列（`Domains`）必須是 3D group，邊界列（`Boundaries`）必須是 2D group。group 取自網格 manifest，它記錄 Gmsh 從寫出的 `palace.msh` 讀回的內容。被拒絕時不會寫出 `config.json`。
 - **重用的網格就是當初複製的那一份。** 網格的 SHA-256 與 `metadata/reused_mesh.json` 所記的不同時，`prepare_handoff()` 會拒絕，而且是在刪除或寫出任何檔案之前。
-- **config 指名的就是要交接的網格。** `config.json` 的 `Model.Mesh` 是另一個檔案時，`prepare_handoff()` 會拒絕，同樣是在刪除或寫出任何檔案之前。請再呼叫一次 `write_config()`。
+- **config 指名的就是要交接的網格。** `config.json` 的 `Model.Mesh` 是另一個檔案時，`prepare_handoff()` 會拒絕，同樣是在刪除或寫出任何檔案之前。請再呼叫一次 `write_config()`。在重用的網格上，`config.json` 除了 `Solver` 之外，都必須是 `write_config()` 寫出的內容，因為其他部分可能改變 Palace 求解的元素，例如加密或新的接地。SCGSim 沒有提供引數的設定，可以在 `Solver` 裡手動填寫。
 - **壓縮檔含有封存的檔案。** `prepare_handoff()` 在寫完 `.tar.gz` 後把它讀回，要求 `palace.msh`、每個封存的輸入、以及壓縮檔 manifest 列出的每個成員都在裡面，且 SHA-256 與記錄相同。不符就拒絕並刪除該壓縮檔。結果記在 resource record 的 `archive.readback`：`status`（`matched`）、`files_checked`，以及 `mesh` 的 `path` 與 `sha256`。
 
 這些檢查針對的是呼叫之前就已變動的檔案，不會檢查是否有檔案在呼叫期間被其他程式換掉：[這段期間其他程式都不能寫入這個資料夾](../supported-calculations.qmd#one-writer)。

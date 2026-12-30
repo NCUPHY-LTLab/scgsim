@@ -385,7 +385,9 @@ def _mesh_of_cut_elements(lines: _Lines, head: re.Match[bytes]) -> MeshContents:
     Every element is solved, so the mesh is read as one that nothing was refined in.
     """
     if (stated := int(head[1])) > _MOST_ELEMENTS:
-        raise ValueError(f"states {stated} elements, more than a refined mesh has")
+        raise ValueError(
+            f"states {stated} elements, and at most {_MOST_ELEMENTS} can be read"
+        )
     rows = _rows(lines, _CUT_ELEMENT_ROW, stated, "a tetrahedron")
     none = np.empty(0, dtype=np.int32)
     mesh = RefinedMesh(ElementRows(rows[:, 0], rows[:, 2:], none, none.reshape(0, 8)))
@@ -499,7 +501,9 @@ def _box(places: np.ndarray) -> Box:
 def _elements(lines: _Lines, stated: int) -> ElementRows:
     """The element section, of ``stated`` rows."""
     if stated > _MOST_ELEMENTS:
-        raise ValueError(f"states {stated} elements, more than a refined mesh has")
+        raise ValueError(
+            f"states {stated} elements, and at most {_MOST_ELEMENTS} can be read"
+        )
     pieces, first = [], 0
     for rows in lines.rows(stated):
         numbers = _whole_numbers(rows, _ELEMENT_ROW, "a tetrahedron")

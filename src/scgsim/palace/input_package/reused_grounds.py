@@ -13,7 +13,9 @@ the mesh, which shows it as open.
 from __future__ import annotations
 
 import hashlib
+import zlib
 from collections.abc import Iterator, Mapping
+from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -28,6 +30,10 @@ _WHERE_NEW_GROUND = (
     "terminal; or run the source with set_numerical(amr_nonconformal=True) and reuse that mesh; or mesh() the new plan"
 )
 _WHERE_MESH = "the file reuse_mesh() copied into the run folder: reuse the mesh again in a new one"
+_WHERE_SOURCE = (
+    "the run it comes from: reuse an earlier pass of it, with fewer elements; or run it with "
+    "set_numerical(amr_nonconformal=True) and reuse that mesh"
+)
 
 
 def require_grounds_cut_in_file(
@@ -35,31 +41,39 @@ def require_grounds_cut_in_file(
 ) -> None:
     """``require_grounds_cut`` for the mesh file ``mesh`` that Palace refined; ``palace.msh`` is not read.
 
-    The file must be the one with ``recorded_sha256``, which ``reuse_mesh()`` copied.  It is read once, for its hash
-    and for what it holds, and to its end, so another file is refused as that also when it is no mesh.
+    The file must be the one with ``recorded_sha256``, which ``reuse_mesh()`` copied.  It is read once and to its end,
+    so another file is refused as that also when it is no mesh.  A mesh of nonconforming refinement takes any grounds,
+    so of it only the hash is taken: it can be larger than ``mesh_contents`` reads.
 
     Raises:
-        ValueError: the file is not the one that was copied or not a whole mesh, or a ground is not open in it.
+        ValueError: the file is not the one that was copied, or is one of conforming refinement that cannot be read
+            or in which a ground is not open.
     """
     if mesh.name == MESH:
         return
     digest, contents, reason = hashlib.sha256(), None, ""
     with mesh.open("rb") as file:
         blocks = _hashed_blocks(file, digest)
-        try:
-            contents = mesh_contents(mesh.name, blocks)
-        except ValueError as error:
-            reason = str(error)
-        for _ in blocks:  # what is left after such an error, for the hash
+        first = next(blocks, b"")
+        if not _refined_nonconformingly(mesh.name, first):
+            try:
+                contents = mesh_contents(mesh.name, chain((first,), blocks))
+            except ValueError as error:
+                reason = str(error)
+        for _ in blocks:  # what was not read for the contents, for the hash
             pass
     if (found := digest.hexdigest()) != recorded_sha256:
-        contents = None
-        reason = f"is not the one that was copied: {found_text(found, recorded_sha256)}"
-    if contents is None:
         raise ValueError(
-            Declared(f"the reused mesh {mesh}", _WHERE_MESH).refusal(reason)
+            Declared(f"the reused mesh {mesh}", _WHERE_MESH).refusal(
+                f"is not the one that was copied: {found_text(found, recorded_sha256)}"
+            )
         )
-    require_grounds_cut(config, contents, groups)
+    if reason:
+        raise ValueError(
+            Declared(f"the reused mesh {mesh}", _WHERE_SOURCE).refusal(reason)
+        )
+    if contents is not None:
+        require_grounds_cut(config, contents, groups)
 
 
 def _hashed_blocks(file: BinaryIO, digest: hashlib._Hash) -> Iterator[bytes]:
@@ -67,6 +81,16 @@ def _hashed_blocks(file: BinaryIO, digest: hashlib._Hash) -> Iterator[bytes]:
     while block := file.read(1 << 20):
         digest.update(block)
         yield block
+
+
+def _refined_nonconformingly(name: str, start: bytes) -> bool:
+    """Whether the mesh file ``name`` that begins with ``start`` is of nonconforming refinement, by its first line."""
+    if name.endswith(".meshgz"):
+        try:
+            start = zlib.decompressobj(zlib.MAX_WBITS | 16).decompress(start, 80)
+        except zlib.error:
+            return False
+    return start.startswith(b"MFEM NC mesh ")
 
 
 def require_grounds_cut(
