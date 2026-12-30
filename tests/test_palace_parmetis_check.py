@@ -30,32 +30,40 @@ needs_proc = pytest.mark.skipif(
     reason="the runner's stop is checked through /proc",
 )
 REFUSED = "This Palace was built without ParMETIS and would use METIS instead, so nothing was solved"
-REPLACED = "Palace used the METIS column ordering, not ParMETIS"
+REPLACED = "Palace said that it uses the METIS column ordering in place of ParMETIS"
+MESSAGE = "ParMETIS column ordering requested but Palace was not built with ParMETIS support, using METIS instead!"
+CUT_MESSAGE = MESSAGE.removesuffix("ParMETIS support, using METIS instead!")
 
 
-def build_without_parmetis(palace: Path) -> None:
-    """Make the stand-in ``palace`` one built without ParMETIS, in the schedule beside it."""
+def build_without_parmetis(palace: Path, message: str = MESSAGE) -> None:
+    """Make the stand-in ``palace`` one built without ParMETIS, which says ``message`` when the config asks for it."""
     schedule = palace.with_suffix(".json")
     entries = json.loads(schedule.read_text())
-    entries.update(version="0.20.0", without_parmetis=True)
+    entries.update(version="0.20.0", without_parmetis=message)
     schedule.write_text(json.dumps(entries))
 
 
 @needs_proc
 @pytest.mark.parametrize("style", ["binary", "wrapper"])
 @pytest.mark.parametrize(
-    ("ordering", "without_parmetis", "exit_code"),
-    [("ParMETIS", True, 78), ("ParMETIS", False, 0), ("METIS", True, 0)],
+    ("ordering", "message", "exit_code"),
+    [
+        ("ParMETIS", MESSAGE, 78),
+        ("ParMETIS", CUT_MESSAGE, 0),
+        ("ParMETIS", None, 0),
+        ("METIS", MESSAGE, 0),
+    ],
+    ids=["without", "without, the message is cut", "with", "without, METIS asked for"],
 )
 def test_a_dry_run_that_says_metis_is_used_instead_stops_the_run(
-    tmp_path, style, ordering, without_parmetis, exit_code
+    tmp_path, style, ordering, message, exit_code
 ):
     """Palace exits with 0; the run script ends before the solve, and says why and what to do."""
     run = prepared_run(
         tmp_path, problem="Eigenmode", style=style, column_ordering=ordering
     )
-    if without_parmetis:
-        build_without_parmetis(tmp_path / "bin" / "palace")
+    if message is not None:
+        build_without_parmetis(tmp_path / "bin" / "palace", message)
 
     assert run_script(run) == exit_code, run.log
     refused = exit_code != 0
@@ -75,14 +83,16 @@ def test_a_dry_run_that_says_metis_is_used_instead_stops_the_run(
 
 @pytest.fixture
 def launched(tmp_path):
-    """Prepare a Slurm job that asks for ParMETIS, whose ``srun`` starts another Palace than the run script finds.
+    """Prepare a Slurm job whose ``srun`` starts another Palace than the run script finds.
 
     The other one is built without ParMETIS when told so; its output goes through the shell command ``through``.
     """
 
-    def prepare(*, without_parmetis, declare=False, through="cat") -> SimpleNamespace:
+    def prepare(
+        *, without_parmetis, ordering="ParMETIS", declare=False, through="cat"
+    ) -> SimpleNamespace:
         run = prepared_run(
-            tmp_path, problem="Eigenmode", column_ordering="ParMETIS", declare=declare
+            tmp_path, problem="Eigenmode", column_ordering=ordering, declare=declare
         )
         found = tmp_path / "bin" / "palace"
         other = tmp_path / "inside" / "palace"
@@ -121,15 +131,27 @@ def test_the_receipt_says_that_the_solve_used_metis(launched, tmp_path, declare)
 
 @needs_proc
 @pytest.mark.parametrize(
-    ("without_parmetis", "through"),
-    [(False, "cat"), (True, "sed '1,/using METIS instead/d'")],
-    ids=["with ParMETIS", "without, and the start of the log is missing"],
+    ("ordering", "without_parmetis", "through"),
+    [
+        ("ParMETIS", False, "cat"),
+        ("ParMETIS", True, "sed '1,/using METIS instead/d'"),
+        ("ParMETIS", True, f"sed 's/{MESSAGE}/{CUT_MESSAGE}/'"),
+        ("METIS", False, f"cat; echo '{MESSAGE}'"),
+    ],
+    ids=[
+        "with ParMETIS",
+        "without, the start of the log is missing",
+        "without, the message is cut",
+        "METIS asked for, the launcher quotes the message",
+    ],
 )
 def test_without_the_message_the_receipt_says_nothing(
-    launched, without_parmetis, through
+    launched, ordering, without_parmetis, through
 ):
-    """What the log does not say is not concluded: no field, whatever Palace used."""
-    job = launched(without_parmetis=without_parmetis, through=through)
+    """What Palace does not say in full about this config is not concluded: no field, whatever it used."""
+    job = launched(
+        ordering=ordering, without_parmetis=without_parmetis, through=through
+    )
     assert run_script(job) == 0, job.log
     assert "column_ordering" not in read_json(job.root / RETURNED_RECEIPT)
     assert REPLACED not in job.log

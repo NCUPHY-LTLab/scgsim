@@ -151,7 +151,8 @@ result, but a very large run may then fail. SCGSim passes on what Palace says, t
 - **After the solve,** in the log. With that message
   `metadata/palace_returned_run_receipt.json` has the field
   `column_ordering: {"requested": "ParMETIS", "used": "METIS"}`. The run does not fail
-  for it, since its result is right.
+  for it, since METIS changes no result. Palace says this as it reads the config, so
+  `used` is what it chose, also in the receipt of a run that then failed.
 
 The dry run checks the Palace that the run script finds. A launcher that enters a
 container or has another `PATH` can start another one for the solve; then only the

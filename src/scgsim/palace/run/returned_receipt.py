@@ -243,22 +243,36 @@ def _resource_record_problem(root: Path) -> str | None:
 
 # ---- The ParMETIS column ordering ---------------------------------------------------------------------
 
-_PARMETIS_REPLACED = "ParMETIS column ordering requested but Palace was not built with"
+_PARMETIS_REPLACED = (
+    "ParMETIS column ordering requested but Palace was not built with "
+    "ParMETIS support, using METIS instead"
+)
 """What a Palace built without ParMETIS (possible from 0.20) prints as it reads a config that asks for it.
 
-It then goes on with METIS.  SCGSim repeats this message and concludes nothing when it is missing.
+It then goes on with METIS.  SCGSim repeats this message and concludes nothing when it is missing or cut.
 """
 
 
+def _says_metis_replaces_parmetis(output: str, config: Path) -> bool:
+    """Whether the ``config`` asks for ParMETIS and Palace says in its ``output`` that it uses METIS instead."""
+    if _PARMETIS_REPLACED not in output:
+        return False
+    linear = read_json(config).get("Solver", {}).get("Linear", {})
+    return linear.get("ColumnOrdering") == "ParMETIS"
+
+
 class ColumnOrdering(TypedDict):
-    """The receipt's ``column_ordering``: what the config asks for and what Palace says it used instead."""
+    """The receipt's ``column_ordering``: what the config asks for and what Palace says it uses instead.
+
+    Palace says so as it reads the config, so ``used`` is its choice also when the solve then failed.
+    """
 
     requested: Literal["ParMETIS"]
     used: Literal["METIS"]
 
 
 class _Receipt(ReturnedReceipt, total=False):
-    """The receipt with the field that only a run has whose log has ``_PARMETIS_REPLACED``."""
+    """The receipt with the field that only a run has whose log has Palace's message (``_PARMETIS_REPLACED``)."""
 
     column_ordering: ColumnOrdering
 
@@ -357,8 +371,9 @@ def _record_return(request: _ReturnRequest) -> int:
     write_json_atomic(confined_path(request.root, request.receipt_path), receipt)
     if "column_ordering" in receipt:
         print(
-            "Palace used the METIS column ordering, not ParMETIS as the config asks, because it was built without "
-            f"ParMETIS: {request.receipt_path} records it. That changes no result, but a very large run can fail for it."
+            "Palace said that it uses the METIS column ordering in place of ParMETIS, because it was built without "
+            f"ParMETIS: {request.receipt_path} records it. METIS changes no result, but a very large run can fail "
+            "for it."
         )
     if receipt["status"] == "completed" or request.diagnostic_after_the_fact:
         return 0
@@ -552,7 +567,9 @@ def _receipt(request: _ReturnRequest, handoff: _Handoff) -> _Receipt:
     if "node_check" in handoff.metadata:
         receipt["node_check"] = _node_check_summary(root, handoff.metadata)
     log = request.log if request.solver_invoked else None
-    if log is not None and _PARMETIS_REPLACED in palace_output(log_of_the_run(log)):
+    if log is not None and _says_metis_replaces_parmetis(
+        palace_output(log_of_the_run(log)), root / CONFIG
+    ):
         receipt["column_ordering"] = {"requested": "ParMETIS", "used": "METIS"}
     return receipt
 
@@ -1491,7 +1508,9 @@ def _dry_run(probe: _ProbeRequest, root: Path) -> _DryRun:
     before = record_for_path(root, probe.config_path)
     output = _run_probe(probe.command("--dry-run", probe.config_path))
     after = record_for_path(root, probe.config_path)
-    replaces_parmetis = _PARMETIS_REPLACED in output.text
+    replaces_parmetis = after["present"] is True and _says_metis_replaces_parmetis(
+        output.text, confined_path(root, probe.config_path)
+    )
     accepted = output.exit_code == 0 and after["present"] is True and after == before
     return _DryRun(
         exit_code=output.exit_code,
