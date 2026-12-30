@@ -36,13 +36,14 @@ PALACE_CIRCUIT_KEYS = {
 def eigenmode_ports(plan: GeometryPlanSnapshot) -> list[RequestedPort]:
     """Every lumped element of ``plan`` as the Palace port it is, in its number's order: element n is ``P<n>``.
 
-    An open element is requested as one without a circuit.
+    An open element is requested as an open circuit.
     """
     return [
         RequestedPort(
             name=record.name,
             layer=record.target_layer,
             circuit=_palace_circuit(record),
+            open_circuit=record.is_open,
         )
         for record in plan.lumped_elements
     ]

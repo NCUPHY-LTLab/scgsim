@@ -26,6 +26,8 @@ scgsim-id: "docs/contribute/internals/report-records"
 
 `inspect_run_trustworthiness()` 支援完成、失敗及只回傳一部分的執行資料夾。它保留紀錄的憑證狀態，可揭露最新可讀資料，但不將未完成執行提升為完成。嚴格的 `resolve_palace_result(..., expected_handoff_id=...)` 路徑只接受交接、憑證、求解器及產物雜湊均驗證通過的完成執行資料夾。`read_unfinished_run(..., expected_handoff_id=...)` 只接受憑證記為沒有完成的執行資料夾，並做同樣的檢查（[做法](#unfinished-run)）。
 
+沒有憑證時，`inspect_run_trustworthiness()` 需要交接中繼資料，以及交接封存過的收斂計畫（若有）。計畫還沒回來的執行會被拒絕，訊息會指出那個檔案，因為顯示「未宣告」並不正確。其他檔案都可以缺少。有憑證時，憑證記錄的每個檔案都必須在。
+
 無法無歧義讀取的數字（重複某欄的表格，或兩列有相同索引）標為不可取得並附原因，永遠不算成立。存在但未經交接封存、或封存後變動的計畫，兩種讀取器都會拒絕。
 
 ## Palace Surface EPR 的邊距列 {#palace-margin-rows}

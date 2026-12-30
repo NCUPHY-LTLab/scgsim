@@ -7,13 +7,18 @@ package of a valid simulation one that nobody can check.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from palace_convergence_support import driven, eigenmode, electrostatic, meshed
 from palace_input_package_support import PROBLEMS
+from palace_mesh_file_support import without_gmsh
+from palace_returned_folders_support import driven_sim
 from test_palace_index_map_v6 import Run
+from test_palace_open_element import SHEETS, plan_of
 
 from scgsim.contracts.palace_run_folder import CONFIG, read_json
+from scgsim.geometry import LumpedElement, LumpedPort
 from scgsim.palace import DrivenSim, ErrorIndicator, Linear, Log, Points
 from scgsim.palace.config import config as config_module
 from scgsim.palace.config.config_keys import (
@@ -37,7 +42,7 @@ EVERY_CONTROL = {
 CIRCUIT = {"R": 50.0, "L": 1e-9, "C": 1e-15}
 PORT = LayoutPortBinding(1, "P1", "metal", "9/0", (1.0, 0.0, 0.0), CIRCUIT)
 EXCITED_PORT = LayoutPortBinding(
-    1, "P1", "metal", "9/0", (1.0, 0.0, 0.0), CIRCUIT, excited=True
+    1, "P1", "metal", "9/0", (1.0, 0.0, 0.0), {"R": 50.0}, excited=True
 )
 
 
@@ -76,6 +81,23 @@ def simulations(problem: str, directory) -> Iterator:
     yield plain
 
 
+def driven_beside_an_element(directory, monkeypatch) -> dict[str, Any]:
+    """The Driven config of a port and of an element with L and C, which is not excited."""
+    sim = driven_sim(directory, ports=1)
+    plan = plan_of(None)
+    plan.set_lumped_elements(
+        [
+            LumpedPort(SHEETS[0], reference_net="pad", impedance_ohm=50.0),
+            LumpedElement(SHEETS[1], inductance_h=1e-9, capacitance_f=1e-15),
+        ]
+    )
+    sim.set_plan(plan.prepare())
+    without_gmsh(monkeypatch)
+    sim.mesh()
+    sim.write_config()
+    return read_json(sim.output_dir / CONFIG)
+
+
 def places(form: Form, position: tuple[str, ...] = ()) -> set[tuple[str, ...]]:
     """Every place of the table, with ``*`` for the items of a list."""
     found = {position} if position else set()
@@ -89,13 +111,17 @@ def places(form: Form, position: tuple[str, ...] = ()) -> set[tuple[str, ...]]:
 
 
 @pytest.mark.parametrize("problem", PROBLEMS)
-def test_the_table_has_the_keys_the_builders_write_and_no_other(problem, tmp_path):
+def test_the_table_has_the_keys_the_builders_write_and_no_other(
+    problem, tmp_path, monkeypatch
+):
     """Every optional part of the config is written once; each key has its place, and each place is used."""
     configs = []
     for sim in simulations(problem, tmp_path):
         sim.write_config()
         configs.append(read_json(sim.output_dir / CONFIG))
-    if problem != "Driven":
+    if problem == "Driven":
+        configs.append(driven_beside_an_element(tmp_path / "element", monkeypatch))
+    else:
         configs.append(Run("A", problem, tmp_path / "sheets").config)
     written = set()
     for config in configs:

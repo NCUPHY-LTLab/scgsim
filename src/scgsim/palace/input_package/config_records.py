@@ -215,6 +215,7 @@ def _ports(
                 excited=excited,
                 reverses_direction=excited
                 and tuple(row["Direction"]) == (0.0 - x, 0.0 - y, 0.0 - z),
+                open_circuit=sheet["port_index"] not in row_of,
             )
         )
     return ports

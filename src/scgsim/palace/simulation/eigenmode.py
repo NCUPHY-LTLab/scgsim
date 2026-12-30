@@ -235,7 +235,9 @@ class EigenmodeSim(PalaceSimulation):
         result = build_eigenmode_config(
             common, ports=self._resolved_ports, eigenmode=self._eigenmode_settings()
         )
-        open_elements = {port.name for port in self._resolved_ports if port.is_open}
+        open_elements = {
+            port.name for port in self._resolved_ports if port.open_circuit
+        }
         check_epr_request(self.epr_request, result.index_entries, open_elements)
         return self._finish_config(result.config, self._metadata(result))
 
