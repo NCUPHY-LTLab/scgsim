@@ -24,7 +24,12 @@ from palace_reuse_mesh_support import (
 )
 from palace_saved_mesh_support import compressed, cut_mesh
 
-from scgsim.contracts.palace_run_folder import MESH_MANIFEST, REUSED_MESH_RECORD, sha256
+from scgsim.contracts.palace_run_folder import (
+    CONFIG,
+    MESH_MANIFEST,
+    REUSED_MESH_RECORD,
+    sha256,
+)
 from scgsim.palace.input_package.mesh_file import mesh_contents
 
 MORE_CELLS = CELLS[2] + 3
@@ -238,3 +243,138 @@ def test_the_first_pass_on_a_cut_mesh_can_have_more_elements_than_its_file(
     assert repacked(package, tmp_path, fewer).problems() == [
         (REUSED_MESH_RECORD, "inconsistent_records")
     ]
+
+
+# ---- A new ground ------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def sheets(tmp_path_factory):
+    """Returned three-pass runs on Route A, by the problem and whether they refined conformingly.
+
+    In Electrostatic the electrode is the ground and the pad the terminal.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        yield {
+            ("Electrostatic", conforming): returned_electrostatic_run(
+                patch,
+                tmp_path_factory.mktemp("sheets"),
+                amr_nonconformal=not conforming,
+                route="A",
+                grounds=("electrode",),
+            )
+            for conforming in (True, False)
+        } | {
+            ("Eigenmode", True): returned_run(
+                patch,
+                tmp_path_factory.mktemp("sheets"),
+                amr_nonconformal=False,
+                route="A",
+            )
+        }
+
+
+def child_with_grounds(monkeypatch, folder: Path, *grounds: str, route: str = "A"):
+    """A simulation on Route A with these grounds, the other Nets its terminals."""
+    return electrostatic_child(monkeypatch, folder, route=route, grounds=grounds)
+
+
+@posix
+@pytest.mark.parametrize("pass_number", [2, 3])
+def test_a_terminal_that_becomes_a_ground_is_refused(
+    sheets, monkeypatch, tmp_path, pass_number
+):
+    """Palace would cut the mesh again at its sheet: the refusal names it, the reason and the ways out."""
+    sim = child_with_grounds(monkeypatch, tmp_path / "child", "pad")
+    sim.reuse_mesh(sheets["Electrostatic", True].result, pass_number=pass_number)
+    with pytest.raises(ValueError, match="Palace cuts such a mesh again") as refusal:
+        sim.write_config()
+    said = str(refusal.value)
+    assert "'chip/pad_0000' (Net 'pad')" in said
+    assert "electrode" not in said
+    for way_out in ("keep it a terminal", "amr_nonconformal=True", "mesh() the new"):
+        assert way_out in said
+    assert not (tmp_path / "child" / CONFIG).exists()
+    # The mesh stays: with the pad as terminal again the same simulation goes on.
+    sim.ground_net_ids.clear()
+    sim.add_terminal("pad", net_id="pad")
+    sim.write_config()
+
+
+@posix
+def test_a_conductor_the_policy_grounds_is_refused_too(sheets, monkeypatch, tmp_path):
+    """The rule reads the grounds of the config, not the calls that made them."""
+    sim = child_with_grounds(monkeypatch, tmp_path / "child")
+    sim.terminals[:] = [item for item in sim.terminals if item.name == "electrode"]
+    sim.set_electrostatic(unassigned_conductor_policy="ground")
+    sim.reuse_mesh(sheets["Electrostatic", True].result, pass_number=2)
+    with pytest.raises(ValueError, match=r"Net 'pad'.*are grounds here"):
+        sim.write_config()
+
+
+@posix
+@pytest.mark.parametrize(
+    ("source", "conforming", "pass_number", "grounds"),
+    [
+        ("Electrostatic", True, 2, ("electrode",)),
+        ("Electrostatic", True, 2, ()),
+        ("Electrostatic", True, 1, ("pad",)),
+        ("Electrostatic", False, 2, ("pad",)),
+        ("Eigenmode", True, 2, ("pad",)),
+    ],
+    ids=[
+        "the same ground",
+        "a ground that is a terminal now",
+        "palace.msh",
+        "nonconforming refinement",
+        "an Eigenmode run",
+    ],
+)
+def test_other_grounds_are_accepted(  # noqa: PLR0913 -- the fixtures and the case
+    sheets, monkeypatch, tmp_path, source, conforming, pass_number, grounds
+):
+    """Palace adds no cell to these meshes, or prepares the file for each run anyway."""
+    sim = child_with_grounds(monkeypatch, tmp_path / "child", *grounds)
+    sim.reuse_mesh(sheets[source, conforming].result, pass_number=pass_number)
+    assert sim.write_config().is_file()
+
+
+@posix
+def test_the_outer_faces_can_become_grounds(sheets, monkeypatch, tmp_path):
+    """They are no sheet inside the model, so Palace does not cut there."""
+    sim = child_with_grounds(monkeypatch, tmp_path / "child", "electrode")
+    sim.set_electrostatic(
+        unassigned_conductor_policy="error", exterior_boundary_policy="ground"
+    )
+    sim.reuse_mesh(sheets["Electrostatic", True].result, pass_number=2)
+    assert sim.write_config().is_file()
+
+
+@posix
+def test_on_route_b_a_terminal_can_become_a_ground(parents, monkeypatch, tmp_path):
+    """Its conductors are volumes that are left out, with nothing to cut."""
+    sim = child_with_grounds(monkeypatch, tmp_path / "child", "pad", route="B")
+    sim.reuse_mesh(parents["Electrostatic"].result, pass_number=2)
+    assert sim.write_config().is_file()
+
+
+@posix
+@pytest.mark.parametrize("first", ["Electrostatic", "Eigenmode"])
+def test_a_run_that_reused_such_a_mesh_gives_it_with_the_same_rule(
+    sheets, monkeypatch, tmp_path, first
+):
+    """Its pass 1 is that mesh, and its own refinement setting says nothing of it.
+
+    Behind an Eigenmode run this refuses more than it has to: that one had cut every conductor.
+    """
+    middle = child_with_grounds(monkeypatch, tmp_path / "middle", "electrode")
+    middle.set_numerical(amr_max_passes=0, amr_nonconformal=True)
+    middle.reuse_mesh(sheets[first, True].result, pass_number=2)
+    source = run_handoff(middle, tmp_path, one_pass).result
+    same = child_with_grounds(monkeypatch, tmp_path / "same", "electrode")
+    same.reuse_mesh(source, pass_number=1)
+    assert same.write_config().is_file()
+    other = child_with_grounds(monkeypatch, tmp_path / "other", "pad")
+    other.reuse_mesh(source, pass_number=1)
+    with pytest.raises(ValueError, match="Palace cuts such a mesh again"):
+        other.write_config()

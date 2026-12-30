@@ -36,7 +36,7 @@ from scgsim.palace.reports.plotting import card_html, mesh_summary_html
 from scgsim.refusal import found_text
 
 from .contents import PackagedFile, is_sha256
-from .mesh_file import MeshContents, MeshGroup, MeshSurfaces
+from .mesh_file import Box, MeshContents, MeshGroup, MeshSurfaces
 from .meshing_record import require_fields, require_meshing_record
 from .problems import Problems, differences, require_equal
 
@@ -68,7 +68,7 @@ def note_mesh_records(
         else:
             _require_refined_mesh(manifest, contents)
         _require_surfaces_of_geometry(manifest, geometry, contents.surfaces)
-        _require_box_of_geometry(geometry, contents.surfaces.places)
+        _require_box_of_geometry(geometry, contents.box)
     reused = records.get(REUSED_MESH_RECORD)
     with problems.noted(REUSED_MESH_RECORD if reused is not None else mesh):
         require_equal("the mesh to solve", mesh, mesh_input(reused))
@@ -142,7 +142,8 @@ def _require_pass_of_mesh(source: Mapping[str, Any], contents: MeshContents) -> 
         return
     tetrahedra = contents.tetrahedra
     # Palace prepares palace.msh and a mesh of conforming refinement as it reads them, and may cut single elements
-    # at a conductor sheet then, so the first pass can solve on more elements than its file has.
+    # at a conductor sheet then, so the first pass can solve on more elements than its file has.  Of the latter only
+    # at a new ground, which write_config() refuses, but no record here has the grounds of the returned run.
     if path.name == MESH or (first and contents.cut):
         if type(solved) is not int or solved < tetrahedra:
             raise ValueError(
@@ -226,8 +227,8 @@ def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -
             )
 
 
-def _require_box_of_geometry(geometry: Mapping[str, Any], places: np.ndarray) -> None:
-    """No node lies outside the geometry, whose outer faces are those of a box.
+def _require_box_of_geometry(geometry: Mapping[str, Any], box: Box) -> None:
+    """No node lies outside the geometry, whose outer faces are those of a box; ``box`` is around every node.
 
     The corners of a face say nothing of the nodes inside it, and one moved outward would add to what is solved.
     """
@@ -235,11 +236,11 @@ def _require_box_of_geometry(geometry: Mapping[str, Any], places: np.ndarray) ->
         [vertex["position_um"] for vertex in geometry["vertex"].values()], dtype=float
     )
     least, greatest = corners.min(axis=0), corners.max(axis=0)
-    outside = np.maximum(least - places.min(axis=0), places.max(axis=0) - greatest)
+    outside = np.maximum(least - box.least, box.greatest - greatest)
     if outside.max() > _ROUNDING * (greatest - least).max():
         raise ValueError(
             f"does not describe the mesh: the geometry goes from {least.tolist()} to {greatest.tolist()} um, and "
-            f"the mesh from {places.min(axis=0).tolist()} to {places.max(axis=0).tolist()} um"
+            f"the mesh from {box.least.tolist()} to {box.greatest.tolist()} um"
         )
 
 

@@ -62,6 +62,8 @@ class MeshBuildResult:
     ``mesh()`` builds and meshes the geometry into it; ``reuse_mesh()`` copies a returned run's
     records into it with one solved pass's mesh as the mesh input, and ``reused_mesh_record`` is then the record
     of where that mesh comes from (``REUSED_MESH_RECORD``), None for a mesh this run folder built.
+    ``only_grounds`` are the attributes a reused mesh can have as grounds without Palace adding cells to it, None
+    when any conductor can be one (``simulation.reuse``).
     """
 
     output_dir: Path
@@ -74,6 +76,7 @@ class MeshBuildResult:
     sidecar_path: Path
     quality_report_path: Path
     reused_mesh_record: Path | None = None
+    only_grounds: frozenset[int] | None = None
 
 
 @diagnostic_stage("palace.mesh.prepare")

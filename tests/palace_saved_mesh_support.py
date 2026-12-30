@@ -1,8 +1,8 @@
 """Meshes as Palace saves them after refinement: ``palace.meshgz``, or ``palace.mesh`` without compression.
 
 ``refined_mesh`` refines the elements a mesh manifest states as MFEM does and writes them in the layout of the files
-Palace 0.18.1 wrote; ``cut_mesh`` halves them, as conforming refinement does.  Before that they are the pairs of ``palace_mesh_file_support``, so nothing could solve the
-model on them; no test here starts Palace.  ``SPOILED`` is the ways such a file is spoiled in the tests, and
+Palace 0.18.1 wrote; ``cut_mesh`` halves them, as conforming refinement does.  Before that they are the pairs of
+``palace_mesh_file_support``, so nothing could solve the model on them; no test here starts Palace.  ``SPOILED`` is the ways such a file is spoiled in the tests, and
 ``SPOILED_FIRST`` the ways an element that was not refined is.  MFEM stops at the ones with other kinds or numbers
 of nodes and reads the rest without a word (tried with MFEM 4.10).
 """
@@ -217,23 +217,18 @@ def cut_mesh(
     if order == 2:
         edges = {frozenset(p) for e in elements for p in combinations(e.corners, 2)}
         places += [(0, 0, 0)] * len(edges)
-    return (
-        _CUT_HEAD
-        + _counted_rows(rows)
-        + "\nboundary\n"
-        + _counted_rows(surfaces)
-        + f"\nvertices\n{corners}\n"
-        + _NODES.replace("P1", f"P{order}")
-        + "".join(f"{x:.16g} {y:.16g} {z:.16g}\n" for x, y, z in places)
-    ).encode()
+    return _saved_cut(rows, surfaces, corners, np.array(places), order)
 
 
-def opened_mesh(built: bytes, *, scale: float = 1.0, split: bool = False) -> bytes:
-    """``built``, a whole ``palace.msh`` of straight elements, as Palace saves it without refining it.
+def opened_mesh(
+    built: bytes, *, scale: float = 1.0, split: bool = False, conforming: bool = False
+) -> bytes:
+    """``built``, a whole ``palace.msh``, as Palace saves it without refining it, in the format of either refinement.
 
     It is opened at every surface between two volumes, as at a conductor sheet: each volume has nodes of its own, and
     such a surface has a triangle on both sides.  With ``split``, an edge of an element of every group is halved
-    before, with all elements that have it, as Palace does where two sheets are close.
+    before, with all elements that have it, as Palace does where two sheets are close; that is for straight elements.
+    Elements of the second order keep the node of each edge, whose places follow those of the corners.
     """
     lines = built.decode().splitlines()
     nodes, elements = (
@@ -243,7 +238,13 @@ def opened_mesh(built: bytes, *, scale: float = 1.0, split: bool = False) -> byt
     places = [tuple(map(float, row.split()[1:])) for row in nodes]
     # Gmsh's row of an element: its number, its kind, two tags of which the first is the group, and its nodes.
     rows = [tuple(map(int, row.split())) for row in elements]
-    groups = [((row[1], row[3]), row[5:]) for row in rows]
+    curved = [((row[1], row[3]), row[5:]) for row in rows]
+    # Of an element of the second order the corners come first.
+    groups = [
+        ((straight, group), nodes[:corners])
+        for (kind, group), nodes in curved
+        for straight, corners in [_STRAIGHT.get(kind, (kind, len(nodes)))]
+    ]
     if split:
         for group in dict(groups):
             groups = _with_split_edge(groups, group, places)
@@ -257,6 +258,12 @@ def opened_mesh(built: bytes, *, scale: float = 1.0, split: bool = False) -> byt
         for (kind, attribute), corners in groups
         if kind == _TETRAHEDRON
     ]
+    on_edges = {
+        (node, attribute)
+        for (kind, attribute), corners in curved
+        if kind == _CURVED_TETRAHEDRON
+        for node in corners[4:]
+    }
     own = sorted({(node, volume) for volume, corners in volumes for node in corners})
     numbers = {node: number for number, node in enumerate(own)}
     triangles = [
@@ -266,11 +273,18 @@ def opened_mesh(built: bytes, *, scale: float = 1.0, split: bool = False) -> byt
         if face in surfaces
     ]
     tetrahedra = [
-        f"0 {volume} 4 0 {_words(numbers[node, volume] for node in corners)}"
+        (volume, _words(numbers[node, volume] for node in corners))
         for volume, corners in volumes
     ]
-    opened = np.multiply([places[node - 1] for node, _ in own], scale)
-    return _saved(tetrahedra, triangles, [], opened, 1)
+    order = 2 if on_edges else 1
+    opened = np.multiply(
+        [places[node - 1] for node, _ in (*own, *sorted(on_edges))], scale
+    )
+    if conforming:
+        rows = [f"{volume} 4 {corners}" for volume, corners in tetrahedra]
+        return _saved_cut(rows, triangles, len(own), opened, order)
+    rows = [f"0 {volume} 4 0 {corners}" for volume, corners in tetrahedra]
+    return _saved(rows, triangles, [], opened, order)
 
 
 _Elements = list[tuple[tuple[int, int], tuple[int, ...]]]
@@ -294,8 +308,29 @@ def _with_split_edge(
     return halved
 
 
-_TRIANGLE, _TETRAHEDRON = 2, 4
-"""Gmsh's codes for straight elements."""
+_TRIANGLE, _TETRAHEDRON, _CURVED_TETRAHEDRON = 2, 4, 11
+"""Gmsh's codes for straight elements, and for a tetrahedron of the second order."""
+_STRAIGHT = {9: (_TRIANGLE, 3), _CURVED_TETRAHEDRON: (_TETRAHEDRON, 4)}
+"""The code of the straight element with the corners of one of the second order, and how many these are."""
+
+
+def _saved_cut(
+    elements: list[str],
+    surfaces: list[str],
+    corners: int,
+    places: np.ndarray,
+    order: int,
+) -> bytes:
+    """The file of conforming refinement with these rows, of whose ``places`` the first ``corners`` are of corners."""
+    return (
+        _CUT_HEAD
+        + _counted_rows(elements)
+        + "\nboundary\n"
+        + _counted_rows(surfaces)
+        + f"\nvertices\n{corners}\n"
+        + _NODES.replace("P1", f"P{order}")
+        + "".join(f"{x:.16g} {y:.16g} {z:.16g}\n" for x, y, z in places)
+    ).encode()
 
 
 def _saved(

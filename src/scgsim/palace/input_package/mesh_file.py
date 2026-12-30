@@ -17,11 +17,13 @@ Palace saved, and the numbers Gmsh gives the elements, which Palace does not use
 
 from __future__ import annotations
 
+import gzip
 import re
 import zlib
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from math import comb
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
@@ -53,11 +55,19 @@ class MeshGroup(NamedTuple):
     entities: frozenset[int] = frozenset()
 
 
+class Box(NamedTuple):
+    """The smallest and the largest coordinate on each axis over every node of a mesh, those inside an edge, a face or
+    an element of a higher order too."""
+
+    least: np.ndarray = np.zeros(3)
+    greatest: np.ndarray = np.zeros(3)
+
+
 class MeshSurfaces(NamedTuple):
     """The triangles in the surface groups of a mesh, of one of nonconforming refinement those it had before.
 
     A row of ``triangles`` is the attribute of one and its corners, which are rows of ``places``, the coordinates of
-    the nodes.
+    the nodes; of a mesh Palace saved, only of those that are corners.
     """
 
     places: np.ndarray = np.empty((0, 3))
@@ -69,8 +79,8 @@ class MeshContents(NamedTuple):
     dimension and attribute, the order of its elements, 1 for straight ones, and its surfaces.
 
     ``statistics`` are what a report shows of ``palace.msh`` (``mesh_statistics``), empty for a mesh Palace saved,
-    of which a report shows nothing.  ``cut`` is whether the elements are the parts conforming refinement cut the
-    first ones into, which the file does not hold.
+    of which a report shows nothing.  ``box`` is where all its nodes are.  ``cut`` is whether the elements are the
+    parts conforming refinement cut the first ones into, which the file does not hold.
     """
 
     nodes: int | None
@@ -79,6 +89,7 @@ class MeshContents(NamedTuple):
     order: int = 1
     surfaces: MeshSurfaces = MeshSurfaces()
     statistics: Mapping[str, Any] = MappingProxyType({})
+    box: Box = Box()
     cut: bool = False
 
 
@@ -92,6 +103,19 @@ def mesh_contents(name: str, blocks: Iterator[bytes]) -> MeshContents:
         return _built_mesh(_whole_lines(blocks))
     text = _unpacked(blocks) if name.endswith(".meshgz") else blocks
     return _saved_mesh(_Lines(_whole_lines(text)))
+
+
+def refined_conformingly(path: Path) -> bool:
+    """Whether the mesh file ``path`` is one Palace saved after conforming refinement, as its first line says.
+
+    Palace prepares such a mesh, as it does ``palace.msh``, each time it reads it; one of nonconforming refinement it
+    solves as it is.
+    """
+    if path.name == MESH:
+        return False
+    opened = gzip.open if path.suffix == ".meshgz" else open
+    with opened(path, "rb") as file:
+        return not file.read(len(_NONCONFORMING)).startswith(_NONCONFORMING)
 
 
 def _whole_lines(blocks: Iterator[bytes]) -> Iterator[bytes]:
@@ -186,6 +210,7 @@ def _head(text: bytes, value: bytes = _NUMBER) -> re.Pattern[bytes]:
     return re.compile(before + b"(" + value + b")" + after)
 
 
+_NONCONFORMING = b"MFEM NC mesh"
 _ELEMENTS_HEAD = _head(
     b"""MFEM NC mesh v1.0
 
@@ -358,13 +383,14 @@ def _mesh_with_its_first_elements(lines: _Lines, head: re.Match[bytes]) -> MeshC
     surfaces = mesh.surfaces(np.delete(triangles, 1, axis=1))
     parents = lines.take(_PARENTS_HEAD)
     _require_hanging_nodes(lines, 0 if parents is None else int(parents[1]), mesh)
-    order, places = _order_and_places(
+    order, places, box = _order_and_places(
         lines, _NODES_HEAD, mesh, lines.rows_to_an_empty_line
     )
     if lines.take(_END) is None or not lines.at_end():
         raise ValueError("does not end where its nodes end")
     before = MeshSurfaces(places, mesh.first_triangles)
-    return MeshContents(None, mesh.tetrahedra, _groups(mesh, surfaces), order, before)
+    groups = _groups(mesh, surfaces)
+    return MeshContents(None, mesh.tetrahedra, groups, order, before, box=box)
 
 
 def _mesh_of_cut_elements(lines: _Lines, head: re.Match[bytes]) -> MeshContents:
@@ -397,12 +423,12 @@ def _mesh_of_cut_elements(lines: _Lines, head: re.Match[bytes]) -> MeshContents:
         raise ValueError(
             "does not number the corners of its elements one after another"
         )
-    order, places = _order_and_places(
+    order, places, box = _order_and_places(
         lines, _CUT_NODES_HEAD, mesh, lines.rows_to_the_end
     )
     now = MeshSurfaces(places, mesh.first_triangles)
     groups = _groups(mesh, surfaces)
-    return MeshContents(None, mesh.tetrahedra, groups, order, now, cut=True)
+    return MeshContents(None, mesh.tetrahedra, groups, order, now, box=box, cut=True)
 
 
 def _groups(
@@ -434,8 +460,9 @@ def _order_and_places(
     nodes_head: re.Pattern[bytes],
     mesh: RefinedMesh,
     node_rows: Callable[[], Iterator[bytes]],
-) -> tuple[int, np.ndarray]:
-    """The order of the elements of ``mesh`` and the coordinates of their corners, once each node has its three.
+) -> tuple[int, np.ndarray, Box]:
+    """The order of the elements of ``mesh``, the coordinates of their corners and the box around all their nodes, once
+    each node has its three coordinates.
 
     ``node_rows`` gives the rows of the nodes, which follow ``nodes_head``.
     """
@@ -447,6 +474,7 @@ def _order_and_places(
         )
     nodes, order = 0, int(head[1])
     corners: list[np.ndarray] = []
+    boxes: list[Box] = []
     for rows in node_rows():
         found = len(_PLACE_ROW.findall(rows))
         if (
@@ -454,8 +482,11 @@ def _order_and_places(
             or not np.isfinite(places := _numbers(rows)).all()
         ):
             raise ValueError("has a node without three finite coordinates")
+        places = places.reshape(-1, 3)
+        boxes.append(_box(places))
+        # The corners come first, and the block with the last of them can hold other nodes.
         if nodes < mesh.corner_nodes:
-            corners.append(places.reshape(-1, 3))
+            corners.append(places[: mesh.corner_nodes - nodes])
         nodes += found
     if nodes != (expected := mesh.node_count(order)):
         raise ValueError(
@@ -463,7 +494,11 @@ def _order_and_places(
         )
     places = np.concatenate(corners)
     mesh.require_places(places, straight=order == 1)
-    return order, places
+    return order, places, _box(np.concatenate(boxes))
+
+
+def _box(places: np.ndarray) -> Box:
+    return Box(places.min(axis=0), places.max(axis=0))
 
 
 def _elements(lines: _Lines, stated: int) -> ElementRows:
@@ -681,7 +716,7 @@ class _MshReader:
         statistics = self._statistics(places, groups)
         surfaces = MeshSurfaces(places, np.concatenate(self._triangles))
         return MeshContents(
-            nodes, tetrahedra, groups, self._order, surfaces, statistics
+            nodes, tetrahedra, groups, self._order, surfaces, statistics, _box(places)
         )
 
     def _statistics(

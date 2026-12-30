@@ -267,24 +267,26 @@ def write_electrostatic_pass(
     folder: Path,
     number: int,
     counts: dict[str, int],
-    diagonal_ff: tuple[float, float],
+    diagonal_ff: tuple[float, ...],
     norm: float,
 ) -> None:
-    """Every Electrostatic table of pass ``number`` for terminals ``pad`` and ``plane``, in Palace's headers."""
+    """Every Electrostatic table of pass ``number`` for its one or two terminals, in Palace's headers."""
     folder.mkdir(parents=True, exist_ok=True)
-    c11, c22 = (value * 1e-15 for value in diagonal_ff)
-    c12 = -5e-15
-    maxwell = [[c11, c12], [c12, c22]]
+    terminals = len(diagonal_ff)
+    maxwell = [
+        [diagonal_ff[i] * 1e-15 if i == j else -5e-15 for j in range(terminals)]
+        for i in range(terminals)
+    ]
+    inverse = [row[:terminals] for row in [[1e13, 1e11], [1e11, 3e12]][:terminals]]
     _matrix(folder / "terminal-C.csv", "C[i][", "F", maxwell)
     _matrix(folder / "terminal-Cm.csv", "C_m[i][", "F", maxwell)
-    _matrix(
-        folder / "terminal-Cinv.csv", "C⁻¹[i][", "1/F", [[1e13, 1e11], [1e11, 3e12]]
-    )
+    _matrix(folder / "terminal-Cinv.csv", "C⁻¹[i][", "1/F", inverse)
     (folder / "terminal-V.csv").write_text(
-        "i,V_inc[i] (V)\n1,1.0\n2,1.0\n", encoding="utf-8"
+        "i,V_inc[i] (V)\n" + "".join(f"{i + 1},1.0\n" for i in range(terminals)),
+        encoding="utf-8",
     )
-    _domain_table(folder / "domain-E.csv", "i", 2, counts["domain"])
-    _surface_table(folder / "surface-Q.csv", "i", 2, counts["surface"], number)
+    _domain_table(folder / "domain-E.csv", "i", terminals, counts["domain"])
+    _surface_table(folder / "surface-Q.csv", "i", terminals, counts["surface"], number)
     _indicators(folder / "error-indicators.csv", norm)
     write_palace_json(folder, number)
 

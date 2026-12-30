@@ -107,7 +107,7 @@ def write_pass(folder: Path, number: int, counts, run_dir, *, cells=None) -> Non
     ``cells`` is what ``SavedAdaptedMesh`` records, the ``CELLS`` of the pass unless given.
     """
     if read_json(run_dir / CONFIG)["Problem"]["Type"] == "Electrostatic":
-        diagonal_ff = (80.0 + number / 100, 90.0)
+        diagonal_ff = (80.0 + number / 100, 90.0)[: counts["terminal"]]
         write_electrostatic_pass(folder, number, counts, diagonal_ff, 0.1 / number)
     else:
         frequencies = (5.0 + number / 100,)
@@ -236,13 +236,14 @@ def one_pass(solve: Path, counts, run_dir, *, iteration=1) -> None:
     metadata.write_text(json.dumps(payload), encoding="utf-8")
 
 
-def returned_run(
+def returned_run(  # noqa: PLR0913 -- what a test can change of the run
     monkeypatch,
     tmp_path: Path,
     *,
     package: Path | None = None,
     plan: GeometryPlan | None = None,
     amr_nonconformal: bool = True,
+    route: str = "B",
     **solve,
 ) -> SimpleNamespace:
     """A returned three-pass Eigenmode run which saved every pass's mesh, on the two-pad plan or the ``plan`` given."""
@@ -251,6 +252,7 @@ def returned_run(
     plan = plan or reuse_plan(monkeypatch)
     sim.set_plan(plan.prepare())
     sim.set_output_dir(tmp_path / "parent")
+    sim.set_route(route)
     sim.set_eigenmode(num_modes=1, target=4e9)
     sim.set_numerical(**_THREE_SAVED_PASSES, amr_nonconformal=amr_nonconformal)
     sim.mesh()
@@ -262,7 +264,7 @@ def returned_electrostatic_run(
 ) -> SimpleNamespace:
     """A returned three-pass Electrostatic run on the two-pad plan, which saved every pass's mesh.
 
-    ``plan`` changes the plan as ``reuse_plan`` takes it.
+    ``plan`` changes the simulation as ``electrostatic_child`` takes it.
     """
     without_gmsh(monkeypatch)
     sim = electrostatic_child(monkeypatch, tmp_path / "parent", **plan)
@@ -284,14 +286,25 @@ def eigenmode_child(
 
 
 def electrostatic_child(
-    monkeypatch, output_dir: Path, *, inductance_h=2e-9, **plan
+    monkeypatch,
+    output_dir: Path,
+    *,
+    inductance_h=2e-9,
+    route: str = "B",
+    grounds: tuple[str, ...] = (),
+    **plan,
 ) -> ElectrostaticSim:
-    """An Electrostatic simulation of the plan, both pads its terminals, ready for reuse_mesh: no refinement."""
+    """An Electrostatic simulation of the plan, both pads its terminals but for the Nets ``grounds``, ready for
+    reuse_mesh: no refinement."""
     sim = ElectrostaticSim()
     sim.set_plan(reuse_plan(monkeypatch, inductance_h=inductance_h, **plan).prepare())
     sim.set_output_dir(output_dir)
+    sim.set_route(route)
     for net in ("pad", "electrode"):
-        sim.add_terminal(net, net_id=net)
+        if net in grounds:
+            sim.add_ground(net_id=net)
+        else:
+            sim.add_terminal(net, net_id=net)
     sim.set_numerical(amr_max_passes=0)
     return sim
 

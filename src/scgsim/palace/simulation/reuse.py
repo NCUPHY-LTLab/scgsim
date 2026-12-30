@@ -11,6 +11,9 @@ meshing the geometry.  It runs four checks, then starts the run folder on the ch
    having none;
 4. the new config reads the mesh in the unit the returned run wrote it in (``Model.L0``).
 
+A fifth needs the roles of the conductors, which ``write_config()`` knows: ``require_same_cells`` refuses a new ground
+on a mesh that Palace would add cells to for it.
+
 The run folder then holds the returned run's mesh stage and the chosen mesh (``mesh.reuse``), with a record of
 the returned run, its pass, the mesh's SHA-256, the Palace that wrote it and each lumped value that changed.
 """
@@ -18,6 +21,7 @@ the returned run, its pass, the mesh's SHA-256, the Palace that wrote it and eac
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +37,7 @@ from scgsim.contracts.palace_run_folder import (
 from scgsim.refusal import Declared, found_text
 
 from ..config.config_records import MODEL_L0_M
+from ..input_package.mesh_file import refined_conformingly
 from ..mesh.build import MeshBuildResult
 from ..mesh.reuse import MeshSource, reuse_mesh_stage
 from ..results.pass_mesh import PassMesh, pass_mesh
@@ -53,6 +58,11 @@ _WHERE_RETURNED_MESH = (
 )
 _WHERE_RETURNED_RUN = (
     "the returned run whose mesh is reused: prepare and run it again with this SCGSim"
+)
+
+_WHERE_NEW_GROUND = (
+    "the calls to add_terminal and add_ground, and set_electrostatic(unassigned_conductor_policy=...): keep it a "
+    "terminal; or run the source with set_numerical(amr_nonconformal=True) and reuse that mesh; or mesh() the new plan"
 )
 
 # What each entry of the build identity covers, as a refusal names it.
@@ -98,7 +108,7 @@ def reused_pass_mesh(
         "source": _source_record(run, mesh),
         "changed_values": _changed_values(run, request.ports),
     }
-    return reuse_mesh_stage(
+    started = reuse_mesh_stage(
         MeshSource(
             run_dir=run.run_dir,
             archived=_archived_files(run),
@@ -108,6 +118,56 @@ def reused_pass_mesh(
         ),
         output_dir,
     )
+    return replace(started, only_grounds=_only_grounds(run, mesh))
+
+
+def _only_grounds(run: ResolvedRunData, mesh: PassMesh) -> frozenset[int] | None:
+    """The attributes that were grounds of ``run``, when Palace could add cells to ``mesh`` for another one; else None.
+
+    Palace prepares a mesh of conforming refinement again as it reads it: it cuts the mesh open at the conductor
+    sheets that are grounds and not open yet, and first halves cells where such a sheet is about one cell wide.  The
+    file is open at the grounds of the run that solved on it.  An Eigenmode run has every conductor as one, and
+    without sheets (Route B) nothing is cut.  ``palace.msh`` is no such mesh: every run prepares it for itself.
+
+    The file tells which mesh it is, not the settings of ``run``, which can have reused it as its pass 1.  Then the
+    run it came from may have had more grounds, and one of those is refused here though it would add no cell.
+    """
+    if (
+        run.route != "A"
+        or run.problem != ELECTROSTATIC.name
+        or not refined_conformingly(mesh.path)
+    ):
+        return None
+    return frozenset(
+        run.provenance.config["Boundaries"].get("Ground", {}).get("Attributes", ())
+    )
+
+
+def require_same_cells(mesh: MeshBuildResult, ground_attributes: Sequence[int]) -> None:
+    """Refuse a conductor among ``ground_attributes`` that Palace would add cells to the reused ``mesh`` for.
+
+    ``ground_attributes`` are those of the conductors alone: Palace cuts no outer face of the model.
+    """
+    if mesh.only_grounds is None:
+        return
+    new = set(ground_attributes) - mesh.only_grounds
+    conductors = sorted(
+        {
+            f"{group['entity']!r} (Net {group['net']!r})"
+            for group in mesh.groups.get("pec_surfaces", {}).values()
+            if new.intersection(group["attributes"])
+        }
+    )
+    if conductors:
+        raise ValueError(
+            Declared(
+                "the conductors " + ", ".join(conductors), _WHERE_NEW_GROUND
+            ).refusal(
+                "are grounds here and were not in the run whose mesh is reused. Its refinement was conforming, and "
+                "Palace cuts such a mesh again at a new ground and can add cells there, so the run would not solve "
+                "on the cells of that pass"
+            )
+        )
 
 
 def _completed_source(
@@ -292,4 +352,4 @@ def _archived_files(run: ResolvedRunData) -> dict[str, str]:
     }
 
 
-__all__ = ["reused_pass_mesh"]
+__all__ = ["require_same_cells", "reused_pass_mesh"]

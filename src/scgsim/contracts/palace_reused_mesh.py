@@ -20,7 +20,7 @@ REUSED_MESH_SOURCES: Mapping[str, tuple[ProblemName, ...]] = MappingProxyType(
 A mesh fits another problem because both build the same model of a plan whose every port sheet carries a lumped
 element.  Palace cuts a mesh open at the conductor sheets that are grounds of the run, which in Eigenmode are all of
 them, and not at a terminal or the sheet of an element.  So two problems can solve on a few cells more or fewer of one
-mesh file (``palace.results.pass_mesh`` says when).
+``palace.msh`` (``palace.results.pass_mesh`` says when).
 """
 
 __all__ = ["REUSED_MESH_SOURCES"]

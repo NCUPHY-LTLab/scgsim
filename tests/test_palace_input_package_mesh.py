@@ -26,6 +26,7 @@ from palace_saved_mesh_support import (
 )
 
 from scgsim.palace.input_package.mesh_file import (
+    Box,
     MeshContents,
     MeshGroup,
     MeshSurfaces,
@@ -40,8 +41,9 @@ def counted(contents: MeshContents) -> tuple:
 
 
 def whole(contents: MeshContents) -> tuple:
-    """All of ``contents``, with its surfaces as lists, which compare as one value."""
-    return *contents._replace(surfaces=None), *map(np.ndarray.tolist, contents.surfaces)
+    """All of ``contents``, with its surfaces and its box as lists, which compare as one value."""
+    arrays = (*contents.surfaces, *contents.box)
+    return *contents._replace(surfaces=None, box=None), *map(np.ndarray.tolist, arrays)
 
 
 def blocks(data: bytes, size: int):
@@ -136,6 +138,7 @@ BUILT_CONTENTS = MeshContents(
         np.array([(1, 0, 1, 2), (1, 0, 1, 3), (1, 0, 2, 3), (1, 1, 2, 3)]),
     ),
     BUILT_STATISTICS,
+    Box(np.zeros(3), np.ones(3)),
 )
 
 

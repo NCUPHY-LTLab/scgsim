@@ -47,6 +47,7 @@ from ..source.lumped_elements import (
 )
 from ..source.transforms import validate_nonempty_string
 from .core import PalaceSimulation, index_map
+from .reuse import require_same_cells
 
 _WHERE_PLAN_RECORD = (
     "the record given to GeometryPlan.set_surface_epr_correction, or the plan's Surface-EPR specs "
@@ -208,18 +209,23 @@ class ElectrostaticSim(PalaceSimulation):
         ``source`` is ``resolve_palace_result(...)`` of a completed Eigenmode or Electrostatic run.  The bound plan
         must build that run's model: the same layout, stack, materials, Nets, vacuum region, lumped-element
         sheets in the same order, Surface-EPR specs and route.  Only the R, L and C of its lumped elements may
-        differ, and which of them are open: Electrostatic uses no value.  For an Eigenmode run's mesh every port sheet of the layout must carry a
-        lumped element in both plans: Eigenmode leaves out a sheet without one, and Electrostatic cuts it.
+        differ, and which of them are open: Electrostatic uses no value.  For an Eigenmode run's mesh every port
+        sheet of the layout must carry a lumped element in both plans: Eigenmode leaves out a sheet without one,
+        and Electrostatic cuts it.
 
         The run folder gets what ``EigenmodeSim.reuse_mesh`` writes: the returned run's geometry and mesh records,
         the mesh of the pass and ``metadata/reused_mesh.json``, whose ``changed_values`` are always empty here.
         A pass after the first needs a returned run that saved its meshes, with
-        ``set_numerical(save_adapt_mesh=True)``.  The run does not refine the mesh: ``write_config()`` refuses
-        ``amr_max_passes`` other than 0.  A pass after the first of an Eigenmode run is solved cell for cell.  On Route
-        A, at a conductor about one cell wide, the cells can differ from the source's in two cases: more or fewer on
-        pass 1, when the conductor is a ground in one run (as all are in Eigenmode) and a terminal in the other; more
-        on a later pass of an Electrostatic run with conforming refinement, when a terminal of it is a ground here.
-        ``result.cost.mesh_elements`` against ``mesh_elements`` of the record's ``source`` shows it.
+        ``set_numerical(save_adapt_mesh=True)``, and not ``save_adapt_iterations=False`` for a pass before its last.
+        The run does not refine the mesh: ``write_config()`` refuses ``amr_max_passes`` other than 0.
+
+        A pass after the first is solved cell for cell.  For that, on Route A, ``write_config()`` refuses a conductor
+        as ground that was none in an Electrostatic run with conforming refinement, its default: Palace would cut
+        the mesh again there and could add cells.  Also refused is one that was a ground of an earlier run only, when
+        ``source`` itself reused such a mesh.  Pass 1 every run prepares for itself, as after ``mesh()``: on Route A
+        its cells can be more or fewer than the source's at a conductor about one cell wide that is a ground in one
+        run (as all are in Eigenmode) and a terminal in the other.  ``result.cost.mesh_elements`` against
+        ``mesh_elements`` of the record's ``source`` shows it.
 
         Returns:
             The path of the mesh input in the output folder.
@@ -248,7 +254,8 @@ class ElectrostaticSim(PalaceSimulation):
 
         Raises:
             ValueError: ``mesh()`` has not built the current mesh, AMR is left open (or, on a reused mesh, set
-                to refine), the config refuses the bindings, ``save_fields`` saves the fields of some terminals and
+                to refine), a conductor is a new ground on a reused mesh Palace would add cells to for it
+                (``reuse_mesh``), the config refuses the bindings, ``save_fields`` saves the fields of some terminals and
                 not the others', or the plan's correction record does not fit the run's films or margins.
             FileNotFoundError: a file of the current mesh is gone from the run folder.
         """
@@ -258,6 +265,10 @@ class ElectrostaticSim(PalaceSimulation):
             terminals=self.terminals,
             ground_net_ids=self.ground_net_ids,
             electrostatic=self._electrostatic_settings(),
+        )
+        require_same_cells(
+            self._require("write_config", self._mesh_result),
+            result.ground_boundary_resolution["physical_attributes"],
         )
         metadata = self._metadata(result)
         correction = self._require("write_config", self._plan).surface_epr_correction

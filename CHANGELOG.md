@@ -34,7 +34,10 @@ heading decides which number of the version rises:
 - Palace: `reuse_mesh`, of `EigenmodeSim` too, takes the meshes a run saved with
   conforming refinement (`amr_nonconformal=False`, the default of Electrostatic).
   Before, only those of nonconforming refinement could be reused. An input package
-  can hold such a mesh.
+  can hold such a mesh. After the first pass a new run solves on the very cells of
+  the pass it reuses. So on Route A `write_config()` refuses a conductor as ground
+  that was a terminal of an Electrostatic run with such a mesh, because Palace
+  would cut the mesh again there.
   [Reuse a returned mesh](https://ncuphy-ltlab.github.io/scgsim/v5.2.0/docs/reference/specs/palace-eigenmode.html#reuse-mesh)
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
 - For a program that reads the files itself: an input package of an Electrostatic

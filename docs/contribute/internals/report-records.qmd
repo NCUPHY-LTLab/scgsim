@@ -221,8 +221,9 @@ one for conforming refinement, and refuses any other, so an MFEM that writes a
 new one, or another comment in it, needs a change there. The conforming one has
 the solved elements alone. What they were cut from cannot be checked, so the
 check requires each group to have at least the elements the mesh manifest
-states, and a run whose first pass solved more elements than the file has is
-accepted: Palace may cut some as it reads the mesh.
+states. It also accepts a source whose first pass solved more elements than such a
+file has: Palace cuts some at a new ground, which `write_config()` refuses
+(`simulation/reuse.py`), but the package does not hold the grounds of the source.
 
 Nothing in a mesh file is passed over. Each line has one form or is refused,
 and what it says is compared with a record or with the rest of the file.

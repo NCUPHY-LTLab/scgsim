@@ -12,10 +12,9 @@ The refinement may be nonconforming or conforming.  Palace 0.18.1 takes a noncon
 earlier refinement and skips its mesh preparation.  A conforming one, and ``palace.msh`` of pass 1, it prepares as a
 new input: it cuts the mesh open at the conductor sheets of the run's grounds that are not open yet, and first halves
 cells where such a sheet is about one cell wide.  In Eigenmode every conductor counts as a ground; a terminal of
-Electrostatic is not cut.  So on Route A the cells a run solves on can differ from those of the pass it reuses:
-
-- on pass 1, more or fewer, when a narrow sheet is a ground in one of the two runs and a terminal in the other;
-- on a later conforming pass, which holds what its run cut, more, when a terminal of that run is a ground now.
+Electrostatic is not cut.  A later conforming pass holds what its run cut, so a run solves on its very cells unless a
+terminal of that run is a ground now, which ``write_config()`` refuses (``simulation.reuse``).  On pass 1 of Route A
+the cells can be more or fewer, when a narrow sheet is a ground in one of the two runs and a terminal in the other.
 
 ``pass_mesh`` reads only; ``reuse_mesh()`` copies what it finds into a new run folder.
 """
