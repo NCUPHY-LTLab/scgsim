@@ -39,7 +39,7 @@ REPORTED_MESSAGE = (
 )
 QUOTED_WARNINGS = {
     start: f"Expected output:\n{start}--> Warning!\n{start}{MESSAGE}"
-    for start in ("expected: ", "    ", "[1] ", "> ")
+    for start in ("expected: ", "    ", "[1] ", "> ", "0: 1: ", "[1,0]<stdout>:1: ")
 }
 NOT_THE_WARNING = [
     pytest.param("ParMETIS", None, id="no warning"),
