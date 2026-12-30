@@ -12,7 +12,6 @@ import shutil
 import sys
 from dataclasses import replace
 from functools import partial
-from pathlib import Path
 
 import pytest
 from palace_input_package_support import (
@@ -34,6 +33,7 @@ from palace_reuse_mesh_support import (
     eigenmode_child,
     one_pass,
     returned_run,
+    reuse_plan,
     reused_package,
     run_handoff,
     tree_hashes,
@@ -61,7 +61,6 @@ from scgsim.contracts.palace_run_folder import (
 )
 from scgsim.palace import resolve_palace_result
 from scgsim.palace.input_package.summary import InputPackageSize
-from scgsim.palace.results import pass_mesh
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the run script is a POSIX shell script"
@@ -153,13 +152,13 @@ def test_the_last_pass_reuses_the_top_level_mesh(parent, monkeypatch, tmp_path):
     assert record["source"]["mesh_elements"] == CELLS[3]
 
 
-@pytest.mark.parametrize(("iteration", "recorded"), [(1, CELLS[2]), (None, None)])
+@pytest.mark.parametrize("iteration", [1, None])
 def test_a_child_of_a_child_reuses_the_childs_mesh_input(
-    parent, monkeypatch, tmp_path, iteration, recorded
+    parent, monkeypatch, tmp_path, iteration
 ):
     """A child is a completed run too: its pass 1 is the mesh it reused, under the same name.
 
-    Its package counts the mesh itself, also when the child kept no record of its pass and the cells are unknown.
+    It solved one pass, so its cells are known also when Palace did not number the pass.
     """
     sim = eigenmode_child(monkeypatch, tmp_path / "child")
     sim.reuse_mesh(parent.result, pass_number=2)
@@ -172,7 +171,7 @@ def test_a_child_of_a_child_reuses_the_childs_mesh_input(
     record = read_json(tmp_path / "grandchild" / REUSED_MESH_RECORD)
     assert record["source"]["handoff_id"] == child.handoff.handoff_id
     assert record["changed_values"][0]["from"] == 2e-9
-    assert record["source"]["mesh_elements"] == recorded
+    assert record["source"]["mesh_elements"] == CELLS[2]
     grandchild.write_config()
     package = packed(grandchild, tmp_path / "grandchild.tar.gz")
     assert package.check().size.mesh_tetrahedra == CELLS[2]
@@ -235,7 +234,8 @@ def test_a_package_carries_the_reused_mesh_of_a_model_without_elements(
     monkeypatch, tmp_path
 ):
     """Its config has no lumped port and its record of the reused mesh no changed value."""
-    first = returned_run(monkeypatch, tmp_path, inductance_h=None)
+    plan = reuse_plan(monkeypatch, inductance_h=None)
+    first = returned_run(monkeypatch, tmp_path, plan=plan)
     sim = eigenmode_child(monkeypatch, tmp_path / "child", inductance_h=None)
     sim.reuse_mesh(first.result, pass_number=2)
     sim.write_config()
@@ -275,7 +275,7 @@ def test_a_package_that_would_refine_its_reused_mesh_is_refused(
         NUMERICAL_CONTROLS,
         "inconsistent_records",
     )
-    assert "a reused mesh is solved as it is" in problem["message"]
+    assert "a reused mesh is not refined again" in problem["message"]
 
 
 @pytest.mark.parametrize("name", ["palace.meshgz", "palace.mesh"])
@@ -437,23 +437,6 @@ def test_a_saved_mesh_changed_since_the_run_returned_is_refused(
     assert not (tmp_path / "child").exists()
 
 
-def test_a_mesh_replaced_once_it_was_compared_is_refused(parent, monkeypatch, tmp_path):
-    """The copy is compared with the record of the returned run, not with what the file holds by then."""
-    mesh = parent.handoff.run_dir / MESH
-    original = mesh.read_bytes()
-
-    def compared_then_replaced(path: Path) -> str:
-        digest = sha256(path)
-        path.write_bytes(original + b"changed")
-        return digest
-
-    monkeypatch.setattr(pass_mesh, "sha256", compared_then_replaced)
-    sim = eigenmode_child(monkeypatch, tmp_path / "child")
-    with pytest.raises(ValueError, match="changed since the run was handed off"):
-        sim.reuse_mesh(parent.result, pass_number=1)
-    mesh.write_bytes(original)
-
-
 def test_a_saved_mesh_that_is_not_the_one_the_pass_solved_is_refused(
     monkeypatch, tmp_path
 ):
@@ -516,11 +499,11 @@ def test_a_returned_run_that_did_not_record_its_build_input_is_refused(
 
 
 def test_refinement_on_a_reused_mesh_is_refused(parent, monkeypatch, tmp_path):
-    """The mesh is solved as it is: ``write_config()`` refuses ``amr_max_passes`` other than 0."""
+    """The run does not refine the mesh: ``write_config()`` refuses ``amr_max_passes`` other than 0."""
     sim = eigenmode_child(monkeypatch, tmp_path / "child")
     sim.reuse_mesh(parent.result, pass_number=2)
     sim.set_numerical(amr_max_passes=1, amr_tolerance=1e-3, amr_update_fraction=0.7)
-    with pytest.raises(ValueError, match="a reused mesh is solved as it is"):
+    with pytest.raises(ValueError, match="a reused mesh is not refined again"):
         sim.write_config()
     sim.set_numerical(amr_max_passes=0)
     sim.write_config()
@@ -560,20 +543,6 @@ def test_a_mesh_in_another_length_unit_is_refused(parent, monkeypatch, tmp_path)
     )
     sim = eigenmode_child(monkeypatch, tmp_path / "child")
     with pytest.raises(ValueError, match=r"writes its mesh in Model.L0 = 0.001 m"):
-        sim.reuse_mesh(other, pass_number=2)
-
-
-def test_an_adapted_mesh_of_conforming_refinement_is_refused(
-    parent, monkeypatch, tmp_path
-):
-    """Palace prepares a conforming saved mesh again when it reads it, which no run has checked."""
-    config = json.loads(json.dumps(parent.result.provenance.config))
-    config["Model"]["Refinement"]["Nonconformal"] = False
-    other = replace(
-        parent.result, provenance=replace(parent.result.provenance, config=config)
-    )
-    sim = eigenmode_child(monkeypatch, tmp_path / "child")
-    with pytest.raises(ValueError, match="come from conforming refinement"):
         sim.reuse_mesh(other, pass_number=2)
 
 

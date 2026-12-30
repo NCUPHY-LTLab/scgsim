@@ -420,7 +420,7 @@ def opaque_run(tmp_path: Path) -> Path:
     metadata.mkdir(parents=True)
     (run_dir / "palace.msh").write_bytes(b"opaque file-only transport fixture\n")
     (run_dir / "config.json").write_text(
-        '{"Problem":{"Type":"Eigenmode"},"Boundaries":{}}\n'
+        '{"Problem":{"Type":"Eigenmode"},"Model":{"Mesh":"palace.msh"},"Boundaries":{}}\n'
     )
     (metadata / "mesh_manifest.json").write_text('{"route":"B"}\n')
     (metadata / "route_b_provenance.json").write_text('{"route":"B"}\n')

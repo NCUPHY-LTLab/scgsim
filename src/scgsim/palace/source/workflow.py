@@ -83,20 +83,18 @@ def prepare_mesh_input(
     stack: Mapping[str, Any],
     build_input: GeometryBuildInput,
     settings: GeometrySettings,
-    port_sheet_source_layers: Sequence[Mapping[str, Any]] | None = None,
+    port_sheet_source_layers: Sequence[Mapping[str, Any]],
     lumped_sheet_ids: Collection[str] = (),
 ) -> PreparedMeshInput:
     """Prepare a stack and geometry input for the build: ports and the route's interpretation, in that order.
 
-    ``port_sheet_source_layers`` lists the authored sheets cut as lumped ports, None for a problem with none.
+    ``port_sheet_source_layers`` lists the authored sheets the model cuts, each with its number.
     ``lumped_sheet_ids`` names the lumped sheets: the sheets that carry a lumped element of the plan.
     """
     route = settings.route
     prepared_stack = _stack_with_ports(stack, port_sheet_source_layers)
     build_input = _select_authored_ports(build_input, port_sheet_source_layers)
-    build_input = _with_rectangular_sheets(
-        build_input, port_sheet_source_layers, lumped_sheet_ids
-    )
+    build_input = _with_rectangular_lumped_sheets(build_input, lumped_sheet_ids)
     approximation_profile = route_profile(route, settings.approximation_profile)
     effective_input, effective_stack, plan = interpret_physical_geometry(
         build_input, prepared_stack, approximation_profile
@@ -121,31 +119,28 @@ def prepare_mesh_input(
     )
 
 
-def _with_rectangular_sheets(
-    build_input: GeometryBuildInput,
-    port_sheet_source_layers: Sequence[Mapping[str, Any]] | None,
-    lumped_sheet_ids: Collection[str],
+def _with_rectangular_lumped_sheets(
+    build_input: GeometryBuildInput, lumped_sheet_ids: Collection[str]
 ) -> GeometryBuildInput:
-    """The input with the sheets the physical interpretation cuts to their central rectangle, lumped sheets marked.
+    """The input with each lumped sheet marked, and cut to its central rectangle by the physical interpretation.
 
-    A problem with lumped ports (Eigenmode, Driven) cuts every selected sheet, since each is a Lumped Port or
-    RLC, which Palace needs as a rectangle.  A problem with none (Electrostatic) cuts its lumped sheets the same
-    way and leaves its other sheets as authored: each rectangle stays open, and both problems build the same metal
-    and measure the bands beside a lumped sheet from the same sheet edges (#358, #359, #361).
+    Eigenmode and Driven cut only lumped sheets, each a Lumped Port or RLC, which Palace needs as a rectangle.
+    Electrostatic cuts them the same way, left open, and its other sheets as authored: every problem builds the same
+    metal and measures the bands beside a lumped sheet from the same sheet edges (#358, #359, #361).
     """
     marked = with_lumped_sheets(build_input, lumped_sheet_ids)
-    if port_sheet_source_layers is not None:
-        return with_rectangular_ports(marked)
     return with_rectangular_ports(marked, lumped_sheet_ids)
 
 
 def _stack_with_ports(
     stack: Mapping[str, Any],
-    port_sheet_source_layers: Sequence[Mapping[str, Any]] | None,
+    port_sheet_source_layers: Sequence[Mapping[str, Any]],
 ) -> Mapping[str, Any]:
-    """The stack with exactly its lumped-port sheets recorded in the metadata; as given for a problem with none."""
-    if port_sheet_source_layers is None:
-        return stack
+    """The stack with exactly the sheets the model cuts in its metadata, and each polygon beside them its own Entity.
+
+    The physical interpretation hashes this stack, so every problem that cuts the same sheets records the same
+    source, and a mesh of one can be compared with a plan of another (``GeometryBuildRequest.identity``).
+    """
     cleared = {
         **stack,
         "metadata": {**stack.get("metadata", {}), "port_sheet_source_layers": []},
@@ -187,43 +182,39 @@ def _stack_material_records(
 
 def _select_authored_ports(
     build_input: GeometryBuildInput,
-    port_sheet_source_layers: Sequence[Mapping[str, Any]] | None,
+    port_sheet_source_layers: Sequence[Mapping[str, Any]],
 ) -> GeometryBuildInput:
     """Keep exact source identities while assigning request-order port indices."""
-    if port_sheet_source_layers is not None:
-        selected = []
-        for source_index, record in enumerate(port_sheet_source_layers):
-            matches = tuple(
-                region
-                for region in build_input.port_sheet_regions
-                if region.metadata.get("source_name") == record["name"]
-            )
-            if not matches:
-                raise ValueError(
-                    internal(
-                        f"normalized source has no authored port {record['name']!r}"
-                    )
-                )
-            selected.extend(
-                replace(
-                    region,
-                    metadata={
-                        **region.metadata,
-                        "source_index": source_index,
-                        "port_index": record["port_index"],
-                    },
-                )
-                for region in matches
-            )
-        build_input = replace(
-            build_input,
-            port_sheet_regions=tuple(selected),
-            metadata={
-                **build_input.metadata,
-                "port_sheet_source_layers": list(port_sheet_source_layers),
-            },
+    selected = []
+    for source_index, record in enumerate(port_sheet_source_layers):
+        matches = tuple(
+            region
+            for region in build_input.port_sheet_regions
+            if region.metadata.get("source_name") == record["name"]
         )
-    return build_input
+        if not matches:
+            raise ValueError(
+                internal(f"normalized source has no authored port {record['name']!r}")
+            )
+        selected.extend(
+            replace(
+                region,
+                metadata={
+                    **region.metadata,
+                    "source_index": source_index,
+                    "port_index": record["port_index"],
+                },
+            )
+            for region in matches
+        )
+    return replace(
+        build_input,
+        port_sheet_regions=tuple(selected),
+        metadata={
+            **build_input.metadata,
+            "port_sheet_source_layers": list(port_sheet_source_layers),
+        },
+    )
 
 
 def checked_route_setting(

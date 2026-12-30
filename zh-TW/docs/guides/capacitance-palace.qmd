@@ -142,6 +142,41 @@ uv run pad_capacitance.py
 
 預設情況下，金屬薄膜是有實際厚度的實體，這裡是 100 nm 的鋁（Route B）。在 `mesh()` 之前呼叫 `sim.set_route("A")`，每層薄膜會改成厚度為零的薄片，而凸塊等體積保持原樣（Route A）。何時該用哪一種，見[選擇幾何近似](../concepts/model-and-numerics.qmd#choose-the-geometric-approximation)；以 `set_route("A", approximation_profile=...)` 傳入的 `substrate_face` 與 `metal_gap_equivalent` 兩種 profile，見 [GeometryPlan 參考](../reference/specs/geometry-plan.qmd)。
 
+## 在另一次執行的網格上求解 {#reuse-a-mesh}
+
+要把電容與 Eigenmode 的結果或另一次電容計算互相比較時，請讓兩者在同一個網格上求解：這樣差異來自計算，而不是網格。為此請重用第 1 輪之後的網格（[原因](#cells-palace-adds)）。`reuse_mesh(result, pass_number=...)` 取代 `mesh()`。`result` 是以 `resolve_palace_result` 讀回的、已完成的 Eigenmode 或 Electrostatic 執行，網格就是它在那一輪求解的網格。這裡的 `plan` 是那次執行的規劃：
+
+```python
+sim = ElectrostaticSim()
+sim.set_plan(plan.prepare())
+sim.set_output_dir("runs/pad-capacitance-on-the-modes-mesh")
+sim.set_route("B")  # the route of that run; "B" when it set none
+sim.add_terminal("pad", net_id="pad")
+sim.add_ground(net_id="ground")
+sim.set_numerical(order=2, amr_max_passes=0)
+sim.reuse_mesh(result, pass_number=3)
+sim.write_config()
+```
+
+- **兩次執行必須相同的部分。** 元件（同一個物件，或 cell 名稱相同的元件）、層疊與材料、Net、真空區域、Surface-EPR 薄膜與邊距，以及路線和它的近似設定（approximation profile）。最後這兩項屬於模擬，不在規劃裡：請給它與第一次執行相同的 `set_route("A", approximation_profile=...)`。有集總元件的埠薄片必須相同，宣告的順序也必須相同。其他任何不同都會被拒絕，訊息會說明哪裡不同。
+- **可以不同的部分。** 元件的 R、L、C，以及哪些元件是開路。Electrostatic 不使用任何值：每個元件在其中都是開路。
+- **來源是 Eigenmode 執行時，版圖的每塊埠薄片在兩份規劃中都要有元件。** Eigenmode 不把沒有元件的薄片放進模型，Electrostatic 則會，兩者的網格就會不同；`reuse_mesh` 會指出是哪一塊薄片。兩份 Electrostatic 規劃則可以讓同一塊薄片都沒有元件。要在 Eigenmode 執行中拿掉接面，請保留它的元件並改成開路：`LumpedElement(sheet, open_circuit=True)`（[開路的元件](../reference/specs/geometry-plan.qmd#open-element)）。
+- **要沿用第一輪之後的網格，第一次執行必須留下網格**：在它的 `set_numerical` 加上 `save_adapt_mesh=True`。若同時設定 `save_adapt_iterations=False`，仍然只會留下最後一輪的網格。第 1 輪不需要這項設定：它的網格本來就在執行資料夾裡。
+- **新的執行不加密網格**，所以必須設定 `amr_max_passes=0`。
+- []{#cells-palace-adds}**要與模態比較，請重用 Palace 加密過的網格**，第 1 輪之後的每一輪都是。新的執行就會在與提供網格的執行完全相同的元素上求解。若重用 `palace.msh`，也就是 `mesh()` 建出、由那次執行的第 1 輪求解的網格，兩者則可能不同，電容會隨之略有變動：Palace 讀入這個檔案時可能加上幾個元素，但只在金屬以薄片建模（Route A）、而且接地導體只有約一個元素寬的地方；在 Eigenmode 執行中，每個導體都算接地。因此，這樣的導體在新的執行中是接地、在第一次執行中是端子時，新的執行元素較多；反過來則較少。
+- **在 Route A，重用 Electrostatic 執行加密過的網格時，請讓它的端子維持端子。** 其中若有端子改成接地，`write_config()` 會拒絕，並指出是哪個導體。若仍要把它接地，請讓第一次執行使用 `amr_nonconformal=True`，或重用它的 `palace.msh`，或為新的執行呼叫 `mesh()`。原因是 Palace 會在每個接地的薄片處把網格切開：遇到新的接地就會再切一次，可能加上元素。只有協調（conforming）加密的網格會再被切開，這是 Electrostatic 的預設；重用過這種網格的執行，它的第 1 輪就是這種網格，所以也一樣。`palace.msh`、非協調加密的網格與 Eigenmode 執行的網格可搭配任何端子與接地；接地則一定可以改成端子。
+
+要知道第 1 輪的元素是否不同，請比較新的執行求解的元素數與它所重用那一輪的元素數。新執行的結果兩者都有：
+
+```python
+new = resolve_palace_result(new_run_dir, expected_handoff_id=new_handoff_id)
+print(new.cost.mesh_elements, new.provenance.reused_mesh["source"]["mesh_elements"])
+```
+
+第一次執行求解的是 `palace.msh`、又沒有留下第一輪的紀錄時，第二個數字是 `None`。`show_simulation_benchmark()` 的 *Mesh elements* 欄列出一次執行所留下的每一輪的元素數。
+
+[以 Palace 計算模態](modes-palace.qmd#reuse-an-adapted-mesh)在 Eigenmode 執行的網格上，以其他電感再求解。檢查的項目見 [Electrostatic 參考](../reference/specs/palace-electrostatic-sgb.qmd#reuse-mesh)。
+
 ## 執行之前 {#before-you-run}
 
 - `ElectrostaticSim.simulation_drc(plan)` 在幾秒內、不建網格，就檢查版圖能否建模與建網格（[檢查版圖](check-a-layout.qmd)）。

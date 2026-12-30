@@ -216,9 +216,14 @@ takes any header and any data after the first gzip member. The model
 summary has one function for the writer and the check (`summary.py`), and the
 mesh is read for its elements and physical groups in the same pass as for its
 hash, to the end of the file (`mesh_file.py`). A mesh Palace saved is MFEM
-text; the reader knows the one format Palace writes for the nonconforming
-refinement that `reuse_mesh` requires, and refuses any other, so an MFEM that
-writes a new one, or another comment in it, needs a change there.
+text; the reader knows the two formats Palace writes, one for nonconforming and
+one for conforming refinement, and refuses any other, so an MFEM that writes a
+new one, or another comment in it, needs a change there. The conforming one has
+the solved elements alone. What they were cut from cannot be checked, so the
+check requires each group to have at least the elements the mesh manifest
+states. A run on a mesh Palace refined must have solved exactly the elements the
+file has; one that reports others is no source for `reuse_mesh`, because its file is
+not the mesh it solved on.
 
 Nothing in a mesh file is passed over. Each line has one form or is refused,
 and what it says is compared with a record or with the rest of the file.
@@ -302,6 +307,12 @@ old values stay allowed.
 `write_config()` and the check share the rules of what may be written.
 `check_controls_fit` in `palace/config/controls_fit.py` holds the ones between
 the numerical settings, a declared convergence and a reused mesh.
+`require_grounds_cut` in `palace/input_package/reused_grounds.py` refuses a ground
+at which Palace would cut a reused mesh again. It reads the terminals from the
+config and everything else from the mesh: in one of conforming refinement, a
+triangle of a conductor that Palace cut the mesh open at has an element on one
+side only, and a triangle of any other has one on both. So no record states the
+grounds of an earlier run.
 `config_settings.py` applies to the config the rules of the settings that no
 other file states; the builders themselves refuse the rest. A new precondition of
 `write_config()` goes into a function both call.

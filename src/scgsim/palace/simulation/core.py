@@ -33,6 +33,7 @@ from scgsim.geometry.source.plan import GeometryPlan, simulation_plan
 from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 from scgsim.geometry.source.summary import InputSummary, summarize_geometry_input
 from scgsim.meshing import Budgets, MesherOptions, SizingRecipe
+from scgsim.palace.reports.resolved_result import ResolvedPalaceResult
 from scgsim.refusal import Declared, found_text
 
 from ..config.config_keys import require_known_keys
@@ -76,8 +77,9 @@ from ..source.workflow import (
 )
 from .drc import SimulationDrcReport, check_meshing_stage, run_stages
 from .lifecycle import CALLS, Call, Stage
+from .reuse import reused_pass_mesh
+from .run_files import require_config_of_reuse, require_mesh_files
 
-_WHERE_MESH_AGAIN = "the run folder: call mesh() or reuse_mesh() again"
 _WHERE_NUMERICAL_ARG = "the numerical argument of the simulation"
 _WHERE_SET_CONVERGENCE = "the call to set_convergence"
 
@@ -102,6 +104,8 @@ class PalaceSimulation(ABC):
     numerical: NumericalControls = field(default_factory=NumericalControls)
     convergence: ConvergenceDeclaration | None = field(default=None, init=False)
     config_path: Path | None = field(default=None, init=False)
+    # What ``write_config()`` wrote there, as JSON reads it back.
+    _config: Mapping[str, Any] | None = field(default=None, init=False, repr=False)
     handoff_plan: HandoffPlan | None = field(default=None, init=False)
     _stage: Stage = field(default=Stage.UNBOUND, init=False, repr=False)
     _plan: GeometryPlanSnapshot | None = field(default=None, init=False, repr=False)
@@ -184,7 +188,7 @@ class PalaceSimulation(ABC):
         self._stage = Stage.BOUND
 
     def set_output_dir(self, path: str | Path) -> None:
-        """Select the run folder ``mesh()`` (or ``EigenmodeSim.reuse_mesh``) writes into; it must be empty then.
+        """Select the run folder ``mesh()`` (or ``reuse_mesh()``) writes into; it must be empty then.
 
         Raises:
             TypeError: ``path`` is not a string or ``Path``.
@@ -389,6 +393,21 @@ class PalaceSimulation(ABC):
         check_meshing_stage(geometry, self._lumped_element_report(plan))
         return self._meshed(request, mesh_route_geometry(geometry, self.mesh_controls))
 
+    def _reuse_pass_mesh(self, source: ResolvedPalaceResult, pass_number: int) -> Path:
+        """The ``reuse_mesh()`` of the problems that have one: ``mesh()`` with a returned run's mesh for a build."""
+        self._fall_back("reuse_mesh")
+        plan = self._require("reuse_mesh", self._plan)
+        output_dir = self._output_dir_for("reuse_mesh()")
+        request = self._geometry_request(plan)
+        mesh = reused_pass_mesh(
+            source,
+            pass_number,
+            problem=self.problem,
+            request=request,
+            output_dir=output_dir,
+        )
+        return self._meshed(request, mesh)
+
     def _output_dir_for(self, call: str) -> Path:
         """The output folder ``call`` writes the run folder into; refused when none is set."""
         if self.output_dir is None:
@@ -402,7 +421,7 @@ class PalaceSimulation(ABC):
     def _meshed(self, request: LayoutGeometryRequest, mesh: MeshBuildResult) -> Path:
         """Hold ``mesh`` with the resolved ports and materials of ``request``: the ``MESHED`` stage ``mesh()`` reaches.
 
-        ``EigenmodeSim.reuse_mesh`` reaches the same stage with a reused mesh.  Returns the mesh input's path.
+        ``reuse_mesh()`` reaches the same stage with a reused mesh.  Returns the mesh input's path.
         """
         if request.materials is not None:
             self._materials = request.materials
@@ -551,7 +570,7 @@ class PalaceSimulation(ABC):
         self._fall_back("write_config")
         mesh = self._require("write_config", self._mesh_result)
         materials = self._require("write_config", self._materials)
-        _check_mesh_files(mesh)
+        require_mesh_files(mesh)
         check_controls_fit(
             self.numerical,
             self.problem,
@@ -610,6 +629,7 @@ class PalaceSimulation(ABC):
             config=config,
             removed=(*removed, *((CONVERGENCE_PLAN,) if plan is None else ())),
         )
+        self._config = json.loads(json.dumps(config))
         self._stage = Stage.CONFIG_WRITTEN
         return config_path
 
@@ -637,12 +657,16 @@ class PalaceSimulation(ABC):
         compares both before the solve and starts no Palace that differs (exit code 4); None pins none.
 
         Raises:
-            ValueError: ``write_config()`` has not written the config of the current mesh, or a handoff
-                argument is invalid.
-            FileNotFoundError: ``config.json`` or ``palace.msh`` is gone from the run folder.
+            ValueError: ``write_config()`` has not written the config of the current mesh, a handoff
+                argument is invalid, ``config.json`` names another mesh, or, on a reused mesh, the mesh or its record
+                changed since ``reuse_mesh()`` wrote it or ``config.json`` since ``write_config()``, but for ``Solver``.
+            FileNotFoundError: ``config.json``, the mesh, its manifest or the record of a reused mesh is gone from the
+                run folder.
         """
         mesh = self._require("prepare_handoff", self._mesh_result)
-        self._require("prepare_handoff", self.config_path)
+        config = self._require("prepare_handoff", self._config)
+        require_mesh_files(mesh)
+        require_config_of_reuse(mesh, config)
         execution = execution_settings(
             profile=profile,
             executable=executable,
@@ -669,13 +693,16 @@ class PalaceSimulation(ABC):
         Give them the file and, apart from it, the ``input_id`` of the package this returns.
 
         Raises:
-            ValueError: ``write_config()`` has not written the config of the current mesh.
+            ValueError: ``write_config()`` has not written the config of the current mesh, or the record of a reused
+                mesh is not the one ``reuse_mesh()`` wrote.
+            FileNotFoundError: the mesh, its manifest or the record of a reused mesh is gone from the run folder.
             FileExistsError: ``path`` is there already.
             InputPackageError: a package cannot carry something of this simulation, such as a sweep of more than
                 1,048,576 frequencies; nothing is written.
         """
         self._require("write_input_package", self.config_path)
         mesh = self._require("write_input_package", self._mesh_result)
+        require_mesh_files(mesh)
         return write_input_package(mesh.output_dir, path, problem=self.problem)
 
     # ---- The lifecycle table, applied ---------------------------------------------------------------
@@ -700,26 +727,9 @@ class PalaceSimulation(ABC):
             self._resolved_ports = []
         if keep < Stage.CONFIG_WRITTEN:
             self.config_path = None
+            self._config = None
         self.handoff_plan = None
         self._stage = keep
-
-
-def _check_mesh_files(mesh: MeshBuildResult) -> None:
-    """Refuse a mesh whose mesh input, mesh manifest or reused-mesh record is gone from the run folder or no longer reads.
-
-    The config is written beside the mesh and the handoff seals both with the manifest, so a run folder
-    changed after ``mesh()`` or ``reuse_mesh()`` is refused before anything is written into it.
-    """
-    paths = (mesh.mesh_path, mesh.mesh_manifest_path, mesh.reused_mesh_record)
-    for path in (path for path in paths if path is not None):
-        if not path.is_file():
-            raise FileNotFoundError(
-                Declared(f"The current {path.name}", _WHERE_MESH_AGAIN).refusal(
-                    f"is missing from {mesh.output_dir}: call mesh() or reuse_mesh() again"
-                )
-            )
-    # Only a check: parsing refuses a manifest that no longer reads as JSON; its content is not needed here.
-    json.loads(mesh.mesh_manifest_path.read_text(encoding="utf-8"))
 
 
 def index_map(entries: Sequence[IndexEntry], **extra: Any) -> dict[str, Any]:
