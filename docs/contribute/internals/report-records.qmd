@@ -501,9 +501,8 @@ the copy that the readers make of the recorded files, such a pass stays at the t
 level, which has all of it through the links (`_put_back_a_pass_being_moved`). Between
 moving a table and leaving its link, two calls some ten microseconds apart, no folder
 has the whole pass, except after the last table. While the link is not there, the run
-gives the passes before it. A folder that Palace had begun to fill gets its number in
-the copy (`_number_a_pass_being_moved`), whichever Palace wrote it, and the check of
-its tables then says whether the pass is whole.
+gives the passes before it. After the last table the folder has every file, and gets the
+number that Palace had not written yet in the copy (`_number_a_moved_pass`).
 
 The trust report finds the passes of a run with a receipt in a copy of what the
 receipt records (`folder_of_the_passes`), not in the folder, as the other readers

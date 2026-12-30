@@ -186,7 +186,7 @@ def test_a_finished_pass_is_read_wherever_the_run_ended(tmp_path, release):
 
     Between two system calls, the move of a table and the link in its place, no folder has every table, and the pass is
     left out.  One of six real runs that were killed while Palace moved a pass ended there.  With the last table the
-    folder of 0.18.1 has all of the pass and its number.
+    folder has all of the pass, and is read.
     """
     steps = _solved(tmp_path, release)
     root = tmp_path / "run"
@@ -196,7 +196,7 @@ def test_a_finished_pass_is_read_wherever_the_run_ended(tmp_path, release):
     for name, step in steps:
         step()
         said = said or name == "said"
-        in_none = name.startswith("moved") and (release, name) != ("0.18.1", last_move)
+        in_none = name.startswith("moved") and name != last_move
         finished = said and not in_none
         assert _passes(root, _receipt(root)) == ([1, 2, 3] if finished else [1, 2]), (
             name

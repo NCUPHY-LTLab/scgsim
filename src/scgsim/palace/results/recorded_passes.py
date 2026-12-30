@@ -93,7 +93,7 @@ def read_recorded_passes(
         if not failed or inputs_problem(receipt) is None:
             check_recorded_passes(root, receipt, check, copy)
         if failed:
-            _leave_out_a_cut_off_solve(copy, progress)
+            _leave_out_a_cut_off_solve(copy, progress, _names(receipt))
             check = check_passes(plan, copy)
         returned = returned_passes(copy / OUTPUT_DIR)
         return RecordedPasses(
@@ -163,7 +163,7 @@ def folder_of_the_passes(
         copy = Path(temporary)
         _copy_recorded_tables(root, copy, receipt["output_files"])
         if receipt["status"] == "failed":
-            _leave_out_a_cut_off_solve(copy, progress)
+            _leave_out_a_cut_off_solve(copy, progress, _names(receipt))
         yield copy
 
 
@@ -182,19 +182,32 @@ def check_in(root: Path, check: ConvergenceCheck, copy: Path) -> ConvergenceChec
     )
 
 
-def _leave_out_a_cut_off_solve(copy: Path, progress: PalaceProgress) -> None:
+def _names(receipt: Mapping[str, Any]) -> frozenset[str]:
+    """The names of the files a pass is read from that the ``receipt`` lists in any result folder, also as not there."""
+    return frozenset(
+        name
+        for entry in receipt["output_files"]
+        if entry["path"].startswith(f"{OUTPUT_DIR}/")
+        and is_read(name := PurePosixPath(entry["path"]).name)
+    )
+
+
+def _leave_out_a_cut_off_solve(
+    copy: Path, progress: PalaceProgress, names: frozenset[str]
+) -> None:
     """Remove the top level of the temporary ``copy`` of a failed run, unless it is a finished pass.
 
     Palace writes the tables of a pass there, and then what it took into ``palace.json``.  Only after that does it say so
     in the log and move the pass into a folder of its own, or end.  So the solve at the top level is a finished pass
     when Palace had finished, was moving it, or had said so and not begun to move it.  Then it gets its number here:
-    ``palace.json`` can still have the one of the pass before, since Palace writes it last from 0.20.0 on.
+    ``palace.json`` can still have the one of the pass before, since Palace writes it last from 0.20.0 on.  ``names`` are
+    those of the files a pass has.
     """
     if progress.finished:
         return
     if _put_back_a_pass_being_moved(copy):
         return
-    _number_a_pass_being_moved(copy / OUTPUT_DIR)
+    _number_a_moved_pass(copy / OUTPUT_DIR, names)
     written = progress.written_pass
     if written is not None and _is_written_and_not_moved(copy, written):
         _make_a_pass_of_its_own(copy / OUTPUT_DIR, written)
@@ -204,11 +217,11 @@ def _leave_out_a_cut_off_solve(copy: Path, progress: PalaceProgress) -> None:
             path.unlink()
 
 
-def _number_a_pass_being_moved(results: Path) -> None:
-    """Give the last ``iteration<k>/`` of the temporary copy its number k, when it still has that of the pass before.
+def _number_a_moved_pass(results: Path, names: frozenset[str]) -> None:
+    """Give the last ``iteration<k>/`` of the temporary copy its number k, when it has every file of the pass, ``names``.
 
-    Palace makes that folder only for a pass that it has written, so all in it is of pass k.  Whether every table is
-    there is checked where the pass is read, as for a folder that has its number.
+    From 0.20.0 on it still has the number of the pass before until Palace has left the last link.  Palace makes that
+    folder only for a pass that it has written.  While a file is not there, the folder is not that pass.
     """
     folders = {
         number: folder
@@ -218,6 +231,8 @@ def _number_a_pass_being_moved(results: Path) -> None:
     if not folders:
         return
     last = max(folders)
+    if not names <= _contents(folders[last]).keys():
+        return
     try:
         if _recorded_number(folders[last] / NATIVE_METADATA_NAME) != last - 1:
             return
