@@ -220,12 +220,12 @@ def test_the_words_of_the_launcher_reach_it_as_given(cluster, tmp_path):
 @needs_proc
 @pytest.mark.parametrize(
     ("launcher", "code", "printed"),
-    [("srun", 5, "srun: error: no such option"), ("no-such-srun", 127, "no-such-srun")],
+    [("srun", 5, "srun: error: no such option"), ("no-such-srun", 127, "timeout: ")],
 )
 def test_a_launcher_that_fails_solves_nothing(cluster, launcher, code, printed):
     """The log has the command and what it printed, which tells a broken launcher from a Palace without ParMETIS.
 
-    Its text need not be UTF-8, as in another locale.
+    Its text need not be UTF-8, as in another locale.  Not every ``timeout`` names the launcher that it did not find.
     """
     job = cluster.prepare(launcher=launcher)
     cluster.write_srun('printf "srun: error: no such option \\\\351\\n" >&2; exit 5')
