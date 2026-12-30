@@ -472,28 +472,36 @@ def test_a_run_that_reused_such_a_mesh_gives_it_with_the_same_rule(
 
 @posix
 def test_a_reused_mesh_that_is_no_whole_mesh_is_refused(sheets, monkeypatch, tmp_path):
-    """``write_config()`` reads the file, and says which one and what to do."""
+    """``write_config()`` says which file it is, and that it is not the one that was copied, though it is no mesh."""
     sim = child_with_grounds(monkeypatch, tmp_path / "child", "electrode")
     mesh = sim.reuse_mesh(sheets["Electrostatic", True].result, pass_number=2)
     whole = mesh.read_bytes()
     # Without its end, without the end of the header, and not compressed.
     for spoiled in (whole[:-40], whole[:8], gzip.decompress(whole)):
         mesh.write_bytes(spoiled)
-        with pytest.raises(ValueError, match=r"the reused mesh .*palace\.meshgz"):
+        with pytest.raises(
+            ValueError, match=r"palace\.meshgz.* not the one that was copied"
+        ):
             sim.write_config()
 
 
 @posix
+@pytest.mark.parametrize(
+    "source",
+    [("Eigenmode", True), ("Electrostatic", False)],
+    ids=["cut at every conductor", "nonconforming refinement"],
+)
 def test_the_grounds_are_judged_in_the_mesh_that_was_copied(
-    sheets, monkeypatch, tmp_path
+    sheets, monkeypatch, tmp_path, source
 ):
-    """The mesh of an Eigenmode run is cut at the pad and would pass; the one of the record is not."""
+    """The mesh of another run would pass, for Palace cuts it nowhere again; the one of the record would not."""
     sim = child_with_grounds(monkeypatch, tmp_path / "child", "pad")
     mesh = sim.reuse_mesh(sheets["Electrostatic", True].result, pass_number=2)
     other = child_with_grounds(monkeypatch, tmp_path / "other", "pad")
-    cut = other.reuse_mesh(sheets["Eigenmode", True].result, pass_number=2)
+    another = other.reuse_mesh(sheets[source].result, pass_number=2)
+    assert another.name == mesh.name
     other.write_config()
-    mesh.write_bytes(cut.read_bytes())
+    mesh.write_bytes(another.read_bytes())
     with pytest.raises(ValueError, match="is not the one that was copied") as found:
         sim.write_config()
     assert "reuse the mesh again in a new one" in str(found.value)

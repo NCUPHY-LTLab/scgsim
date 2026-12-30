@@ -12,9 +12,7 @@ the mesh, which shows it as open.
 
 from __future__ import annotations
 
-import gzip
 import hashlib
-import zlib
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -30,38 +28,37 @@ _WHERE_NEW_GROUND = (
     "terminal; or run the source with set_numerical(amr_nonconformal=True) and reuse that mesh; or mesh() the new plan"
 )
 _WHERE_MESH = "the file reuse_mesh() copied into the run folder: reuse the mesh again in a new one"
-_NONCONFORMING = b"MFEM NC mesh"
-"""The start of a mesh Palace saved after nonconforming refinement."""
-_NOT_COMPRESSED = (EOFError, gzip.BadGzipFile, zlib.error)
-"""What ``gzip`` raises for a file that ends too early or is not compressed."""
 
 
 def require_grounds_cut_in_file(
     config: Mapping[str, Any], mesh: Path, groups: Groups, *, recorded_sha256: str
 ) -> None:
-    """``require_grounds_cut`` for the mesh file ``mesh``, when it is one of conforming refinement.
+    """``require_grounds_cut`` for the mesh file ``mesh`` that Palace refined; ``palace.msh`` is not read.
 
-    Only such a file is read whole here, and must be the one with ``recorded_sha256``, which ``reuse_mesh()`` copied.  That any other is whole and the right one is checked by the handoff, which
-    compares its SHA-256 with the record, and by the check of an input package, which reads it whole.
+    The file must be the one with ``recorded_sha256``, which ``reuse_mesh()`` copied.  It is read once, for its hash
+    and for what it holds, and to its end, so another file is refused as that also when it is no mesh.
 
     Raises:
-        ValueError: a ground is not open in the mesh, or a mesh of conforming refinement is not whole or not the one
-            that was copied.
+        ValueError: the file is not the one that was copied or not a whole mesh, or a ground is not open in it.
     """
-    digest = hashlib.sha256()
-    try:
-        if not _refined_conformingly(mesh):
-            return
-        with mesh.open("rb") as file:
-            contents = mesh_contents(mesh.name, _hashed_blocks(file, digest))
-        if (found := digest.hexdigest()) != recorded_sha256:
-            raise ValueError(
-                f"is not the one that was copied: {found_text(found, recorded_sha256)}"
-            )
-    except (ValueError, *_NOT_COMPRESSED) as error:
+    if mesh.name == MESH:
+        return
+    digest, contents, reason = hashlib.sha256(), None, ""
+    with mesh.open("rb") as file:
+        blocks = _hashed_blocks(file, digest)
+        try:
+            contents = mesh_contents(mesh.name, blocks)
+        except ValueError as error:
+            reason = str(error)
+        for _ in blocks:  # what is left after such an error, for the hash
+            pass
+    if (found := digest.hexdigest()) != recorded_sha256:
+        contents = None
+        reason = f"is not the one that was copied: {found_text(found, recorded_sha256)}"
+    if contents is None:
         raise ValueError(
-            Declared(f"the reused mesh {mesh}", _WHERE_MESH).refusal(str(error))
-        ) from error
+            Declared(f"the reused mesh {mesh}", _WHERE_MESH).refusal(reason)
+        )
     require_grounds_cut(config, contents, groups)
 
 
@@ -70,15 +67,6 @@ def _hashed_blocks(file: BinaryIO, digest: hashlib._Hash) -> Iterator[bytes]:
     while block := file.read(1 << 20):
         digest.update(block)
         yield block
-
-
-def _refined_conformingly(mesh: Path) -> bool:
-    """Whether the file ``mesh`` is one Palace saved after conforming refinement, as its first line says."""
-    if mesh.name == MESH:
-        return False
-    opened = gzip.open if mesh.suffix == ".meshgz" else open
-    with opened(mesh, "rb") as file:
-        return file.read(len(_NONCONFORMING)) != _NONCONFORMING
 
 
 def require_grounds_cut(
