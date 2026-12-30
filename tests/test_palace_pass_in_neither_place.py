@@ -36,7 +36,7 @@ def test_a_pass_is_left_out_only_while_a_table_is_in_neither_place(
 ):
     """The receipt is of the moment between moving a table and leaving its link, which Palace can do after the receipt.
     While the link is not there, no folder has all of pass 3.  Its own already has the tables that the criteria read, and
-    they hold there for enough passes for the first time.  Palace 0.18.1 had copied the number of the pass there too.
+    they hold there for enough passes for the first time.
     """
     run = run_that_converges_at_pass_3(
         tmp_path, declare=declare, numbers_first=numbers_first
@@ -62,7 +62,7 @@ def test_a_pass_is_left_out_only_while_a_table_is_in_neither_place(
     # A pass that is not given does not decide the convergence, for the summary as for the report.
     assert summary["convergence"]["verdict"] == report.convergence.verdict.state
     assert summary["convergence"]["converged_at_pass"] == (3 if linked else None)
-    assert len(summary["convergence"]["passes"]) == (3 if numbers_first else last)
+    assert len(summary["convergence"]["passes"]) == 3
 
 
 def test_a_run_without_a_whole_pass_did_not_converge(tmp_path):

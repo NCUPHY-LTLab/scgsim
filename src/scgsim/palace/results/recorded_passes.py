@@ -194,6 +194,7 @@ def _leave_out_a_cut_off_solve(copy: Path, progress: PalaceProgress) -> None:
         return
     if _put_back_a_pass_being_moved(copy):
         return
+    _number_a_pass_being_moved(copy / OUTPUT_DIR)
     written = progress.written_pass
     if written is not None and _is_written_and_not_moved(copy, written):
         _make_a_pass_of_its_own(copy / OUTPUT_DIR, written)
@@ -203,12 +204,38 @@ def _leave_out_a_cut_off_solve(copy: Path, progress: PalaceProgress) -> None:
             path.unlink()
 
 
+def _number_a_pass_being_moved(results: Path) -> None:
+    """Give the last ``iteration<k>/`` of the temporary copy its number k, when it still has that of the pass before.
+
+    Palace makes that folder only for a pass that it has written, so all in it is of pass k.  Whether every table is
+    there is checked where the pass is read, as for a folder that has its number.
+    """
+    folders = {
+        number: folder
+        for folder in results.glob(f"{ITERATION_PREFIX}*")
+        if (number := iteration_number(folder.name)) is not None
+    }
+    if not folders:
+        return
+    last = max(folders)
+    try:
+        if _recorded_number(folders[last] / NATIVE_METADATA_NAME) != last - 1:
+            return
+    except (FileNotFoundError, KeyError, TypeError, ValueError):
+        return
+    _write_number(folders[last], last)
+
+
 def _make_a_pass_of_its_own(results: Path, number: int) -> None:
     """Let the top level ``results`` of the temporary copy be pass ``number``: its files, no links, and its number."""
     for name, content in _contents(results).items():
         (results / name).unlink()
         (results / name).write_bytes(content)
-    metadata = results / NATIVE_METADATA_NAME
+    _write_number(results, number)
+
+
+def _write_number(folder: Path, number: int) -> None:
+    metadata = folder / NATIVE_METADATA_NAME
     record = read_json(metadata)
     record["Problem"]["Iteration"] = number
     metadata.write_text(json.dumps(record), encoding="utf-8")
@@ -249,7 +276,7 @@ def _put_back_a_pass_being_moved(copy: Path) -> bool:
     Palace moves its files one by one, leaves a link to each, and writes to the top level again only after the last.  So
     while the folder has a part of what is at the top level, and nothing else, the top level still has the whole pass.
     A run that ended after a table was moved and before its link was there has the pass in no folder whole: it is left
-    out, for a pass is read from one folder.
+    out, for a pass is read from one folder, unless that table was the last one.
     Returns whether there was such a folder.
     """
     results = copy / OUTPUT_DIR
