@@ -56,7 +56,7 @@ aliases:
 
 ## 每個回合的成本 {#pass-cost}
 
-Electrostatic 或 Eigenmode 計算的 `show_simulation_benchmark()` 每個回合顯示一列：自由度、網格元素數、這個回合的耗時，以及到目前為止單一節點的峰值記憶體。它的 `data["pass_cost_records"]` 以程式可讀的形式保存同樣的回合，每筆紀錄的 `phases` 說明這個回合的時間與記憶體花在哪裡。以兩條金屬條、細化五次的 Electrostatic 計算的最後一個回合為例：
+Electrostatic 或 Eigenmode 計算的 `show_simulation_benchmark()` 每個回合顯示一列：自由度、網格元素數、這個回合的耗時，以及到目前為止單一節點的峰值記憶體。它的 `data["pass_cost_records"]` 以程式可讀的形式保存同樣的回合，每筆紀錄的 `phases` 說明這個回合的時間與記憶體花在哪裡。以兩條金屬條、細化五次、以 Palace 0.18.1 求解的 Electrostatic 計算的最後一個回合為例：
 
 ```python
 records = result.show_simulation_benchmark().data["pass_cost_records"]

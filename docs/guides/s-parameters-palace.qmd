@@ -35,7 +35,7 @@ writes all 81 frequencies to the Touchstone file `launchers.s2p`, which
 circuit simulators read.
 
 You need the installation of First simulation: SCGSim with its `palace`
-extra, the OrcaPen SC PDK, Palace 0.18.1, and `SCGSIM_PALACE_EXECUTABLE` set
+extra, the OrcaPen SC PDK, Palace 0.20.0 or later, and `SCGSIM_PALACE_EXECUTABLE` set
 to the `palace` command ([First simulation](../start/first-simulation.qmd#palace-executable)).
 
 ## The layout {#the-layout}
@@ -276,7 +276,8 @@ uv run launcher_s_parameters.py
 ```
 
 With 8 MPI processes it took about six minutes on a workstation, and Palace
-used up to 14 GB of memory.
+used up to 14 GB of memory. The numbers on this page are from runs with
+Palace 0.18.1. Those of a newer Palace differ a little.
 
 ## Read the result {#read-the-result}
 

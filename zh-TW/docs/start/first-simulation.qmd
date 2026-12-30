@@ -14,7 +14,7 @@ Capacitance matrix (fF): pad
      pad     112.54
 ```
 
-開始前，你需要一個研究專案，裝好 SCGSim `{{< var version >}}`（含 `palace` extra）以及負責畫出版圖的元件庫 OrcaPen SC PDK，做法見[安裝 SCGSim](install.qmd)；同一台電腦上也要裝好 Palace 0.18.1，見 [Palace 安裝說明](https://awslabs.github.io/palace/stable/install/)。整個過程不需要 AEDT 授權。
+開始前，你需要一個研究專案，裝好 SCGSim `{{< var version >}}`（含 `palace` extra）以及負責畫出版圖的元件庫 OrcaPen SC PDK，做法見[安裝 SCGSim](install.qmd)；同一台電腦上也要裝好 Palace 0.20.0 或更新的版本，見 [Palace 安裝說明](https://awslabs.github.io/palace/stable/install/)。整個過程不需要 AEDT 授權。
 
 ## 版圖 {#the-layout}
 
@@ -116,7 +116,7 @@ for row in names:
 uv run first_simulation.py
 ```
 
-模型很小，在工作站上幾秒鐘就能跑完。腳本會先印出檢查報告，接著是 Palace 執行的記錄（同時存在執行資料夾的 `logs/` 中），最後才是結果。略去那段記錄後，輸出如下：
+模型很小，在工作站上幾秒鐘就能跑完。腳本會先印出檢查報告，接著是 Palace 執行的記錄（同時存在執行資料夾的 `logs/` 中），最後才是結果。略去那段記錄後，輸出如下（本頁的數字來自 Palace 0.18.1，較新的 Palace 可能略有不同）：
 
 ```text
 geometry stage: passed

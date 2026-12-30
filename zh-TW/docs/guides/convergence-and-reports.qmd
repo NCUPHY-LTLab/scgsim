@@ -94,13 +94,13 @@ for row in names:
 - `Capacitance.diagonal().within(percent=0.5)` 在某一回合成立的條件是：電容矩陣的每個對角元素（這裡是 `C[pad][pad]`）與上一回合相比，變化不超過 0.5 %。變化需要有上一回合才算得出來，所以最早在第 2 回合才可能成立。
 - `minimum_converged_passes=2` 表示：每個條件都連續兩個回合成立的第一個回合，就是收斂的那一回合。
 
-這些門檻只是範例。合適的門檻取決於你要拿這個數值做什麼：給電路模型用的電容，可能需要比粗估更嚴格的變化量。條件也可以指定矩陣中的單一元素（`Capacitance.element("pad", "pad")`）、模態頻率、Surface EPR，或 Palace 的誤差估計（`ErrorIndicator().below(...)`）；全部列在[收斂宣告](../reference/specs/palace-electrostatic-sgb.qmd#convergence-declaration)。若宣告指定了模擬沒有的端子，或回合數上限不夠達成要求的連續回合數，`write_config()` 會拒絕。
+這些門檻只是範例。合適的門檻取決於你要拿這個數值做什麼：給電路模型用的電容，可能需要比粗估更嚴格的變化量。條件也可以指定矩陣中的單一元素（`Capacitance.element("pad", "pad")`）、模態頻率、Surface EPR，或 Palace 的誤差估計（`ErrorIndicator().below(...)`）；全部列在[收斂宣告](../reference/specs/palace-electrostatic-sgb.qmd#convergence-declaration)。Palace 的誤差估計從 0.20.0 起比較小，在我們比較過的網格上小 11 到 45 %；以 0.18.1 選定的誤差估計門檻或 `amr_tolerance`，要重新選。若宣告指定了模擬沒有的端子，或回合數上限不夠達成要求的連續回合數，`write_config()` 會拒絕。
 
 Palace 會在收斂的那一回合之後被停下，所以之後成本最高的幾個回合都不會求解（[停止方式](../reference/specs/palace-electrostatic-sgb.qmd#convergence-stop)）。
 
 ## 執行 {#run-it}
 
-像[第一個模擬](../start/first-simulation.qmd#palace-executable)一樣，在設好 `SCGSIM_PALACE_EXECUTABLE` 的 shell 中執行這支腳本。在一台工作站上以 16 個 MPI 行程執行，花了 99 秒，最後印出：
+像[第一個模擬](../start/first-simulation.qmd#palace-executable)一樣，在設好 `SCGSIM_PALACE_EXECUTABLE` 的 shell 中執行這支腳本。本頁的數字來自 Palace 0.18.1 的計算；較新的 Palace 算出的數字會略有不同。在一台工作站上以 16 個 MPI 行程執行，花了 99 秒，最後印出：
 
 ```text
 Status: completed
@@ -202,10 +202,10 @@ Eigenmode 與 Driven，以及使用其他求解器或[矩陣排序](../reference
 
 在[結果摘要](../reference/specs/result-summary.qmd#stop-reasons)中，如果還有回合沒算，`stop_reason` 是 `ended_before_pass_limit`；如果超過上限的回合剛好也是 `amr_max_passes` 允許的最後一個回合，則是 `pass_limit_reached`。Palace 自己的誤差容許值（`amr_tolerance`）也可能讓計算在回合數上限之前結束。請比較最後一個回合的 DOFs 與你的上限：如果超過，那麼不論誤差多大，Palace 都不會再細化。
 
-[]{#large-matrix}**非常大的計算。** 即使記憶體足夠，計算也可能失敗。Palace 求解 Eigenmode 與 Driven 時通常使用直接求解器 SuperLU，它要計算矩陣元素的個數，能數到多少由建置 Palace 的人決定：Palace 預設的建置使用 32 位元整數，建置時設 `PALACE_WITH_64BIT_INT=ON` 才會改用 64 位元。使用 32 位元整數、SuperLU 自己的排序與二階元素時，[估計](https://github.com/NCUPHY-LTLab/scgsim/issues/390)大約到 1.44 億個 DOFs 就會到頂。遇到這類計算時，請在原本的 `set_numerical` 呼叫中加上其中一項；另外再呼叫一次，會讓部分設定回到預設值：
+[]{#large-matrix}**非常大的計算。** 即使記憶體足夠，計算也可能失敗。Palace 建置時不包含 STRUMPACK 時，求解 Eigenmode 與 Driven 用的是直接求解器 SuperLU（[用的是哪一個](../start/install.qmd#direct-solver)）。它要計算矩陣元素的個數，能數到多少由建置 Palace 的人決定：Palace 預設的建置使用 32 位元整數，建置時設 `PALACE_WITH_64BIT_INT=ON` 才會改用 64 位元。使用 32 位元整數、SuperLU 自己的排序與二階元素時，[估計](https://github.com/NCUPHY-LTLab/scgsim/issues/390)大約到 1.44 億個 DOFs 就會到頂。遇到這類計算時，請選擇其中一項：
 
-1. **`solver_type="STRUMPACK"`：你的 Palace 建置時包含 STRUMPACK**（另一個直接求解器）時使用。在一份[公開的比較](https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/releases/tag/data-2026.12.24-r2)中，兩個量子位元版圖分別有 3,900 萬與 6,300 萬個 DOFs，它的結果與 SuperLU 相同，記憶體少 60 到 71 %，而且沒有比較慢。那次比較每個設定只跑一次，用的是比 0.18.1 新的 Palace。Palace 預設的建置不包含 STRUMPACK；兩者都有時，Palace 0.18.1 會選 SuperLU，所以要指定求解器。
-2. **`column_ordering="ParMETIS"`：只有 SuperLU 時使用。** SuperLU 會改用另一種方式排序矩陣（[矩陣排序](../reference/specs/palace-eigenmode.qmd#column-ordering)）。這種排序也有自己的極限，而且與行程數有關。
+1. **使用建置時包含 STRUMPACK 的 Palace。** STRUMPACK 是另一個直接求解器，Palace 會自動使用它。在一份[公開的比較](https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/releases/tag/data-2026.12.24-r2)中，兩個量子位元版圖分別有 3,900 萬與 6,300 萬個 DOFs，它的結果與 SuperLU 相同，記憶體少 60 到 71 %，而且沒有比較慢。那次比較每個設定只跑一次，用的是開發中的 Palace。Palace 預設的建置不包含 STRUMPACK。如果你寧可讓計算失敗，也不要它改用別的求解器，請指定 `solver_type="STRUMPACK"`。
+2. **`column_ordering="ParMETIS"`：只有 SuperLU、且包含 ParMETIS 時使用。** SuperLU 會改用另一種方式排序矩陣（[矩陣排序](../reference/specs/palace-eigenmode.qmd#column-ordering)）。請加在原本的 `set_numerical` 呼叫中；另外再呼叫一次，會讓部分設定回到預設值。這種排序也有自己的極限，而且與行程數有關。
 
 不論用哪一種，都要設上限。
 

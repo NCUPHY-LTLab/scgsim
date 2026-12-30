@@ -18,7 +18,7 @@ Capacitance matrix (fF): pad
 
 You need SCGSim `{{< var version >}}` with its `palace` extra and the OrcaPen SC PDK, the
 component library that draws the layout, in a study project
-([Install SCGSim](install.qmd)), and Palace 0.18.1 installed on
+([Install SCGSim](install.qmd)), and Palace 0.20.0 or later installed on
 the same computer ([Palace installation](https://awslabs.github.io/palace/stable/install/)).
 No AEDT licence is needed.
 
@@ -160,7 +160,8 @@ uv run first_simulation.py
 
 The model is small, so the script finishes in seconds on a workstation. It
 prints the check report first, then the log of the Palace run (also saved in
-the run folder's `logs/`), then the result. Without that log, the output is:
+the run folder's `logs/`), then the result. Without that log, the output is (the
+numbers on this page are from Palace 0.18.1; those of a newer one can differ a little):
 
 ```text
 geometry stage: passed

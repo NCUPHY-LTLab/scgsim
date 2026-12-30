@@ -126,7 +126,7 @@ row per pass: its degrees of freedom, its mesh elements, the time of that pass
 and the peak memory of a node so far. Its `data["pass_cost_records"]` holds
 the same passes for a program, and each record's `phases` says where the time
 and memory of its pass went. For the last pass of a two-strip Electrostatic
-run refined five times:
+run refined five times, solved with Palace 0.18.1:
 
 ```python
 records = result.show_simulation_benchmark().data["pass_cost_records"]

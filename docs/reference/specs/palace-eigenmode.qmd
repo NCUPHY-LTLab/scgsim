@@ -58,7 +58,7 @@ Nothing is built or meshed: the output folder gets the returned run's
 `geometry/` and `mesh/` records, its mesh manifest and route provenance, and the
 mesh of the pass. Pass 1 is the returned run's own mesh input, `palace.msh`; a
 later pass is the refined mesh Palace saved before solving it, `palace.meshgz`
-(`palace.mesh` from a Palace built without zlib). Checked with Palace 0.18.1.
+(`palace.mesh` from a Palace built without zlib).
 
 `metadata/reused_mesh.json` records where the mesh comes from: the returned
 run's handoff id, the pass, the mesh's path and SHA-256, the cells it has, the
@@ -140,8 +140,11 @@ without saying so, or cannot use it as Palace is normally built (`"Scotch"`,
 name a direct solver as well, such as `solver_type="SuperLU"`; without one,
 `write_config()` refuses the ordering.
 
-Palace 0.18.1 always has ParMETIS. Later releases can be built without it and would
-then use METIS in place of `"ParMETIS"`. That does not change the result, but a very
+With `"Default"`, Palace takes the first of STRUMPACK, SuperLU and MUMPS that it was
+built with ([Which direct solver](../../start/install.qmd#direct-solver)).
+
+Palace has ParMETIS only when it was built with it, and would otherwise use METIS in
+place of `"ParMETIS"`. That does not change the result, but a very
 large run may then fail. So the run script asks Palace before the solve, and with such
 a Palace it stops there and says so. On the Slurm profiles this
 [dry run](execution-profiles.qmd#dry-run) goes through the launcher, so it asks the
@@ -235,7 +238,7 @@ nearest *gap edge*: an edge of a conductor that faces exposed substrate.
 Distance is measured only from gap edges, in the plane of the surface; an edge
 on the model boundary, an edge where two conductors touch and an edge with
 only vacuum beside it do not count. SGB cuts each margin into the model as a
-band boundary, so a stock Palace 0.18.1 integrates the rows; no special Palace
+band boundary, so a stock Palace integrates the rows; no special Palace
 build is needed. [Surface EPR](../../concepts/surface-epr.qmd) explains why the
 part near the gap edges is set apart.
 
@@ -335,7 +338,10 @@ shows both.
 A result holds exactly the `num_modes` modes you asked for. Palace may report
 more converged modes; SCGSim keeps modes 1 to `num_modes` in Palace's order. A
 table with fewer rows, or whose modes are not numbered 1, 2, … in order, is
-refused.
+refused. Fewer modes than you asked for means that the others did not converge.
+Palace 0.20.0 then fails; a later one ends normally and SCGSim refuses the result. Ask
+for fewer modes, or raise `max_iterations` when the log says that a linear solve did
+not converge.
 
 Each row of `result.epr_result().rows` is one mode:
 
@@ -353,7 +359,10 @@ inductance and a resistance is in `junction` and in `external`; a run without
 a resistive port has an empty `external`. The `inverse_q` of `external` is
 positive whichever way the port's sheet is drawn, and the losses add: the two
 50 Ω feedline ports of a hanger resonator with `inverse_q` 4.43 × 10⁻⁵ and
-4.45 × 10⁻⁵ give it a coupling Q of 1 / (8.88 × 10⁻⁵) = 1.13 × 10⁴.
+4.45 × 10⁻⁵ give it a coupling Q of 1 / (8.88 × 10⁻⁵) = 1.13 × 10⁴ (numbers of
+Palace 0.18.1). From 0.20.0 on, Palace integrates the power lost in a resistance over
+its sheet. Up to 0.18.1 it took it from the port's current, and 1/Q_ext could be far
+off, so do not compare the two, and solve again a run whose 1/Q_ext you rely on.
 
 **Mode fields.** A run prepared with `set_eigenmode(target=..., save=N)` saves
 the electric field of its first N modes. `result.eigenmode_fields()` reads them,

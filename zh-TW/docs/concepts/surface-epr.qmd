@@ -14,7 +14,7 @@ resources:
 
 能量參與率（EPR）告訴你：一個共振模態的電能，有多少比例落在每種材料、表面與接面。把某個比例乘上那裡的損耗正切，就得到這個通道對模態損耗 $1/Q$ 的貢獻。
 
-舉例來說，[第一個模擬](../start/first-simulation.qmd)的焊墊加上 10 nH 接面，有一次 Palace 執行紀錄（[執行紀錄](https://github.com/NCUPHY-LTLab/scgsim/issues/84#issuecomment-6789403273)；Route B，最多兩次細化，不是收斂結果）。200 µm 焊墊下方的金屬－基板介面，占了 5.135702 GHz 模態 1 能量的 $p = 7.741675\times10^{-5}$。用 PDK 為這種介面提供的文獻中位損耗正切 $\tan\delta = 4.698936\times10^{-4}$，得到 $1/Q = 3.637764\times10^{-8}$：光是這一面，就把 $Q$ 限制在約 $2.749\times10^{7}$。本頁逐一說明這句話的每個部分。
+舉例來說，[第一個模擬](../start/first-simulation.qmd)的焊墊加上 10 nH 接面，有一次 Palace 執行紀錄（[執行紀錄](https://github.com/NCUPHY-LTLab/scgsim/issues/84#issuecomment-6789403273)；Palace 0.18.1，Route B，最多兩次細化，不是收斂結果）。200 µm 焊墊下方的金屬－基板介面，占了 5.135702 GHz 模態 1 能量的 $p = 7.741675\times10^{-5}$。用 PDK 為這種介面提供的文獻中位損耗正切 $\tan\delta = 4.698936\times10^{-4}$，得到 $1/Q = 3.637764\times10^{-8}$：光是這一面，就把 $Q$ 限制在約 $2.749\times10^{7}$。本頁逐一說明這句話的每個部分。
 
 [Minev 等人的能量參與方法](https://arxiv.org/abs/2010.00620)以線性化 Josephson 電路的模態作為量子化的輸入。SCGSim 計算電磁參與率與損耗貢獻；它不計算非線性 Hamiltonian、Kerr 係數或量子位元壽命。
 

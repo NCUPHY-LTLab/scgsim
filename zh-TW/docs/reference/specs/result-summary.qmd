@@ -159,7 +159,7 @@ result.write_summary("launchers-small.json", max_bytes=5_000_000)
 
 | 欄位 | 意義 |
 |---|---|
-| `version` | Palace 印出的版本：版本號或 commit，例如 `0.18.1`。自行編譯的 Palace 印出其他文字時是 `null`，因為那可能含有路徑或名稱。 |
+| `version` | Palace 印出的版本：版本號或 commit，例如 `0.20.0`。自行編譯的 Palace 印出其他文字時是 `null`，因為那可能含有路徑或名稱。 |
 | `upstream_release` | 這個版本對應的 Palace 發行版；SCGSim 不支援的版本是 `null` |
 | `executable_sha256` | 腳本啟動的程式的 SHA-256：Palace 的啟動腳本，或 Palace 程式本身 |
 | `binary_sha256` | 實際求解的 Palace 程式的 SHA-256；啟動腳本沒有指出可以讀取的程式時是 `null` |

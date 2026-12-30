@@ -85,8 +85,10 @@ uv add 'scgsim[palace,aedt] @ git+https://github.com/NCUPHY-LTLab/scgsim.git@v{{
 
 ## 4. Install Palace {#palace}
 
-SCGSim prepares runs for stock [Palace 0.18.1](https://awslabs.github.io/palace/stable/install/);
-install it on the computer that runs them. SCGSim does not search for Palace:
+SCGSim prepares runs for stock [Palace](https://awslabs.github.io/palace/stable/install/)
+0.20.0 or later; install it on the computer that runs them. An older Palace is no
+longer supported. [Which direct solver](#direct-solver) says what to choose when you
+build it. SCGSim does not search for Palace:
 your script passes the Palace command to `prepare_handoff(executable=...)`,
 which writes it into the run script `run_palace.sh`. The guides read that
 command from the environment variable `SCGSIM_PALACE_EXECUTABLE`, which you set
@@ -96,6 +98,14 @@ does:
 ```bash
 export SCGSIM_PALACE_EXECUTABLE="$(command -v palace)"
 ```
+
+[]{#direct-solver}**Which direct solver.** Eigenmode and Driven solve their matrix with
+a direct solver, and Palace takes the first that it was built with: STRUMPACK, then
+SuperLU, then MUMPS. You need not name one in your script. A build without STRUMPACK
+uses SuperLU, whose limit [very large runs](../guides/convergence-and-reports.qmd#large-matrix)
+can reach. Electrostatic uses BoomerAMG in every build. ParMETIS, another way to
+[order the matrix](../reference/specs/palace-eigenmode.qmd#column-ordering), is there
+only when Palace was built with it.
 
 [Run a prepared model](../guides/run-elsewhere.qmd) covers MPI, schedulers and
 running on another computer.

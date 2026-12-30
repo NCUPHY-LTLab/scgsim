@@ -15,7 +15,8 @@ per port. An **adaptive sweep**, `adaptive_tolerance=` in `set_driven`, makes
 a few full solves per port, builds a small model from them and evaluates the
 model at every frequency you list
 ([S-parameters with Palace](s-parameters-palace.qmd#the-script)). The
-numbers below are from a hanger resonator at 7.36 GHz beside a feedline,
+numbers below are from Palace 0.18.1 (those of a newer Palace differ a little) and
+a hanger resonator at 7.36 GHz beside a feedline,
 whose resonance shows as a narrow notch in |S21|
 ([the worked example](#the-hanger-resonator)): $f_0$ is its resonance
 frequency, Q its quality factor and $f_0/Q$ its linewidth.

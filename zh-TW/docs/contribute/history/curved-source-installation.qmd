@@ -9,7 +9,7 @@ aliases:
 ---
 
 ::: {.callout-important title="此設定已不再適用"}
-本頁描述的是已移除的設定：SCGSim `1.1.0rc1` 加上一個 Palace 分支。現在的 SCGSim 3 使用原版 Palace 0.18.1，不需要任何分支；要用它計算模態，請先依[安裝 SCGSim](../../start/install.qmd)，再照 [Palace 模態](../../guides/modes-palace.qmd)操作。本頁只說明較早的結果是如何產生的。
+本頁描述的是已移除的設定：SCGSim `1.1.0rc1` 加上一個 Palace 分支。現在的 SCGSim 使用原版 Palace，不需要任何分支；要用它計算模態，請先依[安裝 SCGSim](../../start/install.qmd)，再照 [Palace 模態](../../guides/modes-palace.qmd)操作。本頁只說明較早的結果是如何產生的。
 :::
 
 Circular Pad Uniform-port 研究，是對一個以曲線定義邊界的圓形 pad 做 Palace Eigenmode 計算。它使用 SCGSim `1.1.0rc1`、作為模型產生器的某個 OrcaPen SC PDK 版本，以及一個 Palace 分支。只能在它自己的專案中重現。

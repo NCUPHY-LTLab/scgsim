@@ -34,7 +34,7 @@ the chip's surfaces, which Palace's Q does not include.
 [Read the result](#read-the-result) takes the numbers apart.
 
 You need the installation of First simulation: SCGSim with its `palace`
-extra, the OrcaPen SC PDK, Palace 0.18.1, and `SCGSIM_PALACE_EXECUTABLE` set
+extra, the OrcaPen SC PDK, Palace 0.20.0 or later, and `SCGSIM_PALACE_EXECUTABLE` set
 to the `palace` command ([First simulation](../start/first-simulation.qmd#palace-executable)).
 
 ## The script {#the-script}
@@ -159,6 +159,7 @@ uv run pad_modes.py
 ```
 
 With 4 MPI processes it took a little over two minutes on a workstation.
+The numbers on this page are from runs with Palace 0.18.1. Those of a newer Palace differ a little.
 
 ## Read the result {#read-the-result}
 
@@ -253,7 +254,7 @@ one, and its loss tangent is 3.6 times higher.
   such as `LumpedElement(sheet, resistance_ohm=50.0)`, or a `LumpedPort` is a
   load: the mode loses energy through it, so Palace's Q is the loaded Q. The
   result's `external` group gives each such port's share of that loss, its
-  coupling 1/Q:
+  coupling 1/Q. One computed with Palace 0.18.1 [can be wrong](../reference/specs/palace-eigenmode.qmd#results-and-offline-analysis):
 
   ```python
   for port in epr["external"]:

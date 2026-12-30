@@ -79,7 +79,7 @@ handoff = sim.prepare_handoff(
     profile="slurm-single-node",
     executable="palace-x86_64.bin",
     resources={"nodes": 1, "ntasks": 16, "cpus_per_task": 1, "time": "01:00:00"},
-    setup_commands=("module load palace/0.18.1",),
+    setup_commands=("module load palace/0.20.0",),
 )
 ```
 
@@ -91,7 +91,7 @@ handoff = sim.prepare_handoff(
 #SBATCH --output=logs/palace-%j.log
 #SBATCH --error=logs/palace-%j.log
 #SBATCH --open-mode=append
-{ module load palace/0.18.1; } || { echo 'setup command failed' >&2; exit 2; }
+{ module load palace/0.20.0; } || { echo 'setup command failed' >&2; exit 2; }
 PALACE_EXECUTABLE=palace-x86_64.bin
 PALACE_PROCESSES=16
 PALACE_THREADS=1
@@ -183,7 +183,7 @@ lists everything the check records.
 
 ## What the solver computer needs {#prepare-the-solver-host}
 
-- **Palace:** Palace 0.18.1, the MPI or Slurm installation your profile uses,
+- **Palace:** Palace 0.20.0 or later, the MPI or Slurm installation your profile uses,
   and `python3` (Python 3.10 or later): the script checks and records the run
   with a small script of its own, which needs only Python's standard library.
   Before anything else it compares its files with `sha256sum` or `shasum`; Linux
@@ -397,7 +397,7 @@ handoff = package.prepare_handoff(
     profile="slurm-single-node",
     executable="palace-x86_64.bin",
     resources={"nodes": 1, "ntasks": 16, "cpus_per_task": 1, "time": "01:00:00"},
-    setup_commands=("module load palace/0.18.1",),
+    setup_commands=("module load palace/0.20.0",),
 )
 ```
 

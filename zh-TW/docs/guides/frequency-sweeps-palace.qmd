@@ -9,7 +9,7 @@ scgsim-id: "docs/course/palace-driven-sweeps"
 
 本頁告訴你：依你要算的東西，Palace 的 S 參數計算該給哪一種頻率掃描，以及每一種做法在同一個共振器上花了多少、得到什麼。
 
-有兩個詞會反覆出現。**完整求解**是在一個頻率上求解電場，每個埠各一次。**自適應掃頻**（`set_driven` 的 `adaptive_tolerance=`）會對每個埠做少數幾次完整求解，由這些解建立一個小模型，再在你列出的每個頻率上計算這個模型（[以 Palace 計算 S 參數](s-parameters-palace.qmd#the-script)）。下面的數字來自一個位在饋線旁、約 7.36 GHz 的 hanger 型共振器，它的共振在 |S21| 上顯現為一個窄的凹口（[完整範例](#the-hanger-resonator)）：$f_0$ 是共振頻率，Q 是品質因子，$f_0/Q$ 是線寬。
+有兩個詞會反覆出現。**完整求解**是在一個頻率上求解電場，每個埠各一次。**自適應掃頻**（`set_driven` 的 `adaptive_tolerance=`）會對每個埠做少數幾次完整求解，由這些解建立一個小模型，再在你列出的每個頻率上計算這個模型（[以 Palace 計算 S 參數](s-parameters-palace.qmd#the-script)）。下面的數字由 Palace 0.18.1 算出（較新的 Palace 會略有不同），來自一個位在饋線旁、約 7.36 GHz 的 hanger 型共振器，它的共振在 |S21| 上顯現為一個窄的凹口（[完整範例](#the-hanger-resonator)）：$f_0$ 是共振頻率，Q 是品質因子，$f_0/Q$ 是線寬。
 
 每一列給的是 `set_driven` 的清單；除了最後一列，其餘都另外設定 `adaptive_tolerance=1e-3`。
 

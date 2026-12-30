@@ -20,7 +20,7 @@ Capacitance matrix (fF): pad
 
 95.43 fF 是焊墊與周圍接地金屬之間的電容。第一個模擬的 112.54 fF 是同一個模型只在第一個網格上、以一階元素求解一次的結果；[讀懂結果](#read-the-result)說明這個數字如何隨網格細化而變。
 
-你需要和第一個模擬相同的安裝：含 `palace` extra 的 SCGSim、OrcaPen SC PDK、Palace 0.18.1，並把 `SCGSIM_PALACE_EXECUTABLE` 設為 `palace` 命令（[第一個模擬](../start/first-simulation.qmd#palace-executable)）。
+你需要和第一個模擬相同的安裝：含 `palace` extra 的 SCGSim、OrcaPen SC PDK、Palace 0.20.0 或更新的版本，並把 `SCGSIM_PALACE_EXECUTABLE` 設為 `palace` 命令（[第一個模擬](../start/first-simulation.qmd#palace-executable)）。
 
 ## 腳本 {#the-script}
 
@@ -99,7 +99,7 @@ for row in names:
 uv run pad_capacitance.py
 ```
 
-在一台工作站上以 4 個 MPI 行程執行，大約花了一分半鐘。腳本會先印出 Palace 的紀錄，再印出本頁開頭的那幾行。
+在一台工作站上以 4 個 MPI 行程執行，大約花了一分半鐘。腳本會先印出 Palace 的紀錄，再印出本頁開頭的那幾行。本頁的數字來自 Palace 0.18.1 的計算；較新的 Palace 算出的數字會略有不同。
 
 ## 讀懂結果 {#read-the-result}
 

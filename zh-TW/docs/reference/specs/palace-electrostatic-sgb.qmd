@@ -13,7 +13,7 @@ aliases:
 
 ## 依序的呼叫 {#electrostatic-calls}
 
-[]{#candidate-surface}以下是[第一次模擬](../../start/first-simulation.qmd)的模擬呼叫，它以原版 Palace 0.18.1 實際執行過：
+[]{#candidate-surface}以下是[第一次模擬](../../start/first-simulation.qmd)的模擬呼叫，它以原版 Palace 執行：
 
 ```python
 sim = ElectrostaticSim()
@@ -174,7 +174,7 @@ sim.set_convergence(
 | `Capacitance.element(a, b)`、`.diagonal()`、`.sub_diagonal(offset=1)`、`.off_diagonal()`、`.matrix()`、`.elements([(a, b), ...])` | `ElectrostaticSim` | `terminal-C.csv` 中 Maxwell 矩陣的元素 `C[a][b]`，以端子命名。`sub_diagonal` 依加入順序配對相隔 `offset` 的端子；`off_diagonal` 與 `matrix` 對每一對不同端子各取一次。端子名稱含有方括號、逗號、冒號或引號時，報告會為它加上引號：`C["pad, left"][ground]`。 |
 | `ModeFrequency(modes=None)` | `EigenmodeSim` | `eig.csv` 中每個選定模態的 `Re{f}`，單位 GHz；`None` 選取所有計算出的模態。 |
 | `SurfaceEpr(interface_kind, margin_um=None, modes=None, terminals=None)` | 兩者 | 一種介面類型的參與比：其整個表面各列的總和，或其在 `margin_um` 的邊距列總和。每個模態（`modes=`，Eigenmode）或每個激發（`terminals=`，Electrostatic）一個數；`None` 選取全部。`SurfaceEpr.each("MA", "MS", "SA")` 以同一門檻為每種類型宣告一個條件。 |
-| `ErrorIndicator()` | 兩者 | Palace 寫入 `error-indicators.csv` 的 `Norm`。 |
+| `ErrorIndicator()` | 兩者 | Palace 寫入 `error-indicators.csv` 的 `Norm`。同一個網格上，Palace 0.20.0 起的值比較小（我們比較過的網格上小 11 到 45 %）；以 0.18.1 選定的門檻要重新選。 |
 
 `within(percent=p)` 限制與前一個回合相比的變化，以該值的百分比表示，$100\,|q_k - q_{k-1}| / |q_k|$：這就是 AEDT 對 Q3D 矩陣回報的 `Delta %` 與 HFSS Eigenmode 的 `Max Delta Freq. %`。$q_k$ 為零時，若 $q_{k-1}$ 也是零，變化為零，否則沒有定義，條件不成立。絕對形式以該物理量的儲存單位命名：電容用 `absolute_f` （法拉），頻率用 `absolute_ghz`，參與比沒有單位，用 `absolute`。請恰好給一個。`ErrorIndicator().below(value)` 限制的是值本身。
 
@@ -297,7 +297,7 @@ ev.participation[top]                 # vᵀ Cp v ÷ vᵀ C v
 | `region_capacitance(region)` | `regions` 中一個區域的 `RegionCapacitance`：以法拉為單位、在 `terminals` 上的 Cp，和 `capacitance` 一樣依名稱讀取。 |
 | `energies(voltages)` | 一組端子電壓的 `TerminalEnergies`：`total_energy_j`，以及每個區域的 `region_energy_j` 與 `participation`。 |
 
-**哪個 Palace 寫出 Cp。** Palace 0.18.1 不寫，它的結果讀起來是 `"absent: Palace <它的版本標記> wrote no domain-Cp.csv or surface-Cp.csv in results/palace"`。以上游 pull request 1123 建置的 Palace，會用同一份設定寫出 `domain-Cp.csv` 與 `surface-Cp.csv`，不需要任何設定來開啟。這樣的 Palace 也走同一個入口：以它呼叫 `prepare_handoff(executable=...)`，執行腳本，再 `resolve_palace_result(...)` 與 `electrostatic_result()`。Cp 只從那次計算讀取，連同它的索引對照表與收據；在別處寫出的 Cp 檔案一律不讀。以加入 Cp 之前的 SCGSim 準備的計算，讀起來是「沒有」：它的收據不記錄這些檔案。
+**哪個 Palace 寫出 Cp。** Palace 0.20.0 不寫，它的結果讀起來是 `"absent: Palace <它的版本標記> wrote no domain-Cp.csv or surface-Cp.csv in results/palace"`。以上游 pull request 1123 建置的 Palace，會用同一份設定寫出 `domain-Cp.csv` 與 `surface-Cp.csv`，不需要任何設定來開啟。這樣的 Palace 也走同一個入口：以它呼叫 `prepare_handoff(executable=...)`，執行腳本，再 `resolve_palace_result(...)` 與 `electrostatic_result()`。Cp 只從那次計算讀取，連同它的索引對照表與收據；在別處寫出的 Cp 檔案一律不讀。以加入 Cp 之前的 SCGSim 準備的計算，讀起來是「沒有」：它的收據不記錄這些檔案。
 
 **怎麼讀 Cp。** 對角元素除以 Maxwell 的 C[i][i]，就是只有端子 i 為 1 V 時這個區域的參與率，也就是 Palace 對那個端子寫出的 `p_elec`（domain）或 `p_surf`（surface）。元素有正負號。非對角元素是兩個端子的場在該區域裡的交叉項，可正可負，不是兩者之間的電容，所以 Cp 從不由它的對角項推估。單位是 Palace 寫出的法拉；SCGSim 不再除以任何數。
 
@@ -521,7 +521,7 @@ basis.gram_f()                        # ∫ ε Eᵢ · Eⱼ dV per volt, in fara
 | `FieldMap.energy_j()` | 整個模型上的 ½ ∫ ε E · Ē dV，單位焦耳。 |
 | `FieldMap.write(path)` | 給 ParaView 的 `.vtu` 檔：格點、cell 陣列 `attribute`，以及點陣列 `E` 與 `V`；複數電壓時則是 `E_real`、`E_imag`、`V_real` 與 `V_imag`。需要 `scgsim[visualization]`。 |
 
-**每伏特。** Palace 激發端子時用的不是 1 V，而是它自己的電壓單位，在 Palace 0.18.1 約為 19.41 V，並把這個電壓寫進 `terminal-V.csv`。它存下的是這個電壓下的場。基底把每個端子的場除以它自己的 `excitation_v`，所以 `field({"pad": 1.0, ...})` 就是焊墊為 1 V 時的場。[電壓規則](#electrostatic-regions)與 `energies()` 相同：每個端子依名稱給電壓，不會把任何端子當成 0 V，數值必須有限，複數是峰值相量，給出複數的場。
+**每伏特。** Palace 激發端子時用的不是 1 V，而是它自己的電壓單位，約為 19.41 V，並把這個電壓寫進 `terminal-V.csv`。它存下的是這個電壓下的場。基底把每個端子的場除以它自己的 `excitation_v`，所以 `field({"pad": 1.0, ...})` 就是焊墊為 1 V 時的場。[電壓規則](#electrostatic-regions)與 `energies()` 相同：每個端子依名稱給電壓，不會把任何端子當成 0 V，數值必須有限，複數是峰值相量，給出複數的場。
 
 **讀哪些數值。** 場從讀取電容矩陣的同一個資料夾讀出：這次計算的結果，或以 `electrostatic_field_basis(palace_iteration=N)` 讀第 N 個回合。因此場與它的矩陣一定屬於同一次求解、同一個網格。只有計算保留每個回合時（`save_adapt_iterations=True`，收斂宣告會這樣設定），回合才保有自己的場。
 
@@ -543,7 +543,7 @@ from scgsim.palace import FieldSampling, compare_fields
 modes = eig_result.eigenmode_fields()
 modes.modes                           # (1, 2): the saved modes, numbered m as in eig.csv
 mode = modes.field(1)                 # a FieldMap: mode 1's complex E on the Eigenmode run's grid
-mode.energy_j(), modes.palace_electric_energy_j[1]   # one energy, integrated by SCGSim and by Palace
+mode.energy_j(), modes.palace_electric_energy_j[1]   # Palace's is half: the time average
 
 es_field = basis.field({"pad": 1.0})  # the Electrostatic field of the mode's terminal voltages
 line = FieldSampling.line((-250, 0, 2), (250, 0, 2), count=501)   # micrometres, in the model's frame
@@ -559,12 +559,12 @@ comparison.manifest                           # JSON: both runs, the sampling, t
 | 部分 | 內容 |
 |---|---|
 | `modes` | 存下的模態編號 m，與 `eig.csv` 的編號相同；沒有場時為空。 |
-| `palace_electric_energy_j` | 每個模態在 `domain-E.csv` 中的 `E_elec`，單位焦耳。 |
+| `palace_electric_energy_j` | 每個模態在 `domain-E.csv` 中的 `E_elec`，單位焦耳；Palace 0.20.0 起是時間平均。 |
 | `field_status` | `"available"`，或 `"absent: "` 加上原因，與基底相同。 |
 | `provenance` | 與基底的相同，記錄的是 `eig.csv` 與 `domain-E.csv`，另含 `field_manifest_sha256` 與 `field_files`。 |
 | `field(m)` | 一個 `mode` 為 m、沒有電位的 `FieldMap`：Palace 節點上的 E_real + i E_imag，振幅與相位是 Palace 正規化模態時給的。`write()` 寫出 `E_real` 與 `E_imag`。 |
 
-`field(m).energy_j()` 與 Palace 回報的該模態 `E_elec` 是同一個積分，所以兩者只差在場檔中單精度數值的捨入；SCGSim 不為這個檢查設定容差。振幅是 Palace 自己的正規化，而 Palace 給模態的相位取決於網格，沒有物理意義；比較時兩者都依自己的規則重新設定。模態的場檔比端子的大，因為 Palace 在 E 旁邊還寫了磁場與能量密度：在 3 × 10⁴ 個 cell、2 階的網格上，每個模態約 28 MB，每個端子約 13 MB。
+`field(m).energy_j()` 是場在峰值時的 ½ ∫ ε |E|² dV。Palace 回報的 `E_elec` 是一個週期的平均，也就是它的一半，所以 `energy_j()` 是 `palace_electric_energy_j[m]` 的兩倍。到 0.18.1 為止，Palace 回報的是峰值，兩者相等。除此之外，兩者只差在場檔中單精度數值的捨入；SCGSim 不為這個檢查設定容差。參與率與 Q 是比值，不受影響。振幅是 Palace 自己的正規化，而 Palace 給模態的相位取決於網格，沒有物理意義；比較時兩者都依自己的規則重新設定。模態的場檔比端子的大，因為 Palace 在 E 旁邊還寫了磁場與能量密度：在 3 × 10⁴ 個 cell、2 階的網格上，每個模態約 28 MB，每個端子約 13 MB。
 
 **在哪裡取樣。** `FieldSampling` 是一組固定的點，單位微米，位在模型的座標系中：x、y 是版圖的座標，z 是疊層的高度。
 

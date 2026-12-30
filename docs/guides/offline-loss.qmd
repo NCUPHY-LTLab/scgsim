@@ -13,7 +13,8 @@ imply also depends on the films you assumed. `reanalyze_epr` applies new film
 assumptions to the participations an earlier run recorded and recomputes the
 loss, in seconds, without solving again. For the pad resonator of
 [Resonant modes with Palace](modes-palace.qmd), lowering the loss tangent of
-the metal–air film from 3.3 × 10⁻³ to 2.0 × 10⁻⁴ gives, per kind of surface:
+the metal–air film from 3.3 × 10⁻³ to 2.0 × 10⁻⁴ gives, per kind of surface (numbers
+of a run with Palace 0.18.1):
 
 | Surface | 1/Q recorded | 1/Q with the new MA loss tangent |
 |---|---:|---:|

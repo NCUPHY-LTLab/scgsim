@@ -72,11 +72,13 @@ uv add 'scgsim[palace,aedt] @ git+https://github.com/NCUPHY-LTLab/scgsim.git@v{{
 
 ## 4. 安裝 Palace {#palace}
 
-SCGSim 為原版 [Palace 0.18.1](https://awslabs.github.io/palace/stable/install/) 準備執行；請把它安裝在要執行的電腦上。SCGSim 不會自己尋找 Palace：你的腳本把 Palace 指令交給 `prepare_handoff(executable=...)`，由它寫進執行腳本 `run_palace.sh`。各指南從環境變數 `SCGSIM_PALACE_EXECUTABLE` 讀取這個指令；請像[第一個模擬](first-simulation.qmd#palace-executable)一樣，在要執行腳本的 shell 中設定它：
+SCGSim 為原版 [Palace](https://awslabs.github.io/palace/stable/install/) 0.20.0 或更新的版本準備執行；請把它安裝在要執行的電腦上。更舊的 Palace 已不再支援。自行建置時該怎麼選，見[使用哪個直接求解器](#direct-solver)。SCGSim 不會自己尋找 Palace：你的腳本把 Palace 指令交給 `prepare_handoff(executable=...)`，由它寫進執行腳本 `run_palace.sh`。各指南從環境變數 `SCGSIM_PALACE_EXECUTABLE` 讀取這個指令；請像[第一個模擬](first-simulation.qmd#palace-executable)一樣，在要執行腳本的 shell 中設定它：
 
 ```bash
 export SCGSIM_PALACE_EXECUTABLE="$(command -v palace)"
 ```
+
+[]{#direct-solver}**使用哪個直接求解器。** Eigenmode 與 Driven 用直接求解器解矩陣，Palace 依序採用建置時包含的第一個：STRUMPACK、SuperLU、MUMPS。腳本裡不必指定。建置時不包含 STRUMPACK 的 Palace 會用 SuperLU，[非常大的計算](../guides/convergence-and-reports.qmd#large-matrix)可能碰到它的極限。不論怎麼建置，Electrostatic 都用 BoomerAMG。ParMETIS 是另一種[矩陣排序](../reference/specs/palace-eigenmode.qmd#column-ordering)的方法，建置時加入了才有。
 
 MPI、排程器與在其他電腦上執行，請見[執行已準備的模型](../guides/run-elsewhere.qmd)。
 

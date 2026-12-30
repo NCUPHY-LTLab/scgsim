@@ -15,7 +15,7 @@ scgsim-id: "docs/concepts/model-and-numerics"
 
 ## 細化做什麼 {#refinement}
 
-使用自適應細化時，Palace 先求解，估計誤差最大的地方，在那裡細化網格，再求解一次。每次求解稱為一個**回合**（pass）。[第一個模擬](../start/first-simulation.qmd)的焊墊加上 10 nH 接面，有一次細化研究紀錄（[執行紀錄](https://github.com/NCUPHY-LTLab/scgsim/issues/248#issuecomment-6873586635)；Palace 本徵模態，FEM 階數 2，Surface EPR 邊距 0.5 與 1 µm），四個回合的結果如下：
+使用自適應細化時，Palace 先求解，估計誤差最大的地方，在那裡細化網格，再求解一次。每次求解稱為一個**回合**（pass）。[第一個模擬](../start/first-simulation.qmd)的焊墊加上 10 nH 接面，有一次細化研究紀錄（[執行紀錄](https://github.com/NCUPHY-LTLab/scgsim/issues/248#issuecomment-6873586635)；Palace 0.18.1 本徵模態，FEM 階數 2，Surface EPR 邊距 0.5 與 1 µm），四個回合的結果如下：
 
 | 回合 | 四面體數 | 模態 1 頻率 | 變化 | MS 參與率，整面 | 變化 | MS 參與率，1 µm 以外 | 變化 |
 |---|---:|---:|---:|---:|---:|---:|---:|

@@ -33,8 +33,8 @@ keeps its own boundaries, units and conductor, port or mode order.
 
 ## Requirements {#requirements}
 
-- []{#palace-executable-capabilities}**Palace:** stock Palace 0.18.1 is enough, Surface EPR included. Palace
-  takes [Route A or Route B](../concepts/routes.qmd) (`set_route`).
+- []{#palace-executable-capabilities}**Palace:** stock Palace 0.20.0 or later is enough, Surface EPR included.
+  Results of runs made with Palace 0.18.1 can still be read. Palace takes [Route A or Route B](../concepts/routes.qmd) (`set_route`).
 - []{#one-writer}**Palace run folder:** one program at a time writes into it.
   While `mesh()`, `reuse_mesh()`, `write_config()`, `prepare_handoff()` or
   `write_input_package()` works on the folder, nothing else may write there:

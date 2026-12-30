@@ -33,7 +33,7 @@ With adaptive refinement, Palace solves, estimates where its error is largest,
 refines the mesh there and solves again. Each solve is one **pass**. In a
 recorded study of the [First simulation](../start/first-simulation.qmd) pad
 with a 10 nH junction ([run record](https://github.com/NCUPHY-LTLab/scgsim/issues/248#issuecomment-6873586635);
-Palace Eigenmode, FEM order 2, Surface-EPR margins of 0.5 and 1 µm), four
+Palace 0.18.1 Eigenmode, FEM order 2, Surface-EPR margins of 0.5 and 1 µm), four
 passes gave:
 
 | Pass | Tetrahedra | Mode 1 frequency | Change | MS participation, whole surface | Change | MS participation beyond 1 µm | Change |

@@ -80,4 +80,4 @@ HFSS 與 Q3D 匯入的，是 Palace 產生網格的同一個 SGB 模型，格式
 - **比較 Palace 與 HFSS 或 Q3D 時，route 要成對：** Palace Route B 對 `modeling="solid"`，Palace `set_route("A")` 對 `modeling="thin_film"`。每一對都從計畫建出相同的面與條帶。
 - **Route 是模型的一部分，不是網格設定。** 換 route 修不好建不出來的網格；兩種 route 的結果是兩個模型，不是同一個模型的細化。請用你要執行的 route 檢查版圖：`simulation_drc` 接受和 `set_route` 相同的 `route` 與 `approximation_profile`（[檢查版圖](../guides/check-a-layout.qmd)）。
 
-有一個版圖比較過兩種 route：在 SimplePad 加上 10 nH 接面的一次 Palace 執行紀錄中（[執行紀錄](https://github.com/NCUPHY-LTLab/scgsim/issues/84#issuecomment-6789403273)；最多兩次細化，不是收斂結果），模態 1 在 Route B 是 5.135702 GHz，在 Route A（`thin_film`）是 5.135740 GHz；焊墊下方的金屬－基板參與率分別是 7.741675 × 10⁻⁵ 與 7.883729 × 10⁻⁵。這只是一塊焊墊在粗網格上的結果，不是適用於其他版圖的規則。
+有一個版圖比較過兩種 route：在 SimplePad 加上 10 nH 接面的一次 Palace 執行紀錄中（[執行紀錄](https://github.com/NCUPHY-LTLab/scgsim/issues/84#issuecomment-6789403273)；Palace 0.18.1，最多兩次細化，不是收斂結果），模態 1 在 Route B 是 5.135702 GHz，在 Route A（`thin_film`）是 5.135740 GHz；焊墊下方的金屬－基板參與率分別是 7.741675 × 10⁻⁵ 與 7.883729 × 10⁻⁵。這只是一塊焊墊在粗網格上的結果，不是適用於其他版圖的規則。

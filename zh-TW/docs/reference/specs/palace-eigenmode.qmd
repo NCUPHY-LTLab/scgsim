@@ -93,7 +93,9 @@ config_path = sim.write_config()
 
 `set_numerical` 會拒絕其他名稱：Palace 會不加說明地改用別的排序，或是一般建置的 Palace 無法使用它（`"Scotch"`、`"PTScotch"`）。與 `preconditioner="AMS"` 或 `"BoomerAMG"` 一起給也會被拒絕，因為它們沒有排序。Electrostatic 的預設求解器是 BoomerAMG，所以要同時指定直接求解器，例如 `solver_type="SuperLU"`；沒有指定時，`write_config()` 會拒絕這個排序。
 
-Palace 0.18.1 一定包含 ParMETIS。之後的版本可以在建置時不包含它，這時選 `"ParMETIS"`，Palace 會改用 METIS。結果不會因此改變，但非常大的計算可能因此失敗。所以執行腳本會在求解之前先問 Palace；遇到這樣的 Palace，就停在那裡，並說明原因。在 Slurm 設定檔上，這次 [dry run](execution-profiles.qmd#dry-run) 透過啟動器執行，所以問的是啟動器為求解所啟動的那份 Palace。
+使用 `"Default"` 時，Palace 依序採用建置時包含的第一個：STRUMPACK、SuperLU、MUMPS（[使用哪個直接求解器](../../start/install.qmd#direct-solver)）。
+
+Palace 只有在建置時加入 ParMETIS 才有它；沒有時選 `"ParMETIS"`，Palace 會改用 METIS。結果不會因此改變，但非常大的計算可能因此失敗。所以執行腳本會在求解之前先問 Palace；遇到這樣的 Palace，就停在那裡，並說明原因。在 Slurm 設定檔上，這次 [dry run](execution-profiles.qmd#dry-run) 透過啟動器執行，所以問的是啟動器為求解所啟動的那份 Palace。
 
 ## Eigenmode 的收斂 {#eigenmode-convergence}
 
@@ -142,7 +144,7 @@ sim.set_convergence(
 
 ## Surface-EPR 邊距 {#surface-epr-margins}
 
-邊距 $m$ 選取表面上距最近*間隙邊*至少 $m$ µm 的部分；間隙邊是導體面向裸露基板的邊。距離只從間隙邊量起，並在表面所在的平面內量測；模型邊界上的邊、兩個導體相接的邊，以及旁邊只有真空的邊都不算。SGB 把每個邊距切進模型成為條帶邊界，所以原版 Palace 0.18.1 就能積分這些列，不需要特殊的 Palace 版本。為什麼要把間隙邊附近的部分分開，見 [Surface EPR](../../concepts/surface-epr.qmd)。
+邊距 $m$ 選取表面上距最近*間隙邊*至少 $m$ µm 的部分；間隙邊是導體面向裸露基板的邊。距離只從間隙邊量起，並在表面所在的平面內量測；模型邊界上的邊、兩個導體相接的邊，以及旁邊只有真空的邊都不算。SGB 把每個邊距切進模型成為條帶邊界，所以原版 Palace 就能積分這些列，不需要特殊的 Palace 版本。為什麼要把間隙邊附近的部分分開，見 [Surface EPR](../../concepts/surface-epr.qmd)。
 
 唯一的例外是規劃上每個集總元件的 sheet，不論元件是 `LumpedPort`、帶任何 R、L、C 的 `LumpedElement`，還是開路的元件。在基板－空氣（`SA`）表面上，距離也從 sheet 的兩條長邊量起，所以它們旁邊的那一條屬於條帶 0。sheet 是 port 被切成的那個矩形，本身不屬於任何條帶，`MA` 與 `MS` 的條帶也不變。
 
@@ -178,7 +180,7 @@ sim.set_convergence(
 
 `resolve_palace_result(run_dir, expected_handoff_id=...)` 讀取完成的計算；`result.epr_result()` 以 `PalaceEprResult` 依模態給出它的數值：每個模態的頻率與 Q，以及能量參與比。腳本就用它讀取 Eigenmode 計算的數值；HTML 檢視顯示的也是同一組數字。它讀取計算停下的那一輪；`result.epr_result(palace_iteration=N)` 讀取自適應第 N 輪。可用 `to_payload()` 儲存，再以 `resolve_epr_result(path)` 讀回。`reanalyze_epr(result, surface_defaults=..., group_overrides=...)` 不重新求解就改變損耗假設，`show_epr(result, mode=...)` 把它畫出來；兩者都不啟動 Palace。兩者的用法見[不重新求解，改變損耗假設](../../guides/offline-loss.qmd)。
 
-結果恰好包含你要求的 `num_modes` 個模態。Palace 可能回報更多已收斂的模態；SCGSim 依 Palace 的順序保留模態 1 至 `num_modes`。列數較少、或模態編號不是依序 1、2、… 的表格會被拒絕。
+結果恰好包含你要求的 `num_modes` 個模態。Palace 可能回報更多已收斂的模態；SCGSim 依 Palace 的順序保留模態 1 至 `num_modes`。列數較少、或模態編號不是依序 1、2、… 的表格會被拒絕。模態比要求的少，表示其餘的沒有收斂：這時 Palace 0.20.0 會失敗，更新的版本則正常結束，由 SCGSim 拒絕結果。請減少要求的模態數；如果記錄檔說某次線性求解沒有收斂，請提高 `max_iterations`。
 
 `result.epr_result().rows` 的每一列是一個模態：
 
@@ -191,7 +193,7 @@ sim.set_convergence(
 | `junction` | 每個帶電感的埠一項：帶正負號的 `participation` |
 | `external` | 每個帶電阻的埠一項（`LumpedPort`，或帶 `resistance_ohm` 的 `LumpedElement`）：`port_name` 與它的耦合損耗 `inverse_q`，即 1/Q_ext |
 
-每個群組列出 `set_epr_request` 選取的項目。同時帶電感與電阻的埠會同時出現在 `junction` 與 `external`；沒有電阻埠的計算，`external` 是空的。`external` 的 `inverse_q` 不論埠的薄片朝哪個方向畫都是正值，而且各項損耗可以相加：hanger 共振器兩個 50 Ω 饋線埠的 `inverse_q` 為 4.43 × 10⁻⁵ 與 4.45 × 10⁻⁵，合起來的耦合 Q 是 1 / (8.88 × 10⁻⁵) = 1.13 × 10⁴。
+每個群組列出 `set_epr_request` 選取的項目。同時帶電感與電阻的埠會同時出現在 `junction` 與 `external`；沒有電阻埠的計算，`external` 是空的。`external` 的 `inverse_q` 不論埠的薄片朝哪個方向畫都是正值，而且各項損耗可以相加：hanger 共振器兩個 50 Ω 饋線埠的 `inverse_q` 為 4.43 × 10⁻⁵ 與 4.45 × 10⁻⁵，合起來的耦合 Q 是 1 / (8.88 × 10⁻⁵) = 1.13 × 10⁴（Palace 0.18.1 的數字）。Palace 從 0.20.0 起，在電阻的薄片上積分它損耗的功率；到 0.18.1 為止則由埠的電流算出，1/Q_ext 可能差很多。所以兩者不要互相比較；如果你要依據某次計算的 1/Q_ext，請重新求解。
 
 **模態的場。** 以 `set_eigenmode(target=..., save=N)` 準備的計算，會存下前 N 個模態的電場。`result.eigenmode_fields()` 讀取它們，`compare_fields` 則把一個模態的場和它的端子電壓所對應的 Electrostatic 場並排比較：見[與 Eigenmode 場比較](palace-electrostatic-sgb.qmd#field-comparison)。
 

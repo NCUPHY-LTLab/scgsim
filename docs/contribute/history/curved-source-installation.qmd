@@ -10,7 +10,7 @@ aliases:
 
 ::: {.callout-important title="This setup no longer applies"}
 This page describes a removed setup: SCGSim `1.1.0rc1` with a fork of Palace.
-Today SCGSim 3 runs stock Palace 0.18.1 and needs no fork; to compute modes
+Today SCGSim runs stock Palace and needs no fork; to compute modes
 with it, follow [Modes with Palace](../../guides/modes-palace.qmd) after
 [Install SCGSim](../../start/install.qmd). This page only explains how an
 older result was made.

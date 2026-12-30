@@ -114,7 +114,9 @@ first estimate does. A criterion can also name one matrix entry
 (`Capacitance.element("pad", "pad")`), a mode frequency, Surface EPR or
 Palace's error estimate (`ErrorIndicator().below(...)`); the
 [convergence declaration](../reference/specs/palace-electrostatic-sgb.qmd#convergence-declaration)
-lists them all. `write_config()` refuses a declaration that names a terminal
+lists them all. Palace's error estimate is smaller from 0.20.0 on, 11 to 45 % on the
+meshes we compared, so choose again a threshold for it, or an `amr_tolerance`, that you
+chose with 0.18.1. `write_config()` refuses a declaration that names a terminal
 the simulation does not have, or a pass limit too small for the passes in a
 row it asks for.
 
@@ -126,7 +128,9 @@ after it, the most expensive ones, are never solved
 
 In the shell where `SCGSIM_PALACE_EXECUTABLE` is set, as in
 [First simulation](../start/first-simulation.qmd#palace-executable), run the
-script. On a workstation with 16 MPI processes it took 99 s, and it ends with:
+script. The numbers on this page are from runs with Palace 0.18.1.
+Those of a newer Palace differ a little.
+On a workstation with 16 MPI processes it took 99 s, and it ends with:
 
 ```text
 Status: completed
@@ -287,24 +291,24 @@ before the pass limit too. Compare the DOFs of the last pass with your maximum: 
 there are more, Palace would not have refined further whatever the error was.
 
 []{#large-matrix}**Very large runs.** A run can fail even when there is memory left.
-SuperLU, the direct solver that Palace normally uses for Eigenmode and Driven, counts
-the entries of its matrix, and whoever builds Palace decides how far it can count. As
+SuperLU, the direct solver of Eigenmode and Driven when Palace was built without
+STRUMPACK ([which one](../start/install.qmd#direct-solver)), counts the entries of its matrix, and whoever builds Palace decides how far it can count. As
 Palace is built by default, it uses 32-bit numbers; `PALACE_WITH_64BIT_INT=ON` gives it
 64-bit ones. With 32-bit numbers, SuperLU's own ordering and second-order elements, a
 run is [estimated](https://github.com/NCUPHY-LTLab/scgsim/issues/390) to reach the end
-at about 144 million DOFs. For such a run, add one of these to the `set_numerical`
-call that you already have, since a second call returns some settings to their defaults:
+at about 144 million DOFs. For such a run, choose one of these:
 
-1. **`solver_type="STRUMPACK"`, if your Palace was built with STRUMPACK**, another
-   direct solver. In a [public comparison](https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/releases/tag/data-2026.12.24-r2)
+1. **A Palace built with STRUMPACK**, another direct solver. Palace then uses it without
+   being told. In a [public comparison](https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/releases/tag/data-2026.12.24-r2)
    of two qubit layouts, at 39 and 63 million DOFs, it gave the same results as SuperLU
    with 60 to 71 % less memory, and was not slower. That was one run per setting, with
-   a Palace newer than 0.18.1. Palace's default build has no STRUMPACK, and Palace
-   0.18.1 takes SuperLU when it has both, so name the solver.
-2. **`column_ordering="ParMETIS"`, if it has only SuperLU.** SuperLU then orders the
-   matrix in another way
-   ([Column ordering](../reference/specs/palace-eigenmode.qmd#column-ordering)).
-   That has a limit of its own, which depends on the number of processes.
+   a development version of Palace. Palace's default build has no STRUMPACK. To have
+   the run fail rather than use another solver, name it: `solver_type="STRUMPACK"`.
+2. **`column_ordering="ParMETIS"`, if it has only SuperLU, and ParMETIS.** SuperLU then
+   orders the matrix in another way
+   ([Column ordering](../reference/specs/palace-eigenmode.qmd#column-ordering)). Add it
+   to the `set_numerical` call that you already have, since a second call returns some
+   settings to their defaults. That has a limit of its own, which depends on the number of processes.
 
 Keep a maximum with either one.
 

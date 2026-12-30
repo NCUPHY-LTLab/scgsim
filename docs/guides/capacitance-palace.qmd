@@ -27,7 +27,7 @@ and with first-order elements; [Read the result](#read-the-result) shows how
 the number moves as the mesh is refined.
 
 You need the installation of First simulation: SCGSim with its `palace`
-extra, the OrcaPen SC PDK, Palace 0.18.1, and `SCGSIM_PALACE_EXECUTABLE` set
+extra, the OrcaPen SC PDK, Palace 0.20.0 or later, and `SCGSIM_PALACE_EXECUTABLE` set
 to the `palace` command ([First simulation](../start/first-simulation.qmd#palace-executable)).
 
 ## The script {#the-script}
@@ -124,6 +124,7 @@ uv run pad_capacitance.py
 
 With 4 MPI processes it took about a minute and a half on a workstation. The
 script prints the Palace log, then the lines at the top of this page.
+The numbers on this page are from runs with Palace 0.18.1. Those of a newer Palace differ a little.
 
 ## Read the result {#read-the-result}
 

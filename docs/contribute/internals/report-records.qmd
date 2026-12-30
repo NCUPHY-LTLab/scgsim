@@ -500,7 +500,10 @@ other, since Palace writes to the top level again only after the last has moved.
 the copy that the readers make of the recorded files, such a pass stays at the top
 level, which has all of it through the links (`_put_back_a_pass_being_moved`). Between
 moving a table and leaving its link, two calls some ten microseconds apart, no folder
-has the whole pass. While the link is not there, the run gives the passes before it.
+has the whole pass, except after the last table. While the link is not there, the run
+gives the passes before it. A folder that Palace had begun to fill gets its number in
+the copy (`_number_a_pass_being_moved`), whichever Palace wrote it, and the check of
+its tables then says whether the pass is whole.
 
 The trust report finds the passes of a run with a receipt in a copy of what the
 receipt records (`folder_of_the_passes`), not in the folder, as the other readers
@@ -732,13 +735,13 @@ surface and physical-attribute identities rather than dropping or deduplicating
 them. Film thickness sets the surface model, and
 [inset margins](../../reference/specs/palace-eigenmode.qmd#surface-epr-margins) set any requested exclusion near the gaps.
 
-Palace 0.18.1 forms native surface integrands from the configured type and the
+Palace 0.20.0 forms native surface integrands from the configured type and the
 neighboring solution elements: `MA` and `SA` use the vacuum-side trace, while
 `MS` uses the substrate-side trace. `MA` uses normal electric field, `MS` uses
 the substrate-permittivity-weighted normal field, and `SA` combines tangential
-and normal terms with the film permittivity. See Palace 0.18.1's
-[configuration](https://github.com/awslabs/palace/blob/0dc74cdf8c36c58b69b21c4a06e816048ec0b83f/palace/utils/configfile.cpp#L624)
-and [neighbor-material rules](https://github.com/awslabs/palace/blob/0dc74cdf8c36c58b69b21c4a06e816048ec0b83f/palace/fem/coefficient.hpp#L331)
+and normal terms with the film permittivity. See Palace 0.20.0's
+[types](https://github.com/awslabs/palace/blob/517fb78665f824d9603a1efd0a5f2f494685f924/palace/models/surfacepostoperator.cpp#L170)
+and [neighbor-material rules](https://github.com/awslabs/palace/blob/517fb78665f824d9603a1efd0a5f2f494685f924/palace/fem/coefficient.hpp#L513)
 for the native mapping. Choose `MA`, `MS`, or `SA` to match the
 intended native interface model.
 
@@ -853,7 +856,7 @@ can keep another run of the folder out, but only when all of this holds:
 - the system has `/proc`, and the guard can see the processes left in the
   solver's session there.
 
-Palace 0.18.1 completes pass $k$ in `iteration<k>/` before it refines the mesh
+Palace completes pass $k$ in `iteration<k>/` before it refines the mesh
 for pass $k+1$, so the stop comes during that refinement or at the start of the
 next solve; no file of a completed pass changes. The stop is requested one to
 two seconds after the folder appears (the runner looks every second and counts a
