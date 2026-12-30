@@ -243,7 +243,7 @@ refines and solves again, however large the next pass turns out. So do not give 
 largest size you can solve. Divide that size by how much a pass grows:
 
 $$
-\text{amr\_max\_unknowns} = \frac{\text{largest size you can solve}}{\text{growth from one pass to the next}}.
+\text{maximum to give} = \frac{\text{largest size you can solve}}{\text{growth from one pass to the next}}.
 $$
 
 **An example.** Say that this computer can solve 5 million unknowns. In
