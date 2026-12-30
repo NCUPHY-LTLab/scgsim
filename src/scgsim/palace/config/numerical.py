@@ -56,7 +56,7 @@ _KEPT_WHEN_OMITTED = (
     "amr_max_passes",
     "amr_nonconformal",
     "amr_nc_levels",
-    "amr_max_unknowns",
+    "amr_max_dofs",
     "amr_tolerance",
     "amr_update_fraction",
 )
@@ -120,10 +120,10 @@ class NumericalControls:
     ``amr_max_passes`` is Palace ``Model.Refinement.MaxIts`` (0 disables AMR; None: not chosen yet, which
     ``write_config()`` refuses).  ``amr_nonconformal`` is ``Model.Refinement.Nonconformal``, always written so
     a config does not inherit Palace's ``true`` default.  ``amr_nc_levels`` sets ``MaxNCLevels``; 0 means no
-    limit.  ``amr_max_unknowns`` is ``Model.Refinement.MaxSize``: Palace refines no further once a pass it solved
-    had more unknowns; 0 means no limit.  ``column_ordering`` is ``Solver.Linear.ColumnOrdering``, how the direct
-    solver orders the matrix; None leaves it to the solver.  ``ksp_type`` None keeps SCGSim's problem-specific
-    Krylov default; ``"Default"`` selects Palace's.
+    limit.  ``amr_max_dofs`` is ``Model.Refinement.MaxSize``: Palace refines no further once a pass it solved
+    had more degrees of freedom (DOFs); 0 means no limit.  ``column_ordering`` is
+    ``Solver.Linear.ColumnOrdering``, how the direct solver orders the matrix; None leaves it to the solver.
+    ``ksp_type`` None keeps SCGSim's problem-specific Krylov default; ``"Default"`` selects Palace's.
     Every other None leaves its Palace key out.  With the MUMPS direct solver ``max_iterations`` is held as 1.
     ``order``, ``amr_max_passes``, ``amr_nonconformal`` and ``amr_tolerance`` default to ``PROBLEM_DEFAULT``:
     the simulation fills them with its ``ProblemDefaults``.
@@ -140,7 +140,7 @@ class NumericalControls:
     amr_max_passes: int | None | ProblemDefault = PROBLEM_DEFAULT
     amr_nonconformal: bool | ProblemDefault = PROBLEM_DEFAULT
     amr_nc_levels: int | None = None
-    amr_max_unknowns: int | None = None
+    amr_max_dofs: int | None = None
     amr_tolerance: float | None | ProblemDefault = PROBLEM_DEFAULT
     amr_update_fraction: float | None = None
     save_adapt_iterations: bool | None = None
@@ -200,7 +200,7 @@ class NumericalControls:
         *,
         convergence_declared: bool = False,
     ) -> None:
-        """Refuse controls ``problem``'s config cannot be written from: AMR settings left open, an ordering without a use.
+        """Refuse controls ``problem``'s config cannot be written from: AMR left open, or an ordering of no use.
 
         With ``convergence_declared`` the declared criteria, not ``amr_tolerance``, end the run, so Eigenmode
         AMR then needs only its update fraction.
@@ -284,8 +284,8 @@ class NumericalControls:
             payload["ksp_type"] = self.ksp_type
         if self.amr_nc_levels is not None:
             payload["amr_nc_levels"] = self.amr_nc_levels
-        if self.amr_max_unknowns is not None:
-            payload["amr_max_unknowns"] = self.amr_max_unknowns
+        if self.amr_max_dofs is not None:
+            payload["amr_max_dofs"] = self.amr_max_dofs
         if self.column_ordering is not None:
             payload["column_ordering"] = self.column_ordering
         if self.save_adapt_mesh is not None:
@@ -443,14 +443,14 @@ def _check_amr_controls(controls: NumericalControls) -> None:
             ).refusal(found_text(controls.amr_tolerance))
         )
     _check_amr_limit("amr_nc_levels", controls.amr_nc_levels)
-    _check_amr_limit("amr_max_unknowns", controls.amr_max_unknowns)
-    if (controls.amr_max_unknowns or 0) > _LARGEST_MAX_SIZE:
+    _check_amr_limit("amr_max_dofs", controls.amr_max_dofs)
+    if (controls.amr_max_dofs or 0) > _LARGEST_MAX_SIZE:
         raise ValueError(
             Declared(
-                f"amr_max_unknowns must be at most {_LARGEST_MAX_SIZE}, the largest number Palace reads: call "
-                "set_numerical(amr_max_unknowns=...)",
+                f"amr_max_dofs must be at most {_LARGEST_MAX_SIZE}, the largest number Palace reads: call "
+                "set_numerical(amr_max_dofs=...)",
                 _WHERE_NUMERICAL,
-            ).refusal(found_text(controls.amr_max_unknowns))
+            ).refusal(found_text(controls.amr_max_dofs))
         )
     _check_update_fraction(controls.amr_update_fraction)
     for name in (
@@ -562,7 +562,7 @@ def build_refinement(
     """Translate AMR controls into Palace's ``Model.Refinement`` block.
 
     With ``convergence_declared`` the block carries ``DECLARED_CONVERGENCE_TOL``, so only the pass limit
-    and ``amr_max_unknowns`` end the run, and ``SaveAdaptIterations: true``, so every pass the declaration is
+    and ``amr_max_dofs`` end the run, and ``SaveAdaptIterations: true``, so every pass the declaration is
     checked on is kept.
 
     Raises:
@@ -584,8 +584,8 @@ def build_refinement(
     }
     if numerical.amr_nc_levels is not None:
         refinement["MaxNCLevels"] = numerical.amr_nc_levels
-    if numerical.amr_max_unknowns is not None:
-        refinement["MaxSize"] = numerical.amr_max_unknowns
+    if numerical.amr_max_dofs is not None:
+        refinement["MaxSize"] = numerical.amr_max_dofs
     if convergence_declared:
         refinement["Tol"] = DECLARED_CONVERGENCE_TOL
         refinement["SaveAdaptIterations"] = True

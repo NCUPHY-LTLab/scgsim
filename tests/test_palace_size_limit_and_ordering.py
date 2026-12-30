@@ -1,7 +1,7 @@
-"""``amr_max_unknowns`` and ``column_ordering``: what is written, what is refused, and how a run ends at the limit.
+"""``amr_max_dofs`` and ``column_ordering``: what is written, what is refused, and how a run ends at the limit.
 
-The runs are SCGSim's own script on a stand-in Palace, which compares the unknowns of each pass it solved with
-``Model.Refinement.MaxSize`` as Palace 0.18.1 does.  Each of its passes has 1000 unknowns more than the one before.
+The runs are SCGSim's own script on a stand-in Palace, which compares the DOFs of each pass it solved with
+``Model.Refinement.MaxSize`` as Palace 0.18.1 does.  Each of its passes has 1000 DOFs more than the one before.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def test_both_settings_add_their_two_keys_and_change_nothing_else(problem, tmp_p
         "amr_update_fraction": 0.7,
     }
     written = []
-    for more in ({}, {"amr_max_unknowns": 65_000_000, "column_ordering": "ParMETIS"}):
+    for more in ({}, {"amr_max_dofs": 65_000_000, "column_ordering": "ParMETIS"}):
         sim.set_numerical(**controls, **more)
         sim.write_config()
         written.append(
@@ -59,7 +59,7 @@ def test_both_settings_add_their_two_keys_and_change_nothing_else(problem, tmp_p
     (config, record), (config_with, record_with) = written
     assert config_with["Model"]["Refinement"].pop("MaxSize") == 65_000_000
     assert config_with["Solver"]["Linear"].pop("ColumnOrdering") == "ParMETIS"
-    assert record_with.pop("amr_max_unknowns") == 65_000_000
+    assert record_with.pop("amr_max_dofs") == 65_000_000
     assert record_with.pop("column_ordering") == "ParMETIS"
     assert (config_with, record_with) == (config, record)
 
@@ -71,20 +71,18 @@ def test_both_settings_add_their_two_keys_and_change_nothing_else(problem, tmp_p
 def test_a_later_call_treats_them_as_the_controls_they_belong_to(simulation, kept):
     """The limit as the other AMR limits of the problem; the ordering as the solver, which every call sets anew."""
     sim = simulation()
-    sim.set_numerical(
-        solver_type="MUMPS", column_ordering="PORD", amr_max_unknowns=1000
-    )
+    sim.set_numerical(solver_type="MUMPS", column_ordering="PORD", amr_max_dofs=1000)
     sim.set_numerical(order=2)
-    assert sim.numerical.amr_max_unknowns == kept
+    assert sim.numerical.amr_max_dofs == kept
     assert sim.numerical.column_ordering is None
-    sim.set_numerical(amr_max_unknowns=0)
-    assert sim.numerical.amr_max_unknowns == 0
+    sim.set_numerical(amr_max_dofs=0)
+    assert sim.numerical.amr_max_dofs == 0
 
 
 def test_a_reused_mesh_takes_a_limit_as_it_takes_the_other_controls_of_a_refinement():
     """No refinement is made there, so only ``amr_max_passes`` is checked."""
     sim = EigenmodeSim()
-    sim.set_numerical(amr_max_passes=0, amr_nc_levels=1, amr_max_unknowns=1000)
+    sim.set_numerical(amr_max_passes=0, amr_nc_levels=1, amr_max_dofs=1000)
     check_controls_fit(
         sim.numerical,
         sim.problem,
@@ -110,13 +108,13 @@ def test_a_reused_mesh_takes_a_limit_as_it_takes_the_other_controls_of_a_refinem
 def test_a_limit_palace_would_not_read_as_given_is_refused(value, error, message):
     """Palace reads a 32-bit integer: a larger number would turn negative there and be no limit."""
     with pytest.raises(error, match=message) as refusal:
-        EigenmodeSim().set_numerical(amr_max_unknowns=value)
-    assert "call set_numerical(amr_max_unknowns=...)" in str(refusal.value)
+        EigenmodeSim().set_numerical(amr_max_dofs=value)
+    assert "call set_numerical(amr_max_dofs=...)" in str(refusal.value)
 
 
 def test_the_largest_limit_is_taken():
     """The largest number of a 32-bit integer."""
-    assert NumericalControls(amr_max_unknowns=2**31 - 1).amr_max_unknowns == 2**31 - 1
+    assert NumericalControls(amr_max_dofs=2**31 - 1).amr_max_dofs == 2**31 - 1
 
 
 @pytest.mark.parametrize(
@@ -164,7 +162,7 @@ def test_a_run_ends_after_the_first_pass_above_the_limit(
 ):
     """It is completed and its passes are read; it neither converged nor used up its passes, unless it had none left."""
     sim = eigenmode(tmp_path / "model", num_modes=1)
-    sim.set_numerical(amr_max_unknowns=limit)
+    sim.set_numerical(amr_max_dofs=limit)
     values = [(5.0 + 0.1 * number,) for number in range(6)]
     run = prepared_run(
         tmp_path, problem="Eigenmode", sim=sim, values=values, declare=declare
@@ -179,8 +177,8 @@ def test_a_run_ends_after_the_first_pass_above_the_limit(
     reason = "pass_limit_reached" if solved == 6 else "ended_before_pass_limit"
     assert summary["stop_reason"] == reason
     assert summary["passes_allowed"] == 6
-    unknowns = [item["degrees_of_freedom"] for item in summary["passes"]]
-    assert unknowns == [1000 * number for number in range(1, solved + 1)]
+    dofs = [item["degrees_of_freedom"] for item in summary["passes"]]
+    assert dofs == [1000 * number for number in range(1, solved + 1)]
 
     report = inspect_run_trustworthiness(run.root)
     assert (report.completeness, len(report.passes)) == ("complete", solved)

@@ -175,28 +175,28 @@ Capacitance matrix (fF): pad
 
 ## 限制計算的大小 {#size-limit}
 
-每次細化都會增加未知數（自由度）。算到某個回合時，電腦的記憶體可能不夠，或是矩陣大到 Palace 的求解器無法處理，計算就會失敗。要在那之前結束，請給一個上限：
+每次細化都會增加未知數（自由度，DOFs）。算到某個回合時，電腦的記憶體可能不夠，或是矩陣大到 Palace 的求解器無法處理，計算就會失敗。要在那之前結束，請給一個上限：
 
 ```python
-sim.set_numerical(order=2, amr_max_passes=6, amr_max_unknowns=2_000_000)
+sim.set_numerical(order=2, amr_max_passes=6, amr_max_dofs=2_000_000)
 ```
 
-**Palace 什麼時候比較。** 每個回合求解完，Palace 會拿**剛解完那個回合**的未知數與 `amr_max_unknowns` 比較。超過就停下；沒有超過就細化並再求解一次，不管下一個回合會有多大。所以不要直接填你能求解的最大規模，要先除以每個回合成長的倍率：
+**Palace 什麼時候比較。** 每個回合求解完，Palace 會拿**剛解完那個回合**的 DOFs 與 `amr_max_dofs` 比較。超過就停下；沒有超過就細化並再求解一次，不管下一個回合會有多大。所以不要直接填你能求解的最大規模，要先除以每個回合成長的倍率：
 
 $$
-\text{要設的上限} = \frac{\text{能求解的最大未知數}}{\text{每個回合的成長倍率}}
+\text{要設的上限} = \frac{\text{能求解的最大 DOFs}}{\text{每個回合的成長倍率}}
 $$
 
-**範例。** 假設這台電腦最多能求解 500 萬個未知數。[上面的表](#benchmark-view)中，第 4 回合有 2,285,940 個未知數，第 3 回合有 928,764 個，所以最後一次成長是 2.46 倍；500 萬 ÷ 2.46 大約是 200 萬。
+**範例。** 假設這台電腦最多能求解 500 萬個 DOFs。[上面的表](#benchmark-view)中，第 4 回合有 2,285,940 個 DOFs，第 3 回合有 928,764 個，所以最後一次成長是 2.46 倍；500 萬 ÷ 2.46 大約是 200 萬。
 
-- 設 `amr_max_unknowns=2_000_000`：第 3 回合沒有超過上限，Palace 會細化並求解第 4 回合。第 4 回合超過上限，Palace 就在那裡停下。
-- 設 `amr_max_unknowns=5_000_000`：第 4 回合也沒有超過上限，Palace 會繼續算第 5 回合。以同樣的倍率估計，第 5 回合約有 560 萬個未知數，超出這台電腦的能力。
+- 設 `amr_max_dofs=2_000_000`：第 3 回合沒有超過上限，Palace 會細化並求解第 4 回合。第 4 回合超過上限，Palace 就在那裡停下。
+- 設 `amr_max_dofs=5_000_000`：第 4 回合也沒有超過上限，Palace 會繼續算第 5 回合。以同樣的倍率估計，第 5 回合約有 560 萬個 DOFs，超出這台電腦的能力。
 
 成長倍率可以從同一個版圖、規模較小的計算得到：報告會列出每個回合的 *DOFs*。倍率取決於版圖與 `amr_update_fraction`，前幾個回合通常比較大；不確定時請取較大的倍率。代價是計算可能提早一個回合停下：下一個回合的成長也許比你假設的小，其實還算得動。
 
-**結果。** 計算的狀態是 `completed`，結果取最後一個回合。除非你宣告的條件已經成立，否則它沒有收斂，判定會說明這一點。有宣告收斂時，`show_run_trustworthiness(show_details=True)` 會寫 Palace 在那個回合之後自行結束。[結果摘要](../reference/specs/result-summary.qmd#stop-reasons)中的 `stop_reason` 是 `ended_before_pass_limit`。達到 Palace 自己的誤差容許值（`amr_tolerance`）時，計算也是這樣結束。如果最後一個回合的未知數超過你的上限，那麼不論誤差多大，Palace 都不會再算下一個回合。
+**結果。** 計算的狀態是 `completed`，結果取最後一個回合。除非你宣告的條件已經成立，否則它沒有收斂，判定會說明這一點。有宣告收斂時，`show_run_trustworthiness(show_details=True)` 會寫 Palace 在那個回合之後自行結束。[結果摘要](../reference/specs/result-summary.qmd#stop-reasons)中的 `stop_reason` 是 `ended_before_pass_limit`。達到 Palace 自己的誤差容許值（`amr_tolerance`）時，計算也是這樣結束。如果最後一個回合的 DOFs 超過你的上限，那麼不論誤差多大，Palace 都不會再算下一個回合。
 
-[]{#large-matrix}**非常大的計算。** 即使記憶體足夠，計算也可能失敗。Palace 求解 Eigenmode 與 Driven 時通常使用直接求解器 SuperLU，而它在多數建置中以 32 位元整數計數。使用它自己的排序與二階元素時，[估計](https://github.com/NCUPHY-LTLab/scgsim/issues/390)大約到 1.44 億個未知數就會到頂。`set_numerical(column_ordering="ParMETIS")` 讓它以另一種方式排序矩陣。這種排序也有自己的極限，而且與行程數有關，所以這類計算同樣要設上限。可以使用的名稱見[矩陣排序](../reference/specs/palace-eigenmode.qmd#column-ordering)。
+[]{#large-matrix}**非常大的計算。** 即使記憶體足夠，計算也可能失敗。Palace 求解 Eigenmode 與 Driven 時通常使用直接求解器 SuperLU，它要計算矩陣元素的個數，能數到多少由建置 Palace 的人決定：Palace 預設的建置使用 32 位元整數，建置時設 `PALACE_WITH_64BIT_INT=ON` 才會改用 64 位元。使用 32 位元整數、SuperLU 自己的排序與二階元素時，[估計](https://github.com/NCUPHY-LTLab/scgsim/issues/390)大約到 1.44 億個 DOFs 就會到頂。`set_numerical(column_ordering="ParMETIS")` 讓它以另一種方式排序矩陣。這種排序也有自己的極限，而且與行程數有關，所以這類計算同樣要設上限。可以使用的名稱見[矩陣排序](../reference/specs/palace-eigenmode.qmd#column-ordering)。
 
 ## 在腳本中讀出數值 {#numbers-in-a-script}
 

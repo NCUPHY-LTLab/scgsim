@@ -16,7 +16,7 @@ It does what Palace 0.18.1 was recorded doing in the stop experiments of issue 2
   the tables of the one before, after it has written the counts of its own mesh into ``palace.json``;
 * the last solve stays at the top level, and it prints ``Completed N iterations of adaptive mesh refinement`` and, after
   ``last_writes_s``, the tables of time and memory with the empty line that ends them;
-* with a ``MaxSize`` in ``config.json``, the first pass with more unknowns than that is the last solve, whatever the
+* with a ``MaxSize`` in ``config.json``, the first pass with more DOFs than that is the last solve, whatever the
   schedule still has;
 * a pass whose tables folder has a ``paraview`` folder writes it with the tables, and it moves into
   ``iteration<k>/`` with them, as Palace's ``SaveAdaptIterations`` moves the saved fields.
@@ -173,7 +173,7 @@ def main(arguments):
             shutil.copytree(source / "paraview", results / "paraview")
         print(f" Indicator norm = {entry['norm']:.3e}", flush=True)
         fails = SCHEDULE["fail_after"] == number
-        # Palace compares the unknowns of the pass it has just solved, before it refines again.
+        # Palace compares the DOFs of the pass it has just solved, before it refines again.
         last = number == len(passes) or 0 < max_size < mesh.get("DegreesOfFreedom", 0)
         if last and not fails:
             print(f"Completed {number - 1} iterations of adaptive mesh refinement (AMR):", flush=True)

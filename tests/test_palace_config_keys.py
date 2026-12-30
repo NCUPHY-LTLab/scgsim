@@ -31,7 +31,7 @@ from scgsim.palace.source.ports import LayoutPortBinding
 EVERY_CONTROL = {
     "solver_type": "SuperLU",
     "column_ordering": "ParMETIS",
-    "amr_max_unknowns": 65_000_000,
+    "amr_max_dofs": 65_000_000,
     "amr_max_passes": 2,
     "amr_nc_levels": 1,
     "amr_tolerance": 1e-3,

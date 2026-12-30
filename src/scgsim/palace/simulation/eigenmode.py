@@ -134,7 +134,7 @@ class EigenmodeSim(PalaceSimulation):
         amr_max_passes: int | None = None,
         amr_nonconformal: bool | None = None,
         amr_nc_levels: int | None = None,
-        amr_max_unknowns: int | None = None,
+        amr_max_dofs: int | None = None,
         amr_tolerance: float | None = None,
         amr_update_fraction: float | None = None,
         save_adapt_iterations: bool | None = None,
@@ -150,14 +150,14 @@ class EigenmodeSim(PalaceSimulation):
         settings. New Eigenmode requests use NC and require explicit case
         controls before config generation; max passes zero disables AMR.
         ``amr_nc_levels`` sets native ``MaxNCLevels``; zero means no limit.
-        ``amr_max_unknowns`` sets native ``MaxSize``: no further refinement once a solved pass had more
-        unknowns; zero means no limit.  ``column_ordering`` sets how the direct solver orders the matrix, in
+        ``amr_max_dofs`` sets native ``MaxSize``: no further refinement once a solved pass had more
+        degrees of freedom; zero means no limit.  ``column_ordering`` sets how the direct solver orders the matrix, in
         Palace's spelling (``"METIS"``, ``"ParMETIS"``, ``"AMD"``); omitted, the solver's own.
         Omitted Krylov and nonconformal-level controls retain current choices.
         Explicit ``ksp_type="Default"`` uses Palace's problem-specific default.
 
         How it differs from ``ElectrostaticSim.set_numerical``: here an omitted ``amr_max_passes``,
-        ``amr_nonconformal``, ``amr_max_unknowns``, ``amr_tolerance`` or ``amr_update_fraction`` keeps its
+        ``amr_nonconformal``, ``amr_max_dofs``, ``amr_tolerance`` or ``amr_update_fraction`` keeps its
         current value; there each takes its default (0, False, None, 0.01, None).
 
         Raises:
@@ -177,7 +177,7 @@ class EigenmodeSim(PalaceSimulation):
                 amr_max_passes=amr_max_passes,
                 amr_nonconformal=amr_nonconformal,
                 amr_nc_levels=amr_nc_levels,
-                amr_max_unknowns=amr_max_unknowns,
+                amr_max_dofs=amr_max_dofs,
                 amr_tolerance=amr_tolerance,
                 amr_update_fraction=amr_update_fraction,
                 save_adapt_iterations=save_adapt_iterations,

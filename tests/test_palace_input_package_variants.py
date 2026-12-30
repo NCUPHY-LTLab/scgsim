@@ -307,8 +307,8 @@ NUMERICAL: dict[str, list[dict[str, Any]]] = {
             {},
             {"amr_nonconformal": True, "amr_nc_levels": 0},
             {"amr_nonconformal": False},
-            {"amr_max_unknowns": 65_000_000},
-            {"amr_max_unknowns": 0},
+            {"amr_max_dofs": 65_000_000},
+            {"amr_max_dofs": 0},
             {"save_adapt_iterations": True, "save_adapt_mesh": True},
             {"save_adapt_iterations": False, "save_adapt_mesh": False},
         )

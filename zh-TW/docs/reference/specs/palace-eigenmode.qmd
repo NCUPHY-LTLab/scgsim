@@ -74,12 +74,12 @@ config_path = sim.write_config()
 
 | 參數 | 省略時 |
 |---|---|
-| `ksp_type`、`amr_max_passes`、`amr_nonconformal`、`amr_nc_levels`、`amr_max_unknowns`、`amr_tolerance`、`amr_update_fraction` | 保留目前的值 |
+| `ksp_type`、`amr_max_passes`、`amr_nonconformal`、`amr_nc_levels`、`amr_max_dofs`、`amr_tolerance`、`amr_update_fraction` | 保留目前的值 |
 | `order`、`tolerance`、`max_iterations`、`solver_type`、`column_ordering`、`preconditioner`、`device`、`save_adapt_iterations`、`save_adapt_mesh`、`estimator_mg`、`output_paraview`、`output_grid_function` | 回到預設值 |
 
 `EigenmodeSim(numerical=NumericalControls(order=2))` 與 `EigenmodeSim()` 之後呼叫 `set_numerical(order=2)` 的設定相同。這些是輸入設定，不是建議。
 
-`amr_max_unknowns` 是 0 到 2,147,483,647 的整數，這是 Palace 能讀的最大值。不給或給 0 表示沒有上限。Palace 什麼時候比較、數值怎麼選，見[限制計算的大小](../../guides/convergence-and-reports.qmd#size-limit)。不細化的計算（`amr_max_passes=0`，例如重用網格時）不會用到它。
+`amr_max_dofs` 是 0 到 2,147,483,647 的整數，這是 Palace 能讀的最大值。不給或給 0 表示沒有上限。Palace 什麼時候比較、數值怎麼選，見[限制計算的大小](../../guides/convergence-and-reports.qmd#size-limit)。不細化的計算（`amr_max_passes=0`，例如重用網格時）不會用到它。
 
 ## 矩陣排序 {#column-ordering}
 

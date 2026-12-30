@@ -108,14 +108,14 @@ In a later `set_numerical(...)` call, an omitted argument behaves as follows:
 
 | Arguments | When omitted |
 |---|---|
-| `ksp_type`, `amr_max_passes`, `amr_nonconformal`, `amr_nc_levels`, `amr_max_unknowns`, `amr_tolerance`, `amr_update_fraction` | keep their current values |
+| `ksp_type`, `amr_max_passes`, `amr_nonconformal`, `amr_nc_levels`, `amr_max_dofs`, `amr_tolerance`, `amr_update_fraction` | keep their current values |
 | `order`, `tolerance`, `max_iterations`, `solver_type`, `column_ordering`, `preconditioner`, `device`, `save_adapt_iterations`, `save_adapt_mesh`, `estimator_mg`, `output_paraview`, `output_grid_function` | return to their defaults |
 
 `EigenmodeSim(numerical=NumericalControls(order=2))` holds the same settings
 as `EigenmodeSim()` followed by `set_numerical(order=2)`. These are input
 settings, not recommendations.
 
-`amr_max_unknowns` is a whole number from 0 to 2,147,483,647, the largest that Palace
+`amr_max_dofs` is a whole number from 0 to 2,147,483,647, the largest that Palace
 reads. Without it, or with 0, there is no limit.
 [Limit how large a run gets](../../guides/convergence-and-reports.qmd#size-limit) says
 when Palace compares it and how to choose it. A run that does not refine

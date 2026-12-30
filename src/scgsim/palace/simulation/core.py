@@ -298,8 +298,8 @@ class PalaceSimulation(ABC):
 
         ``write_config()`` then writes the plan the declaration becomes
         (``metadata/palace_convergence_plan.json``), writes Palace's ``Tol`` so small that only
-        ``amr_max_passes`` and ``amr_max_unknowns`` end the run, and saves every pass.  It refuses a criterion that names a terminal,
-        mode, interface kind or margin the config does not have, a stated ``amr_tolerance``,
+        ``amr_max_passes`` and ``amr_max_dofs`` end the run, and saves every pass.  It refuses a criterion
+        that names a terminal, mode, interface kind or margin the config does not have, a stated ``amr_tolerance``,
         ``save_adapt_iterations=False``, and an ``amr_max_passes`` too small for the declaration to hold.
         Palace runs every pass up to ``amr_max_passes``; result reading and the trust report say at which
         pass the run had converged.

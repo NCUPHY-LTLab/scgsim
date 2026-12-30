@@ -165,7 +165,7 @@ NUMERICAL: dict[str, object] = {
     "ksp_type": "FGMRES",
     "amr_max_passes": 5,
     "amr_nc_levels": 2,
-    "amr_max_unknowns": 1000,
+    "amr_max_dofs": 1000,
     "amr_update_fraction": 0.5,
     "save_adapt_iterations": True,
     "save_adapt_mesh": True,

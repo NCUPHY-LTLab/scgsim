@@ -289,7 +289,7 @@ count, even when the criteria hold there.
 |---|---|
 | `converged` | SCGSim stopped Palace because the declared criteria had held for enough passes |
 | `pass_limit_reached` | Every allowed pass was solved. A run without refinement has one pass and ends here. |
-| `ended_before_pass_limit` | Palace ended by itself before the limit, as it does when its own error tolerance (`amr_tolerance`) is met or a pass had more unknowns than [`amr_max_unknowns`](../../guides/convergence-and-reports.qmd#size-limit) |
+| `ended_before_pass_limit` | Palace ended by itself before the limit, as it does when its own error tolerance (`amr_tolerance`) is met or a pass had more DOFs than [`amr_max_dofs`](../../guides/convergence-and-reports.qmd#size-limit) |
 | `run_failed` | The run failed before Palace had finished; [`failure`](#failure) says how |
 | `stop_escalated` | SCGSim stopped Palace at convergence, but Palace did not end in time and was killed; the run is `failed` |
 | `time_limit` | The Slurm job reached its time limit |
