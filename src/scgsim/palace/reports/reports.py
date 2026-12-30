@@ -63,7 +63,7 @@ from scgsim.palace.results.index_contract import (
     require_index_map_schema,
     require_manifest_schema,
     validate_index_entries,
-    validate_lumped_port_numbers,
+    validate_lumped_ports,
 )
 from scgsim.palace.results.inspection import (
     failure_diagnosis,
@@ -393,7 +393,7 @@ class _InspectedRun:
         if index_map is not None:
             require_index_map_schema(index_map)
             validate_index_entries(index_map)
-            validate_lumped_port_numbers(
+            validate_lumped_ports(
                 index_map, problem, mesh_manifest=mesh_manifest, config=config
             )
             if config is not None:
@@ -516,15 +516,12 @@ def _up_to_the_last_whole_one(
 
 
 def _read_mesh_manifest(root: Path, handoff: dict[str, Any]) -> dict[str, Any] | None:
-    """The run's mesh manifest, if it wrote one, with the Route-A thin-film identity the handoff records."""
+    """The run's mesh manifest, if it is there, with the Route-A thin-film identity the handoff records."""
     mesh_manifest = read_optional_json(root / MESH_MANIFEST)
-    if mesh_manifest is not None:
-        require_manifest_schema(mesh_manifest)
-    mesh_thin_film = (
-        mesh_manifest.get("route_a_thin_film")
-        if isinstance(mesh_manifest, dict)
-        else None
-    )
+    if mesh_manifest is None:
+        return None
+    require_manifest_schema(mesh_manifest)
+    mesh_thin_film = mesh_manifest.get("route_a_thin_film")
     if mesh_thin_film != handoff.get("route_a_thin_film"):
         raise ValueError(
             Declared(
