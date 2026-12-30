@@ -9,9 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, fields
-from types import MappingProxyType
-from typing import Any
+from dataclasses import dataclass
 
 from scgsim.geometry import (
     GeometryBuildInput,
@@ -75,11 +73,13 @@ class LayoutPortBinding:
     reverses_direction: bool = False
 
     def __post_init__(self) -> None:
+        self.validate()
+
+    def validate(self) -> None:
         """Refuse a port that contradicts itself: its row would miss, or say something else than the binding.
 
-        The binding keeps a copy of ``circuit`` that cannot be changed, so what is checked here is what is written.
+        The config checks it again before it writes the row, since ``circuit`` can be changed.
         """
-        object.__setattr__(self, "circuit", MappingProxyType(dict(self.circuit)))
         port = Declared(f"P{self.index} {self.name!r}", _WHERE_BINDING)
         unknown = sorted(set(self.circuit) - set(CIRCUIT_UNITS))
         if unknown:
@@ -110,11 +110,6 @@ class LayoutPortBinding:
                     "to its reference"
                 )
             )
-
-    def __reduce__(self) -> tuple[type[LayoutPortBinding], tuple[Any, ...]]:
-        """Copy and pickle by making the binding again: a simulation with its mesh can be copied, a read-only map not."""
-        values = {field.name: getattr(self, field.name) for field in fields(self)}
-        return type(self), tuple({**values, "circuit": dict(self.circuit)}.values())
 
     @property
     def is_open(self) -> bool:
