@@ -70,6 +70,8 @@ _WHERE_MESH_THEN_CONFIG = (
     "the run folder: call mesh() and write_config() before prepare_handoff()"
 )
 
+_WHERE_CONFIG_AGAIN = "the run folder: call write_config() again"
+
 _WHERE_REUSED_MESH = (
     "the run folder: call reuse_mesh() and write_config() again, into an empty folder"
 )
@@ -192,7 +194,8 @@ def write_handoff(
 def _bound_inputs(paths: _HandoffPaths) -> list[dict[str, str | int]]:
     """The sealed inputs with their hashes; nothing in the run folder is changed before they are all there.
 
-    A reused mesh must be the one its record names: the record says which run solved on it.
+    The config must name the mesh that is sealed, for Palace reads the one it names.  A reused mesh must be the one its
+    record names: the record says which run solved on it.
     """
     if not paths.config.is_file() or not paths.mesh.is_file():
         raise FileNotFoundError(
@@ -204,6 +207,13 @@ def _bound_inputs(paths: _HandoffPaths) -> list[dict[str, str | int]]:
         raise FileNotFoundError(
             Declared("handoff", _WHERE_MESH_THEN_CONFIG).refusal(
                 f"requires {INDEX_MAP}"
+            )
+        )
+    solved = read_json(paths.config).get("Model", {}).get("Mesh")
+    if solved != paths.mesh.name:
+        raise ValueError(
+            Declared(f"Model.Mesh of {CONFIG}", _WHERE_CONFIG_AGAIN).refusal(
+                f"is not the mesh of the run folder: {found_text(solved, paths.mesh.name)}"
             )
         )
     always = [paths.run_dir / path for path in sealed_inputs(paths.mesh.name)]

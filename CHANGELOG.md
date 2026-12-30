@@ -56,15 +56,14 @@ heading decides which number of the version rises:
   another order than the layout's gave the two meshes different attribute numbers.
   The model itself is the same.
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
-- Palace: `EigenmodeSim.reuse_mesh` leaves the output folder as it was, absent or
-  empty, when a file of the returned run changed or cannot be copied. Before, part
-  of the folder stayed, and the next call refused it as not empty. It removes only
-  what it wrote itself, and refuses a folder that something else writes into
-  meanwhile.
+- Palace: `EigenmodeSim.reuse_mesh` checks every record of the returned run before
+  it makes the output folder. Before, a changed one was refused with part of the
+  folder written, which the next call then refused as not empty.
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
 - Palace: `prepare_handoff` refuses a reused mesh that changed since `reuse_mesh`
   copied it, before it removes or writes a file. Before, it handed off the changed
-  mesh, and the result of the run was refused.
+  mesh, and the result of the run was refused. It also refuses a `config.json` whose
+  `Model.Mesh` is not the mesh of the run folder, after `mesh()` too.
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
 - Palace: `prepare_handoff` and `write_input_package` refuse a run folder in which
   `metadata/reused_mesh.json` is gone or not the one `reuse_mesh` wrote, and

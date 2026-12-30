@@ -279,10 +279,11 @@ python3 metadata/run_palace_until_converged.py "$(pwd)" -- "$PALACE_EXECUTABLE" 
 
 ### 資料夾離開前 SCGSim 檢查什麼 {#handoff-checks}
 
-SCGSim 自己做三項檢查，所以你不必再對網格或壓縮檔重複檢查：
+SCGSim 自己做四項檢查，所以你不必再對網格或壓縮檔重複檢查：
 
 - **config 只提到網格裡有的 group。** `write_config()` 會拒絕這樣的 config：其中某個 `Attributes` 不是 `palace.msh` 的 physical group，或維度不對。區域列（`Domains`）必須是 3D group，邊界列（`Boundaries`）必須是 2D group。group 取自網格 manifest，它記錄 Gmsh 從寫出的 `palace.msh` 讀回的內容。被拒絕時不會寫出 `config.json`。
 - **重用的網格就是當初複製的那一份。** 網格的 SHA-256 與 `metadata/reused_mesh.json` 所記的不同時，`prepare_handoff()` 會拒絕，而且是在刪除或寫出任何檔案之前。
+- **config 指名的就是要交接的網格。** `config.json` 的 `Model.Mesh` 是另一個檔案時，`prepare_handoff()` 會拒絕，同樣是在刪除或寫出任何檔案之前。請再呼叫一次 `write_config()`。
 - **壓縮檔含有封存的檔案。** `prepare_handoff()` 在寫完 `.tar.gz` 後把它讀回，要求 `palace.msh`、每個封存的輸入、以及壓縮檔 manifest 列出的每個成員都在裡面，且 SHA-256 與記錄相同。不符就拒絕並刪除該壓縮檔。結果記在 resource record 的 `archive.readback`：`status`（`matched`）、`files_checked`，以及 `mesh` 的 `path` 與 `sha256`。
 
 ## 輸入套件 {#input-package}

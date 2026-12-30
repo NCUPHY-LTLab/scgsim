@@ -563,7 +563,7 @@ An earlier run's outputs in the folder stay until all three hold.
 
 ### What SCGSim checks before the folder leaves {#handoff-checks}
 
-SCGSim makes three checks itself, so you do not repeat them on the mesh or the
+SCGSim makes four checks itself, so you do not repeat them on the mesh or the
 archive:
 
 - **The config names only groups the mesh has.** `write_config()` refuses a
@@ -575,6 +575,9 @@ archive:
 - **A reused mesh is the one that was copied.** `prepare_handoff()` refuses a mesh
   whose SHA-256 is not the one in `metadata/reused_mesh.json`, before it removes
   or writes a file.
+- **The config names the mesh that is handed off.** `prepare_handoff()` refuses a
+  `config.json` whose `Model.Mesh` is another file, also before it removes or writes
+  one. Call `write_config()` again.
 - **The archive holds the sealed files.** `prepare_handoff()` reads the `.tar.gz`
   back after writing it and requires `palace.msh`, every sealed input and every
   member the archive manifest lists to be in it with the recorded SHA-256. A

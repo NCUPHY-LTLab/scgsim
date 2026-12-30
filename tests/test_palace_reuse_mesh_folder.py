@@ -1,8 +1,8 @@
-"""The run folder of ``reuse_mesh``: what a failed call leaves in it, and that it stays the one the call wrote."""
+"""The run folder of ``reuse_mesh``: it is a true copy of the returned run's, and is handed on only as it was written."""
 
 from __future__ import annotations
 
-import errno
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -10,13 +10,20 @@ from pathlib import Path
 import pytest
 from palace_reuse_mesh_support import (
     eigenmode_child,
-    electrostatic_child,
+    one_pass,
     returned_run,
+    run_handoff,
     tree_hashes,
 )
 
-from scgsim.contracts.palace_run_folder import MESH, MESH_MANIFEST, REUSED_MESH_RECORD
-from scgsim.palace.mesh import reuse
+from scgsim.contracts.palace_run_folder import (
+    CONFIG,
+    MESH,
+    REUSED_MESH_RECORD,
+    read_json,
+    sha256,
+)
+from scgsim.palace.results import pass_mesh
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the run script is a POSIX shell script"
@@ -30,126 +37,69 @@ def parent(tmp_path_factory):
         yield returned_run(monkeypatch, tmp_path_factory.mktemp("returned"))
 
 
-@pytest.mark.parametrize("child", [eigenmode_child, electrostatic_child])
-@pytest.mark.parametrize("empty", [True, False], ids=["empty", "absent"])
-def test_a_copy_that_fails_leaves_the_folder_as_it_was(
-    parent, monkeypatch, tmp_path, child, empty
-):
-    """Here the disk is full when the mesh is copied, after the records; the same call then works."""
-    folder = tmp_path / "child"
-    if empty:
-        folder.mkdir()
-    sim = child(monkeypatch, folder)
-
-    def copy_or_full(source: Path, target: Path) -> None:
-        target.write_bytes(source.read_bytes())
-        if target.name == "palace.meshgz":
-            assert list(folder.rglob(Path(MESH_MANIFEST).name))
-            raise OSError(errno.ENOSPC, "No space left on device")
-
-    with monkeypatch.context() as full:
-        full.setattr("scgsim.palace.mesh.reuse.shutil.copyfile", copy_or_full)
-        with pytest.raises(OSError, match="No space left"):
-            sim.reuse_mesh(parent.result, pass_number=2)
-    assert folder.exists() == empty
-    assert not empty or not list(folder.iterdir())
-    assert sim.reuse_mesh(parent.result, pass_number=2).is_file()
-    assert not list(folder.glob(".*"))
-
-
-@pytest.mark.parametrize("empty", [True, False], ids=["empty", "absent"])
-def test_a_folder_that_cannot_be_made_leaves_the_run_folder_as_it_was(
-    parent, monkeypatch, tmp_path, empty
-):
-    """The disk can be full before the first copy too."""
-    folder = tmp_path / "child"
-    if empty:
-        folder.mkdir()
-
-    def one_folder_then_full(run_dir: Path) -> None:
-        (run_dir / "geometry").mkdir()
-        raise OSError(errno.ENOSPC, "No space left on device")
-
-    sim = eigenmode_child(monkeypatch, folder)
-    monkeypatch.setattr(reuse, "make_run_subfolders", one_folder_then_full)
-    with pytest.raises(OSError, match="No space left"):
-        sim.reuse_mesh(parent.result, pass_number=2)
-    assert folder.exists() == empty
-    assert not empty or not list(folder.iterdir())
-
-
-@pytest.mark.parametrize("copies", ["fail", "are made"])
-def test_two_calls_on_one_empty_folder_keep_the_files_of_the_other(
-    parent, monkeypatch, tmp_path, copies
-):
-    """The second one starts and ends after the first found the folder empty; what the first does then is its own."""
-    folder = tmp_path / "child"
-    folder.mkdir()
-    first, second = (eigenmode_child(monkeypatch, folder) for _ in range(2))
-    find_empty = reuse.require_empty_run_folder
-
-    def empty_then_the_second_call(run_dir: Path) -> None:
-        find_empty(run_dir)
-        monkeypatch.setattr(reuse, "require_empty_run_folder", find_empty)
-        second.reuse_mesh(parent.result, pass_number=2)
-        found.update(tree_hashes(folder))
-        if copies == "fail":
-            monkeypatch.setattr(reuse.shutil, "copyfile", full)
-
-    def full(*_: Path) -> None:
-        raise OSError(errno.ENOSPC, "No space left on device")
-
-    found: dict[str, str] = {}
-    monkeypatch.setattr(reuse, "require_empty_run_folder", empty_then_the_second_call)
-    with pytest.raises((OSError, ValueError), match=r"No space left|must stay empty"):
-        first.reuse_mesh(parent.result, pass_number=1)
-    assert "palace.meshgz" in found
-    assert tree_hashes(folder) == found
-    assert second.write_config().is_file()
-
-
-def test_a_prepared_folder_in_one_that_cannot_be_written_is_used(
+def test_a_changed_geometry_record_is_refused_before_a_folder_is_made(
     parent, monkeypatch, tmp_path
 ):
-    """Nothing is written beside the output folder, which can be a disk of its own."""
-    outer = tmp_path / "outer"
-    folder = outer / "child"
-    folder.mkdir(parents=True)
-    outer.chmod(0o555)
+    """So the same call works once the record is back."""
+    record = parent.handoff.run_dir / "geometry" / "design.stack.json"
+    original = record.read_bytes()
+    sim = eigenmode_child(monkeypatch, tmp_path / "child")
+    for spoil in (lambda: record.write_bytes(original + b" "), record.unlink):
+        spoil()
+        try:
+            with pytest.raises(ValueError, match="changed since the run was handed"):
+                sim.reuse_mesh(parent.result, pass_number=2)
+        finally:
+            record.write_bytes(original)
+        assert not (tmp_path / "child").exists()
+    assert sim.reuse_mesh(parent.result, pass_number=2).is_file()
+
+
+def test_a_mesh_replaced_once_it_was_compared_is_refused(parent, monkeypatch, tmp_path):
+    """The copy is compared with the record of the returned run, not with what the file holds by then."""
+    mesh = parent.handoff.run_dir / MESH
+    original = mesh.read_bytes()
+
+    def compared_then_replaced(path: Path) -> str:
+        digest = sha256(path)
+        path.write_bytes(original + b"changed")
+        return digest
+
+    sim = eigenmode_child(monkeypatch, tmp_path / "child")
     try:
-        sim = eigenmode_child(monkeypatch, folder)
-        assert sim.reuse_mesh(parent.result, pass_number=2).is_file()
-    finally:
-        outer.chmod(0o755)
-
-
-@pytest.mark.parametrize("failing", ["the second folder", "the mesh"])
-@pytest.mark.parametrize("empty", [True, False], ids=["empty", "absent"])
-def test_a_move_that_fails_leaves_the_folder_as_it_was(
-    parent, monkeypatch, tmp_path, empty, failing
-):
-    """What was moved up before goes back, and the same call then works."""
-    folder = tmp_path / "child"
-    if empty:
-        folder.mkdir()
-    sim = eigenmode_child(monkeypatch, folder)
-    rename, up = Path.rename, []
-
-    def rename_or_fail(path: Path, target: Path) -> Path:
-        if target.parent == folder:
-            up.append(path.name)
-            if path.name == MESH if failing == "the mesh" else len(up) == 2:
-                raise OSError(errno.EIO, "Input/output error")
-        return rename(path, target)
-
-    with monkeypatch.context() as broken:
-        broken.setattr(Path, "rename", rename_or_fail)
-        with pytest.raises(OSError, match="Input/output error"):
-            sim.reuse_mesh(parent.result, pass_number=1)
-    assert len(up) > 1
-    assert folder.exists() == empty
-    assert not empty or not list(folder.iterdir())
+        with monkeypatch.context() as replaced:
+            replaced.setattr(pass_mesh, "sha256", compared_then_replaced)
+            with pytest.raises(ValueError, match="changed since the run") as found:
+                sim.reuse_mesh(parent.result, pass_number=1)
+    finally:  # the tests of this file share the returned run
+        mesh.write_bytes(original)
+    assert "empty it or choose another before you call" in str(found.value)
+    with pytest.raises(ValueError, match="empty"):
+        sim.reuse_mesh(parent.result, pass_number=1)
+    shutil.rmtree(tmp_path / "child")
     assert sim.reuse_mesh(parent.result, pass_number=1).is_file()
+
+
+@pytest.mark.parametrize("pass_number", [1, 2])
+def test_a_reused_mesh_changed_before_the_handoff_is_refused(
+    parent, monkeypatch, tmp_path, pass_number
+):
+    """Its record would name a mesh the run does not solve; what an earlier handoff and run left is still there."""
+    sim = eigenmode_child(monkeypatch, tmp_path / "child")
+    mesh = sim.reuse_mesh(parent.result, pass_number=pass_number)
+    child = run_handoff(sim, tmp_path, one_pass)
+    mesh.write_bytes(mesh.read_bytes() + b"changed")
+    before = tree_hashes(tmp_path / "child")
+    assert "results/palace/palace.json" in before
+    archive = sha256(child.handoff.archive_path)
+    with pytest.raises(ValueError, match=r"changed since reuse_mesh\(\) copied it"):
+        sim.prepare_handoff(
+            profile="direct-local",
+            executable="palace",
+            resources={"processes": 1, "threads": 1},
+        )
+    assert tree_hashes(tmp_path / "child") == before
+    assert sha256(child.handoff.archive_path) == archive
 
 
 CALLS = {
@@ -201,3 +151,28 @@ def test_a_mesh_and_record_of_another_pass_in_their_place_are_refused(
     for said in ("source.pass", "3", "2", "into an empty folder"):
         assert said in str(found.value)
     assert tree_hashes(tmp_path) == before
+
+
+def test_a_config_that_names_another_mesh_is_refused_at_the_handoff(
+    parent, monkeypatch, tmp_path
+):
+    """Palace would solve that one; what an earlier handoff and run left is still there."""
+    folder = tmp_path / "child"
+    sim = eigenmode_child(monkeypatch, folder)
+    sim.reuse_mesh(parent.result, pass_number=2)
+    child = run_handoff(sim, tmp_path, one_pass)
+    config = read_json(folder / CONFIG)
+    config["Model"]["Mesh"] = MESH
+    (folder / CONFIG).write_text(json.dumps(config), encoding="utf-8")
+    shutil.copyfile(parent.handoff.run_dir / MESH, folder / MESH)
+    before = tree_hashes(folder)
+    assert "results/palace/palace.json" in before
+    archive = sha256(child.handoff.archive_path)
+    with pytest.raises(ValueError, match=r"Model\.Mesh of config\.json") as found:
+        CALLS["prepare_handoff"](sim, tmp_path)
+    for said in ("palace.msh", "palace.meshgz", "write_config() again"):
+        assert said in str(found.value)
+    assert tree_hashes(folder) == before
+    assert sha256(child.handoff.archive_path) == archive
+    sim.write_config()
+    CALLS["prepare_handoff"](sim, tmp_path)

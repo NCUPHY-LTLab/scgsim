@@ -659,7 +659,8 @@ class PalaceSimulation(ABC):
 
         Raises:
             ValueError: ``write_config()`` has not written the config of the current mesh, a handoff
-                argument is invalid, or a reused mesh or its record changed since ``reuse_mesh()`` wrote it.
+                argument is invalid, ``config.json`` names another mesh, or a reused mesh or its record changed since
+                ``reuse_mesh()`` wrote it.
             FileNotFoundError: ``config.json``, the mesh, its manifest or the record of a reused mesh is gone from the
                 run folder.
         """
