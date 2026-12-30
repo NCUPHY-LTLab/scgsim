@@ -214,6 +214,7 @@ for inductance_nh in (9.0, 11.0, 12.0):
     point = EigenmodeSim()
     point.set_plan(plan.prepare())
     point.set_output_dir(Path(".artifacts/pad-modes") / f"L{inductance_nh:g}nH-{uuid4().hex[:8]}")
+    point.set_route("B")  # the route of the first run; "B" when it set none
     point.set_eigenmode(num_modes=1, target=3e9)
     point.set_epr_request(surface_interfaces=("MA", "MS", "SA"), port_names=(port,))
     point.set_numerical(order=2, amr_max_passes=0)
@@ -234,9 +235,11 @@ for inductance_nh in (9.0, 11.0, 12.0):
 
 在重用的網格上，每次執行需要什麼、得到什麼：
 
-- **只改 R、L、C。** 也可以把元件改成開路，或讓開路的元件有值。新的計畫必須建出第一次執行建出的東西：相同的元件、層疊、Net、真空區域、集總元件薄片、Surface-EPR 薄膜與邊距，以及路線。`reuse_mesh` 會把計畫與第一次執行記下的內容比對，拒絕其他任何改變，並指出哪裡不同。請像迴圈那樣在同一個計畫上改值：重新建出、但 cell 名稱不同的元件，就是另一個版圖。
+- **只改 R、L、C。** 也可以把元件改成開路，或讓開路的元件有值。新的計畫必須建出第一次執行建出的東西：相同的元件、層疊、Net、真空區域、集總元件薄片、Surface-EPR 薄膜與邊距，以及路線和它的近似設定（approximation profile）。最後這兩項不在計畫裡，請給新的模擬相同的 `set_route("A", approximation_profile=...)`。`reuse_mesh` 會把計畫與第一次執行記下的內容比對，拒絕其他任何改變，並指出哪裡不同。請像迴圈那樣在同一個計畫上改值：重新建出、但 cell 名稱不同的元件，就是另一個版圖。
 - **網格照原樣求解。** 必須設 `amr_max_passes=0`，所以這次執行既不產生網格也不加密。請保留第一次執行的其他數值設定，這裡是 `order=2`，讓兩次執行只差在電感。
 - **每次執行各自獨立。** 它有自己的執行資料夾，必須是空的，且不在第一次執行的資料夾裡；也有自己的狀態、收斂與成本。`point_result.provenance.reused_mesh` 記下第一次執行、輪次、網格與改變的值。第一次執行的資料夾只會被讀取。
 - **必須是第一次執行解過的一輪。** 第 1 輪是最初的網格，第 k 輪是加密 k − 1 次後的網格。`reuse_mesh` 會依 Palace 的紀錄確認存下的網格就是那一輪求解的網格，並拒絕沒有留下網格的輪次。
+
+要在同一個網格上計算電容矩陣，請把結果交給 `ElectrostaticSim.reuse_mesh`（[以 Palace 計算電容](capacitance-palace.qmd#reuse-a-mesh)）。
 
 網格是為第一次執行的電感加密的，不會為新的電感重新加密。L 改變很大時，請與一次自行加密的執行比對頻率。Palace 在每次執行中依頻率為模態編號；有多個模態時，請依參與率配對，而不是依編號。

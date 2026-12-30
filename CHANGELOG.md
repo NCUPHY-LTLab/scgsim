@@ -16,6 +16,71 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 5.2.0
+
+### Added
+
+- Palace: `ElectrostaticSim.reuse_mesh(source, pass_number=...)` solves the
+  capacitance matrix on the mesh that a completed Eigenmode or Electrostatic run
+  solved at one pass, in place of `mesh()`. The plan must build the model of that
+  run. The R, L and C of its lumped elements may differ, and so may which of them
+  are open, but every port sheet has to carry an element in both plans when the
+  source is an Eigenmode run. A pass after the first needs a source run with
+  `save_adapt_mesh=True`. An Eigenmode run of an earlier version can be the
+  source. An Electrostatic run of an earlier version whose layout has port sheets
+  has to be prepared and run again first.
+  [Solve on the mesh of another run](https://ncuphy-ltlab.github.io/scgsim/v5.2.0/docs/guides/capacitance-palace.html#reuse-a-mesh)
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+- Palace: `reuse_mesh`, of `EigenmodeSim` too, takes the meshes a run saved with
+  conforming refinement (`amr_nonconformal=False`, the default of Electrostatic).
+  Before, only those of nonconforming refinement could be reused. An input package
+  can hold such a mesh. A new run solves on the very cells of a mesh that Palace
+  refined. So on Route A `write_config()` refuses a conductor as ground that was a
+  terminal of the Electrostatic run which refined such a mesh, because Palace would
+  cut the mesh again there.
+  [Reuse a returned mesh](https://ncuphy-ltlab.github.io/scgsim/v5.2.0/docs/reference/specs/palace-eigenmode.html#reuse-mesh)
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+- For a program that reads the files itself: an input package of an Electrostatic
+  model can hold `palace.meshgz` or `palace.mesh` in place of `palace.msh`, and
+  `metadata/reused_mesh.json`. In that record `source.problem` can be
+  `Electrostatic`, and `changed_values` is always empty for an Electrostatic run.
+  SCGSim 5.1.0 and earlier refuse such a package.
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+
+### Fixed
+
+- Palace: `ElectrostaticSim` records in the mesh manifest that its mesh was built
+  from the same model as that of `EigenmodeSim` when every port sheet of the
+  layout carries a lumped element, and numbers the sheets as the elements are
+  numbered. Before, `build_input.stack_sha256` differed, and elements declared in
+  another order than the layout's gave the two meshes different attribute numbers.
+  The model itself is the same.
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+- Palace: `EigenmodeSim.reuse_mesh` checks every record of the returned run before
+  it makes the output folder. Before, a changed one was refused with part of the
+  folder written, which the next call then refused as not empty.
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+- Palace: of two calls of `mesh()` or `reuse_mesh` that start in one empty output
+  folder at the same time, one is refused. Before, both could write into it.
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+- Palace: `prepare_handoff` refuses a reused mesh that changed since `reuse_mesh`
+  copied it, before it removes or writes a file. Before, it handed off the changed
+  mesh, and the result of the run was refused. It also refuses a `config.json` whose
+  `Model.Mesh` is not the mesh of the run folder, after `mesh()` too, and on a
+  reused mesh one that was changed outside `Solver` since `write_config` wrote it,
+  because Palace could then solve on other cells than those of the pass.
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+- Palace: `prepare_handoff` and `write_input_package` refuse a run folder in which
+  `metadata/reused_mesh.json` is gone or not the one `reuse_mesh` wrote, and
+  `write_config` one with another record. Before, a run on a reused `palace.msh`
+  without the record was handed on as one that was meshed.
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+- Palace: a run that itself reused a mesh Palace refined can give that mesh to
+  `reuse_mesh` only when it solved on exactly the cells its record states for the
+  mesh. A record of an earlier version without that number is refused, in an input
+  package too: reuse the mesh of the run it came from.
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+
 ## 5.1.0
 
 ### Added

@@ -147,7 +147,9 @@ def test_new_handoff_uses_explicit_native_compatibility_and_records_identity(tmp
     mesh = run_dir / "palace.msh"
     mesh.write_bytes(b"opaque file-only transport fixture\n")
     config = run_dir / "config.json"
-    config.write_text('{"Problem":{"Type":"Eigenmode"}}\n')
+    config.write_text(
+        '{"Problem":{"Type":"Eigenmode"},"Model":{"Mesh":"palace.msh"}}\n'
+    )
     manifest = metadata / "mesh_manifest.json"
     manifest.write_text('{"route":"B"}\n')
     provenance = metadata / "route_b_provenance.json"

@@ -70,6 +70,12 @@ _WHERE_MESH_THEN_CONFIG = (
     "the run folder: call mesh() and write_config() before prepare_handoff()"
 )
 
+_WHERE_CONFIG_AGAIN = "the run folder: call write_config() again"
+
+_WHERE_REUSED_MESH = (
+    "the run folder: call reuse_mesh() and write_config() again, into an empty folder"
+)
+
 PORTABLE_HANDOFF_SHA = "8cf5fa79fa3abb176940dbfc520ff34a44f4770e"
 
 
@@ -175,19 +181,55 @@ def write_handoff(
     ``execution`` is what ``execution_settings`` made of the caller's settings.  Nothing here starts Palace.
     """
     paths = _HandoffPaths.of(run_dir, execution.profile)
+    inputs = _bound_inputs(paths)
+    _prepare_run_folder(paths)
+    artifacts = _prepare_artifacts(execution, problem, paths, inputs)
+    _write_handoff_metadata(artifacts, execution, problem, paths)
+    paths.resource_record.unlink(missing_ok=True)
+    paths.archive.unlink(missing_ok=True)
+    _create_archive(artifacts, execution, problem, paths)
+    return handoff_plan(run_dir, execution.profile, artifacts.handoff_id)
+
+
+def _bound_inputs(paths: _HandoffPaths) -> list[dict[str, str | int]]:
+    """The sealed inputs with their hashes; nothing in the run folder is changed before they are all there.
+
+    The config must name the mesh that is sealed, for Palace reads the one it names.  A reused mesh must be the one its
+    record names: the record says which run solved on it.
+    """
     if not paths.config.is_file() or not paths.mesh.is_file():
         raise FileNotFoundError(
             Declared("handoff", _WHERE_MESH_THEN_CONFIG).refusal(
                 f"requires existing {CONFIG} and {paths.mesh.name}"
             )
         )
-    _prepare_run_folder(paths)
-    artifacts = _prepare_artifacts(execution, problem, paths)
-    _write_handoff_metadata(artifacts, execution, problem, paths)
-    paths.resource_record.unlink(missing_ok=True)
-    paths.archive.unlink(missing_ok=True)
-    _create_archive(artifacts, execution, problem, paths)
-    return handoff_plan(run_dir, execution.profile, artifacts.handoff_id)
+    if not paths.index_map.is_file():
+        raise FileNotFoundError(
+            Declared("handoff", _WHERE_MESH_THEN_CONFIG).refusal(
+                f"requires {INDEX_MAP}"
+            )
+        )
+    solved = read_json(paths.config).get("Model", {}).get("Mesh")
+    if solved != paths.mesh.name:
+        raise ValueError(
+            Declared(f"Model.Mesh of {CONFIG}", _WHERE_CONFIG_AGAIN).refusal(
+                f"is not the mesh of the run folder: {found_text(solved, paths.mesh.name)}"
+            )
+        )
+    always = [paths.run_dir / path for path in sealed_inputs(paths.mesh.name)]
+    optional = [paths.run_dir / path for path in SEALED_WHEN_PRESENT]
+    hashes = _hashes(paths, [*always, *(path for path in optional if path.is_file())])
+    reused_mesh = paths.run_dir / REUSED_MESH_RECORD
+    if reused_mesh.is_file():
+        found = next(row["sha256"] for row in hashes if row["path"] == paths.mesh.name)
+        recorded = read_json(reused_mesh)["mesh"]["sha256"]
+        if found != recorded:
+            raise ValueError(
+                Declared(f"the mesh {paths.mesh.name}", _WHERE_REUSED_MESH).refusal(
+                    f"changed since reuse_mesh() copied it: {found_text(found, recorded)}"
+                )
+            )
+    return hashes
 
 
 def handoff_plan(
@@ -239,19 +281,10 @@ def _prepare_artifacts(
     execution: ExecutionSettings,
     problem: str,
     paths: _HandoffPaths,
+    hashes: list[dict[str, str | int]],
 ) -> _PreparedArtifacts:
-    """Bind inputs and prepare the standalone script and recorder before metadata."""
-    if not paths.index_map.is_file():
-        raise FileNotFoundError(
-            Declared("handoff", _WHERE_MESH_THEN_CONFIG).refusal(
-                f"requires {INDEX_MAP}"
-            )
-        )
-
+    """Prepare the standalone script and recorder before metadata, and bind the inputs with these ``hashes``."""
     route, thin_film = _recorded_route(paths)
-    always = [paths.run_dir / path for path in sealed_inputs(paths.mesh.name)]
-    optional = [paths.run_dir / path for path in SEALED_WHEN_PRESENT]
-    hashes = _hashes(paths, [*always, *(path for path in optional if path.is_file())])
     source_revisions = _identity()
     palace_identity = {
         "config_schema": CONFIG_SCHEMA,

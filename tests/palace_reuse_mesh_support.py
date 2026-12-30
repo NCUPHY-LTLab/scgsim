@@ -18,10 +18,10 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
-from palace_convergence_support import write_eigenmode_pass
+from palace_convergence_support import write_eigenmode_pass, write_electrostatic_pass
 from palace_input_package_support import Packed, packed
 from palace_mesh_file_support import vertices_of, without_gmsh
-from palace_saved_mesh_support import compressed, refined_mesh
+from palace_saved_mesh_support import compressed, cut_mesh, refined_mesh
 from palace_sgb_support import MATERIALS
 from palace_stop_support import isolated_python
 from test_simulation_drc import LAYER_STACK, two_pads
@@ -33,8 +33,10 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
     sha256,
 )
+from scgsim.contracts.sgb_sidecar import read_sidecar
 from scgsim.geometry import GeometryPlan, LumpedElement
 from scgsim.palace import EigenmodeSim, ElectrostaticSim, resolve_palace_result
+from scgsim.palace.mesh.physical_groups import groups_from_sidecar
 from scgsim.palace.results.tables import count_index_entries
 
 PORT = "chip/P1"
@@ -106,8 +108,13 @@ def write_pass(folder: Path, number: int, counts, run_dir, *, cells=None) -> Non
 
     ``cells`` is what ``SavedAdaptedMesh`` records, the ``CELLS`` of the pass unless given.
     """
-    write_eigenmode_pass(folder, number, counts, (5.0 + number / 100,), 0.1 / number)
-    _write_port_tables(folder, read_json(run_dir / CONFIG)["Boundaries"])
+    if read_json(run_dir / CONFIG)["Problem"]["Type"] == "Electrostatic":
+        diagonal_ff = (80.0 + number / 100, 90.0)[: counts["terminal"]]
+        write_electrostatic_pass(folder, number, counts, diagonal_ff, 0.1 / number)
+    else:
+        frequencies = (5.0 + number / 100,)
+        write_eigenmode_pass(folder, number, counts, frequencies, 0.1 / number)
+        _write_port_tables(folder, read_json(run_dir / CONFIG)["Boundaries"])
     metadata = folder / "palace.json"
     payload = read_json(metadata)
     payload["Problem"]["MeshElements"] = CELLS[number]
@@ -122,8 +129,29 @@ def write_pass(folder: Path, number: int, counts, run_dir, *, cells=None) -> Non
     }
     metadata.write_text(json.dumps(payload), encoding="utf-8")
     regions = manifest["meshing"]["statistics"]["physical_regions"]
-    mesh = refined_mesh(CELLS[number], regions, vertices=vertices_of(run_dir))
+    model = {"regions": regions, "vertices": vertices_of(run_dir)}
+    if read_json(run_dir / CONFIG)["Model"]["Refinement"]["Nonconformal"]:
+        mesh = refined_mesh(CELLS[number], **model)
+    else:
+        mesh = cut_mesh(CELLS[number], **model, sheets=_sheets(run_dir, manifest))
     (folder / "palace.meshgz").write_bytes(compressed(mesh))
+
+
+def _sheets(run_dir: Path, manifest: dict) -> dict[int, bool]:
+    """The conductor sheets of the run by attribute, and whether Palace cuts the mesh open there: at all but a terminal.
+
+    Without sheets, on Route B, there are none.
+    """
+    if manifest["route"] != "A":
+        return {}
+    sidecar = read_sidecar(run_dir / manifest["source"]["sidecar"]["path"])
+    terminals = read_json(run_dir / CONFIG)["Boundaries"].get("Terminal", ())
+    not_cut = {found for terminal in terminals for found in terminal["Attributes"]}
+    return {
+        attribute: attribute not in not_cut
+        for conductor in groups_from_sidecar(sidecar)["pec_surfaces"].values()
+        for attribute in conductor["attributes"]
+    }
 
 
 def _write_port_tables(folder: Path, boundaries: dict) -> None:
@@ -229,25 +257,41 @@ def one_pass(solve: Path, counts, run_dir, *, iteration=1) -> None:
     metadata.write_text(json.dumps(payload), encoding="utf-8")
 
 
-def returned_run(
+def returned_run(  # noqa: PLR0913 -- what a test can change of the run
     monkeypatch,
     tmp_path: Path,
     *,
     package: Path | None = None,
-    inductance_h: float | None = 1e-9,
     plan: GeometryPlan | None = None,
+    amr_nonconformal: bool = True,
+    route: str = "B",
     **solve,
 ) -> SimpleNamespace:
     """A returned three-pass Eigenmode run which saved every pass's mesh, on the two-pad plan or the ``plan`` given."""
     without_gmsh(monkeypatch)
     sim = EigenmodeSim()
-    plan = plan or reuse_plan(monkeypatch, inductance_h=inductance_h)
+    plan = plan or reuse_plan(monkeypatch)
     sim.set_plan(plan.prepare())
     sim.set_output_dir(tmp_path / "parent")
+    sim.set_route(route)
     sim.set_eigenmode(num_modes=1, target=4e9)
-    sim.set_numerical(**_THREE_SAVED_PASSES)
+    sim.set_numerical(**_THREE_SAVED_PASSES, amr_nonconformal=amr_nonconformal)
     sim.mesh()
     return run_handoff(sim, tmp_path, three_passes(**solve), package=package)
+
+
+def returned_electrostatic_run(
+    monkeypatch, tmp_path: Path, *, amr_nonconformal: bool = True, **plan
+) -> SimpleNamespace:
+    """A returned three-pass Electrostatic run on the two-pad plan, which saved every pass's mesh.
+
+    ``plan`` changes the simulation as ``electrostatic_child`` takes it.
+    """
+    without_gmsh(monkeypatch)
+    sim = electrostatic_child(monkeypatch, tmp_path / "parent", **plan)
+    sim.set_numerical(**_THREE_SAVED_PASSES, amr_nonconformal=amr_nonconformal)
+    sim.mesh()
+    return run_handoff(sim, tmp_path, three_passes())
 
 
 def eigenmode_child(
@@ -263,14 +307,25 @@ def eigenmode_child(
 
 
 def electrostatic_child(
-    monkeypatch, output_dir: Path, *, inductance_h=2e-9, **plan
+    monkeypatch,
+    output_dir: Path,
+    *,
+    inductance_h=2e-9,
+    route: str = "B",
+    grounds: tuple[str, ...] = (),
+    **plan,
 ) -> ElectrostaticSim:
-    """An Electrostatic simulation of the plan, both pads its terminals, ready for reuse_mesh: no refinement."""
+    """An Electrostatic simulation of the plan, both pads its terminals but for the Nets ``grounds``, ready for
+    reuse_mesh: no refinement."""
     sim = ElectrostaticSim()
     sim.set_plan(reuse_plan(monkeypatch, inductance_h=inductance_h, **plan).prepare())
     sim.set_output_dir(output_dir)
+    sim.set_route(route)
     for net in ("pad", "electrode"):
-        sim.add_terminal(net, net_id=net)
+        if net in grounds:
+            sim.add_ground(net_id=net)
+        else:
+            sim.add_terminal(net, net_id=net)
     sim.set_numerical(amr_max_passes=0)
     return sim
 

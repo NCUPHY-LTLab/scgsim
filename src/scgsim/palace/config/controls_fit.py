@@ -59,7 +59,7 @@ def check_controls_fit(
 
 
 def _require_no_refinement(numerical: NumericalControls) -> None:
-    """Refuse a refinement on a reused mesh: it is solved as it was saved, so ``amr_max_passes`` must be 0.
+    """Refuse a refinement on a reused mesh: ``amr_max_passes`` must be 0.
 
     A refined reused mesh would be a mesh no returned run solved, and its passes would not be the ones the
     reused-mesh record names.
@@ -70,7 +70,7 @@ def _require_no_refinement(numerical: NumericalControls) -> None:
                 "amr_max_passes",
                 "the call to set_numerical on a simulation that reuses a mesh",
             ).refusal(
-                f"is {numerical.amr_max_passes!r}: a reused mesh is solved as it is, so call "
+                f"is {numerical.amr_max_passes!r}: a reused mesh is not refined again, so call "
                 "set_numerical(..., amr_max_passes=0)"
             )
         )

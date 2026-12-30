@@ -1,7 +1,7 @@
 """The stages of a Palace simulation, which call needs which stage, and how far each call falls back.
 
 A simulation moves forward one stage per call: ``set_plan`` binds a plan, ``mesh()`` writes ``palace.msh``
-(or, for Eigenmode, ``reuse_mesh()`` copies a returned run's mesh in its place), ``write_config()`` writes
+(or, for Eigenmode and Electrostatic, ``reuse_mesh()`` copies a returned run's mesh in its place), ``write_config()`` writes
 ``config.json`` and ``prepare_handoff()`` writes the run script and archive; ``write_input_package()`` writes
 the same inputs, without a script, for another computer to hand off.
 Each stage holds the outputs of the stages before it.  A setter that changes what a stage was built from

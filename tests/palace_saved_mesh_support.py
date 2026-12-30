@@ -1,10 +1,11 @@
 """Meshes as Palace saves them after refinement: ``palace.meshgz``, or ``palace.mesh`` without compression.
 
 ``refined_mesh`` refines the elements a mesh manifest states as MFEM does and writes them in the layout of the files
-Palace 0.18.1 wrote.  Before that they are the pairs of ``palace_mesh_file_support``, so nothing could solve the
-model on them; no test here starts Palace.  ``SPOILED`` is the ways such a file is spoiled in the tests, and
-``SPOILED_FIRST`` the ways an element that was not refined is.  MFEM stops at the ones with other kinds or numbers
-of nodes and reads the rest without a word (tried with MFEM 4.10).
+Palace 0.18.1 wrote; ``cut_mesh`` halves them, as conforming refinement does.  Before that they are the pairs of
+``palace_mesh_file_support``, so nothing could solve the model on them; no test here starts Palace.  ``cut_mesh`` puts
+a conductor sheet between elements when it is told whether Palace cut the mesh open there.  ``SPOILED`` is the ways
+such a file is spoiled in the tests, and ``SPOILED_FIRST`` the ways an element that was not refined is.  MFEM stops
+at the ones with other kinds or numbers of nodes and reads the rest without a word (tried with MFEM 4.10).
 """
 
 from __future__ import annotations
@@ -12,11 +13,12 @@ from __future__ import annotations
 import re
 import zlib
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from itertools import combinations, count, islice
+from itertools import combinations, count, cycle, islice
+from types import MappingProxyType
 from typing import Any
 
 import numpy as np
-from palace_mesh_file_support import NO_VERTICES, Vertices, pairs, tips_of
+from palace_mesh_file_support import NO_VERTICES, Place, Vertices, pairs, tips_of
 
 _SAVED_HEAD = """MFEM NC mesh v1.0
 
@@ -38,8 +40,27 @@ rank
 # rank attr geom ref_type nodes/children
 elements
 """
-_SAVED_NODES = """
-# mesh curvature GridFunction
+_CUT_HEAD = """MFEM mesh v1.0
+
+#
+# MFEM Geometry Types (see fem/geom.hpp):
+#
+# POINT       = 0
+# SEGMENT     = 1
+# TRIANGLE    = 2
+# SQUARE      = 3
+# TETRAHEDRON = 4
+# CUBE        = 5
+# PRISM       = 6
+# PYRAMID     = 7
+#
+
+dimension
+3
+
+elements
+"""
+_NODES = """
 nodes
 FiniteElementSpace
 FiniteElementCollection: H1_3D_P1
@@ -47,6 +68,7 @@ VDim: 3
 Ordering: 1
 
 """
+_SAVED_NODES = "\n# mesh curvature GridFunction" + _NODES
 SAVED_END = "\nmfem_mesh_end\n"
 MEMBER_HEAD = b"\x1f\x8b\x08\0\0\0\0\0\0\x03"
 """The start of a gzip member as in the files Palace wrote: no file name, comment or time, and Unix."""
@@ -152,12 +174,140 @@ def refined_mesh(
     return _saved(rows, surfaces, parents, np.array(written), order)
 
 
-def opened_mesh(built: bytes, *, scale: float = 1.0, split: bool = False) -> bytes:
-    """``built``, a whole ``palace.msh`` of straight elements, as Palace saves it without refining it.
+def cut_mesh(
+    tetrahedra: int,
+    regions: list[dict[str, Any]] | None = None,
+    *,
+    vertices: Vertices = NO_VERTICES,
+    order: int = 1,
+    sheets: Mapping[int, bool] = MappingProxyType({}),
+) -> bytes:
+    """The mesh of ``regions`` as Palace saves it once conforming refinement has made ``tetrahedra`` elements of it.
+
+    One element more comes from halving the edge from corner 0 of an element, which no other element has, to its
+    corner 1; the elements are halved in turn.  A triangle on that edge is halved too.  The file has only the parts,
+    in MFEM's format of any conforming mesh.  Of ``order`` 2, the nodes of the edges are all at one place.
+
+    ``sheets`` are the attributes of the conductor sheets and whether Palace cut the mesh open at each.  The pairs at
+    their vertices, or all without ``vertices``, get elements on the other side too (``_with_sheet``).  The faces that
+    are left, which the last surface has, stay outer ones.
+    """
+    regions = regions or _ONE_VOLUME
+    elements = _unrefined(regions)
+    tips = tips_of((region.get("name", "") for region in regions), vertices)
+    places = list(pairs(len(elements), tips).places)
+    outside = elements[0].faces[1]
+    left_of = {
+        region["attribute"]: len(vertices.get(region.get("name", ""), elements)) // 2
+        for region in regions
+        if region["attribute"] in sheets
+    }
+    at_sheets, others = [], []
+    for start in range(0, len(elements), 2):
+        pair = elements[start : start + 2]
+        if left_of.get(sheet := pair[0].faces[1], 0):
+            left_of[sheet] -= 1
+            at_sheets += _with_sheet(pair, places, cut=sheets[sheet], outside=outside)
+        else:
+            others += pair
+    left = tetrahedra - len(at_sheets) - len(others)
+    if left < 0:
+        raise ValueError(f"{-left} elements too many to become {tetrahedra}")
+    for number in islice(cycle(range(len(others))), left):
+        others[number], more = _halved(
+            others[number], 0, 1, _halfway(places, *others[number].corners[:2])
+        )
+        others.append(more)
+    elements = at_sheets + others
+    rows = [f"{e.attribute} 4 {_words(e.corners)}" for e in elements]
+    # A triangle between two elements is in the file once.
+    triangles = {
+        frozenset(e.corners) - {e.corners[face]}: attribute
+        for e in elements
+        for face, attribute in enumerate(e.faces)
+        if attribute
+    }
+    surfaces = [f"{found} 2 {_words(nodes)}" for nodes, found in triangles.items()]
+    corners = len(places)
+    if order == 2:
+        edges = {frozenset(p) for e in elements for p in combinations(e.corners, 2)}
+        places += [(0, 0, 0)] * len(edges)
+    return _saved_cut(rows, surfaces, corners, np.array(places), order)
+
+
+def _with_sheet(
+    pair: list[_Tetrahedron], places: list[Place], *, cut: bool, outside: int
+) -> list[_Tetrahedron]:
+    """The parts of a ``pair`` whose surface is a sheet, with elements on the other side of it too.
+
+    The pair shares a face with the corners a, b and c.  The sheet is its four faces that have b, so b lies inside
+    the sheet, and the two tips, a and c lie on its edge.  Behind it four elements lie around b and one more node.  The
+    edge from the first tip to b is halved, which makes six triangles, as many as the pair had.
+
+    Where Palace ``cut`` the mesh open, the nodes inside the sheet, b and the new one, are there twice, one for the
+    elements on each side; the nodes on its edge stay one.  The other faces lie on the surface ``outside``.
+    """
+    tip, a, b, c = pair[0].corners
+    sheet, behind = pair[0].faces[1], len(places)
+    assert {*pair[0].faces[1:], *pair[1].faces[1:]} == {sheet}
+    at = np.array([places[node] for node in (a, b, c)])
+    # Beyond b, so that b lies inside the elements around it.
+    places.append(tuple((at.T @ (-1.0, 2.5, -0.5)).tolist()))
+    other_b = b
+    if cut:
+        other_b = len(places)
+        places.append(places[b])
+    parts = []
+    for element in pair:
+        end, one, _, other = element.corners
+        element.faces = [0, sheet, outside, sheet]
+        for corners, faces in (
+            ([one, end, other_b, behind], [0, 0, outside, sheet]),
+            ([behind, end, other_b, other], [sheet, 0, outside, 0]),
+        ):
+            parts.append(_Tetrahedron(element.attribute, corners, faces))
+    middles = {node: _halfway(places, tip, node) for node in {b, other_b}}
+    halves = []
+    for element in (*pair, *parts):
+        node = b if b in element.corners else other_b
+        if tip in element.corners:
+            ends = element.corners.index(tip), element.corners.index(node)
+            halves += _halved(element, *ends, middles[node])
+        else:
+            halves.append(element)
+    return halves
+
+
+def _halfway(places: list[Place], one: int, other: int) -> int:
+    """The number of a new node in the middle of two others."""
+    places.append(
+        tuple(((np.array(places[one]) + np.array(places[other])) / 2).tolist())
+    )
+    return len(places) - 1
+
+
+def _halved(
+    element: _Tetrahedron, one: int, other: int, middle: int
+) -> tuple[_Tetrahedron, _Tetrahedron]:
+    """The parts of ``element``, whose edge between its corners ``one`` and ``other`` has the node ``middle`` now."""
+
+    def part(kept: int, replaced: int) -> _Tetrahedron:
+        corners, faces = element.corners[:], element.faces[:]
+        corners[replaced], faces[kept] = middle, 0
+        return _Tetrahedron(element.attribute, corners, faces)
+
+    return part(one, other), part(other, one)
+
+
+def opened_mesh(
+    built: bytes, *, scale: float = 1.0, split: bool = False, conforming: bool = False
+) -> bytes:
+    """``built``, a whole ``palace.msh``, as Palace saves it without refining it, in the format of either refinement.
 
     It is opened at every surface between two volumes, as at a conductor sheet: each volume has nodes of its own, and
     such a surface has a triangle on both sides.  With ``split``, an edge of an element of every group is halved
-    before, with all elements that have it, as Palace does where two sheets are close.
+    before, with all elements that have it, as Palace does where two sheets are close; that is for straight elements.
+    Elements of the second order keep the node of each edge, whose places follow those of the corners.
     """
     lines = built.decode().splitlines()
     nodes, elements = (
@@ -167,7 +317,13 @@ def opened_mesh(built: bytes, *, scale: float = 1.0, split: bool = False) -> byt
     places = [tuple(map(float, row.split()[1:])) for row in nodes]
     # Gmsh's row of an element: its number, its kind, two tags of which the first is the group, and its nodes.
     rows = [tuple(map(int, row.split())) for row in elements]
-    groups = [((row[1], row[3]), row[5:]) for row in rows]
+    curved = [((row[1], row[3]), row[5:]) for row in rows]
+    # Of an element of the second order the corners come first.
+    groups = [
+        ((straight, group), nodes[:corners])
+        for (kind, group), nodes in curved
+        for straight, corners in [_STRAIGHT.get(kind, (kind, len(nodes)))]
+    ]
     if split:
         for group in dict(groups):
             groups = _with_split_edge(groups, group, places)
@@ -181,6 +337,12 @@ def opened_mesh(built: bytes, *, scale: float = 1.0, split: bool = False) -> byt
         for (kind, attribute), corners in groups
         if kind == _TETRAHEDRON
     ]
+    on_edges = {
+        (node, attribute)
+        for (kind, attribute), corners in curved
+        if kind == _CURVED_TETRAHEDRON
+        for node in corners[4:]
+    }
     own = sorted({(node, volume) for volume, corners in volumes for node in corners})
     numbers = {node: number for number, node in enumerate(own)}
     triangles = [
@@ -190,11 +352,18 @@ def opened_mesh(built: bytes, *, scale: float = 1.0, split: bool = False) -> byt
         if face in surfaces
     ]
     tetrahedra = [
-        f"0 {volume} 4 0 {_words(numbers[node, volume] for node in corners)}"
+        (volume, _words(numbers[node, volume] for node in corners))
         for volume, corners in volumes
     ]
-    opened = np.multiply([places[node - 1] for node, _ in own], scale)
-    return _saved(tetrahedra, triangles, [], opened, 1)
+    order = 2 if on_edges else 1
+    opened = np.multiply(
+        [places[node - 1] for node, _ in (*own, *sorted(on_edges))], scale
+    )
+    if conforming:
+        rows = [f"{volume} 4 {corners}" for volume, corners in tetrahedra]
+        return _saved_cut(rows, triangles, len(own), opened, order)
+    rows = [f"0 {volume} 4 0 {corners}" for volume, corners in tetrahedra]
+    return _saved(rows, triangles, [], opened, order)
 
 
 _Elements = list[tuple[tuple[int, int], tuple[int, ...]]]
@@ -218,8 +387,29 @@ def _with_split_edge(
     return halved
 
 
-_TRIANGLE, _TETRAHEDRON = 2, 4
-"""Gmsh's codes for straight elements."""
+_TRIANGLE, _TETRAHEDRON, _CURVED_TETRAHEDRON = 2, 4, 11
+"""Gmsh's codes for straight elements, and for a tetrahedron of the second order."""
+_STRAIGHT = {9: (_TRIANGLE, 3), _CURVED_TETRAHEDRON: (_TETRAHEDRON, 4)}
+"""The code of the straight element with the corners of one of the second order, and how many these are."""
+
+
+def _saved_cut(
+    elements: list[str],
+    surfaces: list[str],
+    corners: int,
+    places: np.ndarray,
+    order: int,
+) -> bytes:
+    """The file of conforming refinement with these rows, of whose ``places`` the first ``corners`` are of corners."""
+    return (
+        _CUT_HEAD
+        + _counted_rows(elements)
+        + "\nboundary\n"
+        + _counted_rows(surfaces)
+        + f"\nvertices\n{corners}\n"
+        + _NODES.replace("P1", f"P{order}")
+        + "".join(f"{x:.16g} {y:.16g} {z:.16g}\n" for x, y, z in places)
+    ).encode()
 
 
 def _saved(
@@ -302,7 +492,7 @@ def _counted_rows(rows: list[str]) -> str:
 def compressed(mesh: bytes) -> bytes:
     """``mesh`` as MFEM writes ``palace.meshgz``: a gzip member for each time it flushes the file, the last empty."""
     text, end, _ = mesh.partition(SAVED_END.encode())
-    return b"".join(map(member, (text, end, b"")))
+    return b"".join(map(member, (text, end, b"") if end else (text, b"")))
 
 
 def member(text: bytes, head: bytes = MEMBER_HEAD) -> bytes:
@@ -480,6 +670,7 @@ __all__ = [
     "SPOILED_ANYWHERE",
     "SPOILED_FIRST",
     "compressed",
+    "cut_mesh",
     "exchanged",
     "member",
     "refined_mesh",

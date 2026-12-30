@@ -16,7 +16,7 @@ implements.
 
 | Calculation | Solver | You give | You get | Guide |
 |---|---|---|---|---|
-| Capacitance | Palace Electrostatic | A `GeometryPlan`, terminal and ground Nets | The capacitance matrix, in terminal order | [Capacitance with Palace](../guides/capacitance-palace.qmd) |
+| Capacitance | Palace Electrostatic | A `GeometryPlan`, terminal and ground Nets; to solve on the mesh of another run, also a completed Eigenmode or Electrostatic result and one of its passes (`reuse_mesh`) | The capacitance matrix, in terminal order | [Capacitance with Palace](../guides/capacitance-palace.qmd) |
 | Resonant modes | Palace Eigenmode | A `GeometryPlan`, with its lumped elements if it has any; to solve again with other lumped R, L and C, also a completed Eigenmode result and one of its passes (`reuse_mesh`) | Mode frequency and Q, energies; EPR when requested | [Modes with Palace](../guides/modes-palace.qmd) |
 | Resonant modes | HFSS Eigenmode | A `GeometryPlan`, with its lumped elements if it has any, `modeling` | Mode frequency and Q; EPR when requested | [Modes with HFSS](../guides/modes-hfss.qmd) |
 | S-parameters | Palace Driven | A `GeometryPlan` with its `LumpedPort`s | Complex S-parameters versus frequency, in the plan's port order, and a Touchstone file; Surface EPR per port and frequency | [S-parameters with Palace](../guides/s-parameters-palace.qmd) |
@@ -35,6 +35,12 @@ keeps its own boundaries, units and conductor, port or mode order.
 
 - []{#palace-executable-capabilities}**Palace:** stock Palace 0.18.1 is enough, Surface EPR included. Palace
   takes [Route A or Route B](../concepts/routes.qmd) (`set_route`).
+- []{#one-writer}**Palace run folder:** one program at a time writes into it.
+  While `mesh()`, `reuse_mesh()`, `write_config()`, `prepare_handoff()` or
+  `write_input_package()` works on the folder, nothing else may write there:
+  SCGSim does not look for a file that is replaced during the call. For a file
+  changed between two calls there are the
+  [checks before the handoff](specs/execution-profiles.qmd#handoff-checks).
 - **AEDT:** an explicit `aedt_version`, `"2023.2"` or `"2024.2"`, both through
   PyAEDT 1.3.0, with the AEDT Desktop on the same host as SCGSim; and an
   explicit `modeling="solid"` or `"thin_film"` for every HFSS and Q3D request

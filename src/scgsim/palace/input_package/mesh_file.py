@@ -3,9 +3,9 @@
 The nodes, the tetrahedra and the physical groups are read in the file itself, in blocks, so what an approver is
 shown does not depend on a record beside it, and the records can be compared with it (``mesh_records``).
 ``palace.msh`` is MSH 2.2 text, as ``mesh()`` writes it.  A mesh Palace saved is MFEM text, gzip-compressed when its
-name ends in ``.meshgz``, in the one format of nonconforming refinement, the only one ``reuse_mesh`` takes a mesh
-of.  That format lists the refined elements together with the ones they came from, so only the elements that are
-solved are counted.
+name ends in ``.meshgz``, in one of two formats.  The one of nonconforming refinement lists the refined elements
+together with the ones they came from, so only the elements that are solved are counted.  The one of conforming
+refinement lists the solved elements alone and does not say what they were cut from.
 
 A file is read to its end, and nothing in it is passed over: a line is one that Gmsh or MFEM writes, in its place, and
 what it says is taken into ``MeshContents`` or compared with the rest of the file (``closed_mesh``, and
@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 import zlib
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from math import comb
 from types import MappingProxyType
 from typing import Any, NamedTuple
@@ -43,7 +43,8 @@ as elements, and the check would hold them all in memory."""
 class MeshGroup(NamedTuple):
     """One physical group of a mesh file.
 
-    ``elements`` in a mesh Palace refined are the ones it had before.  The ``name`` and the ``entities``, the tags
+    ``elements`` in a mesh of nonconforming refinement are the ones it had before, and in one of conforming
+    refinement the ones it has.  The ``name`` and the ``entities``, the tags
     of the geometry its elements lie on, are only in ``palace.msh``.
     """
 
@@ -52,11 +53,19 @@ class MeshGroup(NamedTuple):
     entities: frozenset[int] = frozenset()
 
 
+class Box(NamedTuple):
+    """The smallest and the largest coordinate on each axis over every node of a mesh, those inside an edge, a face or
+    an element of a higher order too."""
+
+    least: np.ndarray = np.zeros(3)
+    greatest: np.ndarray = np.zeros(3)
+
+
 class MeshSurfaces(NamedTuple):
-    """The triangles in the surface groups of a mesh, of one Palace refined those it had before.
+    """The triangles in the surface groups of a mesh, of one of nonconforming refinement those it had before.
 
     A row of ``triangles`` is the attribute of one and its corners, which are rows of ``places``, the coordinates of
-    the nodes.
+    the nodes; of a mesh Palace saved, only of those that are corners.
     """
 
     places: np.ndarray = np.empty((0, 3))
@@ -68,7 +77,9 @@ class MeshContents(NamedTuple):
     dimension and attribute, the order of its elements, 1 for straight ones, and its surfaces.
 
     ``statistics`` are what a report shows of ``palace.msh`` (``mesh_statistics``), empty for a mesh Palace saved,
-    of which a report shows nothing.
+    of which a report shows nothing.  ``box`` is where all its nodes are.  ``cut`` is whether the elements are the
+    parts conforming refinement cut the first ones into, which the file does not hold.  In such a mesh ``uncut`` are
+    the attributes of the surfaces Palace has not cut it open at: they have a triangle between two elements.
     """
 
     nodes: int | None
@@ -77,6 +88,9 @@ class MeshContents(NamedTuple):
     order: int = 1
     surfaces: MeshSurfaces = MeshSurfaces()
     statistics: Mapping[str, Any] = MappingProxyType({})
+    box: Box = Box()
+    cut: bool = False
+    uncut: frozenset[int] = frozenset()
 
 
 def mesh_contents(name: str, blocks: Iterator[bytes]) -> MeshContents:
@@ -208,21 +222,45 @@ elements
 )
 _BOUNDARY_HEAD = _head(b"\n# attr geom nodes\nboundary\n?\n")
 _PARENTS_HEAD = _head(b"\n# vert_id p1 p2\nvertex_parents\n?\n")
-_NODES_HEAD = _head(
-    b"""
-# mesh curvature GridFunction
-nodes
+_NODES_TEXT = b"""nodes
 FiniteElementSpace
 FiniteElementCollection: H1_3D_P?
 VDim: 3
 Ordering: 1
 
-""",
-    rb"[1-9]|10",
-)
+"""
+_ORDER = rb"[1-9]|10"
+_NODES_HEAD = _head(b"\n# mesh curvature GridFunction\n" + _NODES_TEXT, _ORDER)
 """The nodes of elements of one order from 1 to 10, the orders MFEM reads of ``palace.msh``.  It names any other kind
 of nodes otherwise, and Palace makes none of a mesh from ``mesh()``."""
 _END = re.compile(rb"\nmfem_mesh_end\n")
+
+_CUT_ELEMENTS_HEAD = _head(
+    b"""MFEM mesh v1.0
+
+#
+# MFEM Geometry Types (see fem/geom.hpp):
+#
+# POINT       = 0
+# SEGMENT     = 1
+# TRIANGLE    = 2
+# SQUARE      = 3
+# TETRAHEDRON = 4
+# CUBE        = 5
+# PRISM       = 6
+# PYRAMID     = 7
+#
+
+dimension
+3
+
+elements
+?
+"""
+)
+_CUT_BOUNDARY_HEAD = _head(b"\nboundary\n?\n")
+_CORNERS_HEAD = _head(b"\nvertices\n?\n")
+_CUT_NODES_HEAD = _head(b"\n" + _NODES_TEXT, _ORDER)
 
 _MOST_ELEMENTS = 1 << 25
 """33 million, almost five times the largest mesh Palace has refined a design into; the check holds the elements in
@@ -237,6 +275,9 @@ _ELEMENT_ROW = re.compile(
     re.MULTILINE,
 )
 _SOLVED_COLUMNS, _REFINED_COLUMNS = 8, 12
+_CUT_ELEMENT_ROW = re.compile(
+    rb"^" + _NUMBER + rb" 4(?: [0-9]{1,10}){4}$", re.MULTILINE
+)
 _BOUNDARY_ROW = re.compile(rb"^" + _NUMBER + rb" 2(?: [0-9]{1,10}){3}$", re.MULTILINE)
 _PARENTS_ROW = re.compile(rb"^[0-9]{1,10}(?: [0-9]{1,10}){2}$", re.MULTILINE)
 _PLACE_ROW = re.compile(rb"^" + _REAL + rb"(?: " + _REAL + rb"){2}$", re.MULTILINE)
@@ -289,19 +330,33 @@ class _Lines:
             yield taken
         raise ValueError("ends in its nodes")
 
+    def rows_to_the_end(self) -> Iterator[bytes]:
+        """All lines that are left, in pieces."""
+        while not self.at_end():
+            taken, self._text = self._text, b""
+            yield taken
+
     def at_end(self) -> bool:
         """Whether nothing follows; at the end of a compressed file this checks the end of the compression."""
         return not self._text and not self._more()
 
 
 def _saved_mesh(lines: _Lines) -> MeshContents:
-    """The mesh of nonconforming refinement in ``lines``: its sections in the order Palace writes them."""
+    """The mesh in ``lines``, of nonconforming or conforming refinement: its sections in the order Palace writes them."""
     head = lines.take(_ELEMENTS_HEAD)
-    if head is None:
-        raise ValueError(
-            "does not start as a mesh Palace refined and saved: MFEM NC mesh v1.0 of dimension 3, with the "
-            "comments MFEM writes and no other text, and a number of elements"
-        )
+    if head is not None:
+        return _mesh_with_its_first_elements(lines, head)
+    head = lines.take(_CUT_ELEMENTS_HEAD)
+    if head is not None:
+        return _mesh_of_cut_elements(lines, head)
+    raise ValueError(
+        "does not start as a mesh Palace refined and saved: MFEM NC mesh v1.0 or MFEM mesh v1.0 of dimension 3, "
+        "with the comments MFEM writes and no other text, and a number of elements"
+    )
+
+
+def _mesh_with_its_first_elements(lines: _Lines, head: re.Match[bytes]) -> MeshContents:
+    """The mesh of nonconforming refinement whose sections follow ``head``."""
     mesh = RefinedMesh(_elements(lines, int(head[1])))
     boundary = lines.take(_BOUNDARY_HEAD)
     if boundary is None:
@@ -314,16 +369,74 @@ def _saved_mesh(lines: _Lines) -> MeshContents:
     surfaces = mesh.surfaces(np.delete(triangles, 1, axis=1))
     parents = lines.take(_PARENTS_HEAD)
     _require_hanging_nodes(lines, 0 if parents is None else int(parents[1]), mesh)
-    order, places = _order_and_places(lines, mesh)
+    order, places, box = _order_and_places(
+        lines, _NODES_HEAD, mesh, lines.rows_to_an_empty_line
+    )
     if lines.take(_END) is None or not lines.at_end():
         raise ValueError("does not end where its nodes end")
-    groups = {
+    before = MeshSurfaces(places, mesh.first_triangles)
+    groups = _groups(mesh, surfaces)
+    return MeshContents(None, mesh.tetrahedra, groups, order, before, box=box)
+
+
+def _mesh_of_cut_elements(lines: _Lines, head: re.Match[bytes]) -> MeshContents:
+    """The mesh of conforming refinement whose sections follow ``head``: MFEM's format of any conforming mesh.
+
+    Every element is solved, so the mesh is read as one that nothing was refined in.
+    """
+    if (stated := int(head[1])) > _MOST_ELEMENTS:
+        raise ValueError(
+            f"states {stated} elements, and at most {_MOST_ELEMENTS} can be read"
+        )
+    rows = _rows(lines, _CUT_ELEMENT_ROW, stated, "a tetrahedron")
+    none = np.empty(0, dtype=np.int32)
+    mesh = RefinedMesh(ElementRows(rows[:, 0], rows[:, 2:], none, none.reshape(0, 8)))
+    boundary = lines.take(_CUT_BOUNDARY_HEAD)
+    if boundary is None:
+        raise ValueError(
+            "does not hold as many elements as it states, and then its boundary"
+        )
+    if int(boundary[1]) > min(4 * stated, _MOST_ELEMENTS):
+        raise ValueError("states more triangles than the surfaces of its elements have")
+    triangles = _rows(lines, _BOUNDARY_ROW, int(boundary[1]), "a triangle of a surface")
+    surfaces = mesh.surfaces(np.delete(triangles, 1, axis=1))
+    if sum(surfaces.values()) != len(triangles):
+        raise ValueError("has a triangle of a surface twice")
+    corners = lines.take(_CORNERS_HEAD)
+    if corners is None or int(corners[1]) != mesh.corner_nodes:
+        raise ValueError(
+            f"does not state after its boundary the {mesh.corner_nodes} corners its elements have"
+        )
+    if mesh.highest_node != mesh.corner_nodes - 1:
+        raise ValueError(
+            "does not number the corners of its elements one after another"
+        )
+    order, places, box = _order_and_places(
+        lines, _CUT_NODES_HEAD, mesh, lines.rows_to_the_end
+    )
+    now = MeshSurfaces(places, mesh.first_triangles)
+    groups = _groups(mesh, surfaces)
+    return MeshContents(
+        None,
+        mesh.tetrahedra,
+        groups,
+        order,
+        now,
+        box=box,
+        cut=True,
+        uncut=mesh.inner_surfaces,
+    )
+
+
+def _groups(
+    mesh: RefinedMesh, surfaces: Mapping[int, int]
+) -> dict[tuple[int, int], MeshGroup]:
+    """The physical groups of ``mesh``, whose ``surfaces`` have so many triangles of each attribute."""
+    return {
         (dimension, attribute): MeshGroup(count)
         for dimension, counts in ((3, mesh.volumes()), (2, surfaces))
         for attribute, count in counts.items()
     }
-    before = MeshSurfaces(places, mesh.first_triangles)
-    return MeshContents(None, mesh.tetrahedra, groups, order, before)
 
 
 def _require_hanging_nodes(lines: _Lines, stated: int, mesh: RefinedMesh) -> None:
@@ -339,9 +452,18 @@ def _require_hanging_nodes(lines: _Lines, stated: int, mesh: RefinedMesh) -> Non
     )
 
 
-def _order_and_places(lines: _Lines, mesh: RefinedMesh) -> tuple[int, np.ndarray]:
-    """The order of the elements of ``mesh`` and the coordinates of their corners, once each node has its three."""
-    head = lines.take(_NODES_HEAD)
+def _order_and_places(
+    lines: _Lines,
+    nodes_head: re.Pattern[bytes],
+    mesh: RefinedMesh,
+    node_rows: Callable[[], Iterator[bytes]],
+) -> tuple[int, np.ndarray, Box]:
+    """The order of the elements of ``mesh``, the coordinates of their corners and the box around all their nodes, once
+    each node has its three coordinates.
+
+    ``node_rows`` gives the rows of the nodes, which follow ``nodes_head``.
+    """
+    head = lines.take(nodes_head)
     if head is None:
         raise ValueError(
             "does not hold its nodes after its boundary as Palace writes those of a mesh from mesh(): "
@@ -349,15 +471,19 @@ def _order_and_places(lines: _Lines, mesh: RefinedMesh) -> tuple[int, np.ndarray
         )
     nodes, order = 0, int(head[1])
     corners: list[np.ndarray] = []
-    for rows in lines.rows_to_an_empty_line():
+    boxes: list[Box] = []
+    for rows in node_rows():
         found = len(_PLACE_ROW.findall(rows))
         if (
             found != rows.count(b"\n")
             or not np.isfinite(places := _numbers(rows)).all()
         ):
             raise ValueError("has a node without three finite coordinates")
+        places = places.reshape(-1, 3)
+        boxes.append(_box(places))
+        # The corners come first, and the block with the last of them can hold other nodes.
         if nodes < mesh.corner_nodes:
-            corners.append(places.reshape(-1, 3))
+            corners.append(places[: mesh.corner_nodes - nodes])
         nodes += found
     if nodes != (expected := mesh.node_count(order)):
         raise ValueError(
@@ -365,13 +491,19 @@ def _order_and_places(lines: _Lines, mesh: RefinedMesh) -> tuple[int, np.ndarray
         )
     places = np.concatenate(corners)
     mesh.require_places(places, straight=order == 1)
-    return order, places
+    return order, places, _box(np.concatenate(boxes))
+
+
+def _box(places: np.ndarray) -> Box:
+    return Box(places.min(axis=0), places.max(axis=0))
 
 
 def _elements(lines: _Lines, stated: int) -> ElementRows:
     """The element section, of ``stated`` rows."""
     if stated > _MOST_ELEMENTS:
-        raise ValueError(f"states {stated} elements, more than a refined mesh has")
+        raise ValueError(
+            f"states {stated} elements, and at most {_MOST_ELEMENTS} can be read"
+        )
     pieces, first = [], 0
     for rows in lines.rows(stated):
         numbers = _whole_numbers(rows, _ELEMENT_ROW, "a tetrahedron")
@@ -583,7 +715,7 @@ class _MshReader:
         statistics = self._statistics(places, groups)
         surfaces = MeshSurfaces(places, np.concatenate(self._triangles))
         return MeshContents(
-            nodes, tetrahedra, groups, self._order, surfaces, statistics
+            nodes, tetrahedra, groups, self._order, surfaces, statistics, _box(places)
         )
 
     def _statistics(

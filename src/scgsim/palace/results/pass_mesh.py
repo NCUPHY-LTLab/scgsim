@@ -8,7 +8,13 @@ top of ``results/palace``.  A saved mesh is the mesh of pass k only when the ``p
 of the mesh manifest, and the receipt binds both files.  A solve that fails after the mesh is written leaves a
 mesh one pass ahead of the tables; that run is not completed, and its pass does not record the mesh's cells.
 
-``pass_mesh`` reads only; ``EigenmodeSim.reuse_mesh`` copies what it finds into a new run folder.
+Palace prepares ``palace.msh`` as it reads it, and on Route A can cut cells at a narrow conductor sheet that is a
+ground of the run: every conductor in Eigenmode, and no terminal in Electrostatic.  So two runs on one ``palace.msh``
+can solve on a few cells more or fewer.  A mesh Palace refined is solved on as it is (``input_package.reused_grounds``
+says when, and what ``write_config()`` refuses for it).  So a run on one that reports other cells than the mesh has did
+not solve on that file, and is no source.
+
+``pass_mesh`` reads only; ``reuse_mesh()`` copies what it finds into a new run folder.
 """
 
 from __future__ import annotations
@@ -22,6 +28,7 @@ from typing import Any
 from scgsim.contracts.palace_convergence import returned_passes
 from scgsim.contracts.palace_run_folder import (
     ADAPTED_MESH_SUFFIXES,
+    MESH,
     NATIVE_METADATA_NAME,
     OUTPUT_DIR,
     mesh_input,
@@ -39,8 +46,9 @@ from scgsim.refusal import Declared, found_text
 _WHERE_PASS = "the pass_number given to reuse_mesh"
 _WHERE_RETURNED_RUN = (
     "the run whose mesh is reused: run it again with set_numerical(save_adapt_mesh=True), with "
-    "save_adapt_iterations and amr_nonconformal left as they are, or reuse a pass it saved"
+    "save_adapt_iterations left as it is, or reuse a pass it saved"
 )
+_WHERE_FIRST_RUN = "the run whose mesh is reused: reuse the mesh of the run it came from, which its metadata/reused_mesh.json names"
 
 
 @dataclass(frozen=True)
@@ -48,8 +56,8 @@ class PassMesh:
     """The mesh one pass of a returned run solved, and the bytes the run returned it with.
 
     ``relative`` is its path in the returned run folder.  ``mesh_elements`` and ``palace_git_tag`` are the
-    pass's ``palace.json``: the cells it solved on and the Palace that wrote it; for pass 1 of a run that kept
-    no pass folders, no cells and the tag of the run.
+    pass's ``palace.json``: the cells it solved on and the Palace that wrote it; for pass 1 on ``palace.msh`` of a run
+    that kept no pass folders, no cells and the tag of the run.
     """
 
     number: int
@@ -67,7 +75,8 @@ def pass_mesh(run: ResolvedRunData, pass_number: int) -> PassMesh:
     Raises:
         TypeError: ``pass_number`` is not an integer.
         ValueError: it is not a pass the run solved, the run saved no mesh of it, the mesh and the pass's
-            ``palace.json`` disagree, or a file is missing or changed since the receipt recorded it.
+            ``palace.json`` disagree, the run solved on other cells than the refined mesh it reused has, or a file is
+            missing or changed since the receipt recorded it.
     """
     if type(pass_number) is not int:
         raise TypeError(
@@ -79,7 +88,6 @@ def pass_mesh(run: ResolvedRunData, pass_number: int) -> PassMesh:
         return _input_mesh(run)
     folder = _solved_pass_folder(run, pass_number)
     palace_json = _pass_record(run, folder, pass_number)
-    _require_nonconforming(run)
     _require_manifest_attributes(run, palace_json, folder)
     relative = _saved_mesh(run, folder, pass_number)
     path, recorded = receipt_bound_file(run, relative)
@@ -117,18 +125,42 @@ def _input_mesh(run: ResolvedRunData) -> PassMesh:
                 f"the mesh input {relative} of {run.run_dir}", RETURNED_RUN_FOLDER
             ).refusal("is missing or changed since the handoff sealed it")
         )
-    first = _first_pass_record(run)
+    if relative == MESH:
+        first = _first_pass_record(run)
+        solved = None if first is None else first["Problem"]["MeshElements"]
+    else:
+        # A run does not refine a mesh it reuses, so the record of the whole solve is that of pass 1.
+        first, solved = None, _cells_of_refined_mesh(run)
     return PassMesh(
         number=1,
         relative=relative,
         path=path,
         bytes=sealed["bytes"],
         sha256=sealed["sha256"],
-        mesh_elements=None if first is None else first["Problem"]["MeshElements"],
+        mesh_elements=solved,
         palace_git_tag=_git_tag(
             first if first is not None else run.provenance.palace_json
         ),
     )
+
+
+def _cells_of_refined_mesh(run: ResolvedRunData) -> int:
+    """The cells ``run`` solved on, refused unless its own record says that the refined mesh it reused has as many.
+
+    The result of a refused run is right all the same, for the cells it reports.
+    """
+    solved = run.cost.mesh_elements
+    record = run.provenance.reused_mesh
+    held = None if record is None else record["source"]["mesh_elements"]
+    if solved is None or solved != held:
+        raise ValueError(
+            Declared(f"pass 1 of {run.run_dir}", _WHERE_FIRST_RUN).refusal(
+                f"solved on {solved} cells, and the mesh it reused has "
+                f"{'a number its record does not state' if held is None else held}: only a run that solved on "
+                "exactly the cells of its mesh file is a source"
+            )
+        )
+    return solved
 
 
 def _first_pass_record(run: ResolvedRunData) -> dict[str, Any] | None:
@@ -184,25 +216,6 @@ def _pass_record(
             )
         )
     return payload
-
-
-def _require_nonconforming(run: ResolvedRunData) -> None:
-    """Refuse an adapted mesh of conforming refinement, which Palace prepares again when it reads it.
-
-    Palace 0.18.1 reads a nonconforming mesh as the result of an earlier refinement and skips its mesh
-    preparation (the internal-boundary crack among it); a conforming one it prepares again as a new input,
-    which no run has checked.
-    """
-    refinement = run.provenance.config.get("Model", {}).get("Refinement", {})
-    if refinement.get("Nonconformal") is not True:
-        raise ValueError(
-            Declared(
-                f"the adapted meshes of {run.run_dir}", _WHERE_RETURNED_RUN
-            ).refusal(
-                "come from conforming refinement (Model.Refinement.Nonconformal is not true); SCGSim reuses "
-                "only the nonconforming meshes of an Eigenmode run's default refinement"
-            )
-        )
 
 
 def _require_manifest_attributes(

@@ -49,7 +49,7 @@ def build_mesh_manifest(  # noqa: PLR0913 -- the manifest records each independe
     ``sidecar_file`` is the path (relative to the run) and SHA-256 of the sidecar, ``meshing`` the
     settings and quality report of the meshing module plus the observations of the written mesh.
     ``build_input`` is the identity of what the geometry build read (``GeometryBuildRequest.identity``), which
-    ``EigenmodeSim.reuse_mesh`` compares a new plan with.  ``groups`` lists one entry per solver attribute with
+    ``reuse_mesh()`` compares a new plan with.  ``groups`` lists one entry per solver attribute with
     the primary SGB group it came from.
     """
     return {

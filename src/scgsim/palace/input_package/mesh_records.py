@@ -6,7 +6,8 @@ layouts of one study that share every name still differ here.  It also states th
 which are counted again (``mesh_statistics``).  A mesh Palace refined from that ``palace.msh`` has its attributes and,
 before the refinement the file states, as many elements in each.  In both, each surface has a node at every vertex the
 geometry sidecar gives it, no node lies outside the geometry, and the elements are of the order ``mesh()`` was asked
-for.  The reused-mesh record names this file, and the one it was copied from.
+for.  The reused-mesh record names this file and the one it was copied from, and Palace would not cut the mesh again
+at a ground of the config (``reused_grounds``).
 """
 
 from __future__ import annotations
@@ -18,8 +19,10 @@ from typing import Any
 
 import numpy as np
 
+from scgsim.contracts.palace_reused_mesh import REUSED_MESH_SOURCES
 from scgsim.contracts.palace_run_folder import (
     ADAPTED_MESH_SUFFIXES,
+    CONFIG,
     EIGENMODE,
     MESH,
     MESH_MANIFEST,
@@ -29,14 +32,16 @@ from scgsim.contracts.palace_run_folder import (
     iteration_number,
     mesh_input,
 )
+from scgsim.palace.mesh.physical_groups import Groups
 from scgsim.palace.mesh.summary import mesh_summary
 from scgsim.palace.reports.plotting import card_html, mesh_summary_html
 from scgsim.refusal import found_text
 
 from .contents import PackagedFile, is_sha256
-from .mesh_file import MeshContents, MeshGroup, MeshSurfaces
+from .mesh_file import Box, MeshContents, MeshGroup, MeshSurfaces
 from .meshing_record import require_fields, require_meshing_record
 from .problems import Problems, differences, require_equal
+from .reused_grounds import require_grounds_cut
 
 _REUSED_MESH = ("changed_values", "mesh", "schema", "source")
 _RETURNED_RUN = ("handoff_id", "mesh", "mesh_elements", "palace", "pass", "problem")
@@ -51,9 +56,13 @@ def note_mesh_records(
     records: Mapping[str, dict[str, Any]],
     file: PackagedFile,
     contents: MeshContents,
+    groups: Groups | None,
     problems: Problems,
 ) -> None:
-    """Note where the mesh manifest or the reused-mesh record is not of the mesh ``file`` with ``contents``."""
+    """Note where the mesh manifest or the reused-mesh record is not of the mesh ``file`` with ``contents``.
+
+    ``groups`` are the physical groups the geometry sidecar gives, None when it is no sidecar.
+    """
     mesh, manifest = file["path"], records[MESH_MANIFEST]
     with problems.noted(MESH_MANIFEST):
         stated_order = manifest["meshing"]["mesher"]["geometry_order"]
@@ -66,16 +75,20 @@ def note_mesh_records(
         else:
             _require_refined_mesh(manifest, contents)
         _require_surfaces_of_geometry(manifest, geometry, contents.surfaces)
-        _require_box_of_geometry(geometry, contents.surfaces.places)
+        _require_box_of_geometry(geometry, contents.box)
     reused = records.get(REUSED_MESH_RECORD)
     with problems.noted(REUSED_MESH_RECORD if reused is not None else mesh):
         require_equal("the mesh to solve", mesh, mesh_input(reused))
         if reused is not None:
             require_fields("the record", reused, _REUSED_MESH)
             require_equal("mesh", reused["mesh"], dict(file))
-            _require_returned_run(reused["source"])
-            _require_copied_mesh(reused["source"], file)
-            _require_pass_of_mesh(reused["source"], contents.tetrahedra)
+            source, config = reused["source"], records[CONFIG]
+            _require_problem_of_source(source, config)
+            _require_returned_run(source)
+            _require_copied_mesh(source, file)
+            _require_pass_of_mesh(source, contents)
+            if groups is not None:
+                require_grounds_cut(config, contents, groups)
 
 
 def _require_returned_run(source: Mapping[str, Any]) -> None:
@@ -92,9 +105,18 @@ def _require_returned_run(source: Mapping[str, Any]) -> None:
             raise ValueError(f"source.palace.{field}: {found}")
 
 
+def _require_problem_of_source(
+    source: Mapping[str, Any], config: Mapping[str, Any]
+) -> None:
+    """The returned run is of a problem whose mesh ``reuse_mesh`` takes for the problem of this ``config``."""
+    problems = REUSED_MESH_SOURCES[config["Problem"]["Type"]]
+    if source["problem"] not in problems:
+        found = found_text(source["problem"], " or ".join(problems))
+        raise ValueError(f"source.problem: {found}")
+
+
 def _require_copied_mesh(source: Mapping[str, Any], file: PackagedFile) -> None:
-    """The mesh of the returned Eigenmode run is the one here: ``reuse_mesh`` copies it under its own name."""
-    require_equal("source.problem", source["problem"], EIGENMODE.name)
+    """The mesh of the returned run is the one here: ``reuse_mesh`` copies it under its own name."""
     copied = source["mesh"]
     require_equal(
         "source.mesh",
@@ -103,7 +125,7 @@ def _require_copied_mesh(source: Mapping[str, Any], file: PackagedFile) -> None:
     )
 
 
-def _require_pass_of_mesh(source: Mapping[str, Any], tetrahedra: int) -> None:
+def _require_pass_of_mesh(source: Mapping[str, Any], contents: MeshContents) -> None:
     """The returned run solved a mesh at that path, of so many elements, at the pass the record states.
 
     Pass 1 solves the run's own mesh input, at the top of its folder.  Palace saves the mesh of a later pass beside
@@ -126,9 +148,12 @@ def _require_pass_of_mesh(source: Mapping[str, Any], tetrahedra: int) -> None:
             f"source.pass and source.mesh.path: no run solves the mesh {str(path)!r} at pass {number!r}"
         )
     solved = source["mesh_elements"]
-    if first and solved is None:  # The run kept no record of its first pass.
-        return
-    if path.name == MESH:  # Palace may refine it as it reads it, at a conductor sheet.
+    tetrahedra = contents.tetrahedra
+    if path.name == MESH:
+        if solved is None:  # The run kept no record of its first pass.
+            return
+        # Palace prepares palace.msh as it reads it, and may cut single elements at a conductor sheet then, so the
+        # first pass can solve on more elements than the file has.  A mesh it refined is solved on as it is.
         if type(solved) is not int or solved < tetrahedra:
             raise ValueError(
                 f"source.mesh_elements: {found_text(solved, f'at least {tetrahedra}')}"
@@ -189,6 +214,7 @@ def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -
 
     Before it refines, Palace opens the mesh at a conductor sheet, an inner face with metal on both sides, and
     splits some elements there.  So on Route A a sheet has twice its triangles, and a group may have had more.
+    A mesh of conforming refinement holds only the parts it cut the elements into, at least one of each.
     """
     regions = _regions(manifest)
     require_equal(
@@ -196,21 +222,22 @@ def _require_refined_mesh(manifest: Mapping[str, Any], contents: MeshContents) -
         sorted(contents.groups),
         sorted(regions),
     )
-    sheets = manifest["route_policy"]["conductor_sheets"]
+    may_have_more = contents.cut or manifest["route_policy"]["conductor_sheets"]
     for (dimension, attribute), region in sorted(regions.items()):
         found, stated = (
             contents.groups[dimension, attribute].elements,
             region["element_count"],
         )
-        if not (found == stated or (sheets and found > stated)):
+        if not (found == stated or (may_have_more and found > stated)):
             raise ValueError(
                 f"does not describe the mesh Palace refined: its physical group {attribute} of dimension "
-                f"{dimension} had {stated} elements before, and the mesh was refined from {found}"
+                f"{dimension} had {stated} elements before, and the mesh "
+                f"{'has' if contents.cut else 'was refined from'} {found}"
             )
 
 
-def _require_box_of_geometry(geometry: Mapping[str, Any], places: np.ndarray) -> None:
-    """No node lies outside the geometry, whose outer faces are those of a box.
+def _require_box_of_geometry(geometry: Mapping[str, Any], box: Box) -> None:
+    """No node lies outside the geometry, whose outer faces are those of a box; ``box`` is around every node.
 
     The corners of a face say nothing of the nodes inside it, and one moved outward would add to what is solved.
     """
@@ -218,11 +245,11 @@ def _require_box_of_geometry(geometry: Mapping[str, Any], places: np.ndarray) ->
         [vertex["position_um"] for vertex in geometry["vertex"].values()], dtype=float
     )
     least, greatest = corners.min(axis=0), corners.max(axis=0)
-    outside = np.maximum(least - places.min(axis=0), places.max(axis=0) - greatest)
+    outside = np.maximum(least - box.least, box.greatest - greatest)
     if outside.max() > _ROUNDING * (greatest - least).max():
         raise ValueError(
             f"does not describe the mesh: the geometry goes from {least.tolist()} to {greatest.tolist()} um, and "
-            f"the mesh from {places.min(axis=0).tolist()} to {places.max(axis=0).tolist()} um"
+            f"the mesh from {box.least.tolist()} to {box.greatest.tolist()} um"
         )
 
 

@@ -563,7 +563,7 @@ An earlier run's outputs in the folder stay until all three hold.
 
 ### What SCGSim checks before the folder leaves {#handoff-checks}
 
-SCGSim makes two checks itself, so you do not repeat them on the mesh or the
+SCGSim makes four checks itself, so you do not repeat them on the mesh or the
 archive:
 
 - **The config names only groups the mesh has.** `write_config()` refuses a
@@ -572,12 +572,25 @@ archive:
   name 3D groups and a boundary row (`Boundaries`) 2D groups. It reads the
   groups from the mesh manifest, which records what Gmsh read back from the
   written `palace.msh`. A refusal writes no `config.json`.
+- **A reused mesh is the one that was copied.** `prepare_handoff()` refuses a mesh
+  whose SHA-256 is not the one in `metadata/reused_mesh.json`, before it removes
+  or writes a file.
+- **The config names the mesh that is handed off.** `prepare_handoff()` refuses a
+  `config.json` whose `Model.Mesh` is another file, also before it removes or writes
+  one. Call `write_config()` again. On a reused mesh, all of `config.json` but
+  `Solver` must be what `write_config()` wrote, because the rest can change the
+  cells Palace solves on, for example by a refinement or a new ground. In `Solver`
+  you can set by hand what SCGSim has no argument for.
 - **The archive holds the sealed files.** `prepare_handoff()` reads the `.tar.gz`
   back after writing it and requires `palace.msh`, every sealed input and every
   member the archive manifest lists to be in it with the recorded SHA-256. A
   mismatch is refused and the archive removed. The result is in the resource
   record, under `archive.readback`: `status` (`matched`), `files_checked` and
   the `path` and `sha256` of `mesh`.
+
+These checks are for a file that was changed before the call. One that another
+program replaces while the call runs is not looked for:
+[nothing else may write into the folder then](../supported-calculations.qmd#one-writer).
 
 ## Input packages {#input-package}
 
@@ -607,7 +620,7 @@ These files, under the names they have in the run folder, and no other:
 |---|---|---|
 | `input_package.json` | every problem | the [model summary and the list of files](#package-record) |
 | `palace.msh` | every problem | the solve |
-| `palace.meshgz` or `palace.mesh`, in place of `palace.msh` | Eigenmode after [`reuse_mesh`](palace-eigenmode.qmd#reuse-mesh) with a mesh Palace refined | the solve |
+| `palace.meshgz` or `palace.mesh`, in place of `palace.msh` | Eigenmode or Electrostatic after [`reuse_mesh`](palace-eigenmode.qmd#reuse-mesh) with a mesh Palace refined | the solve |
 | `config.json` | every problem | the solve |
 | `metadata/mesh_manifest.json`, `metadata/palace_index_map.json`, `metadata/route_a_provenance.json` or `metadata/route_b_provenance.json` | every problem | the run folder and the result |
 | `metadata/palace_material_resolution.json`, `metadata/palace_numerical_controls.json` | every problem | the record of the materials and numerical settings the config was made from |
@@ -615,7 +628,7 @@ These files, under the names they have in the run folder, and no other:
 | `geometry/semantic_geometry_route_a.sidecar.json` or `geometry/semantic_geometry_route_b.sidecar.json` | every problem | the model the other records were made from: the check compares them with it. Also the names of conductors and surfaces, for a Surface-EPR correction and for `reuse_mesh` from the result |
 | `metadata/palace_convergence_plan.json` | every problem, when a convergence is declared | stopping the solve, and the result |
 | `metadata/surface_epr_correction.json` | Electrostatic, when a correction is set | the result |
-| `metadata/reused_mesh.json` | Eigenmode after `reuse_mesh` | naming the mesh to solve, and the result |
+| `metadata/reused_mesh.json` | Eigenmode or Electrostatic after `reuse_mesh` | naming the mesh to solve, and the result |
 
 The layout (GDS), the CAD files of the geometry (BREP, XAO, STEP), the mesh
 quality report and all logs stay with the preparer. The results, fields and
@@ -669,8 +682,9 @@ What else decides how long a run takes is not in the summary but in
   A GPU needs a Palace built for it.
 
 Nodes and tetrahedra are counted in the mesh file itself, also in a mesh Palace
-refined (`palace.meshgz`, `palace.mesh`). That file still lists the elements
-that were replaced by smaller ones; they are not solved and not counted. The
+refined (`palace.meshgz`, `palace.mesh`). After nonconforming refinement that file
+still lists the elements that were replaced by smaller ones; they are not solved
+and not counted. The
 summary does not give its nodes. On Route A, Palace may split some tetrahedra at the
 conductor sheets when it reads `palace.msh`, so it can solve on slightly more
 than the file holds: in one run on 182,611 where the file has 182,593.
@@ -734,7 +748,9 @@ took.
   manifest states of the mesh, such as the edges of its tetrahedra and their
   lengths, is counted again in the file. Of a mesh Palace refined, the elements
   it had before are compared; on Route A there may be more, because Palace splits
-  the mesh at the conductor sheets. Either mesh must have a node at every vertex
+  the mesh at the conductor sheets. A mesh of conforming refinement does not hold the
+  elements it had before, so of it only the least number in each group is checked.
+  Either mesh must have a node at every vertex
   the geometry gives each surface, on that surface, and none outside the
   geometry, so a mesh of the same layout that was scaled, moved or turned is
   refused. Of the nodes between the vertices the geometry says nothing, so a
@@ -742,13 +758,14 @@ took.
   and the ports are those of `config.json`,
   and a declared convergence reads the numbers this `config.json` gives for each
   name it shows. The record of a mesh Palace refined must state the tetrahedra
-  the file holds, when it states them.
+  the file holds.
 - **`write_config()` would write this `config.json`.** The numerical settings in
   their record give exactly what `Problem`, `Model` and `Solver` hold, apart from
   the problem's own block, such as `Solver.Eigenmode`. The geometry sidecar, with
   the names, films and constants the package states, gives exactly what
   `Boundaries` and `Domains` hold. What a simulation refuses
-  is refused here too, such as a refinement of a reused mesh, a declared
+  is refused here too, such as a refinement of a reused mesh or a ground Palace
+  would cut it again at, a declared
   convergence that the refinement passes cannot reach, a conductor that is
   neither a terminal nor ground, or a sweep Palace could not solve.
 
@@ -763,8 +780,8 @@ has relative permittivity 1 and no loss, as
 package with others is refused. How the mesh was made is in its manifest alone:
 the mesh settings, the number of rounds, the worst element quality and the
 version of Gmsh. So is where a reused mesh came from in its own record: the
-returned run, the pass, the Palace that wrote it and the element values before
-the change. A result shows them as stated.
+returned run, the pass, the Palace that wrote it and the element
+values before the change. A result shows them as stated.
 
 Such values must still fit together. A Surface-EPR film that names a material
 has the permittivity of the volumes of that material. The mesh manifest states a

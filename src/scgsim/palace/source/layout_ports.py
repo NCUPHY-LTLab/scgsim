@@ -3,8 +3,9 @@
 ``layout_geometry_request`` is everything before the SGB build.  For a problem whose layout sheets are
 lumped ports (Eigenmode, Driven) it binds each of the plan's lumped elements to its authored sheet, then prepares the
 geometry input with exactly the sheets requested; for a problem with no lumped ports (Electrostatic) it
-prepares the plan's geometry input with its sheets as authored, except that the sheet of each lumped element is
-cut to the rectangle Eigenmode models.  In every problem the sheets of the plan's lumped elements are marked as
+prepares the plan's geometry input with every authored sheet: first those of the lumped elements, numbered and cut
+to their rectangle as Eigenmode does, then the others as authored.  So a plan whose every sheet carries an element
+is one model in both problems, with one identity.  In every problem the sheets of the plan's lumped elements are marked as
 lumped sheets, so the bands beside them are measured from their edges (#359, #361).  The vacuum and the
 Surface-EPR specs are the plan's, read from its snapshot.  The simulation core builds its model from it in
 ``mesh()`` and in ``simulation_drc``, and ``input_summary()`` summarises the same prepared input, so the summary
@@ -15,12 +16,14 @@ excitation are carried through unread; the geometry reads only the sheet, its ta
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from scgsim.contracts.palace_run_folder import BUILD_INPUT_SCHEMA
 from scgsim.geometry.models.input import GeometryBuildInput
+from scgsim.geometry.models.regions import LUMPED_SHEET_KEY
 from scgsim.geometry.models.representation import RepresentationContext
 from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 from scgsim.geometry.source.port_sheets import with_port_sheet_metadata
@@ -63,7 +66,8 @@ class GeometryBuildRequest:
         The prepared stack holds the layout's GDS digest, the layers and their materials, the Nets, the vacuum
         region, the port sheets and the approximation profile; the Surface-EPR specs hold the films and their
         inset margins.  The lumped elements' R, L and C are in neither, so a plan that changes only those
-        values has the identity of the plan its mesh was built from (``EigenmodeSim.reuse_mesh``).
+        values has the identity of the plan its mesh was built from (``reuse_mesh``).  Eigenmode and Electrostatic
+        have one identity for a plan whose every authored sheet carries an element.
         """
         return {
             "schema": BUILD_INPUT_SCHEMA,
@@ -73,6 +77,14 @@ class GeometryBuildRequest:
             if self.surface_epr_specs is None
             else canonical_sha256(self.surface_epr_specs),
         }
+
+    def sheets_without_element(self) -> list[str]:
+        """The authored sheets this model cuts that carry no lumped element: some of Electrostatic's, else none."""
+        return [
+            str(region.metadata["source_name"])
+            for region in self.geometry_input.port_sheet_regions
+            if not region.metadata.get(LUMPED_SHEET_KEY)
+        ]
 
 
 @dataclass(frozen=True)
@@ -97,11 +109,10 @@ def layout_geometry_request(
 ) -> LayoutGeometryRequest:
     """Resolve ``ports`` to the plan's authored sheets and prepare the plan's own geometry input and stack.
 
-    ``ports`` is None for a problem with no lumped ports: no sheet is selected as a port, and only the lumped
-    sheets are cut to their rectangle.
+    ``ports`` is None for a problem with no lumped ports: the model cuts every authored sheet, and binds none.
     """
     resolved, source_records = (
-        ([], None) if ports is None else _resolve_plan_ports(plan, ports)
+        ([], _every_sheet(plan)) if ports is None else _resolve_plan_ports(plan, ports)
     )
     prepared = prepare_mesh_input(
         stack=plan.stack,
@@ -123,6 +134,17 @@ def layout_geometry_request(
         ),
         prepared.materials,
     )
+
+
+def _every_sheet(plan: GeometryPlanSnapshot) -> list[dict[str, Any]]:
+    """Every authored sheet of ``plan`` with its number: the lumped elements' by theirs, then the others as authored."""
+    authored = plan.stack["metadata"].get("port_sheet_source_layers", ())
+    number = {record.name: record.number for record in plan.lumped_elements}
+    # The sort is stable, so the sheets without an element keep the order the layout authors them in.
+    ordered = sorted(authored, key=lambda sheet: number.get(sheet["name"], math.inf))
+    return [
+        {**sheet, "port_index": index} for index, sheet in enumerate(ordered, start=1)
+    ]
 
 
 def _resolve_plan_ports(

@@ -6,7 +6,8 @@ the Electrostatic problem adds.  It realizes none of the plan's lumped elements:
 conductors', with every lumped element open, and says so (``scgsim.palace.source.lumped_elements``).  Each
 element's sheet is still cut to the open rectangle Eigenmode models, so both build the same metal and bands.  It
 writes the plan's sealed Surface-EPR correction record beside its config (``SURFACE_EPR_CORRECTION``), which the
-handoff seals and ``electrostatic_result()`` of the run applies.
+handoff seals and ``electrostatic_result()`` of the run applies.  ``reuse_mesh()`` takes a returned Eigenmode or
+Electrostatic run's mesh in place of ``mesh()`` (``reuse``).
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from scgsim.contracts.palace_run_folder import (
     SURFACE_EPR_CORRECTION,
 )
 from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
+from scgsim.palace.reports.resolved_result import ResolvedPalaceResult
 
 from ..config.config import build_electrostatic_config
 from ..config.config_records import (
@@ -37,6 +39,7 @@ from ..config.numerical import (
     ProblemDefault,
     ProblemDefaults,
 )
+from ..input_package.reused_grounds import require_grounds_cut_in_file
 from ..results.surface_correction import require_record_fits_index_map
 from ..source.lumped_elements import (
     electrostatic_realization,
@@ -200,6 +203,45 @@ class ElectrostaticSim(PalaceSimulation):
             )
         )
 
+    def reuse_mesh(self, source: ResolvedPalaceResult, *, pass_number: int) -> Path:
+        """Use the mesh ``source`` solved at pass ``pass_number`` in place of ``mesh()``, to solve it for capacitance.
+
+        ``source`` is ``resolve_palace_result(...)`` of a completed Eigenmode or Electrostatic run.  The bound plan
+        must build that run's model: the same layout, stack, materials, Nets, vacuum region, lumped-element
+        sheets in the same order, Surface-EPR specs and route.  Only the R, L and C of its lumped elements may
+        differ, and which of them are open: Electrostatic uses no value.  For an Eigenmode run's mesh every port
+        sheet of the layout must carry a lumped element in both plans: Eigenmode leaves out a sheet without one,
+        and Electrostatic cuts it.
+
+        The run folder gets what ``EigenmodeSim.reuse_mesh`` writes: the returned run's geometry and mesh records,
+        the mesh of the pass and ``metadata/reused_mesh.json``, whose ``changed_values`` are always empty here.
+        A pass after the first needs a returned run that saved its meshes, with
+        ``set_numerical(save_adapt_mesh=True)``, and not ``save_adapt_iterations=False`` for a pass before its last.
+        The run does not refine the mesh: ``write_config()`` refuses ``amr_max_passes`` other than 0.
+
+        A mesh Palace refined is solved cell for cell.  For that, on Route A, ``write_config()`` refuses a ground at
+        which a mesh of conforming refinement, the default of Electrostatic, is not cut open: a conductor that was a
+        terminal of the run that refined it.  Palace would cut the mesh again there and could add cells.
+        ``palace.msh``, pass 1 of a run that was meshed, every run prepares for itself, as after ``mesh()``: on
+        Route A its cells can be more or fewer than the source's at a conductor about one cell wide that is a ground
+        in one run (as all are in Eigenmode) and a terminal in the other.  ``result.cost.mesh_elements`` against
+        ``mesh_elements`` of the record's ``source`` shows it.
+
+        Returns:
+            The path of the mesh input in the output folder.
+
+        Raises:
+            TypeError: ``source`` is not a resolved result, or ``pass_number`` is not an integer.
+            ValueError: no plan is bound or no output folder is set; ``source`` is not a completed Eigenmode or
+                Electrostatic run; the pass is not one it solved or it saved no mesh of it; the saved mesh
+                disagrees with the pass's ``palace.json``; the run itself reused a refined mesh and solved on other
+                cells than it has; the plan builds other geometry, or leaves a sheet
+                without an element for an Eigenmode run's mesh; ``source`` is an Electrostatic run from before
+                SCGSim 5.2 with port sheets, whose geometry cannot be compared; its ``Model.L0`` is not this
+                SCGSim's; or the output folder is not empty or overlaps the returned run.
+        """
+        return self._reuse_pass_mesh(source, pass_number)
+
     def write_config(self) -> Path:
         """Write ``config.json`` and its metadata for the current mesh, terminals, grounds and policies.
 
@@ -212,9 +254,11 @@ class ElectrostaticSim(PalaceSimulation):
             The path of the written ``config.json``.
 
         Raises:
-            ValueError: ``mesh()`` has not built the current mesh, AMR is left open, the config refuses
-                the bindings, ``save_fields`` saves the fields of some terminals and not the others', or the plan's
-                correction record does not fit the run's films or margins.
+            ValueError: ``mesh()`` has not built the current mesh, AMR is left open (or, on a reused mesh, set
+                to refine), a ground is one at which Palace would cut the reused mesh again (``reuse_mesh``) or that mesh
+                is not the one that was copied, the config refuses the bindings, ``save_fields`` saves the fields of
+                some terminals and not the others', or the plan's correction record does not fit the run's films or
+                margins.
             FileNotFoundError: a file of the current mesh is gone from the run folder.
         """
         common = self._start_config()
@@ -224,6 +268,15 @@ class ElectrostaticSim(PalaceSimulation):
             ground_net_ids=self.ground_net_ids,
             electrostatic=self._electrostatic_settings(),
         )
+        mesh = self._require("write_config", self._mesh_result)
+        # Without sheets nothing is cut, and the mesh, which can take seconds to read, is not read.
+        if mesh.reused_mesh_record is not None and self.route == "A":
+            require_grounds_cut_in_file(
+                result.config,
+                mesh.mesh_path,
+                mesh.groups,
+                recorded_sha256=mesh.reused_mesh_record["mesh"]["sha256"],
+            )
         metadata = self._metadata(result)
         correction = self._require("write_config", self._plan).surface_epr_correction
         if correction is not None:

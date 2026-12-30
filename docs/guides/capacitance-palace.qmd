@@ -201,6 +201,84 @@ explains when to use which; the profiles `substrate_face` and
 `metal_gap_equivalent`, passed as `set_route("A", approximation_profile=...)`,
 are in the [GeometryPlan reference](../reference/specs/geometry-plan.qmd).
 
+## Solve on the mesh of another run {#reuse-a-mesh}
+
+To compare a capacitance with an Eigenmode result, or with another capacitance
+run, solve both on one mesh: what differs is then the calculation, not the mesh.
+Reuse a pass after the first for this ([why](#cells-palace-adds)).
+`reuse_mesh(result, pass_number=...)` takes the place of `mesh()`. `result` is a
+completed Eigenmode or Electrostatic run, read with `resolve_palace_result`, and
+the mesh is the one it solved at that pass. Here `plan` is the plan of that run:
+
+```python
+sim = ElectrostaticSim()
+sim.set_plan(plan.prepare())
+sim.set_output_dir("runs/pad-capacitance-on-the-modes-mesh")
+sim.set_route("B")  # the route of that run; "B" when it set none
+sim.add_terminal("pad", net_id="pad")
+sim.add_ground(net_id="ground")
+sim.set_numerical(order=2, amr_max_passes=0)
+sim.reuse_mesh(result, pass_number=3)
+sim.write_config()
+```
+
+- **What must be equal in the two runs.** The component (the same object, or one
+  with the same cell name), the layer stack and materials, the Nets, the vacuum
+  region, the Surface-EPR films and margins, and the route with its approximation
+  profile. The simulation, not the plan, holds these last two: give it the same
+  `set_route("A", approximation_profile=...)` as the first run. The same port sheets
+  must carry lumped elements, declared in the same order. Anything else is
+  refused, and the message says what differs.
+- **What may differ.** The R, L and C of the elements, and which of them are open.
+  Electrostatic uses no value: every element is open in it.
+- **From an Eigenmode run, every port sheet of the layout needs an element, in both
+  plans.** Eigenmode leaves a sheet without one out of its model and Electrostatic
+  does not, so the meshes would differ; `reuse_mesh` names such a sheet. Two
+  Electrostatic plans can both leave the same sheet without one. To take a junction
+  out of the Eigenmode run, keep its element and open it:
+  `LumpedElement(sheet, open_circuit=True)`
+  ([An open element](../reference/specs/geometry-plan.qmd#open-element)).
+- **The first run has to keep its meshes** for a pass after the first: give its
+  `set_numerical` `save_adapt_mesh=True`. With `save_adapt_iterations=False` it
+  keeps only the mesh of its last pass all the same. Pass 1 needs neither: its mesh
+  is in the run folder already.
+- **The new run does not refine the mesh**, so `amr_max_passes=0` is required.
+- []{#cells-palace-adds}**To compare with modes, reuse a mesh that Palace refined**,
+  which every pass after the first has. The new run then solves on exactly the cells
+  of the run it takes the mesh from. On `palace.msh`, the mesh that `mesh()` built
+  and pass 1 of such a run solved, the two can differ, and the capacitance moves
+  slightly. Palace can add a few cells as it reads that file, only when metal is
+  modelled as sheets (Route A) and where a grounded conductor is about one cell
+  wide; in an Eigenmode run every conductor counts as grounded. So the new run has
+  more cells if such a conductor is a ground in it and was a terminal in the first
+  run, and fewer the other way round.
+- **On Route A, keep the terminals of an Electrostatic run terminals when you reuse
+  a mesh it refined.** `write_config()` refuses one that is a ground now, and names
+  the conductor. To ground it all the same, give the first run
+  `amr_nonconformal=True`, or reuse its `palace.msh`, or call `mesh()` for the new
+  run. The reason is that Palace cuts the mesh open at each grounded sheet: at a new
+  one it would cut again and could add cells. Only a mesh of conforming refinement,
+  the default of Electrostatic, is cut again, also when a run that reused such a mesh
+  has it as its pass 1. `palace.msh`, a mesh of nonconforming refinement and the mesh
+  of an Eigenmode run take any terminals and grounds, and a ground can always become
+  a terminal.
+
+To see whether the cells of pass 1 differ, compare the cells the new run solved on with those of
+the pass it reuses. The result of the new run has both:
+
+```python
+new = resolve_palace_result(new_run_dir, expected_handoff_id=new_handoff_id)
+print(new.cost.mesh_elements, new.provenance.reused_mesh["source"]["mesh_elements"])
+```
+
+The second number is `None` when the first run solved `palace.msh` and did not keep
+a record of its first pass. The column *Mesh elements* of `show_simulation_benchmark()` shows the count
+of each pass a run kept.
+
+[Modes with Palace](modes-palace.qmd#reuse-an-adapted-mesh) solves again on the
+mesh of an Eigenmode run with other inductances. What is checked is in the
+[Electrostatic reference](../reference/specs/palace-electrostatic-sgb.qmd#reuse-mesh).
+
 ## Before you run {#before-you-run}
 
 - `ElectrostaticSim.simulation_drc(plan)` checks, in seconds and without

@@ -36,7 +36,6 @@ from ..source.lumped_elements import (
 )
 from ..source.ports import RequestedPort
 from .core import PalaceSimulation, index_map
-from .reuse import reused_pass_mesh
 
 
 @dataclass
@@ -195,9 +194,9 @@ class EigenmodeSim(PalaceSimulation):
         that changed.
 
         A pass after the first needs a returned run that saved its meshes, with
-        ``set_numerical(save_adapt_mesh=True)``, and not ``save_adapt_iterations=False`` for a pass before its last;
-        its refinement must be the default nonconforming one.  The mesh is solved as it is: ``write_config()``
-        refuses ``amr_max_passes`` other than 0.  The new run reports its own status, convergence and cost.
+        ``set_numerical(save_adapt_mesh=True)``, and not ``save_adapt_iterations=False`` for a pass before its last.
+        The run does not refine the mesh: ``write_config()`` refuses ``amr_max_passes`` other than 0.  It reports its
+        own status, convergence and cost.
 
         Returns:
             The path of the mesh input in the output folder.
@@ -206,17 +205,11 @@ class EigenmodeSim(PalaceSimulation):
             TypeError: ``source`` is not a resolved result, or ``pass_number`` is not an integer.
             ValueError: no plan is bound or no output folder is set; ``source`` is not a completed Eigenmode
                 run; the pass is not one it solved or it saved no mesh of it; the saved mesh disagrees with
-                the pass's ``palace.json``; the plan builds other geometry; the returned run's ``Model.L0`` is
-                not this SCGSim's; or the output folder is not empty or overlaps the returned run.
+                the pass's ``palace.json``; the run itself reused a refined mesh and solved on other cells than it
+                has; the plan builds other geometry; the returned run's ``Model.L0`` is not this SCGSim's; or the
+                output folder is not empty or overlaps the returned run.
         """
-        self._fall_back("reuse_mesh")
-        plan = self._require("reuse_mesh", self._plan)
-        output_dir = self._output_dir_for("reuse_mesh()")
-        request = self._geometry_request(plan)
-        mesh = reused_pass_mesh(
-            source, pass_number, request=request, output_dir=output_dir
-        )
-        return self._meshed(request, mesh)
+        return self._reuse_pass_mesh(source, pass_number)
 
     def write_config(self) -> Path:
         """Write ``config.json`` and its metadata for the current mesh, ports and Eigenmode settings.
