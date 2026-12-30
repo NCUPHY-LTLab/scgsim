@@ -87,8 +87,17 @@ def test_a_table_of_every_converged_mode_keeps_the_requested_modes(
 def test_fewer_modes_than_requested_are_refused(tmp_path, family):
     """A solve that converged two of three requested modes is not a complete result."""
     path = _write(tmp_path, family, [1, 2])
-    with pytest.raises(ValueError, match=r"must contain 3 .*rows; found 2"):
+    with pytest.raises(ValueError, match=r"3 ") as refusal:
         read_result_table(path, "Eigenmode", _COUNTS, _config(3))
+    said = str(refusal.value)
+    if family == "eig":
+        # What to do is in the plan of the run, not in its folder.
+        assert "has 2 of the 3 modes asked for: the others did not converge" in said
+        assert "set_eigenmode(num_modes=...)" in said
+        assert "set_numerical(max_iterations=...)" in said
+        assert "fetch it again" not in said
+    else:
+        assert "rows; found 2" in said
 
 
 @pytest.mark.parametrize(

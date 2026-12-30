@@ -45,6 +45,10 @@ from scgsim.refusal import Declared, found_text, internal
 
 READ_PROBLEMS = (ELECTROSTATIC.name, EIGENMODE.name, DRIVEN.name)
 """The problems whose returned run folders ``resolve_palace_result`` reads: every problem SCGSim writes."""
+_WHERE_MODES = (
+    "a new run: ask for fewer modes with set_eigenmode(num_modes=...); or, when its log says that a linear solve did "
+    "not converge, raise set_numerical(max_iterations=...), the limit of the linear solver"
+)
 SNAPSHOT_PROBLEMS = (ELECTROSTATIC.name, EIGENMODE.name)
 """The problems whose tables the AMR snapshot readers read, a row per mode or excitation.  A Driven run's rows
 are frequencies: ``driven_result()`` reads them, and its report never reaches these readers."""
@@ -223,7 +227,10 @@ def _validate_terminal_voltage_table(table: ParsedTable, terminal_count: int) ->
 
 
 def _validate_eig_table(table: ParsedTable, expected_modes: int) -> None:
-    """Require ordered mode rows and native frequency, Q and error observations."""
+    """Require ordered mode rows and native frequency, Q and error observations.
+
+    Palace 0.20.0 fails when fewer modes converge than were asked for.  A later one writes those that did, and ends well.
+    """
     if tuple(table.headers) != (
         "m",
         "Re{f} (GHz)",
@@ -244,6 +251,13 @@ def _validate_eig_table(table: ParsedTable, expected_modes: int) -> None:
                 for key, value in row.items()
                 if not (key == "Q" and value == math.inf)
             }
+        )
+    if len(table.rows) < expected_modes:
+        raise ValueError(
+            Declared(f"{table.path}", _WHERE_MODES).refusal(
+                f"has {len(table.rows)} of the {expected_modes} modes asked for: the others did not converge, and a "
+                "result has every mode"
+            )
         )
     if len(table.rows) != expected_modes:
         raise ValueError(
@@ -303,7 +317,7 @@ def _validate_port_table(
     require_ordered_index(table, "m", expected_modes)
 
 
-# The header of each column port n has in a port table, as Palace 0.18.1 writes it.
+# The header of each column port n has in a port table, as Palace writes it.
 _PORT_COLUMN_HEADERS = {
     "port-EPR": ("p[{n}]",),
     "port-Q": ("Q_ext[{n}]", "κ_ext[{n}] (GHz)"),
