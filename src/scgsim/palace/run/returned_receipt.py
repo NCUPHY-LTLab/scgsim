@@ -243,14 +243,14 @@ def _resource_record_problem(root: Path) -> str | None:
 # ---- The ParMETIS column ordering ---------------------------------------------------------------------
 
 _PARMETIS_REPLACED = re.compile(
-    r"^(.*?)(?:\x1b\[[\d;]*m)?--> Warning!.*\n"
+    r"^(.*?)(?:\x1b\[[\d;]*m)?--> Warning!(?:\x1b\[[\d;]*m)?\n"
     r"\1ParMETIS column ordering requested but Palace was not built with ParMETIS support, using METIS instead!$",
     re.MULTILINE,
 )
 """The warning a Palace built without ParMETIS (possible from 0.20) prints as it reads a config that asks for it.
 
-It is Palace's heading, in colour, and the line below it; a launcher may put the same label before both.  Palace then goes
-on with METIS.  SCGSim repeats this warning and concludes nothing when it is missing or not whole.
+It is two whole lines, Palace's heading, in colour, and the message; a launcher may put the same label before both.
+Palace then goes on with METIS.  SCGSim repeats this warning and concludes nothing when it is missing or not whole.
 """
 
 
