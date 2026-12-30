@@ -173,10 +173,10 @@ def checked_package(
     problems.refuse_any()
     _note_model(record, records, mesh, plan, problems)
     note_config_settings(records, record["problem"], problems)
-    note_mesh_records(records, files[mesh], contents, problems)
     route = record["route"]
     sidecar_sha256 = files[geometry_sidecar(route)]["sha256"]
     groups = note_geometry_records(records, route, sidecar_sha256, problems)
+    note_mesh_records(records, files[mesh], contents, groups, problems)
     if groups is not None:
         note_config_records(records, record["problem"], groups, plan, problems)
     problems.refuse_any()

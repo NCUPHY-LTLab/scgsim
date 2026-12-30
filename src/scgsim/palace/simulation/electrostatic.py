@@ -21,6 +21,7 @@ from scgsim.contracts.palace_run_folder import (
     MATERIAL_RESOLUTION,
     NUMERICAL_CONTROLS,
     SURFACE_EPR_CORRECTION,
+    read_json,
 )
 from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 from scgsim.palace.reports.resolved_result import ResolvedPalaceResult
@@ -39,6 +40,7 @@ from ..config.numerical import (
     ProblemDefault,
     ProblemDefaults,
 )
+from ..config.reused_mesh import refined_conformingly, require_same_cells
 from ..results.surface_correction import require_record_fits_index_map
 from ..source.lumped_elements import (
     electrostatic_realization,
@@ -47,7 +49,6 @@ from ..source.lumped_elements import (
 )
 from ..source.transforms import validate_nonempty_string
 from .core import PalaceSimulation, index_map
-from .reuse import require_same_cells
 
 _WHERE_PLAN_RECORD = (
     "the record given to GeometryPlan.set_surface_epr_correction, or the plan's Surface-EPR specs "
@@ -266,10 +267,15 @@ class ElectrostaticSim(PalaceSimulation):
             ground_net_ids=self.ground_net_ids,
             electrostatic=self._electrostatic_settings(),
         )
-        require_same_cells(
-            self._require("write_config", self._mesh_result),
-            result.ground_boundary_resolution["physical_attributes"],
-        )
+        mesh = self._require("write_config", self._mesh_result)
+        if mesh.reused_mesh_record is not None:
+            require_same_cells(
+                result.config,
+                read_json(mesh.reused_mesh_record)["source"],
+                route=self.route,
+                conforming=refined_conformingly(mesh.mesh_path),
+                groups=mesh.groups,
+            )
         metadata = self._metadata(result)
         correction = self._require("write_config", self._plan).surface_epr_correction
         if correction is not None:

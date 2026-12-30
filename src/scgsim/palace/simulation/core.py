@@ -654,9 +654,9 @@ class PalaceSimulation(ABC):
         compares both before the solve and starts no Palace that differs (exit code 4); None pins none.
 
         Raises:
-            ValueError: ``write_config()`` has not written the config of the current mesh, or a handoff
-                argument is invalid.
-            FileNotFoundError: ``config.json`` or ``palace.msh`` is gone from the run folder.
+            ValueError: ``write_config()`` has not written the config of the current mesh, a handoff
+                argument is invalid, or a reused mesh changed since ``reuse_mesh()`` copied it.
+            FileNotFoundError: ``config.json`` or the mesh is gone from the run folder.
         """
         mesh = self._require("prepare_handoff", self._mesh_result)
         self._require("prepare_handoff", self.config_path)

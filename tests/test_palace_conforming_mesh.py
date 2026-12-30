@@ -12,7 +12,13 @@ import sys
 from pathlib import Path
 
 import pytest
-from palace_input_package_support import Packed, change_json, repacked
+from palace_input_package_support import (
+    Packed,
+    change_json,
+    files_of,
+    packed,
+    repacked,
+)
 from palace_reuse_mesh_support import (
     CELLS,
     eigenmode_child,
@@ -26,6 +32,7 @@ from palace_saved_mesh_support import compressed, cut_mesh
 
 from scgsim.contracts.palace_run_folder import (
     CONFIG,
+    INDEX_MAP,
     MESH_MANIFEST,
     REUSED_MESH_RECORD,
     sha256,
@@ -378,3 +385,118 @@ def test_a_run_that_reused_such_a_mesh_gives_it_with_the_same_rule(
     other.reuse_mesh(source, pass_number=1)
     with pytest.raises(ValueError, match="Palace cuts such a mesh again"):
         other.write_config()
+
+
+# ---- The grounds of the source in the record and in a package -------------------------------------------------
+
+
+def _config_grounds(run_dir: Path) -> list[int]:
+    return json.loads((run_dir / CONFIG).read_text())["Boundaries"]["Ground"][
+        "Attributes"
+    ]
+
+
+@posix
+def test_the_record_states_the_grounds_of_an_electrostatic_source(
+    sheets, monkeypatch, tmp_path
+):
+    """The conductors alone, without the outer faces; of an Eigenmode run it says nothing, as before."""
+    source = sheets["Electrostatic", True].result
+    outer = child_with_grounds(monkeypatch, tmp_path / "outer", "electrode")
+    outer.set_electrostatic(
+        unassigned_conductor_policy="error", exterior_boundary_policy="ground"
+    )
+    outer.reuse_mesh(source, pass_number=2)
+    between = run_handoff(outer, tmp_path, one_pass).result
+    last = child_with_grounds(monkeypatch, tmp_path / "last", "electrode")
+    last.reuse_mesh(between, pass_number=1)
+    grounds = _config_grounds(source.run_dir)
+    assert len(_config_grounds(tmp_path / "outer")) > len(grounds)
+    for folder in ("outer", "last"):
+        record = json.loads((tmp_path / folder / REUSED_MESH_RECORD).read_text())
+        assert record["source"]["ground_attributes"] == grounds
+    modes = child_with_grounds(monkeypatch, tmp_path / "modes", "electrode")
+    modes.reuse_mesh(sheets["Eigenmode", True].result, pass_number=2)
+    record = json.loads((tmp_path / "modes" / REUSED_MESH_RECORD).read_text())
+    assert "ground_attributes" not in record["source"]
+
+
+@pytest.fixture(scope="module")
+def grounded_packages(sheets, tmp_path_factory) -> dict[tuple[str, str], Packed]:
+    """Packages on pass 2, by the problem of the source and the Net that is the ground."""
+    found = {}
+    with pytest.MonkeyPatch.context() as patch:
+        for problem, conforming, ground in (
+            ("Electrostatic", True, "electrode"),
+            ("Electrostatic", False, "pad"),
+            ("Eigenmode", True, "electrode"),
+            ("Eigenmode", True, "pad"),
+        ):
+            folder = tmp_path_factory.mktemp("package")
+            sim = child_with_grounds(patch, folder / "child", ground)
+            sim.reuse_mesh(sheets[problem, conforming].result, pass_number=2)
+            sim.write_config()
+            found[problem, ground] = packed(sim, folder / "input.tar.gz")
+    return found
+
+
+@posix
+def test_a_package_with_a_new_ground_is_refused(grounded_packages, tmp_path):
+    """The config and the index map say alike that the pad is the ground, as ``write_config()`` would not write it."""
+    package = grounded_packages["Electrostatic", "electrode"]
+    package.check()
+    # The two files as write_config() writes them for the pad, from a run whose mesh allows it.
+    other = files_of(grounded_packages["Eigenmode", "pad"])
+    swapped = repacked(
+        package,
+        tmp_path,
+        lambda files: files.update({path: other[path] for path in (CONFIG, INDEX_MAP)}),
+    )
+    (problem,) = swapped.refusal().problems
+    assert (problem["path"], problem["code"]) == (
+        REUSED_MESH_RECORD,
+        "inconsistent_records",
+    )
+    assert "'chip/pad_0000' (Net 'pad')" in problem["message"]
+    assert "cuts such a mesh again at a new ground" in problem["message"]
+
+
+@posix
+@pytest.mark.parametrize(
+    "source", [("Electrostatic", "pad"), ("Eigenmode", "electrode")]
+)
+def test_a_package_with_a_ground_that_adds_no_cell_is_accepted(
+    grounded_packages, source
+):
+    """The rule is the one of ``write_config()``: nonconforming refinement and an Eigenmode run take any ground."""
+    grounded_packages[source].check()
+
+
+@posix
+@pytest.mark.parametrize(
+    ("problem", "change"),
+    [
+        ("Electrostatic", lambda source: source.pop("ground_attributes")),
+        *(
+            (
+                "Electrostatic",
+                lambda source, value=value: source.update(ground_attributes=value),
+            )
+            for value in (None, "1", 1, {}, [True], [1.0], ["1"], [999], [[1]])
+        ),
+        (
+            "Electrostatic",
+            lambda source: source.update(
+                ground_attributes=2 * source["ground_attributes"]
+            ),
+        ),
+        ("Eigenmode", lambda source: source.update(ground_attributes=[])),
+    ],
+)
+def test_grounds_of_the_source_that_reuse_mesh_would_not_write_are_refused(
+    grounded_packages, tmp_path, problem, change
+):
+    """Missing, of a wrong type, no conductors or there twice; and any at all for an Eigenmode run."""
+    changed = change_json(REUSED_MESH_RECORD, lambda record: change(record["source"]))
+    package = repacked(grounded_packages[problem, "electrode"], tmp_path, changed)
+    assert package.problems() == [(REUSED_MESH_RECORD, "inconsistent_records")]

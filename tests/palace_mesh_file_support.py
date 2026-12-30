@@ -268,6 +268,8 @@ def without_gmsh(monkeypatch: pytest.MonkeyPatch) -> None:
     def mesh_geometry(artifacts, paths, _controls):
         groups = groups_from_sidecar(read_sidecar(artifacts.sidecar))
         record = meshing_record(groups, vertices_of(paths.run_dir))
+        name = artifacts.sidecar.name.replace(".sidecar.json", ".quality.json")
+        record["quality_report"]["path"] = f"mesh/{name}"  # Of the route.
         report = {**record, "mesh": record["linear_mesh"]}
         report_path = paths.run_dir / record["quality_report"]["path"]
         report_path.write_text(json.dumps(report), encoding="utf-8")

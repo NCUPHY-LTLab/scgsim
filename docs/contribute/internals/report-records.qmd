@@ -222,8 +222,7 @@ new one, or another comment in it, needs a change there. The conforming one has
 the solved elements alone. What they were cut from cannot be checked, so the
 check requires each group to have at least the elements the mesh manifest
 states. It also accepts a source whose first pass solved more elements than such a
-file has: Palace cuts some at a new ground, which `write_config()` refuses
-(`simulation/reuse.py`), but the package does not hold the grounds of the source.
+file has, because Palace prepares that file again as it reads it.
 
 Nothing in a mesh file is passed over. Each line has one form or is refused,
 and what it says is compared with a record or with the rest of the file.
@@ -307,6 +306,10 @@ old values stay allowed.
 `write_config()` and the check share the rules of what may be written.
 `check_controls_fit` in `palace/config/controls_fit.py` holds the ones between
 the numerical settings, a declared convergence and a reused mesh.
+`require_same_cells` in `palace/config/reused_mesh.py` refuses a ground that
+Palace would add cells to a reused mesh for: it reads the grounds of the source
+from `reused_mesh.json` (`source.ground_attributes`), the refinement from the
+mesh file, and the grounds of the run from the config.
 `config_settings.py` applies to the config the rules of the settings that no
 other file states; the builders themselves refuse the rest. A new precondition of
 `write_config()` goes into a function both call.

@@ -13,7 +13,7 @@ earlier refinement and skips its mesh preparation.  A conforming one, and ``pala
 new input: it cuts the mesh open at the conductor sheets of the run's grounds that are not open yet, and first halves
 cells where such a sheet is about one cell wide.  In Eigenmode every conductor counts as a ground; a terminal of
 Electrostatic is not cut.  A later conforming pass holds what its run cut, so a run solves on its very cells unless a
-terminal of that run is a ground now, which ``write_config()`` refuses (``simulation.reuse``).  On pass 1 of Route A
+terminal of that run is a ground now, which ``write_config()`` refuses (``config.reused_mesh``).  On pass 1 of Route A
 the cells can be more or fewer, when a narrow sheet is a ground in one of the two runs and a terminal in the other.
 
 ``pass_mesh`` reads only; ``reuse_mesh()`` copies what it finds into a new run folder.

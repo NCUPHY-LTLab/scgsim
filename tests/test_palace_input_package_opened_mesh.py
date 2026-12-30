@@ -52,7 +52,8 @@ def problems_of_mesh(
     problems = Problems(20)
     file = {"path": name, "bytes": len(saved), "sha256": "0" * 64}
     blocks = (saved[start : start + size] for start in range(0, len(saved), size))
-    note_mesh_records(records, file, mesh_contents(name, blocks), problems)
+    groups = None  # They are for the record of a reused mesh.
+    note_mesh_records(records, file, mesh_contents(name, blocks), groups, problems)
     try:
         problems.refuse_any()
     except InputPackageError as error:

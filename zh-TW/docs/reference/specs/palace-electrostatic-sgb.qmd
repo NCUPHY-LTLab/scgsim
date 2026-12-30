@@ -142,7 +142,8 @@ handoff = sim.prepare_handoff(
 | 集總元件 | R、L、C 與哪些元件開路都可以不同，也不比較，因為 Electrostatic 不使用任何值；`metadata/reused_mesh.json` 的 `changed_values` 一律是空的。要沿用 Eigenmode 執行的網格，版圖的每塊埠薄片在兩份規劃中都要有元件，因為 Eigenmode 不把沒有元件的薄片放進模型，Electrostatic 則會切出它。否則規劃會被拒絕，並列出薄片的名稱。沿用 Electrostatic 執行的網格時，薄片可以沒有元件，但兩份規劃必須一致。 |
 | 來源的加密 | 第一輪之後的網格，來源執行需要 `save_adapt_mesh=True`；若設定 `save_adapt_iterations=False`，即使如此也只留下最後一個加密後的網格。網格可以來自協調（conforming）加密，即 Electrostatic 的預設，也可以來自非協調加密（`amr_nonconformal=True`）。 |
 | 求解的元素 | 新的執行不加密：`amr_max_passes` 必須是 0。第 1 輪之後的網格，會在與來源那一輪完全相同的元素上求解。第 1 輪是 `palace.msh`，每次執行都各自前處理它，與 `mesh()` 之後相同。在 Route A，Palace 這時可能在約一個元素寬、且在這次執行中是接地的導體處加上元素；在 Eigenmode 中每個導體都算接地。這樣的導體原本是端子、現在是接地時，新的執行元素較多；原本是接地、現在是端子時則較少。要查看，請比較新執行的 `result.cost.mesh_elements` 與 `result.provenance.reused_mesh["source"]["mesh_elements"]`，後者是來源那一輪求解的元素數（來源沒有留下第一輪的紀錄時為 `None`）。 |
-| 新的接地 | 在 Route A，來源是 Electrostatic 執行、而且網格來自協調加密時，`write_config()` 會拒絕：Palace 會在原本不是來源接地的導體處再切一次網格，可能加上元素。訊息會列出這些導體。請讓它們維持端子，或讓來源執行使用 `amr_nonconformal=True`，或呼叫 `mesh()`。判斷依據是網格本身，不是來源的設定：來源自己若重用了這種網格，那就是它的第 1 輪。這時以該來源的接地為準，即使更早的執行有更多接地。 |
+| 新的接地 | 在 Route A，來源是 Electrostatic 執行、而且網格來自協調加密時，`write_config()` 會拒絕：Palace 會在原本不是來源接地的導體處再切一次網格，可能加上元素。訊息會列出這些導體。請讓它們維持端子，或讓來源執行使用 `amr_nonconformal=True`，或呼叫 `mesh()`。判斷依據是網格本身，不是來源的設定：來源自己若重用了這種網格，那就是它的第 1 輪。這時以該來源的接地為準，即使更早的執行有更多接地。輸入套件的檢查也會拒絕這樣的接地。 |
+| `metadata/reused_mesh.json` 的內容 | 來源是 Electrostatic 執行時，`source` 另有 `ground_attributes`：在那次執行中是接地的導體的 attribute，由小到大排列，不含外表面。來源是 Eigenmode 執行時沒有這個鍵。 |
 | SCGSim 5.2.0 之前的 Electrostatic 來源 | 版圖有埠薄片時會被拒絕：它以另一種形式記錄網格由什麼建出，所以無法比較兩份規劃。請重新準備並執行一次。較早版本的 Eigenmode 執行可以重用。 |
 
 端子、接地與儲存的場都是新模擬自己的設定。要比較兩次計算時，請保留來源執行的元素階數。

@@ -563,7 +563,7 @@ An earlier run's outputs in the folder stay until all three hold.
 
 ### What SCGSim checks before the folder leaves {#handoff-checks}
 
-SCGSim makes two checks itself, so you do not repeat them on the mesh or the
+SCGSim makes three checks itself, so you do not repeat them on the mesh or the
 archive:
 
 - **The config names only groups the mesh has.** `write_config()` refuses a
@@ -572,6 +572,9 @@ archive:
   name 3D groups and a boundary row (`Boundaries`) 2D groups. It reads the
   groups from the mesh manifest, which records what Gmsh read back from the
   written `palace.msh`. A refusal writes no `config.json`.
+- **A reused mesh is the one that was copied.** `prepare_handoff()` refuses a mesh
+  whose SHA-256 is not the one in `metadata/reused_mesh.json`, before it removes
+  or writes a file.
 - **The archive holds the sealed files.** `prepare_handoff()` reads the `.tar.gz`
   back after writing it and requires `palace.msh`, every sealed input and every
   member the archive manifest lists to be in it with the recorded SHA-256. A
@@ -749,7 +752,8 @@ took.
   the problem's own block, such as `Solver.Eigenmode`. The geometry sidecar, with
   the names, films and constants the package states, gives exactly what
   `Boundaries` and `Domains` hold. What a simulation refuses
-  is refused here too, such as a refinement of a reused mesh, a declared
+  is refused here too, such as a refinement of a reused mesh or a ground Palace
+  would cut it again at, a declared
   convergence that the refinement passes cannot reach, a conductor that is
   neither a terminal nor ground, or a sweep Palace could not solve.
 
@@ -764,8 +768,8 @@ has relative permittivity 1 and no loss, as
 package with others is refused. How the mesh was made is in its manifest alone:
 the mesh settings, the number of rounds, the worst element quality and the
 version of Gmsh. So is where a reused mesh came from in its own record: the
-returned run, the pass, the Palace that wrote it and the element values before
-the change. A result shows them as stated.
+returned run, its grounds, the pass, the Palace that wrote it and the element
+values before the change. A result shows them as stated.
 
 Such values must still fit together. A Surface-EPR film that names a material
 has the permittivity of the volumes of that material. The mesh manifest states a

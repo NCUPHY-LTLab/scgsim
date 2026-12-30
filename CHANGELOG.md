@@ -43,7 +43,9 @@ heading decides which number of the version rises:
 - For a program that reads the files itself: an input package of an Electrostatic
   model can hold `palace.meshgz` or `palace.mesh` in place of `palace.msh`, and
   `metadata/reused_mesh.json`. In that record `source.problem` can be
-  `Electrostatic`, and `changed_values` is always empty for an Electrostatic run.
+  `Electrostatic`, and `source.ground_attributes` then lists the attributes of the
+  conductors that were grounds of that run; for an Eigenmode source the key is
+  absent. `changed_values` is always empty for an Electrostatic run.
   SCGSim 5.1.0 and earlier refuse such a package.
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
 
@@ -55,6 +57,14 @@ heading decides which number of the version rises:
   numbered. Before, `build_input.stack_sha256` differed, and elements declared in
   another order than the layout's gave the two meshes different attribute numbers.
   The model itself is the same.
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+- Palace: `EigenmodeSim.reuse_mesh` checks every record of the returned run before
+  it makes the output folder. Before, a changed one was refused with part of the
+  folder written, which the next call then refused as not empty.
+  ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
+- Palace: `prepare_handoff` refuses a reused mesh that changed since `reuse_mesh`
+  copied it, before it removes or writes a file. Before, it handed off the changed
+  mesh, and the result of the run was refused.
   ([#458](https://github.com/NCUPHY-LTLab/scgsim/issues/458))
 
 ## 5.1.0

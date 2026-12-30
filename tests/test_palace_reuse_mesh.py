@@ -439,6 +439,46 @@ def test_a_saved_mesh_changed_since_the_run_returned_is_refused(
     assert not (tmp_path / "child").exists()
 
 
+def test_a_changed_geometry_record_is_refused_before_a_folder_is_made(
+    parent, monkeypatch, tmp_path
+):
+    """So the same call works once the record is back."""
+    record = parent.handoff.run_dir / "geometry" / "design.stack.json"
+    original = record.read_bytes()
+    sim = eigenmode_child(monkeypatch, tmp_path / "child")
+    for spoil in (lambda: record.write_bytes(original + b" "), record.unlink):
+        spoil()
+        try:
+            with pytest.raises(ValueError, match="changed since the run was handed"):
+                sim.reuse_mesh(parent.result, pass_number=2)
+        finally:
+            record.write_bytes(original)
+        assert not (tmp_path / "child").exists()
+    assert sim.reuse_mesh(parent.result, pass_number=2).is_file()
+
+
+@pytest.mark.parametrize("pass_number", [1, 2])
+def test_a_reused_mesh_changed_before_the_handoff_is_refused(
+    parent, monkeypatch, tmp_path, pass_number
+):
+    """Its record would name a mesh the run does not solve; what an earlier handoff and run left is still there."""
+    sim = eigenmode_child(monkeypatch, tmp_path / "child")
+    mesh = sim.reuse_mesh(parent.result, pass_number=pass_number)
+    child = run_handoff(sim, tmp_path, one_pass)
+    mesh.write_bytes(mesh.read_bytes() + b"changed")
+    before = tree_hashes(tmp_path / "child")
+    assert "results/palace/palace.json" in before
+    archive = sha256(child.handoff.archive_path)
+    with pytest.raises(ValueError, match=r"changed since reuse_mesh\(\) copied it"):
+        sim.prepare_handoff(
+            profile="direct-local",
+            executable="palace",
+            resources={"processes": 1, "threads": 1},
+        )
+    assert tree_hashes(tmp_path / "child") == before
+    assert sha256(child.handoff.archive_path) == archive
+
+
 def test_a_mesh_replaced_once_it_was_compared_is_refused(parent, monkeypatch, tmp_path):
     """The copy is compared with the record of the returned run, not with what the file holds by then."""
     mesh = parent.handoff.run_dir / MESH

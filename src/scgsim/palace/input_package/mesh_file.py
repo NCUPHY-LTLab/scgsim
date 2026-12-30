@@ -17,13 +17,11 @@ Palace saved, and the numbers Gmsh gives the elements, which Palace does not use
 
 from __future__ import annotations
 
-import gzip
 import re
 import zlib
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from math import comb
-from pathlib import Path
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
@@ -103,19 +101,6 @@ def mesh_contents(name: str, blocks: Iterator[bytes]) -> MeshContents:
         return _built_mesh(_whole_lines(blocks))
     text = _unpacked(blocks) if name.endswith(".meshgz") else blocks
     return _saved_mesh(_Lines(_whole_lines(text)))
-
-
-def refined_conformingly(path: Path) -> bool:
-    """Whether the mesh file ``path`` is one Palace saved after conforming refinement, as its first line says.
-
-    Palace prepares such a mesh, as it does ``palace.msh``, each time it reads it; one of nonconforming refinement it
-    solves as it is.
-    """
-    if path.name == MESH:
-        return False
-    opened = gzip.open if path.suffix == ".meshgz" else open
-    with opened(path, "rb") as file:
-        return not file.read(len(_NONCONFORMING)).startswith(_NONCONFORMING)
 
 
 def _whole_lines(blocks: Iterator[bytes]) -> Iterator[bytes]:
@@ -210,7 +195,6 @@ def _head(text: bytes, value: bytes = _NUMBER) -> re.Pattern[bytes]:
     return re.compile(before + b"(" + value + b")" + after)
 
 
-_NONCONFORMING = b"MFEM NC mesh"
 _ELEMENTS_HEAD = _head(
     b"""MFEM NC mesh v1.0
 

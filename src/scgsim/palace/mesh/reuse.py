@@ -57,17 +57,25 @@ class MeshSource:
 def reuse_mesh_stage(source: MeshSource, output_dir: Path) -> MeshBuildResult:
     """Start the empty run folder ``output_dir`` on ``source``: copy its mesh stage and mesh, write the record.
 
+    The records are checked before the folder is made, so a refusal leaves none; ``pass_mesh`` has checked the mesh.
+    Each copy is checked too.
+
     Raises:
         ValueError: ``output_dir`` is the returned run folder, lies inside it or holds it, or is not empty; or a
             file to copy is missing or changed since the returned run was handed off.
     """
-    run_dir = _new_folder_apart_from(output_dir, source.run_dir)
-    for relative in _mesh_stage_records(source.archived):
-        _copy_checked(source, relative, run_dir / relative, source.archived[relative])
+    target = _apart_from(output_dir, source.run_dir)
+    records = _mesh_stage_records(source.archived)
+    for relative in records:
+        _require_unchanged(source, relative)
+    manifest = read_json(source.run_dir / MESH_MANIFEST)
+    sidecar = _pinned_sidecar(source, manifest)
+    run_dir = new_run_folder(target)
+    for relative in records:
+        _copy(source, relative, run_dir / relative, source.archived[relative])
     mesh_path = run_dir / PurePosixPath(source.mesh).name
-    _copy_checked(source, source.mesh, mesh_path, source.mesh_sha256)
-    manifest = read_json(run_dir / MESH_MANIFEST)
-    sidecar_path = _pinned_sidecar(run_dir, manifest)
+    _copy(source, source.mesh, mesh_path, source.mesh_sha256)
+    sidecar_path = run_dir / sidecar
     record_path = run_dir / REUSED_MESH_RECORD
     write_json(
         record_path,
@@ -97,8 +105,8 @@ def reuse_mesh_stage(source: MeshSource, output_dir: Path) -> MeshBuildResult:
     )
 
 
-def _new_folder_apart_from(output_dir: Path, returned: Path) -> Path:
-    """The new run folder, refused before anything is created when it and the returned run folder overlap.
+def _apart_from(output_dir: Path, returned: Path) -> Path:
+    """The folder to create, refused when it and the returned run folder overlap.
 
     Both paths are compared resolved, so a link or a relative path that leads into the returned run is refused
     too: preparing a handoff in the new folder empties its ``results/palace``, which must never be the returned
@@ -117,7 +125,7 @@ def _new_folder_apart_from(output_dir: Path, returned: Path) -> Path:
                 "outside it"
             )
         )
-    return new_run_folder(target)
+    return target
 
 
 def _mesh_stage_records(archived: Mapping[str, str]) -> list[str]:
@@ -135,39 +143,40 @@ def _mesh_stage_records(archived: Mapping[str, str]) -> list[str]:
     )
 
 
-def _copy_checked(
-    source: MeshSource, relative: str, target: Path, expected: str
-) -> None:
-    """Copy ``relative`` of the returned run to ``target``; refuse a file whose SHA-256 is not ``expected``."""
-    path = source.run_dir / relative
-    if not path.is_file() or sha256(path) != expected:
-        raise ValueError(
-            Declared(f"{relative} of {source.run_dir}", _WHERE_RETURNED_RUN).refusal(
-                "is missing or changed since the run was handed off: "
-                + found_text(sha256(path) if path.is_file() else None, expected)
-            )
-        )
+def _require_unchanged(source: MeshSource, relative: str) -> None:
+    """Refuse a record of the returned run that is not the one it was handed off with."""
+    path, expected = source.run_dir / relative, source.archived[relative]
+    found = sha256(path) if path.is_file() else None
+    if found != expected:
+        raise ValueError(_changed(source, relative, found, expected))
+
+
+def _copy(source: MeshSource, relative: str, target: Path, expected: str) -> None:
+    """Copy ``relative`` of the returned run to ``target``; refuse a copy whose SHA-256 is not ``expected``."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(path, target)
-    if sha256(target) != expected:
-        raise ValueError(
-            Declared(f"the copy of {relative}", _WHERE_RETURNED_RUN).refusal(
-                f"at {target} differs from the returned file"
-            )
-        )
+    shutil.copyfile(source.run_dir / relative, target)
+    if (found := sha256(target)) != expected:
+        raise ValueError(_changed(source, relative, found, expected))
 
 
-def _pinned_sidecar(run_dir: Path, manifest: Mapping[str, Any]) -> Path:
-    """The sidecar the mesh manifest pins, read from the copy; the physical groups are read from it."""
+def _changed(
+    source: MeshSource, relative: str, found: str | None, expected: str
+) -> str:
+    return Declared(f"{relative} of {source.run_dir}", _WHERE_RETURNED_RUN).refusal(
+        f"is missing or changed since the run was handed off: {found_text(found, expected)}"
+    )
+
+
+def _pinned_sidecar(source: MeshSource, manifest: Mapping[str, Any]) -> str:
+    """The path of the sidecar the mesh manifest pins; the physical groups are read from it."""
     pinned = manifest["source"]["sidecar"]
-    path = run_dir / pinned["path"]
-    if not path.is_file() or sha256(path) != pinned["sha256"]:
+    if source.archived.get(pinned["path"]) != pinned["sha256"]:
         raise ValueError(
             Declared(f"the sidecar {pinned['path']}", _WHERE_RETURNED_RUN).refusal(
                 "is not the one the mesh manifest pins"
             )
         )
-    return path
+    return pinned["path"]
 
 
 __all__ = ["MeshSource", "reuse_mesh_stage"]
