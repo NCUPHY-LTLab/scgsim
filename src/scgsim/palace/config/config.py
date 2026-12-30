@@ -115,9 +115,17 @@ def build_eigenmode_config(
     compare the rest of the config, and checks the modes and the target of the package itself.
 
     Raises:
-        ValueError: a port does not match its SGB group, a port is also a Surface-EPR loss group, the mesh has
-            no PEC surface, a material is invalid, or a required Surface-EPR spec has no face.
+        ValueError: a port is excited, two have one number, a port does not match its SGB group, a port is also a
+            Surface-EPR loss group, the mesh has no PEC surface, a material is invalid, or a required Surface-EPR
+            spec has no face.
     """
+    excited = [f"P{port.index} {port.name}" for port in ports if port.excited]
+    if excited:
+        raise ValueError(
+            Declared("ports", "the call to build_eigenmode_config").refusal(
+                f"has the excited ports {excited}: Eigenmode excites none, and takes a port as its impedance"
+            )
+        )
     return _lumped_port_config(common, ports, _eigenmode_block(eigenmode))
 
 
@@ -132,10 +140,30 @@ def build_driven_config(
     The exterior is Palace's natural boundary, as in Eigenmode: no boundary row is written for it.
 
     Raises:
-        ValueError: a port does not match its SGB group, a port is also a Surface-EPR loss group, the mesh has
-            no PEC surface, a material is invalid, or a required Surface-EPR spec has no face.
+        ValueError: a port is an open element, which Driven does not take, no port is excited, two have one number,
+            a port does not match its SGB group, a port is also a Surface-EPR loss group, the mesh has no PEC
+            surface, a material is invalid, or a required Surface-EPR spec has no face.
     """
+    _require_no_open_port(ports)
+    if not any(port.excited for port in ports):
+        raise ValueError(
+            Declared("ports", "the call to build_driven_config").refusal(
+                "has no excited port, and a Driven run drives at least one"
+            )
+        )
     return _lumped_port_config(common, ports, _driven_block(sweep))
+
+
+def _require_no_open_port(ports: Sequence[LayoutPortBinding]) -> None:
+    """Refuse an open element, which would have no row: the plan's is refused before the mesh, a binding here."""
+    opened = [f"P{port.index} {port.name}" for port in ports if port.open_circuit]
+    if opened:
+        raise ValueError(
+            Declared("ports", "the call to build_driven_config").refusal(
+                f"has the open elements {opened}: Palace Driven does not take an open element, so give each a "
+                "circuit or leave it out"
+            )
+        )
 
 
 def _lumped_port_config(
@@ -150,7 +178,7 @@ def _lumped_port_config(
     energy = _domain_energy_rows(domain_volumes, common.materials)
     epr = _surface_epr_rows(common)
     ports_rows = _lumped_ports(groups, ports)
-    _refuse_ports_on_loss_groups(ports_rows.rows, epr.rows)
+    _refuse_port_sheets_as_loss_groups(groups, epr.rows)
     boundaries: dict[str, Any] = {
         "PEC": {"Attributes": _pec_attributes(groups, common.problem)}
     }
@@ -306,15 +334,17 @@ def _pec_attributes(groups: Groups, problem: str) -> list[int]:
     return attributes
 
 
-def _refuse_ports_on_loss_groups(
-    port_rows: Sequence[Mapping[str, Any]], epr_rows: Sequence[Mapping[str, Any]]
+def _refuse_port_sheets_as_loss_groups(
+    groups: Groups, epr_rows: Sequence[Mapping[str, Any]]
 ) -> None:
-    """Refuse a lumped port whose attributes are also a Surface-EPR ``Dielectric`` row's."""
+    """Refuse a lumped element's sheet, an open one's too, whose attributes are also a ``Dielectric`` row's."""
     epr_attributes = {
         int(value) for row in epr_rows for value in row.get("Attributes", ())
     }
     port_attributes = {
-        int(value) for row in port_rows for value in row.get("Attributes", ())
+        int(value)
+        for group in groups.get("port_surfaces", {}).values()
+        for value in group["attributes"]
     }
     if epr_attributes.intersection(port_attributes):
         raise ValueError(
@@ -382,15 +412,23 @@ def _material_resolution(
 def _lumped_ports(groups: Groups, ports: Sequence[LayoutPortBinding]) -> LumpedPortRows:
     """The ``LumpedPort`` rows, port information and index entries of ``ports``, each bound to its SGB group ``P<index>``.
 
-    A row's circuit keys are the port's ``circuit``, written unchanged.  An excited port is the excitation of
-    its own ``Index``: Palace requires the two to be equal when every excitation is one port, and writes the
-    S-matrix only then.  Its ``Direction`` is the one the port states (``LayoutPortBinding.reverses_direction``).
+    An open element has its SGB group checked and gets no row.  A row's circuit keys are the port's ``circuit``,
+    written unchanged.  An excited port is the excitation of its own ``Index``: Palace requires the two to be
+    equal when every excitation is one port, and writes the S-matrix only then.  Its ``Direction`` is the one
+    the port states (``LayoutPortBinding.reverses_direction``).
     """
     rows: list[dict[str, Any]] = []
     information: list[dict[str, Any]] = []
     entries: list[PortEntry] = []
     for port in ports:
+        port.validate()
+    numbers = [port.index for port in ports]
+    if len(set(numbers)) != len(numbers):
+        raise ValueError(internal(f"two ports have one number: {numbers}"))
+    for port in ports:
         bound = _bound_port_group(groups, port)
+        if port.open_circuit:
+            continue
         # 0.0 - value rather than -value, so a zero component is written 0.0, not -0.0.
         direction = (
             [0.0 - value for value in bound.direction]

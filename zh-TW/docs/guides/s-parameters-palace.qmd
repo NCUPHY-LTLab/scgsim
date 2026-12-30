@@ -267,7 +267,7 @@ SA::D0_SUBSTRATE|VACUUM_REGION__interface p = 1.558e-04
   在高 Q 共振處完整求解，需要比預設 10⁻⁶ 更嚴格的線性求解容許誤差：`set_numerical(tolerance=1e-9)`。自適應掃頻在預設值下就準確，所以預設值維持 10⁻⁶。預設值在一個 hanger 型共振器上得到什麼結果，請看[以預設容許誤差完整求解](frequency-sweeps-palace.qmd#full-solves-at-the-default-tolerance)。
   :::
 - **自適應掃頻的上限。** `adaptive_max_samples` 限制每個埠的求解次數；不給時套用 Palace 自己的上限 20。若某個埠在模型達到容許誤差之前就用完上限，Palace 的記錄檔會記下這件事，`driven_result()` 會拒絕這次計算並指出是哪個埠：請以較大的上限重新執行。
-- **更多埠，或其他元件。** 版圖有幾片薄片，就可以給幾個 `LumpedPort`；第 i 個就是埠 i，每個埠都會輪流被驅動。`write_touchstone` 要求所有埠使用同一個阻抗，因為 Touchstone 1.1 只有一個參考阻抗。計畫中與埠並列的 `LumpedElement`（例如接面的電感）會以它的 R、L、C 當作負載求解，但從不被驅動；S 矩陣只包含各埠，所以一個埠加一個元件會得到單埠結果與 `.s1p` 檔（[集總元件](../reference/specs/geometry-plan.qmd#lumped-elements)）。
+- **更多埠，或其他元件。** 版圖有幾片薄片，就可以給幾個 `LumpedPort`；第 i 個就是埠 i，每個埠都會輪流被驅動。`write_touchstone` 要求所有埠使用同一個阻抗，因為 Touchstone 1.1 只有一個參考阻抗。計畫中與埠並列的 `LumpedElement`（例如接面的電感）會以它的 R、L、C 當作負載求解，但從不被驅動（宣告為開路的元件會被拒絕）；S 矩陣只包含各埠，所以一個埠加一個元件會得到單埠結果與 `.s1p` 檔（[集總元件](../reference/specs/geometry-plan.qmd#lumped-elements)）。
 - **網格細化。** Palace 使用 `mesh()` 寫出的網格求解。用 `set_numerical(amr_max_passes=..., amr_update_fraction=...)` 啟用細化後，每個回合（pass）都會重新求解掃描。若要像 HFSS 一樣比較網格細化的結果，請指定少數幾個頻率，例如 `sim.set_driven([Points([2e9, 6e9, 10e9])])`。省略 `adaptive_tolerance` 時，Palace 會在這些頻率對每個埠完整求解。密集掃頻請另外執行。
 
   從 `scgsim.palace` 匯入 `Points` 與 `SMatrix`。用 `sim.set_convergence(SMatrix().within(delta_s=delta_s_limit))` 宣告 Maximum Delta S，並省略 `amr_tolerance`。從第 2 回合開始，SCGSim 比較相鄰回合中相同頻率的複數 S 參數。所有頻率與矩陣元素的複數差值中，最大的絕對值若低於你設定的 `delta_s_limit`，就符合這項收斂條件。`ErrorIndicator().below(...)` 檢查 Palace 本身的誤差估計。若要依 Palace 原生的停止條件執行，請在沒有收斂宣告時設定 `amr_tolerance`。如何讀取收斂宣告的判定結果，請看[收斂與報告](convergence-and-reports.qmd#declare-convergence)。

@@ -7,6 +7,7 @@ rectangle Palace's lumped element needs (``with_rectangular_ports``).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
@@ -26,7 +27,11 @@ from scgsim.geometry.models.junctions import (
 from scgsim.geometry.models.regions import hosts_along_direction
 from scgsim.refusal import Declared
 
+_WHERE_BINDING = "the call that makes the LayoutPortBinding"
 _WHERE_LAYOUT = "the layout"
+
+CIRCUIT_UNITS = {"R": "ohm", "L": "H", "C": "F"}
+"""The circuit keys of a Palace ``LumpedPort`` row, each with its unit."""
 
 
 @dataclass(frozen=True)
@@ -38,6 +43,7 @@ class RequestedPort:
     circuit: Mapping[str, float]
     excited: bool = False
     reverses_direction: bool = False
+    open_circuit: bool = False
 
 
 @dataclass(frozen=True)
@@ -45,11 +51,18 @@ class LayoutPortBinding:
     """One requested port bound to an authored sheet of the plan; the n-th port requested is Palace ``P<n>``.
 
     ``circuit`` holds the port's Palace ``LumpedPort`` circuit keys with their SI values, such as
-    ``{"L": 1e-8}`` (henry) for an Eigenmode port; the port's ``LumpedPort`` row carries them unchanged.
+    ``{"L": 1e-8}`` (henry) for an Eigenmode port; the port's ``LumpedPort`` row carries them unchanged.  An
+    ``open_circuit`` has none and gets no row: its sheet is in the mesh, and its number stays its own.  It is stated,
+    never read off an empty ``circuit``.
     ``direction`` is the authored sheet's direction, from the conductor at its start to the one it points to.
     An ``excited`` port is a Driven excitation of its own, numbered as the port is.  ``reverses_direction``
     says that the row's ``Direction`` is ``direction`` reversed: a Driven port's ``Direction`` points from its
     signal conductor to its reference, and this sheet was drawn from the reference to the signal.
+
+    Raises:
+        ValueError: the port is an open circuit with a circuit value or no open circuit without one, it is excited
+            with anything but a resistance, the reference impedance of its S-parameters, or reversed without being
+            excited, a circuit key is not R, L or C, or its value is not a finite number above 0.
     """
 
     index: int
@@ -60,6 +73,53 @@ class LayoutPortBinding:
     circuit: Mapping[str, float]
     excited: bool = False
     reverses_direction: bool = False
+    open_circuit: bool = False
+
+    def __post_init__(self) -> None:
+        self.validate()
+
+    def validate(self) -> None:
+        """Refuse a port that contradicts itself: its row would miss, or say something else than the binding.
+
+        The config checks it again before it writes the row, since ``circuit`` can be changed.
+        """
+        port = Declared(f"P{self.index} {self.name!r}", _WHERE_BINDING)
+        unknown = sorted(set(self.circuit) - set(CIRCUIT_UNITS))
+        if unknown:
+            raise ValueError(
+                port.refusal(
+                    f"has the circuit keys {unknown}, and a circuit has only {list(CIRCUIT_UNITS)}: every other key of "
+                    "the row is written from the port itself"
+                )
+            )
+        for key, value in self.circuit.items():
+            if not (math.isfinite(value) and value > 0):
+                raise ValueError(
+                    port.refusal(
+                        f"has {key} = {value!r}, and a circuit value is a finite number above 0"
+                    )
+                )
+        if self.open_circuit == bool(self.circuit):
+            raise ValueError(
+                port.refusal(
+                    f"has the circuit {dict(self.circuit)} and open_circuit={self.open_circuit}: a port has a circuit "
+                    "value, or is stated to be an open circuit"
+                )
+            )
+        if self.excited and set(self.circuit) != {"R"}:
+            raise ValueError(
+                port.refusal(
+                    f"is excited and has the circuit keys {sorted(self.circuit)}: an excited port has its reference "
+                    "impedance R alone"
+                )
+            )
+        if self.reverses_direction and not self.excited:
+            raise ValueError(
+                port.refusal(
+                    "reverses its direction and is not excited: only an excited port points from its signal conductor "
+                    "to its reference"
+                )
+            )
 
 
 def with_rectangular_ports(

@@ -44,7 +44,8 @@ def plan_of(component, *, nets=NETS, elements=()):
         (
             lambda: LumpedElement("chip/P1"),
             ValueError,
-            "LumpedElement('chip/P1'): give at least one of resistance_ohm, inductance_h and capacitance_f. "
+            "LumpedElement('chip/P1'): give at least one of resistance_ohm, inductance_h and capacitance_f, "
+            "or open_circuit=True to keep its sheet in the model as an open circuit. "
             "Change it in the record given to GeometryPlan.set_lumped_elements.",
         ),
         (
@@ -63,6 +64,18 @@ def plan_of(component, *, nets=NETS, elements=()):
             lambda: LumpedElement("chip/P1", resistance_ohm=True),
             TypeError,
             "LumpedElement('chip/P1'): resistance_ohm must be a number, not True. "
+            "Change it in the record given to GeometryPlan.set_lumped_elements.",
+        ),
+        (
+            lambda: LumpedElement("chip/P1", inductance_h=1e-9, open_circuit=True),
+            ValueError,
+            "LumpedElement('chip/P1'): open_circuit=True and L 1e-09 H exclude each other; give the values, or "
+            "open_circuit=True alone. Change it in the record given to GeometryPlan.set_lumped_elements.",
+        ),
+        (
+            lambda: LumpedElement("chip/P1", open_circuit=1),
+            TypeError,
+            "LumpedElement('chip/P1'): open_circuit must be True or False, not 1. "
             "Change it in the record given to GeometryPlan.set_lumped_elements.",
         ),
         (
@@ -89,6 +102,8 @@ def plan_of(component, *, nets=NETS, elements=()):
         "negative",
         "nan",
         "bool",
+        "value-and-open",
+        "open-not-bool",
         "no-sheet",
         "no-reference",
         "zero-impedance",
@@ -97,7 +112,7 @@ def plan_of(component, *, nets=NETS, elements=()):
 def test_a_record_with_a_value_no_solver_can_realize_is_refused_when_made(
     make, error, message
 ):
-    """Each value is a finite number above zero, an element gives at least one, and every name is nonempty."""
+    """Each value is a finite number above zero, an element gives at least one or is open, and every name is nonempty."""
     with pytest.raises(error) as raised:
         make()
     assert str(raised.value) == message

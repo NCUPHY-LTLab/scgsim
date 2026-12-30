@@ -10,7 +10,7 @@ Then, by calculation:
 - **HFSS Eigenmode** (:func:`hfss_eigenmode_inputs`): an element with an inductance and no resistance is an EPR
   junction (a ``PlanarJunction`` named by its sheet, a Lumped RLC of its L and C); any other element is a
   parallel ``LumpedRlc`` of its R, L and C; an excitation port is a parallel ``LumpedRlc`` of its impedance, a
-  load, so the Q is the loaded Q.
+  load, so the Q is the loaded Q.  An open element is refused, by name.
 - **HFSS Driven Terminal** (:func:`hfss_driven_inputs`): each excitation port is a lumped Terminal port, its
   number the port index, its Terminal on the signal conductor; an element is refused, by name, since the
   import assigns Lumped RLCs outside a Driven design only and none was checked in AEDT.
@@ -39,7 +39,10 @@ from scgsim.geometry import (
 )
 from scgsim.geometry.models.junctions import junction_occurrence_path
 from scgsim.geometry.sgb.output.sidecar.aedt import sanitise_aedt_name
-from scgsim.geometry.source.lumped_elements import with_lumped_sheets
+from scgsim.geometry.source.lumped_elements import (
+    require_no_open_element,
+    with_lumped_sheets,
+)
 from scgsim.refusal import Declared
 
 _SET_LUMPED_ELEMENTS = "the call to GeometryPlan.set_lumped_elements"
@@ -73,7 +76,12 @@ class HfssLumpedInputs:
 
 
 def hfss_eigenmode_inputs(snapshot: GeometryPlanSnapshot) -> HfssLumpedInputs:
-    """The plan's lumped elements as HFSS Eigenmode realizes them: EPR junctions and parallel Lumped RLCs."""
+    """The plan's lumped elements as HFSS Eigenmode realizes them: EPR junctions and parallel Lumped RLCs.
+
+    Raises:
+        ValueError: the plan declares an open element.
+    """
+    require_no_open_element(snapshot.lumped_elements, "HFSS Eigenmode")
     build_input = modeled_input(snapshot)
     junctions: list[PlanarJunction] = []
     rlcs: list[LumpedRlc] = []
@@ -134,6 +142,7 @@ def hfss_driven_inputs(snapshot: GeometryPlanSnapshot) -> HfssLumpedInputs:
             or two port names become one AEDT name.
     """
     records = snapshot.lumped_elements
+    require_no_open_element(records, "HFSS Driven Terminal")
     for record in records:
         if not record.is_port:
             raise ValueError(

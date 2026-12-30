@@ -52,7 +52,8 @@ ordinary Eigenmode needs no Surface EPR, lumped elements or EPR request.
 
 `reuse_mesh(source, *, pass_number)` takes the place of `mesh()`. `source` is
 `resolve_palace_result(...)` of a completed Eigenmode run; the bound plan may
-differ from that run's plan only in the R, L and C of its lumped elements.
+differ from that run's plan only in the R, L and C of its lumped elements. Opening
+an element (`open_circuit=True`) or giving an open one a value is such a change.
 Nothing is built or meshed: the output folder gets the returned run's
 `geometry/` and `mesh/` records, its mesh manifest and route provenance, and the
 mesh of the pass. Pass 1 is the returned run's own mesh input, `palace.msh`; a
@@ -62,7 +63,8 @@ later pass is the refined mesh Palace saved before solving it, `palace.meshgz`
 `metadata/reused_mesh.json` records where the mesh comes from: the returned
 run's handoff id, the pass, the mesh's path and SHA-256, the cells it has, the
 Palace revision and release that wrote it, and each lumped R, L or C that
-changed, with its value before and after. The handoff seals it with the other
+changed, with its value before and after (`null` where it had or has none, as an
+open element). The handoff seals it with the other
 inputs, and the result holds it as `result.provenance.reused_mesh`. The new
 run reports its own status, convergence and cost. Its `mesh_summary()` of a
 refined mesh is `not_recorded`, because the mesh manifest describes the mesh
@@ -131,14 +133,18 @@ same as for Electrostatic.
 ## Lumped ports {#lumped-ports}
 
 Each lumped element of the plan
-([`set_lumped_elements`](geometry-plan.qmd#lumped-elements)) becomes one
-Palace lumped port, numbered as the plan numbers it: `P1` is the first. A
+([`set_lumped_elements`](geometry-plan.qmd#lumped-elements)) that is not open
+becomes one Palace lumped port, named `P` and its number on the plan. A
 `LumpedElement` carries its R, L and C as Palace's `R`, `L` and `C`, a
 parallel circuit; a `LumpedPort` carries its impedance as `R`, a load, so the
 mode's Q is the loaded Q. No port is excited. Palace reports a port with an
 inductance as a participation (`junction`) and a port with a resistance as a
 coupling Q (`external`); see [What a result holds](#results-and-offline-analysis).
-An authored sheet the plan declares nothing on is not in the model. Palace
+An element declared with `open_circuit=True` has no lumped port and no boundary
+condition: its sheet stays in the mesh, its number is not given to another
+element, and it has no participation
+([An open element](geometry-plan.qmd#open-element)). The area of its sheet is in
+no SA row. An authored sheet the plan declares nothing on is not in the model. Palace
 needs each port to be a rectangle, so `mesh()` gives Palace the central
 rectangle of the drawn sheet and joins the two end pieces to the conductors
 they land on.
@@ -156,7 +162,7 @@ its place. A conductor without a Net counts as a Net of its own.
 |---|---|---|
 | `surface_interfaces` | Surface films | `"MA"` (metal-air), `"MS"` (metal-substrate), `"SA"` (substrate-air) |
 | `bulk_domain_ids` | Bulk regions | The SGB volume names of `Domains.Postprocessing.Energy` |
-| `port_names` | Ports: an inductive port's participation, a resistive port's coupling Q | The names of the plan's lumped elements, their sheets' names |
+| `port_names` | Ports: an inductive port's participation, a resistive port's coupling Q | The names of the plan's lumped elements, their sheets' names; an open element has nothing to report and is refused |
 
 `None` selects everything, `()` selects nothing, and an unknown name is
 refused when the configuration is written or the result is read. For example,
@@ -193,14 +199,19 @@ build is needed. [Surface EPR](../../concepts/surface-epr.qmd) explains why the
 part near the gap edges is set apart.
 
 The sheet of each lumped element on the plan is the one exception, whatever
-the element: a `LumpedPort`, or a `LumpedElement` with any of R, L and C. The
-lumped element holds the field on the sheet uniform, so the field beside the
-sheet's two long edges concentrates as beside a metal edge. On the
-substrate-air (`SA`) surface, distance is measured from those edges too, so
-the strip beside them is in band 0. The sheet is the rectangle the port is cut
-to, it is in no band, and the `MA` and `MS` bands do not move. Driven,
-Electrostatic and HFSS Eigenmode measure the same way, so the bands of one
-plan are the same in each.
+the element: a `LumpedPort`, a `LumpedElement` with any of R, L and C, or an
+open one. On the substrate-air (`SA`) surface, distance is measured from the
+sheet's two long edges too, so the strip beside them is in band 0. The sheet is
+the rectangle the port is cut to, it is in no band, and the `MA` and `MS` bands
+do not move.
+
+The reason is an element with a value: it holds the field on its sheet uniform,
+so the field beside the two long edges concentrates as beside a metal edge. An
+[open element](geometry-plan.qmd#open-element) puts no condition on its sheet,
+so the field there is not held uniform. Its edges are measured from all the
+same, so that the bands do not change when an element is opened or given a value,
+and the two results compare band for band. Driven, Electrostatic and HFSS
+Eigenmode measure the same way, so the bands of one plan are the same in each.
 
 ::: {.callout-important title="Set Surface EPR on the plan"}
 Margins are geometry. Give the specs to `plan.set_surface_epr(specs)` before

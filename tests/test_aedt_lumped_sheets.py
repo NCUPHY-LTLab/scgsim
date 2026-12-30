@@ -12,7 +12,12 @@ import pytest
 from test_palace_rectangular_ports import NETS, VACUUM_PADDING_UM, pad_and_electrode
 from test_simulation_drc import MATERIALS, NO_VACUUM_STACK
 
-from scgsim.aedt.preparation.lumped_elements import modeled_input, q3d_input
+from scgsim.aedt.preparation.lumped_elements import (
+    hfss_driven_inputs,
+    hfss_eigenmode_inputs,
+    modeled_input,
+    q3d_input,
+)
 from scgsim.aedt.preparation.modeling import interpret_geometry
 from scgsim.geometry import GeometryPlan, LumpedElement, LumpedPort
 from scgsim.geometry.models.regions import LUMPED_SHEET_KEY
@@ -77,6 +82,24 @@ def test_hfss_and_q3d_mark_and_cut_every_lumped_sheet_as_palace_does(
         assert PARTITION_KEY in sheet.metadata
         assert sheet.exterior == sheets[0].exterior != authored.exterior
     assert q3d.polygons == hfss.polygons
+
+
+def test_q3d_takes_an_open_element_and_hfss_refuses_it_by_name(monkeypatch):
+    """Q3D leaves every element open, so its input is that of one with a value; neither HFSS calculation has an open one."""
+    opened = pad_snapshot(monkeypatch, [LumpedElement("chip/P1", open_circuit=True)])
+    given = pad_snapshot(monkeypatch, [LumpedElement("chip/P1", inductance_h=1e-9)])
+    assert q3d_input(opened).polygons == q3d_input(given).polygons
+    assert q3d_input(opened).port_sheet_regions == q3d_input(given).port_sheet_regions
+    for inputs, calculation in (
+        (hfss_eigenmode_inputs, "HFSS Eigenmode"),
+        (hfss_driven_inputs, "HFSS Driven Terminal"),
+    ):
+        with pytest.raises(
+            ValueError,
+            match=rf"lumped element 'chip/P1' \(open circuit\), its sheet on layer .*: {calculation} does not take "
+            "an open element",
+        ):
+            inputs(opened)
 
 
 def test_q3d_keeps_a_sheet_that_carries_no_element_as_drawn(monkeypatch):

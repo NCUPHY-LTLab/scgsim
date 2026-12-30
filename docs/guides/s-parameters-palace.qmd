@@ -377,7 +377,7 @@ participation, so SCGSim derives no Q or T1 from it. A film's
   in turn. `write_touchstone` needs one impedance for all ports, as
   Touchstone 1.1 references every port to one. A `LumpedElement` on the
   plan beside the ports, a junction's inductance say, is solved as a load
-  with its R, L and C and is never driven; the S-matrix has rows only for
+  with its R, L and C and is never driven (one declared open is refused); the S-matrix has rows only for
   the ports, so one port and one element give a one-port result and an
   `.s1p` file ([Lumped elements](../reference/specs/geometry-plan.qmd#lumped-elements)).
 - **Mesh refinement.** Palace runs on the mesh `mesh()` writes unless you

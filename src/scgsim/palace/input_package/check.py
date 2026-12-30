@@ -278,7 +278,7 @@ def _note_model(
     with problems.noted(INDEX_MAP):
         counts = count_index_entries(index_map)
         RouteConsistency(
-            route, identity, identity, manifest, index_map, counts, problem
+            route, identity, identity, manifest, index_map, counts, problem, config
         ).validate()
         validate_config_index_correspondence(config, index_map, counts, problem)
     with problems.noted(CONVERGENCE_PLAN):

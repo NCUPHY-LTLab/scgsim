@@ -372,8 +372,8 @@ faces of the model instead, and the two are recorded apart.
 
 []{#electrostatic-lumped-elements}**Lumped elements.** Electrostatic realizes
 no lumped element: each is open, and the capacitance matrix is the
-conductors'. The sheet of every element, a port, a junction, a resistor or a
-capacitor, is still cut as Eigenmode cuts it. Palace's lumped element must be
+conductors'. The sheet of every element, a port, a junction, a resistor, a
+capacitor or an open element, is still cut as Eigenmode cuts it. Palace's lumped element must be
 a rectangle, so Eigenmode keeps the sheet's central rectangle and gives its
 two end pieces to the conductors it lands on; Electrostatic does the same.
 Both problems then build the same metal and the same bands, and a comparison
@@ -682,7 +682,7 @@ any other unit, with the same F, and flagged for a later look. A unit's
 |---|---|
 | `narrowest_w_um`, `narrowest_g_um` | The narrowest width **w** of the unit's conductors and the narrowest gap **g** from them to another conductor, in µm. `None` when not known, and for g also when no other conductor lies across a gap from them. |
 | `narrowest_w_or_g` | `outside the paper's validated range: ...` when w or g is below 10 µm, `within the paper's validated range: ...` when both are at least 10 µm, `not evaluated: <why>` otherwise. Wang et al. drew their sections with pads and gaps of at least 10 µm. |
-| `junction_lead` | `junction lead: ...` when a junction's sheet lands on one of the unit's conductors, `no junction lead: ...` when none does, `not evaluated: <why>` otherwise. No lead factor (F′ of Smirnov et al.) is applied. |
+| `junction_lead` | `junction lead: ...` when a junction's sheet lands on one of the unit's conductors, `no junction lead: ...` when none does (a junction is an element declared with an inductance, so an open one is not counted), `not evaluated: <why>` otherwise. No lead factor (F′ of Smirnov et al.) is applied. |
 
 **A unit's conductors.** An MA or MS unit lies on its conductor. An SA unit,
 the bare substrate, takes the conductors whose edges its bands are measured
