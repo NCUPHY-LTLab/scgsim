@@ -1,8 +1,9 @@
 """The lumped-port rows, index entries and port sheets of a run agree, by one rule for every reader (issue #459).
 
 An open element of an Eigenmode run has a sheet, and neither row nor entry; any other difference is a lost or a
-changed record.  Each reader with the three records is given the same changes: the inspection of a folder without a
-receipt, whose hashes would refuse them first, the check of a resolved result, and the check of an input package.
+changed record.  Each reader with the three records is given the same changes: the check of a resolved result, the
+check of an input package, and the inspection of a folder without a receipt.  The inspection refuses each by the hash
+of the handoff, before the rule, which it shares with the others.
 """
 
 from __future__ import annotations
@@ -32,8 +33,11 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
 )
 from scgsim.palace import inspect_run_trustworthiness
-from scgsim.palace.config.config import build_driven_config
+from scgsim.palace.config.config import build_driven_config, build_eigenmode_config
+from scgsim.palace.config.config_records import EigenmodeSettings
+from scgsim.palace.results.index_contract import validate_lumped_ports
 from scgsim.palace.results.resolve import check_index_and_config
+from scgsim.palace.source.ports import LayoutPortBinding
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the run script is a POSIX shell script"
@@ -251,7 +255,7 @@ def changed_package(run, folder: Path, change: Change):
 
 
 def refused_by(run, folder: Path, change: Change) -> set[str]:
-    """The readers that refuse the change."""
+    """The readers that refuse the change, the inspection by the hash of the handoff."""
     refused = set()
     for name, read in {
         "inspection": lambda: inspected(run, folder / "folder", change),
@@ -261,8 +265,10 @@ def refused_by(run, folder: Path, change: Change) -> set[str]:
         try:
             with little_memory():
                 read()
-        except ValueError:  # InputPackageError is one.
+        except ValueError as error:  # InputPackageError is one.
             refused.add(name)
+            by_hash = "is not the one this run was handed off with" in str(error)
+            assert by_hash == (name == "inspection"), error
     return refused
 
 
@@ -312,11 +318,11 @@ def test_a_changed_port_is_refused_by_every_reader(run, tmp_path, name, paths):
     "paths", ONE_OR_TWO, ids=lambda p: "+".join(Path(x).stem for x in p)
 )
 def test_a_lost_port_is_refused_unless_it_reads_as_open(run, tmp_path, position, paths):
-    """Without row and entry an Eigenmode port reads as open; only a package says more: its port information."""
+    """Without row and entry an Eigenmode port reads as open: the hashes and a package's port information say more."""
     change = changing(lose(closed(run)[position]), *paths)
     reads_as_open = run.result is not None and paths == (CONFIG, INDEX_MAP)
     assert refused_by(run, tmp_path, change) == (
-        {"package"} if reads_as_open else EVERY
+        EVERY - {"resolved"} if reads_as_open else EVERY
     )
 
 
@@ -326,7 +332,7 @@ def test_a_lost_port_is_refused_unless_it_reads_as_open(run, tmp_path, position,
         ((INDEX_MAP,), EVERY),
         ((MESH_MANIFEST,), EVERY),
         # The config states no physical name; the geometry sidecar of a package does.
-        ((INDEX_MAP, MESH_MANIFEST), {"package"}),
+        ((INDEX_MAP, MESH_MANIFEST), EVERY - {"resolved"}),
     ],
 )
 def test_another_physical_name_is_refused(run, tmp_path, paths, readers):
@@ -373,40 +379,70 @@ def test_a_gap_without_a_sheet_is_refused(middle_open, tmp_path, volume):
     assert refused_by(middle_open, tmp_path, change) == EVERY
 
 
-def test_the_config_is_compared_without_a_mesh_manifest(middle_open, tmp_path):
+def check_rule(run, change: Change, *, without: tuple[str, ...] = ()) -> None:
+    """The rule of every reader on the changed records of ``run``, ``without`` those a partly returned folder lacks."""
+    records = {path: read_json(run.root / path) for path in RECORDS}
+    change(records)
+    validate_lumped_ports(
+        records[INDEX_MAP],
+        records[CONFIG]["Problem"]["Type"],
+        mesh_manifest=None if MESH_MANIFEST in without else records[MESH_MANIFEST],
+        config=None if CONFIG in without else records[CONFIG],
+    )
+
+
+def test_the_config_is_compared_without_a_mesh_manifest(middle_open):
     """A lost entry shows in the config alone; without either record nothing says that the number is lost."""
     lost = changing(lose(1), INDEX_MAP)
     with pytest.raises(
         ValueError, match="must have the numbers of the LumpedPort rows"
     ):
-        inspected(middle_open, tmp_path / "config", lost, without=(MESH_MANIFEST,))
-    report = inspected(
-        middle_open, tmp_path / "neither", lost, without=(MESH_MANIFEST, CONFIG)
-    )
-    assert len(report.passes) == 3
+        check_rule(middle_open, lost, without=(MESH_MANIFEST,))
+    check_rule(middle_open, lost, without=(MESH_MANIFEST, CONFIG))
 
 
-def test_a_number_far_away_is_no_burden_without_a_mesh_manifest(middle_open, tmp_path):
-    """The inspection reports the passes: nothing there says that the number is wrong, and nothing lists up to it."""
+def test_a_number_far_away_is_no_burden_without_a_mesh_manifest(middle_open):
+    """Nothing there says that the number is wrong, and nothing lists up to it."""
     change = changing(renumber(3, FAR), CONFIG, INDEX_MAP)
     with little_memory():
-        report = inspected(
-            middle_open, tmp_path / "run", change, without=(MESH_MANIFEST,)
-        )
-    assert len(report.passes) == 3
+        check_rule(middle_open, change, without=(MESH_MANIFEST,))
 
 
 @pytest.mark.parametrize("number", [2, 3])
 @pytest.mark.parametrize("without", [(), (CONFIG,)])
-def test_a_driven_sheet_without_a_port_is_refused(driven, tmp_path, number, without):
+def test_a_driven_sheet_without_a_port_is_refused(driven, number, without):
     """Driven takes no open element, so its mesh alone shows that the port is lost."""
+    change = changing(lose(number), INDEX_MAP, CONFIG)
     with pytest.raises(ValueError, match="1..N|numbers of the"):
-        inspected(
-            driven,
-            tmp_path / "run",
-            changing(lose(number), INDEX_MAP, CONFIG),
-            without=without,
-        )
+        check_rule(driven, change, without=without)
+
+
+# ---- The records of another run ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "paths", [(CONFIG,), (INDEX_MAP,), (CONFIG, INDEX_MAP)], ids=len
+)
+def test_records_of_another_run_on_the_same_mesh_are_refused(
+    middle_open, last_open, tmp_path, paths
+):
+    """They agree with each other and with the mesh, so only the hashes of the handoff tell them apart."""
+
+    def swapped(records) -> None:
+        for path in paths:
+            records[path] = read_json(last_open.root / path)
+
+    def none(_: dict[str, Any]) -> None:
+        """Change nothing."""
+
+    if len(paths) == 2:
+        check_rule(middle_open, swapped)
+    another = f"{paths[0]} in .* is not the one this run was handed off with"
+    for without in ((), (MESH_MANIFEST,)):
+        folder = tmp_path / str(len(without))
+        with pytest.raises(ValueError, match=another):
+            inspected(middle_open, folder, swapped, without=without)
+    assert len(inspected(middle_open, tmp_path / "own", none).passes) == 3
 
 
 # ---- The Driven config ---------------------------------------------------------------------------------------
@@ -418,6 +454,47 @@ def test_a_driven_config_refuses_an_open_binding(driven):
     ports = list(sim._resolved_ports)  # noqa: SLF001 -- the bindings of mesh()
     common = sim._start_config()  # noqa: SLF001 -- what write_config() gives it
     assert build_driven_config(common, ports=ports, sweep=sim.sweep).index_entries
-    ports[1] = replace(ports[1], circuit={}, excited=False)
+    ports[1] = replace(ports[1], circuit={}, excited=False, reverses_direction=False)
     with pytest.raises(ValueError, match=r"open elements \['P2 chip/P2'\]"):
         build_driven_config(common, ports=ports, sweep=sim.sweep)
+
+
+# ---- Bindings that contradict themselves -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("states", "message"),
+    [
+        ({"circuit": {}, "excited": True}, "is excited and has no resistance R"),
+        (
+            {"circuit": {"L": VALUE}, "excited": True},
+            "is excited and has no resistance",
+        ),
+        ({"circuit": {"R": 50.0}, "reverses_direction": True}, "is not excited"),
+        ({"circuit": {}, "reverses_direction": True}, "is not excited"),
+        ({"circuit": {"L": 0.0}}, "a finite number above 0"),
+        ({"circuit": {"L": float("nan")}}, "a finite number above 0"),
+    ],
+)
+def test_a_binding_that_contradicts_itself_is_refused(states, message):
+    """Where it is made, so no builder and no reader gets one."""
+    with pytest.raises(ValueError, match=message):
+        LayoutPortBinding(1, "chip/P1", "metal", "9/0", (1.0, 0.0, 0.0), **states)
+
+
+def test_ports_that_do_not_fit_the_problem_or_each_other_are_refused(
+    driven, middle_open
+):
+    """Eigenmode excites no port, Driven at least one, and each port has a number of its own."""
+    sweep = driven.sim.sweep
+    excited = list(driven.sim._resolved_ports)  # noqa: SLF001 -- the bindings of mesh()
+    common = driven.sim._start_config()  # noqa: SLF001 -- what write_config() gives it
+    loads = [replace(p, excited=False, reverses_direction=False) for p in excited]
+    with pytest.raises(ValueError, match="has no excited port"):
+        build_driven_config(common, ports=loads, sweep=sweep)
+    with pytest.raises(ValueError, match="two ports have one number"):
+        build_driven_config(common, ports=[*excited[:2], excited[1]], sweep=sweep)
+
+    eigen = middle_open.sim._start_config()  # noqa: SLF001 -- what write_config() gives it
+    with pytest.raises(ValueError, match="has the excited ports"):
+        build_eigenmode_config(eigen, ports=excited, eigenmode=EigenmodeSettings())

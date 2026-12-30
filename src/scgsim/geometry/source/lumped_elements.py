@@ -483,9 +483,10 @@ def with_lumped_sheets(
 ) -> GeometryBuildInput:
     """``build_input`` with the sheets ``port_sheet_ids`` names marked as lumped sheets (``LUMPED_SHEET_KEY``).
 
-    A lumped sheet carries a lumped element of the plan, a port or an R, L and C.  The solver holds the field on it
-    uniform, so the field beside its edges concentrates as beside a metal edge: SGB measures the SA and SS bands
-    beside it from its edges too (#359, #361).  The caller cuts each marked sheet to its central rectangle, which
+    A lumped sheet carries a lumped element of the plan, a port, an R, L and C or an open circuit.  Where the solver
+    realizes the element, it holds the field on the sheet uniform, so the field beside its edges concentrates as
+    beside a metal edge: SGB measures the SA and SS bands beside it from its edges too (#359, #361).  An open element's
+    sheet is measured from in the same way, so that the bands do not depend on the value.  The caller cuts each marked sheet to its central rectangle, which
     SGB refuses to do without (``geometry.sgb.prisms.ports``).
     """
     if not port_sheet_ids:

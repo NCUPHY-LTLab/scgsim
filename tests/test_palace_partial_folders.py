@@ -2,7 +2,7 @@
 
 Each file of a complete folder is left out in turn.  Three refusals are meant: a folder without its handoff metadata
 says of no run what it is, a convergence plan that the handoff sealed cannot be guessed, and where the receipt is
-there, every file it records has to be.
+there, every file it records has to be.  And a file that is there has to be the one the run was handed off with.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from scgsim.contracts.palace_run_folder import (
     CONFIG,
     CONVERGENCE_PLAN,
     HANDOFF_METADATA,
+    MESH_INPUTS,
     MESH_MANIFEST,
     OUTPUT_DIR,
     RETURNED_RECEIPT,
@@ -41,6 +42,7 @@ RUNS = {
     "Eigenmode, open element, B": lambda to: returned_eigenmode(to, VALUE, None, VALUE),
     "Eigenmode, A": lambda to: returned_eigenmode(to, VALUE, VALUE, route="A"),
     "Eigenmode, B": lambda to: returned_eigenmode(to, VALUE, VALUE),
+    "Eigenmode, from a package": lambda to: returned_eigenmode(to, VALUE, package=True),
     "Electrostatic, A": lambda to: returned_electrostatic(to, route="A"),
     "Driven, A": lambda to: returned_driven(to, route="A"),
 }
@@ -105,3 +107,21 @@ def test_a_file_the_receipt_records_has_to_be_there(root, tmp_path):
                 passes(folder)
         else:
             assert passes(folder) == [1, 2, 3], path
+
+
+def test_an_input_that_is_there_has_to_be_the_one_of_the_run(root, tmp_path):
+    """One byte more is another file, though it says the same.  The mesh is compared only where a receipt is."""
+    sealed = [item["path"] for item in read_json(root / HANDOFF_METADATA)["hashes"]]
+    for k, path in enumerate(sealed):
+        folder = brought_back(root, tmp_path / str(k), without=())
+        with (folder / path).open("ab") as file:
+            file.write(b"\n")
+        another = f"{path} in .* is not the one this run was handed off with"
+        with pytest.raises(ValueError, match=another):
+            passes(folder)
+        (folder / RETURNED_RECEIPT).unlink()
+        if path in MESH_INPUTS:
+            assert passes(folder) == [1, 2, 3]
+        else:
+            with pytest.raises(ValueError, match=another):
+                passes(folder)

@@ -345,7 +345,12 @@ def test_old_manifests_are_rejected_naming_the_recorded_schema(tmp_path, recorde
 def test_a_run_folder_of_older_schemas_is_not_inspected(tmp_path):
     """The trust report reads the folder's own files and refuses a manifest or index map of an old schema."""
     run = Run("B", "Eigenmode", tmp_path)
-    handoff = {"problem": "Eigenmode", "route": "B", "profile": "direct-local"}
+    handoff = {
+        "problem": "Eigenmode",
+        "route": "B",
+        "profile": "direct-local",
+        "hashes": [],
+    }
     (run.root / "metadata/palace_handoff_metadata.json").write_text(json.dumps(handoff))
     (run.root / "metadata/palace_index_map.json").write_text(
         json.dumps({**run.index, "schema_version": 5})

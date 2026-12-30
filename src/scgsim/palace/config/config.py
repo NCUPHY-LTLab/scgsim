@@ -115,9 +115,17 @@ def build_eigenmode_config(
     compare the rest of the config, and checks the modes and the target of the package itself.
 
     Raises:
-        ValueError: a port does not match its SGB group, a port is also a Surface-EPR loss group, the mesh has
-            no PEC surface, a material is invalid, or a required Surface-EPR spec has no face.
+        ValueError: a port is excited, two have one number, a port does not match its SGB group, a port is also a
+            Surface-EPR loss group, the mesh has no PEC surface, a material is invalid, or a required Surface-EPR
+            spec has no face.
     """
+    excited = [f"P{port.index} {port.name}" for port in ports if port.excited]
+    if excited:
+        raise ValueError(
+            Declared("ports", "the call to build_eigenmode_config").refusal(
+                f"has the excited ports {excited}: Eigenmode excites none, and takes a port as its impedance"
+            )
+        )
     return _lumped_port_config(common, ports, _eigenmode_block(eigenmode))
 
 
@@ -132,11 +140,17 @@ def build_driven_config(
     The exterior is Palace's natural boundary, as in Eigenmode: no boundary row is written for it.
 
     Raises:
-        ValueError: a port is an open element, which Driven does not take, a port does not match its SGB group, a
-            port is also a Surface-EPR loss group, the mesh has no PEC surface, a material is invalid, or a
-            required Surface-EPR spec has no face.
+        ValueError: a port is an open element, which Driven does not take, no port is excited, two have one number,
+            a port does not match its SGB group, a port is also a Surface-EPR loss group, the mesh has no PEC
+            surface, a material is invalid, or a required Surface-EPR spec has no face.
     """
     _require_no_open_port(ports)
+    if not any(port.excited for port in ports):
+        raise ValueError(
+            Declared("ports", "the call to build_driven_config").refusal(
+                "has no excited port, and a Driven run drives at least one"
+            )
+        )
     return _lumped_port_config(common, ports, _driven_block(sweep))
 
 
@@ -406,6 +420,9 @@ def _lumped_ports(groups: Groups, ports: Sequence[LayoutPortBinding]) -> LumpedP
     rows: list[dict[str, Any]] = []
     information: list[dict[str, Any]] = []
     entries: list[PortEntry] = []
+    numbers = [port.index for port in ports]
+    if len(set(numbers)) != len(numbers):
+        raise ValueError(internal(f"two ports have one number: {numbers}"))
     for port in ports:
         bound = _bound_port_group(groups, port)
         if port.is_open:
