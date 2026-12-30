@@ -45,7 +45,10 @@ from scgsim.palace.reports.views import (
     SimulationBenchmarkReport,
 )
 from scgsim.palace.results.artifacts import (
+    FileHash,
     as_int,
+    handed_off_inputs,
+    read_handed_off_record,
     read_optional_json,
 )
 from scgsim.palace.results.convergence import (
@@ -63,6 +66,7 @@ from scgsim.palace.results.index_contract import (
     require_index_map_schema,
     require_manifest_schema,
     validate_index_entries,
+    validate_lumped_ports,
 )
 from scgsim.palace.results.inspection import (
     failure_diagnosis,
@@ -106,10 +110,13 @@ def inspect_run_trustworthiness(
 
     This path is for complete or incomplete returned runs. It does not replace
     ``resolve_palace_result`` identity verification for a finished run folder.
+    A folder without a receipt needs its handoff metadata, and its convergence plan when the run declared one: without
+    the plan a report could only say "not declared", which would be false.
     ``theme`` is ``light`` (default) or ``dark`` and applies only to Plotly
     figures.
 
     Raises:
+        FileNotFoundError: one of these is missing, or with a receipt any file it records; the error names it.
         ValueError: anything in the folder of a run that has ended changed while it was read, as when Palace or a
             copy still writes to it.  A folder without a receipt is shown as it is, also while its Palace runs.
     """
@@ -366,7 +373,8 @@ class _InspectedRun:
                 )
             )
         handoff = read_json(handoff_path)
-        mesh_manifest = _read_mesh_manifest(root, handoff)
+        inputs = handed_off_inputs(root, handoff)
+        mesh_manifest = _read_mesh_manifest(root, handoff, inputs)
         problem = str(handoff.get("problem") or (resolved.problem if resolved else ""))
         route = str(handoff.get("route") or (resolved.route if resolved else ""))
         profile = str(handoff.get("profile") or "")
@@ -377,7 +385,7 @@ class _InspectedRun:
                     RETURNED_RUN_FOLDER,
                 ).refusal(f"is not one SCGSim writes: {sorted(PROBLEMS)}")
             )
-        config = read_optional_json(root / CONFIG)
+        config = read_handed_off_record(root, CONFIG, inputs)
         receipt = receipt_of_what_stayed(
             root,
             read_optional_json(root / RETURNED_RECEIPT) if ended else None,
@@ -387,11 +395,14 @@ class _InspectedRun:
         index_map = (
             resolved.provenance.index_map
             if resolved is not None
-            else read_optional_json(root / INDEX_MAP)
+            else read_handed_off_record(root, INDEX_MAP, inputs)
         )
         if index_map is not None:
             require_index_map_schema(index_map)
             validate_index_entries(index_map)
+            validate_lumped_ports(
+                index_map, problem, mesh_manifest=mesh_manifest, config=config
+            )
             if config is not None:
                 validate_surface_epr_config(config, index_map)
         return cls(
@@ -511,16 +522,15 @@ def _up_to_the_last_whole_one(
     return ()
 
 
-def _read_mesh_manifest(root: Path, handoff: dict[str, Any]) -> dict[str, Any] | None:
-    """The run's mesh manifest, if it wrote one, with the Route-A thin-film identity the handoff records."""
-    mesh_manifest = read_optional_json(root / MESH_MANIFEST)
-    if mesh_manifest is not None:
-        require_manifest_schema(mesh_manifest)
-    mesh_thin_film = (
-        mesh_manifest.get("route_a_thin_film")
-        if isinstance(mesh_manifest, dict)
-        else None
-    )
+def _read_mesh_manifest(
+    root: Path, handoff: dict[str, Any], inputs: Mapping[str, FileHash]
+) -> dict[str, Any] | None:
+    """The run's mesh manifest, if it is there, with the Route-A thin-film identity the handoff records."""
+    mesh_manifest = read_handed_off_record(root, MESH_MANIFEST, inputs)
+    if mesh_manifest is None:
+        return None
+    require_manifest_schema(mesh_manifest)
+    mesh_thin_film = mesh_manifest.get("route_a_thin_film")
     if mesh_thin_film != handoff.get("route_a_thin_film"):
         raise ValueError(
             Declared(

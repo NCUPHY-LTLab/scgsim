@@ -58,6 +58,11 @@ completed run folder whose handoff, receipt, solver, and artifact hashes validat
 whose receipt says that the run did not complete, and checks it in the same way
 ([how](#unfinished-run)).
 
+Without a receipt, `inspect_run_trustworthiness()` needs the handoff metadata and, when
+the handoff sealed one, the convergence plan. A run whose plan has not come back is
+refused by the name of that file, since "not declared" would be false. Any other file
+may be missing. With a receipt, every file it records has to be there.
+
 A number that cannot be read without ambiguity (a table that repeats a column,
 or two rows with the same index) is unavailable, with the reason, and never
 holds. A plan that is present but was not sealed by the handoff, or that
@@ -269,7 +274,8 @@ of:
 
 What the caller set has no file of its own: `config_records.py` takes each value
 from the one place that states it, such as the name of a terminal from the index
-map and the circuit of a lumped element from `config.json`, and gives it to the
+map and the circuit of a lumped element from `config.json`, where a port sheet
+without a `LumpedPort` row is an open element's, and gives it to the
 builders `write_config()` calls. A value that is stated in two places, or that
 follows from the model, is then compared; one that is stated once is equal to
 itself. Only the solver block of the problem is taken as it is, because the

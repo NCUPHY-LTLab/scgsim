@@ -16,6 +16,37 @@ heading decides which number of the version rises:
   raises the middle number: 4.0.0 to 4.1.0.
 - **Fixed**: a correction. It raises the last number: 4.0.0 to 4.0.1.
 
+## 5.1.0
+
+### Added
+
+- `LumpedElement(sheet, open_circuit=True)` keeps the port sheet of an element in
+  the model without an inductance, a port or a boundary condition. Palace
+  Eigenmode then solves the layout with a junction taken out, on the mesh of the
+  layout with it, and the other elements keep their names and numbers.
+  `simulation_drc` and `input_summary()` say which element is open, and
+  `EigenmodeSim.reuse_mesh` takes opening an element, or giving it a value again,
+  as a changed value. Electrostatic and Q3D leave every element open as before;
+  Palace Driven, HFSS Eigenmode and HFSS Driven Terminal refuse an open one.
+  [An open element](https://ncuphy-ltlab.github.io/scgsim/v5.1.0/docs/reference/specs/geometry-plan.html#open-element)
+  ([#459](https://github.com/NCUPHY-LTLab/scgsim/issues/459))
+- For a program that reads the files itself: with an open element, the `Index`
+  values of `Boundaries.LumpedPort` in `config.json`, and those of its entries in
+  `metadata/palace_index_map.json`, can have gaps, such as 1 and 3. SCGSim 5.0.0 and
+  earlier refuse a run folder with such a gap, and any input package with an open
+  element.
+  ([#459](https://github.com/NCUPHY-LTLab/scgsim/issues/459))
+
+### Fixed
+
+- Palace: `inspect_run_trustworthiness` refuses a folder without a receipt when
+  its `config.json`, index map or another prepared record is not the one the run
+  was handed off with, or the handoff metadata does not list it. Before, it compared these files only when the receipt was
+  there, and could report the results with the records of another run. A folder of
+  Route A whose mesh manifest has not come back yet is now reported; it was
+  refused.
+  ([#459](https://github.com/NCUPHY-LTLab/scgsim/issues/459))
+
 ## 5.0.0
 
 Your code, and the models, run folders and results of 4.x, keep working, except

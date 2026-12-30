@@ -130,7 +130,7 @@ is the call's or fixed:
 - the route and profile given as `route` and `approximation_profile`, as
   [`set_route`](physical-representation.qmd#palace-caller-profile) takes them,
   with its defaults and refusals, and Route B when they are not given;
-- for `EigenmodeSim`, the plan's lumped elements as its lumped ports; a port
+- for `EigenmodeSim`, the plan's lumped elements as its lumped ports, an open one as its sheet; a port
   sheet the plan declares nothing on is not in the model and is not checked;
 - for `ElectrostaticSim`, no terminals, which are not needed before meshing,
   and no lumped element, which it leaves open.

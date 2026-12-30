@@ -27,7 +27,7 @@ real table validators and the cost and timers of the real ``palace.json``, stand
 checks; ``test_palace_driven_launchers`` (PDK) runs the real ``resolve_palace_result`` on a run folder of the
 same config whose solver returns these files.  The handoff record is not kept either: ``write_handoff`` writes
 what a report reads of it, the identity each run's handoff recorded (problem, route, the ``direct-local``
-profile) and the config it sealed.
+profile) and the inputs it sealed, with stand-ins for the mesh and its manifest.
 """
 
 from __future__ import annotations
@@ -35,6 +35,8 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
+
+from palace_sealed_inputs_support import sealed_input_records
 
 from scgsim.contracts.palace_convergence import ConvergenceCheck
 from scgsim.contracts.palace_run_folder import (
@@ -101,11 +103,11 @@ def file_record(root: Path, relative: str) -> dict[str, object]:
 
 
 def write_handoff(root: Path) -> list[dict[str, object]]:
-    """Write the handoff record of the fixture folder ``root``: its identity and the config it sealed.
+    """Write the handoff record of the fixture folder ``root``: its identity and the inputs it sealed.
 
     Returns the input hashes it records, which a receipt of the run repeats.
     """
-    hashes = [file_record(root, CONFIG)]
+    hashes = sealed_input_records(root)
     record = {
         "problem": "Driven",
         "route": "B",

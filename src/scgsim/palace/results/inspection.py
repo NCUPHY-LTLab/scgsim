@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
 
 from scgsim.contracts.palace_run_folder import (
+    MESH_INPUTS,
     NATIVE_METADATA,
     NO_SLURM_JOB,
     NODE_CHECK_RECORD,
@@ -29,8 +30,10 @@ from scgsim.palace.results.artifacts import (
     compute_hash_entry,
     compute_log_hash_entry,
     extract_hash_map,
+    handed_off_inputs,
     read_run_record,
     recorded_bytes,
+    require_as_handed_off,
     require_receipt_file,
 )
 from scgsim.palace.results.convergence import recorded_decision
@@ -51,54 +54,47 @@ def validate_inspection_receipt(
     handoff: dict[str, Any],
     receipt: dict[str, Any] | None,
 ) -> frozenset[str]:
-    """Verify available input, output and log identities before selecting report snapshots."""
-    if receipt is None:
-        return frozenset()
-    require_current_receipt(receipt)
-    _validate_inspection_identity(handoff, receipt)
+    """Verify the inputs that are there, and with a receipt its outputs and log, before snapshots are selected.
 
-    _validate_receipt_inputs(root, handoff, receipt)
-    return _verified_receipt_files(root, receipt)
+    Each input has to be the one the run was handed off with, by the SHA-256 in the ``handoff`` metadata: records of
+    another run can agree with each other, and the outputs beside them are still of this one.  Without a ``receipt``
+    an input may not be there yet, and the mesh is not compared: it can be gigabytes, and a report does not read it.
+    With one, every input it records has to be there, the mesh too.
+    """
+    inputs = handed_off_inputs(root, handoff)
+    if receipt is not None:
+        require_current_receipt(receipt)
+        _validate_inspection_identity(handoff, receipt)
+        _require_receipt_of_handoff(receipt, inputs)
+    for path in inputs:
+        if receipt is not None:
+            require_receipt_file(root, path)
+        elif path in MESH_INPUTS or not confined_path(root, path).is_file():
+            continue
+        observed = compute_hash_entry(confined_path(root, path))
+        require_as_handed_off(root, path, observed, inputs)
+    return frozenset() if receipt is None else _verified_receipt_files(root, receipt)
 
 
-def _validate_receipt_inputs(
-    root: Path, handoff: dict[str, Any], receipt: dict[str, Any]
+def _require_receipt_of_handoff(
+    receipt: dict[str, Any], sealed: dict[str, FileHash]
 ) -> None:
-    """The receipt's input hashes are the handoff's, and the input files still have them."""
-    input_entries = receipt.get("input_hashes")
-    handoff_entries = handoff.get("hashes")
-    if not isinstance(input_entries, list) or not isinstance(handoff_entries, list):
+    """The receipt records the inputs the handoff ``sealed``."""
+    entries = receipt.get("input_hashes")
+    if not isinstance(entries, list):
         raise TypeError(
             Declared(
-                "returned receipt and handoff input hashes must be lists",
-                RETURNED_RUN_FOLDER,
-            ).refusal(
-                found_text(
-                    {
-                        "input_hashes": type(input_entries).__name__,
-                        "hashes": type(handoff_entries).__name__,
-                    }
-                )
-            )
+                "returned receipt input_hashes must be a list", RETURNED_RUN_FOLDER
+            ).refusal(found_text(entries))
         )
-    receipt_inputs = extract_hash_map(input_entries)
-    handoff_inputs = extract_hash_map(handoff_entries)
-    if receipt_inputs != handoff_inputs:
+    recorded = extract_hash_map(entries)
+    if recorded != sealed:
         raise ValueError(
             Declared(
                 "returned receipt input hashes do not match handoff metadata",
                 RETURNED_RUN_FOLDER,
-            ).refusal(found_text(receipt_inputs, handoff_inputs))
+            ).refusal(found_text(recorded, sealed))
         )
-    for relative, expected in receipt_inputs.items():
-        require_receipt_file(root, relative)
-        observed = compute_hash_entry(confined_path(root, relative))
-        if observed != expected:
-            raise ValueError(
-                Declared("returned receipt input hash", RETURNED_RUN_FOLDER).refusal(
-                    f"mismatch for {relative}"
-                )
-            )
 
 
 def _verified_receipt_files(root: Path, receipt: dict[str, Any]) -> frozenset[str]:

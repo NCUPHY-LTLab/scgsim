@@ -5,8 +5,9 @@ four checks, then starts the run folder on the chosen mesh:
 
 1. the source is a completed Eigenmode result (``resolve_palace_result``);
 2. the pass is one the run solved, and its mesh is the one Palace solved it on (``results.pass_mesh``);
-3. the new plan builds what the returned run built: the same route, prepared stack and Surface-EPR specs as
-   its mesh manifest records (``build_input``), so only the lumped elements' R, L and C can differ;
+3. the new plan builds what the returned run built: the same route, prepared stack and Surface-EPR specs as its
+   mesh manifest records (``build_input``), so only the lumped elements' R, L and C can differ, an open element
+   having none;
 4. the new config reads the mesh in the unit the returned run wrote it in (``Model.L0``).
 
 The run folder then holds the returned run's mesh stage and the chosen mesh (``mesh.reuse``), with a record of
@@ -28,12 +29,11 @@ from ..mesh.reuse import MeshSource, reuse_mesh_stage
 from ..results.pass_mesh import PassMesh, pass_mesh
 from ..results.resolved_records import ResolvedRunData
 from ..source.layout_ports import GeometryBuildRequest, LayoutGeometryRequest
-from ..source.lumped_elements import CIRCUIT_UNITS
-from ..source.ports import LayoutPortBinding
+from ..source.ports import CIRCUIT_UNITS, LayoutPortBinding
 
 _WHERE_SOURCE = "the source given to reuse_mesh: pass resolve_palace_result(...) of a completed Eigenmode run"
 _WHERE_PLAN = (
-    "the plan bound with set_plan: change only the R, L and C of its lumped elements "
+    "the plan bound with set_plan: change only the R, L and C of its lumped elements, or make one open "
     "(GeometryPlan.set_lumped_elements), or mesh() the new plan"
 )
 _WHERE_RETURNED_MESH = (
@@ -189,8 +189,8 @@ def _changed_values(
 ) -> list[dict[str, Any]]:
     """Each R, L and C of the new ports that differs from the returned run's config, by element.
 
-    A value the element does not give is null.  The ports are those of the same sheets in the same order, which
-    the build identity has checked.
+    A value the element does not give is null, and an open element gives none.  The ports are those of the same
+    sheets in the same order, which the build identity has checked.
     """
     returned = {
         row["Index"]: row

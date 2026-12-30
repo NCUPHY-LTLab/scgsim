@@ -60,7 +60,7 @@ Surface-EPR 請求的每條條帶，寬度都至少要等於 B 類的界限，�
 計畫以模擬使用它的方式使用：它的 Net、真空區域、Surface-EPR 規格、試片外加的基板、埠片與集總元件。其餘設定來自呼叫，或是固定的：
 
 - 以 `route` 與 `approximation_profile` 傳入的 route 與近似設定，與 [`set_route`](physical-representation.qmd#palace-caller-profile) 接受的相同，預設值與拒絕方式也相同；未傳入時為 Route B；
-- `EigenmodeSim`：計畫上的集總元件作為它的集總埠；計畫沒有宣告任何元件的埠片不在模型中，也不檢查；
+- `EigenmodeSim`：計畫上的集總元件作為它的集總埠，開路的元件只留下它的埠片；計畫沒有宣告任何元件的埠片不在模型中，也不檢查；
 - `ElectrostaticSim`：不設端子，產生網格之前用不到端子；也不實現任何集總元件，讓它們保持開路。
 
 報告不論是回傳的，或是拒絕時錯誤所帶的，最後都在 `lumped elements:` 之下，為計畫的每個集總元件列一行，說明模擬把它做成什麼，並為模擬不放進模型的每張埠片各列一行。

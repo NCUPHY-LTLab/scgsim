@@ -1,15 +1,16 @@
 """What a Palace simulation does with the plan's lumped elements, read from the snapshot's records.
 
 The plan declares each element once (``GeometryPlan.set_lumped_elements``); here a Palace problem realizes it.
-Eigenmode writes every element as a not excited Palace ``LumpedPort`` ``P<number>`` with its R, L and C, and an
-excitation port as its impedance, a resistance: a load, so the Eigenmode Q is the loaded Q.  Driven writes the
-same rows, and excites each port by itself, numbered as the port is, so port *i* is row and column *i* of the
-S-matrix; a plan with no port has nothing to drive and is refused.  An authored sheet that carries no element
-is not modeled.  Electrostatic realizes none: its capacitance matrix is the conductors', with every lumped
-element open.  It still cuts the sheet of each element to the open rectangle Eigenmode models, so that both
-build the same metal and the same bands (#358, #361); a sheet that carries no element stays as authored.  What
-each problem does with an element is one line of ``simulation_drc``'s report and one entry of
-``input_summary()``.
+Eigenmode writes every element with a value as a not excited Palace ``LumpedPort`` ``P<number>`` with its R, L
+and C, and an excitation port as its impedance, a resistance: a load, so its Q is the loaded Q.  An open element
+keeps its number and its sheet, meshed as any other's, and gets no row, so Palace puts no condition on it.
+Driven writes the same rows, and excites each port by itself, numbered as the port is, so port *i* is row and
+column *i* of the S-matrix; a plan with no port has nothing to drive and is refused, and so is one with an open
+element.  An authored sheet that carries no element is not modeled.  Electrostatic realizes none: its
+capacitance matrix is the conductors', with every lumped element open.  It still cuts the sheet of each element
+to the open rectangle Eigenmode models, so that both build the same metal and the same bands (#358, #361); a
+sheet that carries no element stays as authored.  What each problem does with an element is one line of
+``simulation_drc``'s report and one entry of ``input_summary()``.
 """
 
 from __future__ import annotations
@@ -18,10 +19,11 @@ from collections.abc import Callable
 from typing import Any
 
 from scgsim.geometry import LumpedElementRecord, LumpedPort
+from scgsim.geometry.source.lumped_elements import require_no_open_element
 from scgsim.geometry.source.plan_snapshot import GeometryPlanSnapshot
 from scgsim.refusal import Declared
 
-from .ports import RequestedPort
+from .ports import CIRCUIT_UNITS, RequestedPort
 
 PALACE_CIRCUIT_KEYS = {
     "resistance_ohm": "R",
@@ -29,17 +31,19 @@ PALACE_CIRCUIT_KEYS = {
     "capacitance_f": "C",
 }
 """Palace's ``LumpedPort`` circuit key of each ``LumpedElement`` field: one parallel circuit, in SI units."""
-CIRCUIT_UNITS = {"R": "ohm", "L": "H", "C": "F"}
-"""The unit of each circuit key."""
 
 
 def eigenmode_ports(plan: GeometryPlanSnapshot) -> list[RequestedPort]:
-    """Every lumped element of ``plan`` as the Palace port it is, in its number's order: element n is ``P<n>``."""
+    """Every lumped element of ``plan`` as the Palace port it is, in its number's order: element n is ``P<n>``.
+
+    An open element is requested as an open circuit.
+    """
     return [
         RequestedPort(
             name=record.name,
             layer=record.target_layer,
             circuit=_palace_circuit(record),
+            open_circuit=record.is_open,
         )
         for record in plan.lumped_elements
     ]
@@ -52,8 +56,9 @@ def driven_ports(plan: GeometryPlanSnapshot) -> list[RequestedPort]:
     element is written as Eigenmode writes it, not excited.
 
     Raises:
-        ValueError: ``plan`` declares no ``LumpedPort``.
+        ValueError: ``plan`` declares an open element, or no ``LumpedPort``.
     """
+    require_no_open_element(plan.lumped_elements, "Palace Driven")
     if not any(record.is_port for record in plan.lumped_elements):
         raise ValueError(
             Declared(
@@ -86,7 +91,12 @@ def eigenmode_report(plan: GeometryPlanSnapshot) -> tuple[str, ...]:
 
 
 def driven_report(plan: GeometryPlanSnapshot) -> tuple[str, ...]:
-    """One line per element of ``plan`` and per authored sheet that carries none, as Driven realizes them."""
+    """One line per element of ``plan`` and per authored sheet that carries none, as Driven realizes them.
+
+    Raises:
+        ValueError: ``plan`` declares an open element.
+    """
+    require_no_open_element(plan.lumped_elements, "Palace Driven")
     return _report(plan, driven_realization)
 
 
@@ -99,7 +109,12 @@ def electrostatic_report(plan: GeometryPlanSnapshot) -> tuple[str, ...]:
 
 
 def eigenmode_realization(record: LumpedElementRecord) -> str:
-    """What Eigenmode makes of ``record``: a not excited Palace ``LumpedPort`` with its circuit keys."""
+    """What Eigenmode makes of ``record``: a not excited Palace ``LumpedPort`` with its circuit keys, or no row."""
+    if record.is_open:
+        return (
+            "open circuit: its sheet stays in the mesh, and the config has no LumpedPort and no boundary condition "
+            "on it"
+        )
     keys = _circuit_text(record)
     if record.is_port:
         return f"LumpedPort, {keys}: the excitation port as its impedance, a load (the Q is the loaded Q)"
@@ -159,7 +174,10 @@ def _circuit_text(record: LumpedElementRecord) -> str:
 
 
 def _palace_circuit(record: LumpedElementRecord) -> dict[str, float]:
-    """The Palace ``LumpedPort`` circuit keys of ``record``: its R, L, C, or a port's impedance as R."""
+    """The Palace ``LumpedPort`` circuit keys of ``record``: its R, L, C, or a port's impedance as R.
+
+    An open element has none.
+    """
     declaration = record.declaration
     if isinstance(declaration, LumpedPort):
         return {"R": declaration.impedance_ohm}
@@ -177,7 +195,6 @@ def _undeclared_sheets(plan: GeometryPlanSnapshot) -> list[str]:
 
 
 __all__ = [
-    "CIRCUIT_UNITS",
     "PALACE_CIRCUIT_KEYS",
     "driven_ports",
     "driven_realization",

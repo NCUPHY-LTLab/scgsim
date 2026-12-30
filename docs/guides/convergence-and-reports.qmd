@@ -434,7 +434,11 @@ It shows the convergence table for the passes the folder holds, the
 recorded status and, for a failed run, why it failed. The latest readable pass
 is shown as partial evidence; it does not make the run complete. A pass that was cut
 off is not shown: its files can be a mix with those of the pass before, or have the
-time of that one. When an input
+time of that one. A folder that is still incomplete can be read too: until its receipt
+is back, it needs only `metadata/palace_handoff_metadata.json` and, when the run
+declared a convergence, `metadata/palace_convergence_plan.json`, and the refusal names
+the one that is missing. A prepared file that is there, such as `config.json`, has to be
+the one the run was handed off with; another one is refused. When an input
 changed while the run ran, the report names it. The passes and the verdict on their
 convergence may then be of another model than the one you prepared, although the
 selected pass is `receipt_bound`: that word says only that its files are the ones the

@@ -42,7 +42,11 @@ from scgsim.contracts.palace_run_folder import (
     RunEnding,
     sha256,
 )
-from scgsim.palace.results.artifacts import read_run_record
+from scgsim.palace.results.artifacts import (
+    handed_off_inputs,
+    read_handed_off_record,
+    read_run_record,
+)
 from scgsim.palace.run.archive import RETURNED_RUN_FOLDER
 from scgsim.refusal import Declared
 
@@ -84,15 +88,21 @@ def read_plan(
     """The sealed convergence plan of the run in ``root``, or None when the run declared none.
 
     Raises:
-        ValueError: the plan is present but the handoff did not seal it, it changed since, the handoff
-            seals a plan the folder lacks, or the plan is for another problem or of another schema.
+        FileNotFoundError: the handoff seals a plan the folder lacks.
+        ValueError: the plan is present but the handoff did not seal it, it changed since, or it is for
+            another problem or of another schema.
     """
-    plan_path = root / CONVERGENCE_PLAN
-    sealed = _sealed_plan(handoff)
-    if sealed is None and not plan_path.is_file():
-        return None
-    _check_sealed(plan_path, sealed)
-    plan = ConvergencePlan.from_payload(read_run_record(plan_path))
+    inputs = handed_off_inputs(root, handoff)
+    record = read_handed_off_record(root, CONVERGENCE_PLAN, inputs)
+    if record is None:
+        if CONVERGENCE_PLAN not in inputs:
+            return None
+        raise FileNotFoundError(
+            Declared(f"{CONVERGENCE_PLAN} in {root}", RETURNED_RUN_FOLDER).refusal(
+                f"is missing, and {HANDOFF_METADATA} sealed it"
+            )
+        )
+    plan = ConvergencePlan.from_payload(record)
     if plan.problem != problem:
         raise ValueError(
             Declared(f"{CONVERGENCE_PLAN} in {root}", RETURNED_RUN_FOLDER).refusal(
@@ -387,8 +397,8 @@ def _bound_decision(
             )
         )
     decision = ConvergenceDecision.from_payload(read_run_record(path))
-    sealed = _sealed_plan(handoff)
-    if sealed is None or decision.plan_sha256 != sealed.get("sha256"):
+    sealed = handed_off_inputs(root, handoff).get(CONVERGENCE_PLAN)
+    if sealed is None or decision.plan_sha256 != sealed.sha256:
         raise ValueError(
             subject.refusal(
                 f"is for another plan than the one {HANDOFF_METADATA} sealed (plan SHA-256 "
@@ -396,42 +406,6 @@ def _bound_decision(
             )
         )
     return decision
-
-
-def _sealed_plan(handoff: dict[str, Any]) -> dict[str, Any] | None:
-    """The handoff's hash record of the plan, None when it sealed none."""
-    hashes = handoff.get("hashes")
-    return next(
-        (
-            entry
-            for entry in (hashes if isinstance(hashes, list) else ())
-            if isinstance(entry, dict) and entry.get("path") == CONVERGENCE_PLAN
-        ),
-        None,
-    )
-
-
-def _check_sealed(plan_path: Path, sealed: dict[str, Any] | None) -> None:
-    """Refuse a plan the handoff did not seal, one it sealed that is gone, and one changed since."""
-    if sealed is None:
-        raise ValueError(
-            Declared(f"{plan_path}", RETURNED_RUN_FOLDER).refusal(
-                f"is not among the inputs {HANDOFF_METADATA} sealed, so it is not the plan this run was "
-                "handed off with"
-            )
-        )
-    if not plan_path.is_file():
-        raise FileNotFoundError(
-            Declared(f"{plan_path}", RETURNED_RUN_FOLDER).refusal(
-                f"is missing, and {HANDOFF_METADATA} sealed it"
-            )
-        )
-    if sha256(plan_path) != sealed.get("sha256"):
-        raise ValueError(
-            Declared(f"{plan_path}", RETURNED_RUN_FOLDER).refusal(
-                f"changed after the handoff: its SHA-256 is not the one {HANDOFF_METADATA} sealed"
-            )
-        )
 
 
 __all__ = [

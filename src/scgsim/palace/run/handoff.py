@@ -47,6 +47,7 @@ from scgsim.contracts.palace_run_folder import (
     read_json,
     route_provenance,
     script_name,
+    sealed_inputs,
     sha256,
     solver_log,
     write_json,
@@ -248,21 +249,9 @@ def _prepare_artifacts(
         )
 
     route, thin_film = _recorded_route(paths)
-    sealed_when_present = [
-        paths.run_dir / relative
-        for relative in SEALED_WHEN_PRESENT
-        if (paths.run_dir / relative).is_file()
-    ]
-    hashes = _hashes(
-        paths,
-        (
-            paths.mesh,
-            paths.config,
-            paths.mesh_manifest,
-            paths.index_map,
-            *sealed_when_present,
-        ),
-    )
+    always = [paths.run_dir / path for path in sealed_inputs(paths.mesh.name)]
+    optional = [paths.run_dir / path for path in SEALED_WHEN_PRESENT]
+    hashes = _hashes(paths, [*always, *(path for path in optional if path.is_file())])
     source_revisions = _identity()
     palace_identity = {
         "config_schema": CONFIG_SCHEMA,

@@ -14,6 +14,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
+from palace_convergence_support import write_eigenmode_pass
+from palace_sealed_inputs_support import sealed_input_records
+
 from scgsim.contracts.palace_convergence import ConvergenceCheck
 from scgsim.palace import (
     PalaceResultSelection,
@@ -167,7 +170,6 @@ def _failed_eigenmode_run(  # noqa: PLR0913 -- one run folder, each switch indep
     metadata.mkdir(parents=True)
     results.mkdir(parents=True)
     logs.mkdir()
-    (root / "config.json").write_text("{}", encoding="utf-8")
     # As Palace 0.18.1 leaves a run killed during the solve after pass 7: iteration07 holds pass 7, and the
     # top level is that solve under way (eig.csv with its header only), or, when it was killed before the
     # solve wrote anything, links into iteration07 beside a palace.json that already counts the next mesh.
@@ -176,33 +178,16 @@ def _failed_eigenmode_run(  # noqa: PLR0913 -- one run folder, each switch indep
     (logs / "palace-1.log").write_text(log_text, encoding="utf-8")
     if include_iteration:
         iteration = results / "iteration07"
-        iteration.mkdir()
-        (iteration / "eig.csv").write_text(
-            "m,Re{f} (GHz)\n1,5.0\n",
-            encoding="utf-8",
-        )
-        (iteration / "palace.json").write_text(
-            json.dumps(
-                {
-                    "Problem": {
-                        "DegreesOfFreedom": 100,
-                        "MeshElements": 50,
-                        "Iteration": 7,
-                    },
-                    "ElapsedTime": {"Durations": {"Total": 10.0}},
-                }
-            )
-            + "\n",
-            encoding="utf-8",
-        )
+        counts = {"lumped_port": 0, "domain": 1, "surface": 0}
+        write_eigenmode_pass(iteration, 7, counts, (5.0,), 0.1)
     if conflicting_final_problem_size:
         os.symlink("iteration07/eig.csv", results / "eig.csv")
         (results / "palace.json").write_text(
             json.dumps(
                 {
                     "Problem": {
-                        "DegreesOfFreedom": 200,
-                        "MeshElements": 100,
+                        "DegreesOfFreedom": 8000,
+                        "MeshElements": 4000,
                         "Iteration": 7,
                     },
                     "ElapsedTime": {"Durations": {"Total": 10.0}},
@@ -213,7 +198,7 @@ def _failed_eigenmode_run(  # noqa: PLR0913 -- one run folder, each switch indep
         )
 
     handoff_id = "generic-handoff-id"
-    input_hashes = [_file_record(root, "config.json")]
+    input_hashes = sealed_input_records(root)
     (metadata / "palace_handoff_metadata.json").write_text(
         json.dumps(
             {
@@ -240,8 +225,9 @@ def _failed_eigenmode_run(  # noqa: PLR0913 -- one run folder, each switch indep
         "logs/palace-1.log",
     ]
     if include_iteration:
-        output_paths.append("results/palace/iteration07/eig.csv")
-        output_paths.append("results/palace/iteration07/palace.json")
+        output_paths += [
+            path.relative_to(root).as_posix() for path in sorted(iteration.iterdir())
+        ]
     output_files = [_file_record(root, relative) for relative in output_paths]
     receipt: dict[str, object] = {
         "schema": "palace-returned-run-receipt.v2",
@@ -454,8 +440,8 @@ class PalaceReportUxTests(unittest.TestCase):
         self.assertEqual(trust.selection.final_snapshot_status, "unreadable")
         self.assertEqual(trust.selection.selected_source, "iteration07")
         self.assertEqual(trust.selection.integrity, "receipt_bound")
-        self.assertEqual(trust.cost["problem_degrees_of_freedom"], 100)
-        self.assertEqual(trust.cost["mesh_elements"], 50)
+        self.assertEqual(trust.cost["problem_degrees_of_freedom"], 7000)
+        self.assertEqual(trust.cost["mesh_elements"], 3500)
 
     def test_hash_verified_slurm_oom_is_classified(self) -> None:
         """Hash verified slurm oom is classified."""
